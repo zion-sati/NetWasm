@@ -312,6 +312,21 @@ public sealed class RootMapInvariantValidatorTests
                 ValidationTestData.Methods(),
                 constructorCollision,
                 new NonDelegateTypeClassifier())).Message);
+
+        // A deferrable root is one of the ordinary live roots, whose publication may wait.
+        var strayDeferrable = baseProgram with
+        {
+            RootMaps = ImmutableDictionary<EntityKey, MethodRootMap>.Empty.Add(
+                method,
+                Map(new SafepointRootMap(0, [source], []) { Deferrable = [other] })),
+        };
+        Assert.Contains("deferrable roots are not ordinary live roots", Assert.Throws<CompilerException>(() =>
+            validator.Validate(
+                ValidationTestData.Types(),
+                ValidationTestData.Fields(),
+                ValidationTestData.Methods(),
+                strayDeferrable,
+                new NonDelegateTypeClassifier())).Message);
     }
 
     [Fact]

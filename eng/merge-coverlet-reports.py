@@ -120,8 +120,11 @@ def merge_method_coverage(
 
 def hit_count(value: object, kind: str, method_name: str, source: Path) -> int:
     # Coverlet counts hits in a 32-bit integer, so code run more than 2^31
-    # times in one report has a negative count, its count modulo 2^32.
-    if not isinstance(value, int) or isinstance(value, bool) or not -(2**31) <= value < 2**32:
+    # times in one report has a negative count, its count modulo 2^32. A merged
+    # report sums its inputs' counts, so a count there may pass 2^32, and a
+    # merged report is merged again (the local shard runner merges into its
+    # previous output).
+    if not isinstance(value, int) or isinstance(value, bool) or value < -(2**31):
         raise ValueError(f"Invalid {kind} hit count for {method_name} in {source}.")
     return value + 2**32 if value < 0 else value
 

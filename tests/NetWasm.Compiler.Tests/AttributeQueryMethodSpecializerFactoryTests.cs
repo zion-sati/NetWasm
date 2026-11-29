@@ -63,6 +63,33 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Equal(1, fixture.Specializations);
     }
 
+    // Assembly queries need RuntimeAssembly.Of and Type.Assembly beside Assembly: a core library with Assembly but
+    // without either has no assembly sources, so Assembly is no query owner and its queries keep their bodies.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AssemblyQueriesNeedRuntimeAssemblyOfAndTypeAssembly(bool withAssemblyOf)
+    {
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf);
+        var owner = fixture.FindType("System.Reflection.Assembly");
+        var definition = new MethodDefinitionModel(new(fixture.Assembly, 0x060000ff), owner.Key, "GetCustomAttributes", false,
+            MethodSignatureModel.Create(CliValueKind.ManagedReference), 0);
+        fixture.Query = new(definition, CliTypeIdentity.FromDefinition(owner), [], definition.Signature);
+
+        Assert.Same(fixture.Specialized, fixture.Create().Rewrite(fixture.Input));
+        Assert.Equal(1, fixture.Specializations);
+    }
+
+    // With all three, Assembly queries have their sources even where the core library has no Type.Module or
+    // Assembly.ManifestModule, which only module queries need.
+    [Fact]
+    public void AssemblySourcesNeedNoModuleMembers()
+    {
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true);
+
+        Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
+    }
+
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
         IMethodRepository, ITypeFinder, ITypeDefinitionResolver, ITypeIdentityResolver,
         IMethodInstanceResolver, ITypeRelationshipClassifier, IBaseTypeResolver, ICalledMethodResolver,
@@ -78,7 +105,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal int ConstructorResolutions { get; private set; }
         internal int Specializations { get; private set; }
 
-        internal Fixture()
+        internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false)
         {
             // A metadata-only in-memory assembly exercises factory composition;
             // behavioral inputs are supplied through the interfaces below.
@@ -88,7 +115,8 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             var methodRow = 1;
             AddType("System", "Object");
             AddType("System", "Attribute");
-            AddType("System", "Type");
+            if (withTypeAssembly) AddType("System", "Type", ("get_Assembly", false, 0));
+            else AddType("System", "Type");
             AddType("System.Reflection", "MemberInfo");
             AddType("System.Reflection", "ICustomAttributeProvider");
             AddType("System.Reflection", "CustomAttributeExtensions");
@@ -104,6 +132,8 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             AddType("System", "AttributeUsageAttribute");
             AddType("System", "Action`1", ("Other", false, 0), (".ctor", false, 0));
             AddType("System.Runtime.CompilerServices", "RuntimeCustomAttributes", ("Other", true, 0), ("ApplySetter", true, 0));
+            if (withAssembly) AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0));
+            if (withAssemblyOf) AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0));
             var image = new BlobBuilder();
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new()).Serialize(image);
             _image = image.ToArray();

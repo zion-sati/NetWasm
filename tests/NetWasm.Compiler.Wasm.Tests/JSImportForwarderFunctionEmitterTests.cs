@@ -91,13 +91,50 @@ public sealed class JSImportForwarderFunctionEmitterTests
         Assert.Equal([WasmOpcodes.Unreachable, WasmOpcodes.LocalGet, 0, WasmOpcodes.End], body[^4..]);
     }
 
+    // Two structs passed by their fields are stored into the scratch frame one after the other: the first at the frame's
+    // address, the second at an offset added to it, in the target's address width.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, WasmOpcodes.I32Constant, WasmOpcodes.I32Add)]
+    [InlineData(WasmTarget.Wasm64, WasmOpcodes.I64Constant, WasmOpcodes.I64Add)]
+    public void StructsPassedByTheirFieldsTakeTheirPlacesInTheScratchFrame(WasmTarget target, byte constant, byte add)
+    {
+        var program = new FakeProgram();
+        var point = CliTypeIdentity.Named(Assembly, "Test", "Point", isValueType: true);
+        var definition = program.GetMethod(EntryKey) with
+        {
+            Signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [point, point]),
+            JSImport = new("resolve", "tests"),
+        };
+        var import = new MethodInstanceModel(definition, CliTypeIdentity.Named(Assembly, "Test", "Host", isValueType: false), [],
+            definition.Signature);
+        var shape = new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape(point,
+            [new(0, 4, CliTypeIdentity.FromStackKind(CliValueKind.I4), CliValueKind.I4)], 4);
+
+        var body = Emitter(target, new RecordingInvocationEmitter(), new OneShape(point, shape))
+            .Emit(import, CreateInstructionModuleTarget(program), CreateFunctionIndexResolver(program));
+
+        // The second struct's place: the frame's address plus 4.
+        Assert.True(body.AsSpan().IndexOf(new byte[] { constant, 4, add }) >= 0);
+    }
+
     private static IJSImportForwarderFunctionEmitter Emitter(
         WasmTarget target,
-        IJSImportInvocationEmitter invocations) =>
+        IJSImportInvocationEmitter invocations,
+        NetWasm.Compiler.Wasm.Emission.StructResults.IStructResultClassifier? classifier = null) =>
         Assert.IsAssignableFrom<IJSImportForwarderFunctionEmitter>(new JSImportForwarderFunctionEmitter(
             new RecordingLayoutProvider(WasmTargetLayout.For(target)),
             invocations,
-            new GeneratedFunctionWriterFactory()));
+            new GeneratedFunctionWriterFactory(),
+            classifier ?? new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier(),
+            new RecordingLayoutProvider(WasmTargetLayout.For(target)),
+            WasmRuntimeImports.CreateCatalog()));
+
+    private sealed class OneShape(CliTypeIdentity type, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape shape) :
+        NetWasm.Compiler.Wasm.Emission.StructResults.IStructResultClassifier
+    {
+        public NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape? Classify(CliTypeIdentity candidate) =>
+            candidate == type ? shape : null;
+    }
 
     private static MethodInstanceModel Import(
         FakeProgram program,

@@ -45,6 +45,25 @@ public sealed class AttributeAssemblySourcesTests
             [new(AttributeValueKind.Type, UserType)]));
     }
 
+    // Type.Module on a proven type, and Assembly.ManifestModule on a proven assembly, prove that assembly's module; on
+    // an open type or a value that is no assembly they prove nothing.
+    [Fact]
+    public void ModuleAndManifestModuleProveTheAssemblysModule()
+    {
+        var typeModule = new EntityKey(Core, 0x06000004);
+        var manifestModule = new EntityKey(Core, 0x06000005);
+        var sources = new AttributeAssemblySources(new Definitions(), OfKey, AssemblyGetterKey, typeModule, manifestModule);
+        var module = new AttributeValueProof(AttributeValueKind.Module, Assembly: User);
+
+        Assert.Equal(module, sources.Prove(CilOperation.CallVirtual, Method(typeModule, false, []), [new(AttributeValueKind.Type, UserType)]));
+        Assert.Equal(module, sources.Prove(CilOperation.CallVirtual, Method(manifestModule, false, []),
+            [new(AttributeValueKind.Assembly, Assembly: User)]));
+        Assert.Null(sources.Prove(CilOperation.CallVirtual, Method(typeModule, false, []),
+            [new(AttributeValueKind.Type, CliTypeIdentity.GenericParameter(method: true, 0))]));
+        Assert.Null(sources.Prove(CilOperation.CallVirtual, Method(manifestModule, false, []), [new(AttributeValueKind.Type, UserType)]));
+        Assert.Null(sources.Prove(CilOperation.NewObject, Method(manifestModule, false, []), [new(AttributeValueKind.Assembly, Assembly: User)]));
+    }
+
     private static MethodInstanceModel Method(EntityKey key, bool isStatic, ImmutableArray<CliTypeIdentity> arguments)
     {
         var signature = MethodSignatureModel.Create(CliValueKind.ManagedReference);

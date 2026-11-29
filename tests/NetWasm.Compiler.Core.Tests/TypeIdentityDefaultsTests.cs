@@ -17,6 +17,14 @@ public sealed class TypeIdentityDefaultsTests
             CliTypeIdentity.Named(new AssemblyIdentity(null!), null!, "Point", isValueType: true));
     }
 
+    // A primitive on the reference stack is a reference type (string, object): the value type flag must say so.
+    [Fact]
+    public void AReferenceStackPrimitiveIsNoValueType()
+    {
+        Assert.False(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false).IsValueType);
+        Assert.Throws<ArgumentException>(() => CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference));
+    }
+
     [Fact]
     public void AMissingArgumentListIsTheEmptyOne()
     {

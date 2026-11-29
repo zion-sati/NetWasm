@@ -51,7 +51,7 @@ public sealed class OutwardMethodFunctionAppenderTests
     {
         var bufferType = byteArray
             ? CliTypeIdentity.SzArray(CliTypeIdentity.Primitive("u1", CliValueKind.I4))
-            : CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference);
+            : CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
         var method = new FakeProgram().GetMethod(EmitterTestSupport.EntryKey) with
         {
             Signature = returnsBuffer
@@ -306,7 +306,7 @@ public sealed class OutwardMethodFunctionAppenderTests
         {
             Signature = MethodSignatureModel.Create(
                 CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference),
-                CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference),
+                CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false),
                 CliTypeIdentity.FromStackKind(CliValueKind.F8)),
         };
         var binding = CreateBinding(method);

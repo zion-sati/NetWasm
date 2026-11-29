@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Core;
 
@@ -29,4 +30,12 @@ public static class CilOperands
         operand is CilOperand.TypeIdentity { Value: var type }
             ? type
             : throw new InvalidOperationException($"Operand '{operand}' names no type.");
+
+    // The offsets a branch, a leave or a switch goes to; none for any other operand.
+    public static ImmutableArray<int> BranchTargets(CilOperand operand) => operand switch
+    {
+        CilOperand.BranchTarget branch => [branch.Offset],
+        CilOperand.SwitchTargets table => table.Offsets,
+        _ => [],
+    };
 }

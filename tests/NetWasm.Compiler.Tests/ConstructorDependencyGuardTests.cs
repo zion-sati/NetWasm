@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 
@@ -11,6 +13,10 @@ namespace NetWasm.Compiler.Tests;
 // each guard is reached in turn.
 public sealed class ConstructorDependencyGuardTests
 {
+    // Actors live in the compiler and in the assemblies it composes.
+    private static readonly string[] ActorAssemblies =
+        ["NetWasm.Compiler", "NetWasm.Compiler.Wasm", "NetWasm.Compiler.Metadata", "NetWasm.Compiler.ControlFlow"];
+
     private static readonly string[] Actors =
     [
         "NetWasm.Compiler.Analysis.AddressTakenValues.LaneStoringLocalAddressDereferenceFolder",
@@ -18,7 +24,13 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.AddressTakenValues.StructLocalScalarReplacer",
         "NetWasm.Compiler.Analysis.AddressTakenValues.WholeLocalBlockCopyFolder",
         "NetWasm.Compiler.Analysis.Allocations.NonEscapingAllocationReplacer",
+        "NetWasm.Compiler.Analysis.Arrays.ArrayLoopNonZeroReadFinder",
+        "NetWasm.Compiler.Analysis.Arrays.ArrayLoopNonZeroReadServices",
         "NetWasm.Compiler.Analysis.Arrays.RepeatedArrayAccessEliminator",
+        "NetWasm.Compiler.Analysis.Attributes.AttributeQueryCompileTimeAnswerer",
+        "NetWasm.Compiler.Analysis.Attributes.RuntimeTypeAttributeQueryAcceptor",
+        "NetWasm.Compiler.Analysis.Attributes.UnplannedAttributeQueryClosureBuilder",
+        "NetWasm.Compiler.Analysis.Attributes.UnplannedAttributeQueryDescriber",
         "NetWasm.Compiler.Analysis.BeforeFieldInitEntryInitializer",
         "NetWasm.Compiler.Analysis.ClosedGenericConstraintValidator",
         "NetWasm.Compiler.Analysis.ConditionalStoreMerger",
@@ -29,11 +41,17 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Constants.KnownPlatformCheckRewriter",
         "NetWasm.Compiler.Analysis.Constants.KnownSizeRewriter",
         "NetWasm.Compiler.Analysis.Constants.ReducingReachabilityClosureBuilder",
+        "NetWasm.Compiler.Analysis.Constants.ReferenceTypeBoxRemover",
+        "NetWasm.Compiler.Analysis.Constants.SoleAllocatedTypeProgramReducer",
+        "NetWasm.Compiler.Analysis.Constants.UnimplementedVirtualCallProgramReducer",
+        "NetWasm.Compiler.Analysis.Constants.WrittenStaticFieldRecordingClosureBuilder",
         "NetWasm.Compiler.Analysis.DefaultComparerCallRewriter",
         "NetWasm.Compiler.Analysis.DelegateMethodRewriter",
         "NetWasm.Compiler.Analysis.Devirtualization.ExactReceiverDevirtualizer",
+        "NetWasm.Compiler.Analysis.DispatchSiteTargetSelector",
         "NetWasm.Compiler.Analysis.DynamicCasts.DynamicCastHelperResolver",
         "NetWasm.Compiler.Analysis.DynamicCasts.DynamicInterfaceCastableProgramReducer",
+        "NetWasm.Compiler.Analysis.EffectFreeTypeInitializerClassifier",
         "NetWasm.Compiler.Analysis.EnumEqualsCallRewriter",
         "NetWasm.Compiler.Analysis.FieldLoadReuser",
         "NetWasm.Compiler.Analysis.FieldStoreOwnerFinder",
@@ -41,6 +59,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.IntegerCheckEliminator",
         "NetWasm.Compiler.Analysis.IntegerRangeAnalysis",
         "NetWasm.Compiler.Analysis.Loops.ArrayLoopIdiomRewriter",
+        "NetWasm.Compiler.Analysis.Loops.ByRefLoopVersioner",
         "NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseBodyParser",
         "NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseLoopMatcher",
         "NetWasm.Compiler.Analysis.Loops.Elementwise.ElementwiseLoopPrefixEmitter",
@@ -53,20 +72,61 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.Loops.LoopStoreForwarder",
         "NetWasm.Compiler.Analysis.Loops.ReductionLoopRewriter",
         "NetWasm.Compiler.Analysis.ManagedByRefEffectAnalyzerFactory",
+        "NetWasm.Compiler.Analysis.NullChecks.ByRefNullCheckEliminator",
         "NetWasm.Compiler.Analysis.PureCallReuser",
         "NetWasm.Compiler.Analysis.QuotientReuser",
+        "NetWasm.Compiler.Analysis.Reachability.ReachabilityDerivedRootExpander",
+        "NetWasm.Compiler.Analysis.Reachability.RuntimeReachabilityExpander",
+        "NetWasm.Compiler.Analysis.ReachabilityClosureBuilder",
         "NetWasm.Compiler.Analysis.ReachableMethodAnalysisSession",
         "NetWasm.Compiler.Analysis.ReachableProgramBuilder",
+        "NetWasm.Compiler.Analysis.ReachableProgramBuilderFactory",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlowFactory",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReachableProgramFlowView",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowAnalyzer",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowDispatchGate",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowEngine",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowGraph",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowReportingClosureBuilder",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowSummarizer",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReflectionObjectBounds",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.RuntimeWrittenFields",
+        "NetWasm.Compiler.Analysis.RuntimeAsync.ContextChangeFactProgramReducer",
+        "NetWasm.Compiler.Analysis.RuntimeAsync.VirtualDirectCallProgramReducer",
         "NetWasm.Compiler.Analysis.RvaSpanLocalEliminator",
+        "NetWasm.Compiler.Analysis.StackDepthFitter",
         "NetWasm.Compiler.Analysis.StackValueConsumerFinder",
         "NetWasm.Compiler.Analysis.StaticArrays.ValueConstructorPurityClassifier",
         "NetWasm.Compiler.ComponentModel.Raw.RawCoreRuntimeImportDeclarationBuilder",
+        "NetWasm.Compiler.ControlFlow.Structuring.ContinuationExtentFinder",
+        "NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser",
+        "NetWasm.Compiler.Diagnostics.LoggingAnalysisStepRecorder",
+        "NetWasm.Compiler.Diagnostics.MemoryReleasingProgressReporter",
         "NetWasm.Compiler.EntryPoints.CompilationExportResolver",
         "NetWasm.Compiler.Layout.StructMarshallingDataBuilder",
         "NetWasm.Compiler.Layout.StructMarshallingDataCollector",
         "NetWasm.Compiler.Layout.TypeObjectDataBuilder",
+        "NetWasm.Compiler.Metadata.CachingBaseTypeIdentityResolver",
+        "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector",
+        "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder",
+        "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.RuntimeAsyncMemberResolver",
+        "NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.RuntimeAsyncResumerBodyBuilder",
         "NetWasm.Compiler.Pipeline.MissingMemberRejectingMethodBodyReader",
         "NetWasm.Compiler.Pipeline.NativeVariadicCallPlannerFactory",
+        "NetWasm.Compiler.Wasm.Emission.Instructions.Calls.ReceiverFlowAuditEmitter",
+        "NetWasm.Compiler.Wasm.Emission.Methods.ExceptionFrameStrategySelector",
+        "NetWasm.Compiler.Wasm.Emission.Methods.LandingPadRestoreEmitter",
+        "NetWasm.Compiler.Wasm.Emission.Methods.StructLanePlanner",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.FieldArgumentConvention",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.FieldArgumentPlanner",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.FieldResultConvention",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.StructConventionCallClassifier",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.StructResultClassifier",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.StructResultEmitter",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeArgumentConventionFactory",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeResultConventionFactory",
+        "NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeReturnConventionFactory",
     ];
 
     public static TheoryData<string, int> MissingDependencies()
@@ -102,7 +162,8 @@ public sealed class ConstructorDependencyGuardTests
 
     private static ConstructorInfo Constructor(string name)
     {
-        var type = typeof(INetWasmCompiler).Assembly.GetType(name, throwOnError: true)!;
+        var type = ActorAssemblies.Select(assembly => Assembly.Load(assembly).GetType(name))
+            .Single(static candidate => candidate is not null)!;
         return Assert.Single(type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance));
     }
 
@@ -110,10 +171,25 @@ public sealed class ConstructorDependencyGuardTests
         type.IsValueType ? Activator.CreateInstance(type)
         // A sequence of collaborators holds one.
         : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IEnumerable<>) ? Sequence(type.GetGenericArguments()[0])
+        // A logger is a real null logger: DispatchProxy grants its proxy access to an interface's own assembly, not to a
+        // type argument's, so ILogger<an internal actor> could only be proxied after another test had opened that
+        // assembly to the proxies, which made this test depend on the order the suite runs in.
+        : type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ILogger<>)
+            ? typeof(NullLogger<>).MakeGenericType(type.GetGenericArguments()).GetField(nameof(NullLogger<object>.Instance))!
+                .GetValue(null)
+        // A delegate is one that returns its result type's default.
+        : typeof(Delegate).IsAssignableFrom(type) ? Unused(type)
         : type.IsInterface ? DispatchProxy.Create(type, typeof(UnusedDependencyProxy))
         : type == typeof(string) ? string.Empty
         : type.IsArray ? Array.CreateInstance(type.GetElementType()!, 0)
         : RuntimeHelpers.GetUninitializedObject(type);
+
+    private static Delegate Unused(Type type)
+    {
+        var invoke = type.GetMethod("Invoke")!;
+        var parameters = invoke.GetParameters().Select(static parameter => System.Linq.Expressions.Expression.Parameter(parameter.ParameterType)).ToArray();
+        return System.Linq.Expressions.Expression.Lambda(type, System.Linq.Expressions.Expression.Default(invoke.ReturnType), parameters).Compile();
+    }
 
     private static Array Sequence(Type element)
     {

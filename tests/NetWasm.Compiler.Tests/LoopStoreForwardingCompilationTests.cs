@@ -349,6 +349,74 @@ public sealed class LoopStoreForwardingCompilationTests
         { 13040, 165005 },
     };
 
+    // A loop inside a do-while that starts the method, reached on one branch and left only by returning: the element it
+    // updates reads as desktop reads it. Where the method also writes its array argument (on the way out), the argument
+    // is not copied to a local on entry, so nothing comes before the do-while: the blocks before the inner loop, back
+    // through the do-while's test to the method's start, are a cycle, which the search for the element's last access
+    // before the loop ends on.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3, false)]
+    [InlineData(FinalWasmOptimization.Oz, false)]
+    [InlineData(FinalWasmOptimization.O3, true)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public void ALoopInsideADoWhileThatStartsTheMethodReadsItsElementAsDesktopDoes(FinalWasmOptimization optimization,
+        bool writesArray)
+    {
+        using var assets = TestAssets.Create();
+        var exit = writesArray ? "{ var found = cells[0]; cells = null!; return found; }" : "return cells[0];";
+        var assembly = assets.CompileOptimizedSource($"LoopInsideStartingDoWhile{optimization}{writesArray}", $$"""
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Spin(int[] cells, int input)
+                {
+                    do
+                    {
+                        if (input > 1000)
+                        {
+                            while (true)
+                            {
+                                cells[0] = cells[0] + 3;
+                                if (cells[0] > input) {{exit}}
+                            }
+                        }
+                        input -= 7;
+                    }
+                    while (input > 0);
+                    return input;
+                }
+
+                public static int Run(int input) => Spin(new int[4], input);
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+
+        Assert.Equal(StartingDoWhile(1003), CompilerTestSupport.ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, 1003, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
+    private static int StartingDoWhile(int input)
+    {
+        var cells = new int[4];
+        do
+        {
+            if (input > 1000)
+            {
+                while (true)
+                {
+                    cells[0] = cells[0] + 3;
+                    if (cells[0] > input) return cells[0];
+                }
+            }
+            input -= 7;
+        }
+        while (input > 0);
+        return input;
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]

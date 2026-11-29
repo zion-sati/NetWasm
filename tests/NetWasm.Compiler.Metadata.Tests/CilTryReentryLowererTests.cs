@@ -184,6 +184,29 @@ public sealed class CilTryReentryLowererTests
         Assert.Equal(instructions, lowered.Instructions);
     }
 
+    // Regions that overlap without nesting (a finally around 1-2 and a filtered catch around 2-3) have no nesting to
+    // look an offset's regions up in: they are found by scanning every region, filters included, and an outside
+    // branch to the first try's start still goes to its entry point.
+    [Fact]
+    public void RegionsThatOverlapWithoutNestingAreFoundByScanningThem()
+    {
+        var lowered = Lower(
+        [
+            I(0, CilOperation.Nop), I(1, CilOperation.Nop), I(2, CilOperation.Nop), I(3, CilOperation.Leave, 9),
+            I(4, CilOperation.Nop), I(5, CilOperation.EndFinally), I(6, CilOperation.EndFilter), I(7, CilOperation.Nop),
+            I(8, CilOperation.Leave, 9), I(9, CilOperation.LoadArgument, 0), I(10, CilOperation.BranchIfTrue, 1),
+            I(11, CilOperation.Return),
+        ],
+        [
+            Finally(1, 2, 4, 2),
+            new(CilExceptionRegionKind.Filter, 2, 2, 7, 2, null, 6),
+        ]);
+
+        Assert.Equal(13, lowered.Instructions.Length);
+        Assert.Equal(1, Target(lowered.Instructions[^2]));
+        Assert.Equal(CilOperation.Nop, lowered.Instructions[1].Operation);
+    }
+
     private static LoweredTryReentryBody Lower(
         ImmutableArray<CilInstruction> instructions,
         ImmutableArray<CilExceptionRegion> regions,

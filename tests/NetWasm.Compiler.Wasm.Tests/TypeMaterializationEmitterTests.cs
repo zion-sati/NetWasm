@@ -132,6 +132,29 @@ public sealed class TypeMaterializationEmitterTests
         Assert.Equal([CliValueKind.ManagedReference], request.Stack);
     }
 
+    // A shared array type the program lays out no object for has no type id, so a plan of only such types adds no shared
+    // array path: GetType reads as it does without one.
+    [Fact]
+    public void ASharedArrayPlanOfTypesWithoutObjectsAddsNothing()
+    {
+        var shared = CliTypeIdentity.Named(Assembly, "Test", "SharedArray", isValueType: false);
+        var typeOf = new MethodInstanceModel(new MethodDefinitionModel(new(Assembly, 0x06000042), new(Assembly, 0x02000042), "TypeOf",
+            true, MethodSignatureModel.Create(CliValueKind.ManagedReference, CliValueKind.ManagedReference), 1), shared, [],
+            MethodSignatureModel.Create(CliValueKind.ManagedReference, CliValueKind.ManagedReference));
+        IReadOnlyList<WasmInstruction> Emitted(bool plan)
+        {
+            var emitter = CreateEmitter(typesWithoutObjectLayout: [shared.CanonicalName]);
+            var request = CreateInstructionRequest(CilOperation.GetObjectType, [CliValueKind.ManagedReference], maxStack: 1);
+            var code = (RecordingInstructionWriter)GetCodeWriter(request);
+            if (plan) request = request with { Target = request.Target with { SharedArrays = new SharedArrayPlan([shared], typeOf) } };
+            ((IInstructionCommandProvider)emitter).Commands.Single(item => item.Operation == CilOperation.GetObjectType)
+                .Emit(request, code, CreateFunctionIndexResolver());
+            return code.ToInstructions();
+        }
+
+        Assert.Equal(Emitted(plan: false), Emitted(plan: true));
+    }
+
     // Without its static object a constant materialization has no safe fallback:
     // it is not a safepoint, so the allocating runtime call would leave roots unpublished.
     [Fact]
@@ -235,7 +258,8 @@ public sealed class TypeMaterializationEmitterTests
         WasmTarget target = WasmTarget.Wasm32,
         bool typeFacts = true,
         ImmutableDictionary<string, int>? typeObjects = null,
-        int typeObjectCache = 0)
+        int typeObjectCache = 0,
+        ImmutableHashSet<string>? typesWithoutObjectLayout = null)
     {
         var layouts = new RecordingLayoutProvider(
             target == WasmTarget.Wasm32
@@ -245,6 +269,7 @@ public sealed class TypeMaterializationEmitterTests
             TypeTableAddress = typeFacts ? 160 : 0,
             TypeObjectAddresses = Lookups.Of(typeObjects ?? ImmutableDictionary<string, int>.Empty),
             TypeObjectCacheAddress = typeObjectCache,
+            TypesWithoutObjectLayout = typesWithoutObjectLayout ?? [],
         };
         var imports = WasmRuntimeImports.CreateCatalog();
         return new TypeMaterializationEmitter(

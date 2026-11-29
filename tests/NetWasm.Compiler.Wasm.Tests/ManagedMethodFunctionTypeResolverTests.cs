@@ -60,6 +60,41 @@ public sealed class ManagedMethodFunctionTypeResolverTests
         Assert.Equal(CliValueKind.Void, result.Result);
     }
 
+    // A value type parameter that still holds a generic parameter has no layout to pass by its fields: it goes by
+    // address even where the classifier would split a closed one.
+    [Fact]
+    public void AnOpenValueTypeParameterPassesByAddress()
+    {
+        var program = new FakeProgram();
+        var pair = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "Test", "Pair`1", isValueType: true),
+            [CliTypeIdentity.GenericParameter(method: true, 0)]);
+        var method = program.GetMethod(EntryKey) with
+        {
+            Signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [pair]),
+        };
+
+        var result = ResolveDefinition(new ManagedMethodFunctionTypeResolver(new SplitsEverything()), method);
+
+        Assert.True(result.Parameters.SequenceEqual([CliValueKind.ManagedAddress]));
+        // A closed one splits where there is a classifier, and goes by address where there is none.
+        var closed = method with
+        {
+            Signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void),
+                [CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "Test", "Pair`1", isValueType: true),
+                    [CliTypeIdentity.FromStackKind(CliValueKind.I4)])]),
+        };
+        Assert.True(ResolveDefinition(new ManagedMethodFunctionTypeResolver(new SplitsEverything()), closed).Parameters
+            .SequenceEqual([CliValueKind.I4]));
+        Assert.True(ResolveDefinition(new ManagedMethodFunctionTypeResolver(), closed).Parameters
+            .SequenceEqual([CliValueKind.ManagedAddress]));
+    }
+
+    private sealed class SplitsEverything : NetWasm.Compiler.Wasm.Emission.StructResults.IStructResultClassifier
+    {
+        public NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape? Classify(CliTypeIdentity type) =>
+            new(type, [new(0, 4, CliTypeIdentity.FromStackKind(CliValueKind.I4), CliValueKind.I4)], 4);
+    }
+
     [Fact]
     public void ResolvesStaticAndValueTypeInstanceReceivers()
     {

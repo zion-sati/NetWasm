@@ -27,7 +27,7 @@ public sealed class NativeAbiPlannerTests
     [InlineData("nativeuint", CliValueKind.NativeInt)]
     public void PreservesScalarIdentityAndLowersScalarByrefs(string name, CliValueKind kind)
     {
-        var type = CliTypeIdentity.Primitive(name, kind);
+        var type = CliTypeIdentity.Primitive(name, kind, isValueType: kind != CliValueKind.ManagedReference);
         var method = Method(type, type, CliTypeIdentity.ManagedByReference(type));
 
         var plan = ((INativeAbiPlanner)new NativeAbiPlanner(new NativeDeclarationValidator(), NativeAbiTestSupport.ScalarSignatures())).Plan(method);
@@ -64,7 +64,7 @@ public sealed class NativeAbiPlannerTests
     [InlineData("string", CliValueKind.ManagedReference)]
     public void RejectsUnqualifiedPrimitiveAndMarshallingShapes(string name, CliValueKind kind)
     {
-        var type = CliTypeIdentity.Primitive(name, kind);
+        var type = CliTypeIdentity.Primitive(name, kind, isValueType: kind != CliValueKind.ManagedReference);
         Reject(Method(type));
         Reject(Method(CliTypeIdentity.FromStackKind(CliValueKind.Void), type));
         Reject(Method(CliTypeIdentity.FromStackKind(CliValueKind.Void),

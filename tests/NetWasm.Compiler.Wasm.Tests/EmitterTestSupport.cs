@@ -335,7 +335,8 @@ internal static class EmitterTestSupport
         CreateValueFrameAddresses(layouts),
         CreateValueFrameEntry(program, layouts, runtimeImports),
         CreateFilterEnvironmentRoots(layouts),
-        new ManagedByRefAggregateInitializationEmitter(layouts));
+        new ManagedByRefAggregateInitializationEmitter(layouts),
+        new LandingPadRestoreEmitter(layouts, runtimeImports));
 
     public static IValueFrameEntryEmitter CreateValueFrameEntry(
         FakeProgram program, RecordingLayoutProvider layouts, IRuntimeImportResolver imports) =>
@@ -354,7 +355,8 @@ internal static class EmitterTestSupport
         IRuntimeImportResolver runtimeImports) =>
             new MethodFrameExitEmitter(
                 runtimeImports,
-                new StackTraceFrameExitEmitter(runtimeImports));
+                new StackTraceFrameExitEmitter(runtimeImports),
+                new LazyRootFrameEmitter(new RecordingLayoutProvider(), runtimeImports));
 
     public static IAddressInstructionEmitter CreateAddressInstructions(
         RecordingLayoutProvider layouts) => new AddressInstructionEmitter(layouts);
@@ -982,6 +984,9 @@ internal sealed class RecordingLayoutProvider(
     public IEntryLookup<string, int> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, int>();
     public int TypeObjectTableAddress { get; init; }
     public int TypeObjectCacheAddress { get; init; }
+
+    // Types the program lays out no object for.
+    public ImmutableHashSet<string> TypesWithoutObjectLayout { get; init; } = [];
     public int TypeObjectCount { get; init; }
     public int TypeObjectSize { get; init; }
 
@@ -1009,7 +1014,7 @@ internal sealed class RecordingLayoutProvider(
     public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
     {
         layout = GetObjectLayout(type);
-        return true;
+        return !TypesWithoutObjectLayout.Contains(type.CanonicalName);
     }
 
     public ValueLayout GetValueLayout(CliTypeIdentity type) =>

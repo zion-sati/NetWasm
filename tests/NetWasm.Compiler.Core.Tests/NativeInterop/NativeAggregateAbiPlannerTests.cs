@@ -146,7 +146,7 @@ public sealed class NativeAggregateAbiPlannerTests
         var generic = fixture.Add(4, 4, [(CliTypeIdentity.GenericParameter(false, 0), 0)], genericArgument: integer);
         var enumType = fixture.AddEnum(integer);
         var enumSingleton = fixture.Add(4, 4, [(enumType, 0)]);
-        fixture.AddStaticField(enumSingleton, CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference));
+        fixture.AddStaticField(enumSingleton, CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
 
         var genericPlan = fixture.Planner().Plan(generic, "native-call");
         Assert.Equal(NativeAbiValueKind.ScalarizedAggregate, genericPlan.Kind);

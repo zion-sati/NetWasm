@@ -132,10 +132,100 @@ public sealed class MethodSpecializerTests
         Assert.Same(body, rewritten);
     }
 
-    [Fact]
-    public void InterlockedRuleLeavesNonGenericCompareExchangeAsOrdinaryCil()
+    // Which calls the rule lowers, by the location's type: compare-exchange of every integer width, the floats and a
+    // reference; And and Or of each integer and of an enum (not a runtime handle, nor a float); Volatile's reads and
+    // writes with a location, and none without one. A type parameter is no reference to it.
+    public static TheoryData<string, string, bool, string, bool> LocationTypes()
     {
-        var target = Target("CompareExchange", 12, "System.Threading.Interlocked");
+        var data = new TheoryData<string, string, bool, string, bool>();
+        foreach (var integer in new[] { "u1", "i1", "i2", "u2", "i4", "u4", "i8", "u8", "nativeint", "nativeuint" })
+        {
+            data.Add("System.Threading.Interlocked", "CompareExchange", false, integer, true);
+            data.Add("System.Threading.Interlocked", "And", true, integer, true);
+            data.Add("System.Threading.Interlocked", "Or", true, integer, true);
+        }
+        foreach (var floating in new[] { "f4", "f8" })
+        {
+            data.Add("System.Threading.Interlocked", "CompareExchange", false, floating, true);
+            data.Add("System.Threading.Interlocked", "And", true, floating, false);
+        }
+        data.Add("System.Threading.Interlocked", "CompareExchange", false, "reference", true);
+        data.Add("System.Threading.Interlocked", "CompareExchange", false, "struct", false);
+        data.Add("System.Threading.Interlocked", "CompareExchange", false, "type parameter", false);
+        data.Add("System.Threading.Interlocked", "Or", true, "enum", true);
+        data.Add("System.Threading.Interlocked", "And", true, "handle", false);
+        data.Add("System.Threading.Volatile", "Read", false, "i4", true);
+        data.Add("System.Threading.Volatile", "Write", false, "i4", true);
+        data.Add("System.Threading.Volatile", "Read", false, "no location", false);
+        data.Add("System.Threading.Volatile", "Write", false, "no location", false);
+        data.Add("System.Threading.Volatile", "Fence", false, "i4", false);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(LocationTypes))]
+    public void InterlockedRuleLowersByTheLocationsType(string type, string name, bool generic, string location, bool lowered)
+    {
+        var assembly = new AssemblyIdentity("in-memory");
+        var value = location switch
+        {
+            "reference" => CliTypeIdentity.Named(assembly, "Fixtures", "Reference", false),
+            "struct" => CliTypeIdentity.Named(assembly, "Fixtures", "Pair", true),
+            "type parameter" => CliTypeIdentity.GenericParameter(false, 0),
+            "enum" => CliTypeIdentity.Named(assembly, "Fixtures", "Flags", true, CliValueKind.I8),
+            "handle" => CliTypeIdentity.Named(assembly, "System", "RuntimeMethodHandle", true, CliValueKind.NativeInt),
+            "no location" or "i4" => CliTypeIdentity.Primitive("i4", CliValueKind.I4),
+            "f4" => CliTypeIdentity.Primitive("f4", CliValueKind.F4),
+            "f8" => CliTypeIdentity.Primitive("f8", CliValueKind.F8),
+            "i8" or "u8" => CliTypeIdentity.Primitive(location, CliValueKind.I8),
+            "nativeint" or "nativeuint" => CliTypeIdentity.Primitive(location, CliValueKind.NativeInt),
+            _ => CliTypeIdentity.Primitive(location, CliValueKind.I4),
+        };
+        var target = generic
+            ? Target(name, 15, type, [value], genericArity: 1)
+            : Target(name, 15, type) with
+            {
+                Signature = new MethodSignatureModel(value,
+                    location == "no location" ? [value, value] : [CliTypeIdentity.ManagedByReference(value), value, value]),
+            };
+        var body = Body(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.Entity(target.Definition.Key)));
+
+        var rewritten = Rewrite(
+            new InterlockedCallRewriter(new FixedCalledMethodResolver(target), new FixedSymbolFormatter(type)),
+            body);
+
+        Assert.Equal(lowered, !ReferenceEquals(body, rewritten));
+    }
+
+    // A non-generic overload names the location's type by its first parameter, an address of it.
+    [Fact]
+    public void InterlockedRuleRewritesNonGenericCompareExchangeOfItsLocationsType()
+    {
+        var integer = CliTypeIdentity.Primitive("i2", CliValueKind.I4);
+        var target = Target("CompareExchange", 12, "System.Threading.Interlocked") with
+        {
+            Signature = new MethodSignatureModel(integer, [CliTypeIdentity.ManagedByReference(integer), integer, integer]),
+        };
+
+        var rewritten = Rewrite(
+            new InterlockedCallRewriter(
+                new FixedCalledMethodResolver(target),
+                new FixedSymbolFormatter("System.Threading.Interlocked")),
+            Body(new CilInstruction(
+                0,
+                1,
+                CilOperation.Call,
+                new CilOperand.Entity(target.Definition.Key))));
+
+        Assert.Equal(CilOperation.CompareExchange, rewritten.Instructions[0].Operation);
+        Assert.Equal(new CilOperand.TypeIdentity(integer), rewritten.Instructions[0].Operand);
+    }
+
+    // Without an address of the location first, the call is not one of the overloads the rule knows.
+    [Fact]
+    public void InterlockedRuleLeavesACallWithoutALocationAsOrdinaryCil()
+    {
+        var target = Target("CompareExchange", 14, "System.Threading.Interlocked");
         var body = Body(new CilInstruction(
             0,
             1,
@@ -149,7 +239,6 @@ public sealed class MethodSpecializerTests
             body);
 
         Assert.Same(body, rewritten);
-        Assert.Equal(CilOperation.Call, rewritten.Instructions[0].Operation);
     }
 
     [Fact]
@@ -568,7 +657,9 @@ public sealed class MethodSpecializerTests
                     CilOperation.CallVirtual,
                     new CilOperand.Entity(target.Definition.Key))));
 
-        Assert.Equal(CilOperation.Constrained, rewritten.Instructions[0].Operation);
+        // GetObjectType takes the constrained type and the prefix's managed pointer itself; the prefix goes, so a call
+        // after it is not taken as constrained.
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(CilOperation.GetObjectType, rewritten.Instructions[1].Operation);
         Assert.Equal(
             new CilOperand.TypeIdentity(valueType),
@@ -645,6 +736,27 @@ public sealed class MethodSpecializerTests
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(CilOperation.Return, rewritten.Instructions[2].Operation);
+        // The return reports the epilogue's sequence point, and keeps where it came from: the branch it replaced, whose
+        // bytes the inliner still counts.
+        Assert.Equal((2, 2, 4), (rewritten.Instructions[2].Offset, rewritten.Instructions[2].SourceOffset,
+            rewritten.Instructions[2].LineOffset));
+    }
+
+    [Fact]
+    public void SharedEpilogueRuleReturnsAtABranchToAReturnWithTheReturnsSequencePoint()
+    {
+        var rewritten = Rewrite(
+            new SharedReturnEpilogueRewriter(),
+            Body(
+                new CilInstruction(0, 1, CilOperation.Branch, new CilOperand.BranchTarget(2))
+                {
+                    OriginalOffset = 10,
+                },
+                new CilInstruction(1, 2, CilOperation.Nop, new CilOperand.None()),
+                new CilInstruction(2, 3, CilOperation.Return, new CilOperand.None()) { OriginalOffset = 20 }));
+
+        Assert.Equal(CilOperation.Return, rewritten.Instructions[0].Operation);
+        Assert.Equal((10, 20), (rewritten.Instructions[0].SourceOffset, rewritten.Instructions[0].LineOffset));
     }
 
     [Fact]
@@ -1954,7 +2066,18 @@ public sealed class MethodSpecializerTests
             new ConstrainedCallTargetResolver(
                 types,
                 methods,
-                new EmptyMethodImplementationResolver()));
+                new EmptyMethodImplementationResolver()),
+            new NoRuntimeIntrinsics());
+
+    // The rewriter's tests name no runtime intrinsic.
+    private sealed class NoRuntimeIntrinsics : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = default;
+            return false;
+        }
+    }
 
     private static CilMethodBody Specialize<TSpecializer>(
         TSpecializer specializer,

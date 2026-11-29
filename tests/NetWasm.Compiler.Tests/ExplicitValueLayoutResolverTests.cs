@@ -81,7 +81,7 @@ public sealed class ExplicitValueLayoutResolverTests
         var layout = WasmTargetLayout.For(target);
         var resolver = Assert.IsAssignableFrom<IExplicitValueLayoutResolver>(new ExplicitValueLayoutResolver());
         var scalar = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-        var reference = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference);
+        var reference = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
         var result = resolver.Resolve(Type, Definition(0),
             [Storage(0, scalar, 4, 4, []), Storage(0, scalar, 4, 4, []),
              Storage(8, reference, layout.AddressSize, layout.AddressSize, [0]),
@@ -98,7 +98,7 @@ public sealed class ExplicitValueLayoutResolverTests
     {
         var layout = WasmTargetLayout.For(target);
         var scalar = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
-        var reference = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference);
+        var reference = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
         var resolver = Assert.IsAssignableFrom<IExplicitValueLayoutResolver>(new ExplicitValueLayoutResolver());
         Assert.Throws<CompilerException>(() => resolver.Resolve(Type, Definition(0),
             [Storage(1, reference, layout.AddressSize, layout.AddressSize, [0])], layout));
@@ -116,7 +116,7 @@ public sealed class ExplicitValueLayoutResolverTests
     public void DistinguishesObjectAndManagedByReferenceAliases(WasmTarget target)
     {
         var layout = WasmTargetLayout.For(target);
-        var reference = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference);
+        var reference = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
         var interior = Storage(0, Type, layout.AddressSize, layout.AddressSize, [0]);
         interior = interior with { Layout = interior.Layout with { ByReferenceOffsets = [0] } };
         var resolver = Assert.IsAssignableFrom<IExplicitValueLayoutResolver>(new ExplicitValueLayoutResolver());

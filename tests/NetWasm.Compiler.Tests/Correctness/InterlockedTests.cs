@@ -21,6 +21,74 @@ public sealed class InterlockedTests(CorrectnessTestRunner runner)
             Matrix = new(CorpusMatrixProfile.Extended, Backend: CorpusExecutionBackend.Linked),
         });
 
+    // Every width the compare-exchange instruction takes, the generic And, Or, Exchange and CompareExchange over each
+    // integer and enum, a generic And on a type upstream refuses, and Volatile's reads and writes: as desktop does them.
+    [Fact]
+    public void EveryWidthAndGenericFormMatchesDesktop() =>
+        runner.Run(new("InterlockedWidths", "InterlockedWidths", WidthsSource, [3])
+        {
+            ExpectedReturnValue = (1 << 22) - 1,
+            Matrix = new(CorpusMatrixProfile.Extended, Backend: CorpusExecutionBackend.Linked),
+        });
+
+    internal const string WidthsSource = """
+        using System;
+        using System.Threading;
+        namespace InterlockedWidths;
+
+        public enum Small : int { A = 1, B = 6 }
+        public enum Large : long { A = 1L << 40, B = 3 }
+
+        public static class EntryPoint
+        {
+            public static int Trace() => 0;
+
+            public static int Run(int input)
+            {
+                var result = 0;
+                byte b = (byte)input; sbyte sb = (sbyte)-input; short s = (short)-input; ushort us = (ushort)input;
+                uint u = (uint)input; ulong ul = (ulong)input << 40; nuint nu = (nuint)input;
+                if (Interlocked.CompareExchange(ref b, 9, (byte)input) == input && b == 9) result |= 1 << 0;
+                if (Interlocked.CompareExchange(ref sb, 9, 0) == -input && sb == -input) result |= 1 << 1;
+                if (Interlocked.CompareExchange(ref s, 9, (short)-input) == -input && s == 9) result |= 1 << 2;
+                if (Interlocked.CompareExchange(ref us, 9, (ushort)input) == input && us == 9) result |= 1 << 3;
+                if (Interlocked.CompareExchange(ref u, 9, (uint)input) == input && u == 9) result |= 1 << 4;
+                if (Interlocked.CompareExchange(ref ul, 9, (ulong)input << 40) == (ulong)input << 40 && ul == 9) result |= 1 << 5;
+                if (Interlocked.CompareExchange(ref nu, 9, (nuint)input) == (nuint)input && nu == 9) result |= 1 << 6;
+
+                byte gb = (byte)(input | 4); sbyte gsb = (sbyte)input; short gs = (short)input; ushort gus = (ushort)input;
+                int gi = input; uint gu = (uint)input; long gl = input; ulong gul = (ulong)input; nint gn = input; nuint gnu = (nuint)input;
+                if (Interlocked.And<byte>(ref gb, 6) == (input | 4) && gb == ((input | 4) & 6)) result |= 1 << 7;
+                if (Interlocked.Or<sbyte>(ref gsb, 8) == input && gsb == (input | 8)) result |= 1 << 8;
+                if (Interlocked.And<short>(ref gs, 1) == input && gs == (input & 1)) result |= 1 << 9;
+                if (Interlocked.Or<ushort>(ref gus, 16) == input && gus == (input | 16)) result |= 1 << 10;
+                if (Interlocked.And<int>(ref gi, 2) == input && gi == (input & 2)) result |= 1 << 11;
+                if (Interlocked.Or<uint>(ref gu, 32) == input && gu == (input | 32)) result |= 1 << 12;
+                if (Interlocked.And<long>(ref gl, 1) == input && Interlocked.Or<ulong>(ref gul, 64) == (ulong)input) result |= 1 << 13;
+                if (Interlocked.And<nint>(ref gn, 1) == input && Interlocked.Or<nuint>(ref gnu, 128) == (nuint)input && gnu == (nuint)(input | 128)) result |= 1 << 14;
+                var small = Small.B; var large = Large.A | Large.B;
+                if (Interlocked.And(ref small, Small.A | (Small)2) == Small.B && small == (Small)2) result |= 1 << 15;
+                if (Interlocked.Or(ref large, (Large)4) == (Large.A | Large.B) && large == (Large.A | Large.B | (Large)4)) result |= 1 << 16;
+                var f = 1.5f;
+                try { Interlocked.And(ref f, 2.5f); } catch (NotSupportedException) { result |= 1 << 17; }
+
+                var exchanged = Small.A;
+                if (Interlocked.Exchange(ref exchanged, Small.B) == Small.A && exchanged == Small.B) result |= 1 << 18;
+                var bit = true;
+                if (Interlocked.Exchange<bool>(ref bit, false) && !bit) result |= 1 << 19;
+                var compared = input;
+                if (Interlocked.CompareExchange<int>(ref compared, 5, input) == input && compared == 5) result |= 1 << 20;
+
+                var text = "a";
+                Volatile.Write(ref text, "b");
+                var number = input;
+                Volatile.Write(ref number, input + 1);
+                if (Volatile.Read(ref text) == "b" && Volatile.Read(ref number) == input + 1) result |= 1 << 21;
+                return result;
+            }
+        }
+        """;
+
     internal const string Source = """
         using System;
         using System.Threading;

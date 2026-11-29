@@ -52,7 +52,4 @@ internal readonly record struct ExceptionScope(
     ExceptionScopeKind Kind,
     int ClauseIndex,
     int Start,
-    int End)
-{
-    public int Length => checked(End - Start);
-}
+    int End);

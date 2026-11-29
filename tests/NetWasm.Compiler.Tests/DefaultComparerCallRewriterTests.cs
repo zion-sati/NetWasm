@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Diagnostics.CodeAnalysis;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -69,11 +70,59 @@ public sealed class DefaultComparerCallRewriterTests
         Assert.Empty(fixture.TypeLookups);
     }
 
-    private sealed class Fixture : ITypeDefinitionResolver, IMethodRepository, IMethodInstanceResolver,
-        ITypeFinder, ICalledMethodResolver, ISymbolFormatter, ITypeRelationshipClassifier, IConstrainedCallTargetResolver
+    // A virtual call on what EqualityComparer<T>.Default returns becomes a direct call to the comparer's override. The
+    // getter goes only where the override never reads its this: a body that reads it, or one the rewriter cannot
+    // read, keeps the receiver the getter gives.
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("reads", true)]
+    [InlineData("ignores", false)]
+    public void ADefaultComparersCallIsDirectAndKeepsAReceiverItsOverrideReads(string body, bool keepsReceiver)
     {
-        private static readonly AssemblyIdentity Assembly = new("comparer-tests");
-        private static readonly EntityKey Owner = new(Assembly, 0x02000001);
+        var fixture = new Fixture(true, "reference", false);
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference);
+        var comparer = fixture.Target!.DeclaringType;
+        var getter = new MethodDefinitionModel(new(Fixture.Assembly, 0x06000010), Fixture.Owner, "get_Default", true,
+            MethodSignatureModel.Create(CliValueKind.ManagedReference), 1);
+        var declared = new MethodDefinitionModel(new(Fixture.Assembly, 0x06000011), Fixture.Owner, "Equals", false, signature, 1);
+        fixture.Calls[0] = new(getter, comparer, [], getter.Signature);
+        fixture.Calls[7] = new(declared, comparer, [], signature);
+        fixture.Implementation = new(new(Fixture.Assembly, 0x06000012), new(Fixture.Assembly, 0x02000002), "Equals", false,
+            signature, 1);
+        fixture.CalleeBody = body switch
+        {
+            "none" => null,
+            _ => new(fixture.Implementation, 2, [],
+                [
+                    new(0, 1, body == "reads" ? CilOperation.LoadArgument : CilOperation.LoadInt32,
+                        body == "reads" ? new CilOperand.Index(0) : new CilOperand.ConstantI4(1)),
+                    new(1, 2, CilOperation.Return, new CilOperand.None()),
+                ]),
+        };
+        var caller = new MethodDefinitionModel(new(Fixture.Assembly, 0x06000002), Fixture.Owner, "Caller", true,
+            MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference), 1);
+        var original = new CilMethodBody(caller, 3, [],
+        [
+            new(0, 5, CilOperation.Call, new CilOperand.None()),
+            new(5, 6, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(6, 7, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(7, 12, CilOperation.CallVirtual, new CilOperand.None()),
+            new(12, 13, CilOperation.Return, new CilOperand.None()),
+        ]);
+
+        var rewritten = fixture.Rewriter().Rewrite(original);
+
+        var direct = Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[3].Operand).Value;
+        Assert.Equal((CilOperation.Call, 0x06000012), (rewritten.Instructions[3].Operation, direct.Definition.Key.MetadataToken));
+        Assert.Equal(keepsReceiver ? CilOperation.Call : CilOperation.LoadNull, rewritten.Instructions[0].Operation);
+    }
+
+    private sealed class Fixture : ITypeDefinitionResolver, IMethodRepository, IMethodInstanceResolver,
+        ITypeFinder, ICalledMethodResolver, ISymbolFormatter, ITypeRelationshipClassifier, IConstrainedCallTargetResolver,
+        ICalleeMethodBodyReader
+    {
+        public static readonly AssemblyIdentity Assembly = new("comparer-tests");
+        public static readonly EntityKey Owner = new(Assembly, 0x02000001);
         public static readonly CliTypeIdentity Integer = CliTypeIdentity.FromStackKind(CliValueKind.I4);
         private readonly bool _enum;
         private readonly bool _compatible;
@@ -81,6 +130,11 @@ public sealed class DefaultComparerCallRewriterTests
         public string OwnerName { get; set; }
         public CliTypeIdentity Compared { get; }
         public MethodInstanceModel? Target { get; set; }
+        // The calls a body makes, by offset, where it is not the one Target names.
+        public Dictionary<int, MethodInstanceModel> Calls { get; } = [];
+        // The comparer's override of a call made on its default instance, and that override's body.
+        public MethodDefinitionModel? Implementation { get; set; }
+        public CilMethodBody? CalleeBody { get; set; }
         public List<string> TypeLookups { get; } = [];
         public int ConstructorResolutions { get; private set; }
 
@@ -92,7 +146,7 @@ public sealed class DefaultComparerCallRewriterTests
             Compared = kind switch
             {
                 "open" => CliTypeIdentity.GenericParameter(false, 0),
-                "string" => CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference),
+                "string" => CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false),
                 "nullable" => CliTypeIdentity.GenericInstantiation(
                     CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [Integer]),
                 _ => CliTypeIdentity.Named(Assembly, "Fixture", "Value", kind != "reference"),
@@ -107,18 +161,29 @@ public sealed class DefaultComparerCallRewriterTests
 
         public DefaultComparerCallRewriter Rewriter() => new(
             this, this, this, this, this, this, this, this, new StackValueConsumerFinder(new StackEffectResolver(this)),
-            devirtualize: true);
+            this, devirtualize: true);
+        // A callee body only where a test gives one, so a devirtualized call keeps its receiver otherwise.
+        public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)
+        {
+            body = null;
+            return false;
+        }
+        public bool TryReadMethodBody(MethodInstanceModel method, [NotNullWhen(true)] out CilMethodBody? body)
+        {
+            body = CalleeBody;
+            return body is not null;
+        }
         public static CilMethodBody Body(CilOperation operation = CilOperation.Call) => new(
             new(new(Assembly, 0x06000002), Owner, "Caller", true, MethodSignatureModel.Create(CliValueKind.Void), 1),
             1, [], [new(12, 17, operation, new CilOperand.None())]);
-        public MethodInstanceModel? Resolve(CilInstruction instruction) => Target;
+        public MethodInstanceModel? Resolve(CilInstruction instruction) =>
+            Calls.TryGetValue(instruction.Offset, out var called) ? called : Target;
         public string Format(EntityKey key) => OwnerName;
         public string Format(MethodDefinitionModel method) => method.Name;
         public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
             new(Owner, "Fixture", "Value", true, [], []) { IsEnum = _enum };
-        // These bodies make no call on a default comparer.
         public MethodDefinitionModel Resolve(ConstrainedCallTargetRequest request) =>
-            throw new InvalidOperationException();
+            Implementation ?? throw new InvalidOperationException("These bodies make no call on a default comparer.");
         public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target)
         {
             Assert.Equal(Compared, candidate);
@@ -141,6 +206,8 @@ public sealed class DefaultComparerCallRewriterTests
         public MethodInstanceModel ResolveMethodInstance(AssemblyIdentity source, int metadataToken,
             string methodDisplayName, int ilOffset, CliGenericContext? genericContext = null)
         {
+            if (Implementation is { } implementation && implementation.Key.MetadataToken == metadataToken)
+                return new(implementation, CliTypeIdentity.FromDefinition(_selected!), [], implementation.Signature);
             ConstructorResolutions++;
             var definition = GetMethod(new(source, metadataToken));
             Assert.Equal(0x06000006, metadataToken);

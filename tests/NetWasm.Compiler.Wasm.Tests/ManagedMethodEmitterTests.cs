@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
@@ -203,8 +204,12 @@ public sealed class ManagedMethodEmitterTests
         Assert.True(result.WasmInstructionCount > 0);
     }
 
-    [Fact]
-    public void ReservesManagedAddressForValueTypeReturn()
+    // A struct the classifier does not return in results, or with no classifier at all, is written to a buffer the
+    // caller passes first, ahead of the arguments.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReservesManagedAddressForValueTypeReturn(bool classified)
     {
         var program = new FakeProgram();
         var valueType = CliTypeIdentity.Named(
@@ -223,7 +228,7 @@ public sealed class ManagedMethodEmitterTests
             I(1, CilOperation.Return));
 
         var result = EmitThroughContract(
-            CreateEmitter(program),
+            CreateEmitter(program, structResults: classified ? new ReturnsNoneInResults() : null),
             method,
             structured,
             new MethodRootMap(ConstructorKey, [], []),
@@ -234,8 +239,13 @@ public sealed class ManagedMethodEmitterTests
         Assert.NotEmpty(result.Body);
     }
 
+    private sealed class ReturnsNoneInResults : IStructResultClassifier
+    {
+        public StructResultShape? Classify(CliTypeIdentity type) => null;
+    }
+
     [Fact]
-    public void ExceptionPayloadRootsShareTheMethodRootFrame()
+    public void AnExceptionPayloadTakesACellFrameNotASlotOfTheMethodFrame()
     {
         var program = new FakeProgram();
         var method = program.GetMethod(EntryKey);
@@ -251,8 +261,8 @@ public sealed class ManagedMethodEmitterTests
             new MethodRootMap(EntryKey, [], []), null, (code, _, context) =>
             {
                 calls++;
-                Assert.Equal(0, context.RootMap.SlotCount);
-                Assert.Equal(1, context.RootSlotCount);
+                Assert.Equal(0, context.RootSlotCount);
+                Assert.True(context.ExceptionCellFrames.ContainsKey(group.Id));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
             });
         Assert.Equal(1, calls);
@@ -264,7 +274,8 @@ public sealed class ManagedMethodEmitterTests
         FakeProgram program,
         IValueFrameLayoutPlanner? valueFrames = null,
         ITerminalBranchValueFramePlanner? branchFrames = null,
-        IMethodFrameEntryEmitter? frames = null)
+        IMethodFrameEntryEmitter? frames = null,
+        IStructResultClassifier? structResults = null)
     {
         var layouts = new RecordingLayoutProvider();
         var imports = WasmRuntimeImports.CreateCatalog();
@@ -289,12 +300,16 @@ public sealed class ManagedMethodEmitterTests
             new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
                 new ImplicitExceptionEmitter(layouts)),
             new ArrayStoreCheckPlanner(types, new UnusedTypeDefinitionResolver()),
-            new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(), new AuthoritativeRootLayoutPlanner(),
+            new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(),
             new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
                 new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), layouts),
+                new LazyRootFramePlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
+                    new FallbackPublicationClassifier()),
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader()),
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
-            new NetWasm.Compiler.GarbageCollection.RootSlotAllocator());
+            new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
+            TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
+            structResults: structResults);
     }
 
     private sealed class EmptyFloatingCallPlanner : IScalarCallLifetimePlanner
@@ -336,7 +351,9 @@ public sealed class ManagedMethodEmitterTests
             NetWasm.Compiler.Wasm.Emission.AddressTakenValues.AddressTakenAggregatePromotionPlan?
                 addressTakenAggregatePromotions = null,
             NetWasm.Compiler.Wasm.Emission.CallLifetimes.ScalarCallLifetimePlan?
-                scalarCallLifetimes = null)
+                scalarCallLifetimes = null,
+            ReturnBufferLocal? returnBufferLocal = null,
+            StructConventionStorage? structConventions = null)
         {
             Method = method;
             MemberExecution = memberExecution;

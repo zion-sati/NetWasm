@@ -67,6 +67,30 @@ public sealed class LeaveRewriterTests
             Code(Rewriter().Rewrite(within)));
     }
 
+    // Blocks that overlap without nesting (a finally around 0-1, a filtered catch around 1-2): each leave's blocks are
+    // found by scanning every region, filters included. A leave inside the filter's handler to another of its own
+    // instructions is a branch; the leaves out of the regions stay leaves.
+    [Fact]
+    public void BlocksThatOverlapWithoutNestingAreFoundByScanningThem()
+    {
+        var body = Body(
+        [
+            I(0, CilOperation.Nop), I(1, CilOperation.Nop), I(2, CilOperation.Leave, 11), I(3, CilOperation.Nop),
+            I(4, CilOperation.EndFinally), I(5, CilOperation.Pop), I(6, CilOperation.LoadInt32, 1), I(7, CilOperation.EndFilter),
+            I(8, CilOperation.Pop), I(9, CilOperation.Leave, 10), I(10, CilOperation.Leave, 11), I(11, CilOperation.Return),
+        ],
+        [
+            new(CilExceptionRegionKind.Finally, 0, 2, 3, 2, null, null),
+            new(CilExceptionRegionKind.Filter, 1, 2, 8, 3, null, 5),
+        ]);
+
+        var code = Code(Rewriter().Rewrite(body)).ToArray();
+
+        Assert.Equal(CilOperation.Leave, code[2].Item1);
+        Assert.Equal(CilOperation.Branch, code[9].Item1);
+        Assert.Equal(CilOperation.Leave, code[10].Item1);
+    }
+
     private static LeaveRewriter Rewriter()
     {
         var program = new Program();
