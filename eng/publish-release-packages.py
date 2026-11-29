@@ -24,7 +24,9 @@ from xml.etree import ElementTree
 
 SOURCE_INDEX = "https://api.nuget.org/v3/index.json"
 PUSH_SOURCE = SOURCE_INDEX
-PUSH_TIMEOUT_SECONDS = 2 * 60
+# The host tools packages are over 100 MB: a push of one took longer than two minutes on GitHub's runners in every
+# attempt of the 0.16.0 preview. The push gets its own timeout, and the process a minute more to report it.
+PUSH_TIMEOUT_SECONDS = 15 * 60
 FINAL_IDS = ("NetWasm.Sdk", "NetWasm.Templates")
 STAGE_NAMES = ("prerequisites", "final")
 
@@ -217,8 +219,9 @@ def push_or_reconcile(
                 "dotnet", "nuget", "push", str(path),
                 "--source", PUSH_SOURCE,
                 "--skip-duplicate",
+                "--timeout", str(PUSH_TIMEOUT_SECONDS),
             ],
-            timeout=PUSH_TIMEOUT_SECONDS,
+            timeout=PUSH_TIMEOUT_SECONDS + 60,
             check=False,
         )
     except subprocess.TimeoutExpired as error:

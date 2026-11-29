@@ -236,7 +236,9 @@ class PublishReleasePackagesTests(unittest.TestCase):
             self.assertFalse(check)
             self.assertEqual("dotnet", command[0])
             self.assertNotIn("--api-key", command)
-            self.assertEqual(MODULE.PUSH_TIMEOUT_SECONDS, timeout)
+            # The push times out on its own first, and the process a minute later.
+            self.assertEqual(str(MODULE.PUSH_TIMEOUT_SECONDS), command[command.index("--timeout") + 1])
+            self.assertEqual(MODULE.PUSH_TIMEOUT_SECONDS + 60, timeout)
             package_id = Path(command[3]).name.removesuffix(".0.3.0-preview.1.nupkg")
             available.add(package_id)
             events.append(("push", package_id))
