@@ -104,6 +104,66 @@ public sealed class LazyRootFramePlannerTests
         Assert.Equal([new StructuredExceptionGroupId(0)], plan.EagerGroups);
     }
 
+    // Block 1 is the protected entry of two groups whose handlers both publish, so both groups are eager. The frame is
+    // known to be entered only in the handlers: block 1 follows the method's entry, which does not enter it.
+    [Fact]
+    public void EachGroupABlockEntersIsEagerOnlyWhenItsHandlerPublishes()
+    {
+        var method = Branching();
+        var blocks = method.Blocks
+            .Add(new(3), Block(3, 5, [I(5, CilOperation.Call)], new StructuredTerminalExit(I(6, CilOperation.Return))))
+            .Add(new(4), Block(4, 7, [I(7, CilOperation.Call)], new StructuredTerminalExit(I(8, CilOperation.Return))));
+        method = method with
+        {
+            Blocks = blocks,
+            ExceptionGroups = ImmutableDictionary<StructuredExceptionGroupId, StructuredExceptionGroup>.Empty
+                .Add(new(0), Group(0, new(3)) with { ProtectedBlocks = [new(1)] })
+                .Add(new(1), Group(1, new(4)) with { ProtectedBlocks = [new(1)] }),
+        };
+
+        var plan = _planner.Plan(method, Context(false, 5, 7));
+
+        Assert.NotNull(plan);
+        Assert.Equal([new StructuredExceptionGroupId(0), new StructuredExceptionGroupId(1)], plan.EagerGroups.OrderBy(static id => id.Value));
+        Assert.Equal([5, 6, 7, 8], plan.Entered.Order());
+
+        // With the second handler publishing nothing, its group stays lazy: block 1 starts unentered, and the frame is
+        // entered only in the publishing handler.
+        var mixed = method with
+        {
+            Blocks = blocks.SetItem(new(4), Block(4, 7, [I(7, CilOperation.Nop)], new StructuredTerminalExit(I(8, CilOperation.Return)))),
+        };
+        var mixedPlan = _planner.Plan(mixed, Context(false, 5));
+
+        Assert.NotNull(mixedPlan);
+        Assert.Equal([new StructuredExceptionGroupId(0)], mixedPlan.EagerGroups);
+        Assert.Equal([5, 6], mixedPlan.Entered.Order());
+    }
+
+    // A handler block two groups share starts entered only when every group it handles is eager: with its call a
+    // safepoint that publishes, both are and the frame is entered in it; with nothing published there, neither is.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AHandlerTwoGroupsShareIsEnteredOnlyWhenBothAreEager(bool publishes)
+    {
+        var method = Branching();
+        var shared = method with
+        {
+            Blocks = method.Blocks.Add(new(3), Block(3, 5, [I(5, CilOperation.Call)],
+                new StructuredTerminalExit(I(6, CilOperation.Return)))),
+            ExceptionGroups = ImmutableDictionary<StructuredExceptionGroupId, StructuredExceptionGroup>.Empty
+                .Add(new(0), Group(0, new(3)) with { ProtectedBlocks = [new(1)] })
+                .Add(new(1), Group(1, new(3)) with { ProtectedBlocks = [new(2)] }),
+        };
+
+        var plan = _planner.Plan(shared, publishes ? Context(false, 1, 5) : Context(false, 1));
+
+        Assert.NotNull(plan);
+        Assert.Equal(publishes ? 2 : 0, plan.EagerGroups.Count);
+        Assert.Equal(publishes, plan.Entered.Contains(5));
+    }
+
     // Block 0 -> 1 (publishes at 1, then 2) -> 3 (4), or 0 -> 2 (3): after the publication, and in the block only it
     // reaches, the frame is entered on every path; at entry, at the publication and on the other path it is not.
     [Fact]

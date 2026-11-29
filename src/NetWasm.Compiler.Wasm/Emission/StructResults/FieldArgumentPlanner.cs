@@ -212,15 +212,11 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, I
                 {
                     return null;
                 }
-                var receiver = called.Definition.IsStatic ? 0 : 1;
-                var pops = called.Signature.ParameterTypes.Length + receiver;
+                var pops = called.Signature.ParameterTypes.Length + (called.Definition.IsStatic ? 0 : 1);
                 if (pops <= above) return null;
-                var position = pops - 1 - above;
-                return position >= receiver &&
-                    StructParameters.Parameter(called.Signature, called.Definition.IsStatic, position) is { } parameter &&
-                    StructParameters.Shape(_classifier, parameter) is not null
-                    ? (instruction.Offset, position)
-                    : null;
+                // The struct fills a parameter of its own type, so one passed by its fields as this argument is: never
+                // the receiver, which takes an address.
+                return (instruction.Offset, pops - 1 - above);
             }
             if (!CallResultLanes.KeepsLanes(instruction.Operation) || CilStackEffects.Of(instruction) is not { } effect ||
                 effect.Pops > above)

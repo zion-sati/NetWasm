@@ -110,7 +110,8 @@ internal static class ArgumentLanes
             {
                 return null;
             }
-            if (need < effect.Pushes) return effect.Pushes == 1 ? index : null;
+            // Each instruction that keeps lanes pushes one value at most (dup, which pushes two, is refused above).
+            if (need < effect.Pushes) return index;
             need += effect.Pops - effect.Pushes;
         }
         return null;
@@ -153,7 +154,8 @@ internal static class ArgumentLanes
             {
                 return null;
             }
-            var lane = instructions[store].Operand is CilOperand.FieldInstance stored ? shape.LaneOf(offset, stored.Value.FieldType) : -1;
+            // fieldOffset gives an offset only for a field instance.
+            var lane = shape.LaneOf(offset, ((CilOperand.FieldInstance)instructions[store].Operand).Value.FieldType);
             if (lane < 0) return null;
             addresses.Add(instruction.Offset);
             stores.Add((instructions[store].Offset, lane));

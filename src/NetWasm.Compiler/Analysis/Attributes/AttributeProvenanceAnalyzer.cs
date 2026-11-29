@@ -337,15 +337,15 @@ internal sealed class AttributeProvenanceAnalyzer(
         // A Type, an array of Types or an address of a Type, by its static type.
         AttributeValueProof Typed(CliTypeIdentity? type)
         {
-            if (typeValues is null || Unmodified(type) is not { } unmodified)
+            if (typeValues is null || type is not { } known)
             {
                 return default;
             }
-            return unmodified.Shape switch
+            return known.Shape switch
             {
-                CliTypeShape.SzArray => IsTypeValue(unmodified.ElementType) ? new(AttributeValueKind.RuntimeTypeArray) : default,
-                CliTypeShape.ManagedByReference => AddressOf(unmodified.ElementType),
-                _ => typeValues.IsTypeValue(unmodified) ? new(AttributeValueKind.RuntimeType) : default,
+                CliTypeShape.SzArray => IsTypeValue(known.ElementType) ? new(AttributeValueKind.RuntimeTypeArray) : default,
+                CliTypeShape.ManagedByReference => AddressOf(known.ElementType),
+                _ => typeValues.IsTypeValue(known) ? new(AttributeValueKind.RuntimeType) : default,
             };
         }
 
@@ -354,7 +354,7 @@ internal sealed class AttributeProvenanceAnalyzer(
             IsTypeValue(type) ? new(AttributeValueKind.RuntimeTypeAddress) : default;
 
         bool IsTypeValue(CliTypeIdentity? type) =>
-            typeValues is not null && Unmodified(type) is { } unmodified && typeValues.IsTypeValue(unmodified);
+            typeValues is not null && type is { } known && typeValues.IsTypeValue(known);
 
         CliTypeIdentity? ArgumentType(int index)
         {
@@ -393,15 +393,6 @@ internal sealed class AttributeProvenanceAnalyzer(
                 ? new AttributeValueProof(AttributeValueKind.RuntimeType)
                 : default;
 
-    // A type without its custom modifiers (a ref readonly return's modreq).
-    private static CliTypeIdentity? Unmodified(CliTypeIdentity? type)
-    {
-        while (type is { Shape: CliTypeShape.Modified })
-        {
-            type = type.ElementType;
-        }
-        return type;
-    }
 
     private static bool TypeLike(AttributeValueProof proof) =>
         proof.Kind is AttributeValueKind.Type or AttributeValueKind.RuntimeType or AttributeValueKind.Null;

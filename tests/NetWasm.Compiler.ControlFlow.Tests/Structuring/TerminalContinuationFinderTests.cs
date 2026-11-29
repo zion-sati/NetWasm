@@ -77,4 +77,36 @@ public sealed class TerminalContinuationFinderTests
 
         Assert.Null(_finder.Find(graph, 11, 17, [16]));
     }
+
+    // try { if (a) leave 5; leave 11 } finally { }; 5: if (a) { try { 7: nop; br 7 } finally { } } 10: ret; 11: ret. The
+    // continuation at 5 holds a protected block's start (7), which no continuation emitted behind a test may.
+    [Fact]
+    public void AContinuationHoldingAProtectedBlockIsNot()
+    {
+        var graph = ControlFlowGraphBuilder.Build(ControlFlowTestSupport.Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(3)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(5)),
+            I(3, CilOperation.Leave, new CilOperand.BranchTarget(11)),
+            I(4, CilOperation.EndFinally),
+            I(5, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(6, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(10)),
+            I(7, CilOperation.Nop),
+            I(8, CilOperation.Branch, new CilOperand.BranchTarget(7)),
+            I(9, CilOperation.EndFinally),
+            I(10, CilOperation.Return),
+            I(11, CilOperation.Return)) with
+        {
+            ExceptionRegions =
+            [
+                new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 4, 4, 1, null, null),
+                new CilExceptionRegion(CilExceptionRegionKind.Finally, 7, 2, 9, 1, null, null),
+            ],
+        });
+
+        Assert.Null(_finder.Find(graph, 5, 11, [11]));
+    }
 }

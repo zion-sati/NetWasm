@@ -89,6 +89,10 @@ public sealed class StructResultClassifierTests
         Assert.Null(classifier.Classify(fixture.Add([(fixture.Add([(Int32, 0)], declaredSize: 8), 0), (Int32, 8)])));
         Assert.Null(classifier.Classify(fixture.Add(
             [(CliTypeIdentity.Modified(Int32, CliTypeIdentity.Named(Fixture.Assembly, "System.Runtime.CompilerServices", "IsVolatile", false), true), 0)])));
+        // A field of no value kind a result carries (the fixture gives it four bytes; the target has no size for it).
+        var unknown = CliTypeIdentity.FromStackKind(CliValueKind.Unknown);
+        fixture.Values[unknown] = new(unknown, 4, 4, []);
+        Assert.Null(classifier.Classify(fixture.Add([(Int32, 0), (unknown, 4)])));
     }
 
     [Fact]

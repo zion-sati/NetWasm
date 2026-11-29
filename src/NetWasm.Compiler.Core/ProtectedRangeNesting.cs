@@ -43,10 +43,11 @@ public sealed record ProtectedRangeNesting(int[] Innermost, int[] Parents)
         {
             var position = positions[index];
             while (open.Count > 0 && ranges[open.Peek()].End <= position) open.Pop();
+            // Every open range ends past the position and every range taken here starts at or before it, so none
+            // closes before the next one starts.
             while (next < order.Length && ranges[order[next]].Start <= position)
             {
                 var range = order[next++];
-                while (open.Count > 0 && ranges[open.Peek()].End <= ranges[range].Start) open.Pop();
                 if (ranges[range].End > position) open.Push(range);
             }
             innermost[index] = open.Count > 0 ? open.Peek() : -1;

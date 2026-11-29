@@ -32,6 +32,33 @@ public sealed class CompiledUnitStoreTests
             new HashSet<int> { sequence }, "summary");
     }
 
+    // A segment that fills while the compile runs is sealed before the commit: written where the store keeps its
+    // segments under its sequence (a file beside the store, or a browser session's array), unlisted until a manifest
+    // names it.
+    [Fact]
+    public void ASegmentSealedBeforeTheCommitIsWrittenWhereTheStoreKeepsItsSegments()
+    {
+        var writer = new UnitSegmentWriter();
+        Assert.True(writer.Add(Unit("Program::Run", new(3, 4))));
+        var expected = UnitStoreMemory.Bytes(writer);
+
+        var memory = new UnitStoreMemory();
+        new MemoryUnitSegmentSealer(memory).Seal("app", 7, writer);
+        Assert.Equal(expected, memory.Segment("app", 7));
+        Assert.Null(memory.Manifest("app"));
+
+        var location = Path.Combine(Path.GetTempPath(), "netwasm-sealed-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            new FileUnitSegmentSealer().Seal(location, 7, writer);
+            Assert.Equal(expected, File.ReadAllBytes(UnitStoreFiles.Segment(UnitStoreFiles.Directory(location), 7)));
+        }
+        finally
+        {
+            if (Directory.Exists(UnitStoreFiles.Directory(location))) Directory.Delete(UnitStoreFiles.Directory(location), recursive: true);
+        }
+    }
+
     [Fact]
     public void AUnitIsReadInPlaceAsItWasWritten()
     {

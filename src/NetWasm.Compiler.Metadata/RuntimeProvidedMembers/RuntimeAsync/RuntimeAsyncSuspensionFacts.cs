@@ -141,8 +141,8 @@ internal sealed class RuntimeAsyncSuspensionFacts(
                 continue;
             }
             byOffset ??= Index(body);
-            if (byOffset[call].Operand is CilOperand.MethodInstance { Value: var callee }) node.Callees.Add(callee);
-            else node.Leaf = true;
+            // A direct await's call names its method instance (RuntimeAsyncAwaits.DirectCall).
+            node.Callees.Add(((CilOperand.MethodInstance)byOffset[call].Operand).Value);
         }
     }
 

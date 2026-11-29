@@ -97,6 +97,30 @@ public sealed class StackSlotProducersTests
         Assert.Null(unknown.FindTop(0));
     }
 
+    // A switch may fall through as a conditional branch does: a walk that crosses no branch stops at it.
+    [Fact]
+    public void ASwitchStopsAWalkThatCrossesNoBranch()
+    {
+        ImmutableArray<CilInstruction> instructions =
+        [
+            Constant(0),
+            new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(2, 3, CilOperation.Switch, new CilOperand.SwitchTargets([4])),
+            Store(3, 0),
+            new(4, 5, CilOperation.Return, new CilOperand.None()),
+        ];
+        var producers = new StackSlotProducers(Body(instructions), new Dictionary<int, ImmutableArray<CliValueKind>>
+        {
+            [0] = [],
+            [1] = [CliValueKind.I4],
+            [2] = [CliValueKind.I4, CliValueKind.I4],
+            [3] = [CliValueKind.I4],
+            [4] = [],
+        }.ToImmutableDictionary());
+
+        Assert.Null(producers.FindTop(3, acrossBranches: false));
+    }
+
     // Past a bounds check's branch around its throw, the walk continues at the
     // branch: only it reaches the instruction after the throw. A second branch
     // or an exception region that starts there reaches it too, so the walk stops.
@@ -223,6 +247,81 @@ public sealed class StackSlotProducersTests
         Assert.Equal(producer, producers.Find(target, 0, acrossThrowPaths: true));
         // Without a crossing the walk stops at the branch's target.
         Assert.Null(producers.FindTop(target));
+    }
+
+    // Across throw paths, the walk also crosses a conditional branch the consumer falls through from, when the branch's
+    // target, which only it reaches, throws using nothing already on the stack: the value below the branch's operand
+    // then reaches only the consumer. Any other target keeps the walk at the branch.
+    [Theory]
+    [InlineData("throws", 0)]
+    [InlineData("a switch", null)]
+    [InlineData("a target past the body", null)]
+    [InlineData("a target also fallen into", null)]
+    [InlineData("a target with no stack", null)]
+    [InlineData("a throw with no stack", null)]
+    [InlineData("entered on the way", null)]
+    [InlineData("throws the value", null)]
+    [InlineData("branches", null)]
+    [InlineData("pushes an unknown count", null)]
+    [InlineData("consumes the value", null)]
+    [InlineData("runs off the end", null)]
+    public void TheWalkCrossesABranchWhoseTargetThrowsLeavingTheStack(string target, int? producer)
+    {
+        // 0: the value, 1-2: the branch, 3: the consumer storing the value, 4: a return (or a fall into the target),
+        // then the target's path from 5.
+        var branch = target switch
+        {
+            "a switch" => new CilInstruction(2, 3, CilOperation.Switch, new CilOperand.SwitchTargets([5])),
+            "a target past the body" => new CilInstruction(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(50)),
+            _ => new CilInstruction(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)),
+        };
+        CilInstruction[] path = target switch
+        {
+            "throws the value" => [new(5, 6, CilOperation.Throw, new CilOperand.None())],
+            "branches" => [new(5, 6, CilOperation.LoadNull, new CilOperand.None()), new(6, 7, CilOperation.Branch, new CilOperand.BranchTarget(4))],
+            "pushes an unknown count" => [new(5, 6, CilOperation.Call, new CilOperand.None()), new(6, 7, CilOperation.Throw, new CilOperand.None())],
+            "consumes the value" => [new(5, 6, CilOperation.Pop, new CilOperand.None()), new(6, 7, CilOperation.LoadNull, new CilOperand.None()),
+                new(7, 8, CilOperation.Throw, new CilOperand.None())],
+            "runs off the end" => [new(5, 6, CilOperation.LoadNull, new CilOperand.None())],
+            _ => [new(5, 6, CilOperation.LoadNull, new CilOperand.None()), new(6, 7, CilOperation.Throw, new CilOperand.None())],
+        };
+        ImmutableArray<CilInstruction> instructions =
+        [
+            Constant(0),
+            new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            branch,
+            Store(3, 0),
+            target == "a target also fallen into"
+                ? new(4, 5, CilOperation.LoadInt32, new CilOperand.ConstantI4(1))
+                : new(4, 5, CilOperation.Return, new CilOperand.None()),
+            .. path,
+            // A branch into the path's throw: another way in.
+            .. target == "entered on the way" ? [new CilInstruction(7, 8, CilOperation.Branch, new CilOperand.BranchTarget(6))] : Array.Empty<CilInstruction>(),
+        ];
+        var stacks = new Dictionary<int, ImmutableArray<CliValueKind>>
+        {
+            [0] = [],
+            [1] = [CliValueKind.I4],
+            [2] = [CliValueKind.I4, CliValueKind.I4],
+            [3] = [CliValueKind.I4],
+            [4] = [],
+        };
+        ImmutableArray<CliValueKind> depth = [CliValueKind.I4];
+        foreach (var instruction in path)
+        {
+            if (target != "a target with no stack" && !(target == "a throw with no stack" && instruction.Operation == CilOperation.Throw))
+                stacks[instruction.Offset] = depth;
+            depth = instruction.Operation switch
+            {
+                CilOperation.Pop => depth.RemoveAt(depth.Length - 1),
+                CilOperation.LoadNull or CilOperation.Call => depth.Add(CliValueKind.ManagedReference),
+                _ => depth,
+            };
+        }
+        var producers = new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary());
+
+        Assert.Equal(producer, producers.FindTop(3, acrossThrowPaths: true));
+        Assert.Null(producers.FindTop(3));
     }
 
     private static CilInstruction Constant(int offset) => new(offset, offset + 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(offset));

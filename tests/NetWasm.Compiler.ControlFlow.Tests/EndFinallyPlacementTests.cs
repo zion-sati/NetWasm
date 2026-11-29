@@ -93,6 +93,72 @@ public sealed class EndFinallyPlacementTests
         Assert.Same(handler, EndFinallyPlacement.EndLast(handler));
     }
 
+    // An endfinally inside a loop never ends the handler (a loop's body, continue part and exit part are followed by
+    // more of the loop or by what follows it): it moves to the end, and each place in the loop that reached it branches
+    // there. Which part of which loop: a while loop, a do-while loop and a labeled loop.
+    public static TheoryData<string, string> LoopParts => new()
+    {
+        { "while", "body" }, { "while", "continue" }, { "while", "exit" },
+        { "do", "body" }, { "do", "continue" }, { "do", "exit" },
+        { "labeled", "body" },
+    };
+
+    [Theory]
+    [MemberData(nameof(LoopParts))]
+    public void AnEndFinallyInsideALoopMovesToTheEnd(string loop, string part)
+    {
+        var inside = Sequence(new StructuredBlockDraft(Copy), new StructuredBlockDraft(EndFinally));
+        StructuredSequenceDraft Part(string name) => part == name ? inside : StructuredSequenceDraft.Empty;
+        StructuredRegionDraft region = loop switch
+        {
+            "while" => new StructuredLoopDraft(Condition, true, Part("body"), Part("continue"), Part("exit")),
+            "do" => new StructuredPostTestLoopDraft(Part("body"), Condition, true, Part("continue"), Part("exit")),
+            _ => new StructuredLabeledLoopDraft(Condition.Index, Part("body")),
+        };
+        // A branch out of an enclosing block after the loop: a region none of the walks look into.
+        var handler = Sequence(region, new StructuredLabelBranchDraft(Throw.Index), new StructuredBlockDraft(Throw));
+
+        var placed = EndFinallyPlacement.EndLast(handler);
+
+        var labeled = Assert.IsType<StructuredLabeledBlockDraft>(placed.Regions[0]);
+        Assert.Same(EndFinally, Assert.IsType<StructuredBlockDraft>(placed.Regions[1]).Block);
+        var redirected = labeled.Body.Regions[0] switch
+        {
+            StructuredLoopDraft draft => part switch { "body" => draft.Body, "continue" => draft.ContinueBody, _ => draft.ExitBody },
+            StructuredPostTestLoopDraft draft => part switch { "body" => draft.Body, "continue" => draft.ContinueBody, _ => draft.ExitBody },
+            StructuredLabeledLoopDraft draft => draft.Body,
+            var other => throw new InvalidOperationException(other.ToString()),
+        };
+        Assert.Equal(EndFinally.Index, Assert.IsType<StructuredLabelBranchDraft>(redirected.Regions[1]).TargetBlock);
+        Assert.Equal(Throw.Index, Assert.IsType<StructuredLabelBranchDraft>(labeled.Body.Regions[1]).TargetBlock);
+    }
+
+    // A nested sequence is walked as its parent is: its endfinally moves out to the handler's end.
+    [Fact]
+    public void AnEndFinallyInANestedSequenceMovesToTheEnd()
+    {
+        var handler = Sequence(Sequence(new StructuredBlockDraft(Copy), new StructuredBlockDraft(EndFinally)),
+            new StructuredBlockDraft(Throw));
+
+        var placed = EndFinallyPlacement.EndLast(handler);
+
+        var labeled = Assert.IsType<StructuredLabeledBlockDraft>(placed.Regions[0]);
+        var nested = Assert.IsType<StructuredSequenceDraft>(labeled.Body.Regions[0]);
+        Assert.Equal(EndFinally.Index, Assert.IsType<StructuredLabelBranchDraft>(nested.Regions[1]).TargetBlock);
+        Assert.Same(EndFinally, Assert.IsType<StructuredBlockDraft>(placed.Regions[1]).Block);
+    }
+
+    // An endfinally ending a loop's exit part when the loop ends the handler stands where the handler ends.
+    [Fact]
+    public void AnEndFinallyEndingTheLastLoopsExitPartIsInPlace()
+    {
+        var handler = Sequence(
+            new StructuredLoopDraft(Condition, true, Sequence(new StructuredBlockDraft(Copy)), StructuredSequenceDraft.Empty,
+                Sequence(new StructuredBlockDraft(EndFinally))));
+
+        Assert.Same(handler, EndFinallyPlacement.EndLast(handler));
+    }
+
     private static StructuredSequenceDraft Sequence(params StructuredRegionDraft[] regions) => new([.. regions]);
 
     private static BasicBlock Block(int index, int offset, CilOperation terminator) => new(index, offset,

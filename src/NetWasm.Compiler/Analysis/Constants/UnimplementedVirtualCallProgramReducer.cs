@@ -51,7 +51,7 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
                 {
                     continue;
                 }
-                targets ??= BranchTargets(instructions);
+                targets ??= CilBranchTargets.Of(instructions);
                 replacements ??= [.. instructions.Select(original => new List<CilInstruction> { original })];
                 // The arguments above the receiver: pushes that only push, right before the call, go; others are popped.
                 var arguments = called.Signature.ParameterTypes.Length;
@@ -91,22 +91,4 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
         CilOperation.LoadLocalAddress or CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or
         CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or
         CilOperation.LoadNull or CilOperation.LoadString;
-
-    private static HashSet<int> BranchTargets(ImmutableArray<CilInstruction> instructions)
-    {
-        var targets = new HashSet<int>();
-        foreach (var instruction in instructions)
-        {
-            switch (instruction.Operand)
-            {
-                case CilOperand.BranchTarget branch:
-                    targets.Add(branch.Offset);
-                    break;
-                case CilOperand.SwitchTargets cases:
-                    targets.UnionWith(cases.Offsets);
-                    break;
-            }
-        }
-        return targets;
-    }
 }

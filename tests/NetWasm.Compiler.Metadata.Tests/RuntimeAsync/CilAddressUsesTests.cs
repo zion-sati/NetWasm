@@ -79,6 +79,12 @@ public sealed class CilAddressUsesTests
     [InlineData("duplicated")]
     [InlineData("ldflda")]
     [InlineData("branch")]
+    [InlineData("switch")]
+    [InlineData("unknown effect")]
+    [InlineData("throw")]
+    [InlineData("rethrow")]
+    [InlineData("endfinally")]
+    [InlineData("endfilter")]
     [InlineData("entered")]
     public void AnAddressThatMayOutliveItsConsumerKeepsTheLocalLiveEverywhere(string escape)
     {
@@ -102,6 +108,18 @@ public sealed class CilAddressUsesTests
                 I(4, CilOperation.Call, Call("Read", isStatic: false, Int32)),
                 I(5, CilOperation.Pop),
             ],
+            "switch" =>
+            [
+                I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                I(3, CilOperation.Switch, new CilOperand.SwitchTargets([4])),
+                I(4, CilOperation.Call, Call("Read", isStatic: false, Int32)),
+                I(5, CilOperation.Pop),
+            ],
+            "unknown effect" => [I(2, CilOperation.Call), I(3, CilOperation.Pop)],
+            "throw" => [I(2, CilOperation.LoadNull), I(3, CilOperation.Throw)],
+            "rethrow" => [I(2, CilOperation.Rethrow)],
+            "endfinally" => [I(2, CilOperation.EndFinally)],
+            "endfilter" => [I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), I(3, CilOperation.EndFilter)],
             _ =>
             [
                 I(2, CilOperation.Call, Call("Read", isStatic: false, Int32)),
@@ -116,6 +134,29 @@ public sealed class CilAddressUsesTests
 
         Assert.True(uses.ExposedLocals[0]);
         Assert.True(liveness.LocalLiveAfter(end, 0));
+    }
+
+    // A copy reads the address, and an in parameter (a reference under its modreq) reads what it points at: neither keeps
+    // it. An address the body ends before using may outlive it.
+    [Fact]
+    public void ACopyAndAnInParameterReadTheAddressAndAnUnconsumedOneEscapes()
+    {
+        var inParameter = CliTypeIdentity.Modified(CliTypeIdentity.ManagedByReference(Struct), Int32, isRequired: true);
+        var (uses, _) = Analyze(
+        [
+            I(0, CilOperation.Nop),
+            I(1, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+            I(2, CilOperation.LoadLocalAddress, new CilOperand.Index(1)),
+            I(3, CilOperation.CopyObject, new CilOperand.TypeIdentity(Struct)),
+            I(4, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+            I(5, CilOperation.Call, Call("ReadIn", isStatic: true, Int32, inParameter)),
+            I(6, CilOperation.Pop),
+            I(7, CilOperation.Return),
+        ]);
+        var (unconsumed, _) = Analyze([I(0, CilOperation.Nop), I(1, CilOperation.LoadLocalAddress, new CilOperand.Index(0))]);
+
+        Assert.False(uses.ExposedLocals[0]);
+        Assert.True(unconsumed.ExposedLocals[0]);
     }
 
     // An argument's address follows the same rules as a local's.

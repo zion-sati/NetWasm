@@ -90,6 +90,9 @@ internal sealed class ExceptionGroupStructurer(
             return [.. found.OrderBy(candidate => sourceIndex[candidate])];
         }
         var methodEnd = state.Graph.MethodBody.Instructions[^1].NextOffset;
+        // The groups whose parent structures its protected code as one range: the sequence reaches each of them as it
+        // reaches a group that is no part, and it falls through a first continuation as it does for such a group.
+        var reachedBySequence = new HashSet<ExceptionGroupSource>();
 
         StructuredExceptionGroupDraft Build(
             ExceptionGroupSource source,
@@ -120,10 +123,12 @@ internal sealed class ExceptionGroupStructurer(
                 nestedSources,
                 handlerNestedSources);
             var parts = ImmutableArray.CreateBuilder<StructuredExceptionPartDraft>();
+            var protectedCodeAsOneRange = _nestedFlows.Classify(state, source, protectedChildren);
+            if (protectedCodeAsOneRange) reachedBySequence.UnionWith(protectedChildren);
             var builtChildren = children.ToDictionary(
                 child => child,
                 child => Build(child, FindChildContinuationBoundary(child)));
-            if (_nestedFlows.Classify(state, source, protectedChildren))
+            if (protectedCodeAsOneRange)
             {
                 foreach (var child in protectedChildren)
                 {
@@ -168,10 +173,13 @@ internal sealed class ExceptionGroupStructurer(
                         _ranges.Structure(state, cursor, source.TryEnd - cursor)));
                 }
             }
+            // A group laid out as a part of its parent's protected code has no sequence to fall through into: its
+            // first continuation runs inside it.
             var nestedProtectedPart =
                 parents.TryGetValue(source, out var parent) &&
                 _exceptionScopes.Find(parent, source)!.Value.Kind ==
-                ExceptionScopeKind.Protected;
+                ExceptionScopeKind.Protected &&
+                !reachedBySequence.Contains(source);
             var continuationEnds = new Dictionary<int, int>();
             var continuations = leaveTargets.Select((target, index) =>
             {
@@ -463,7 +471,8 @@ internal sealed class ExceptionGroupStructurer(
             {
                 if (scope.Owner == child || scope.End < extent) continue;
                 var length = scope.End - scope.Start;
-                if (best < 0 || length < bestLength || length == bestLength && scope.Owner < best)
+                // Scopes of one length that hold the child are one range (regions nest), met in the groups' order.
+                if (best < 0 || length < bestLength)
                 {
                     best = scope.Owner;
                     bestLength = length;

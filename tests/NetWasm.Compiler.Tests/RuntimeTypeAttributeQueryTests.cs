@@ -189,6 +189,20 @@ public sealed class RuntimeTypeAttributeQueryTests
         Assert.Equal(3, addressed.Distinct().Count());
     }
 
+    // A query is decided over its validated stack entries; a stack without them is rejected by name.
+    [Fact]
+    public void ADecisionWithoutTheQuerysStackEntriesIsRejected()
+    {
+        var fixture = new ReducerFixture();
+        var acceptor = new RuntimeTypeAttributeQueryAcceptor(fixture, fixture);
+        var call = new AttributeQueryCall(AttributeQueryOperation.GetMany, 2, 1, null, null);
+
+        Assert.Equal("stack", Assert.Throws<ArgumentException>(() => acceptor.Decide(call, default, [])).ParamName);
+        Assert.Equal("stack", Assert.Throws<ArgumentException>(() => acceptor.Decide(call, [default], [])).ParamName);
+        // A program without System.Attribute reports no unplanned query.
+        Assert.Empty(NoUnplannedAttributeQueries.Instance.Find(fixture.Program()));
+    }
+
     [Fact]
     public void ADispatchWithoutCasesAnswersOtherwiseAndAStaticQueryNamesItsElement()
     {

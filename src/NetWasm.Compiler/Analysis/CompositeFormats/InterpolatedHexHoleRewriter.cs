@@ -222,15 +222,17 @@ internal sealed class InterpolatedHexHoleRewriter(
         {
             return true;
         }
+        // The constructor reads the handler's address, so it is reached and its stack recorded.
         var offset = body.Instructions[constructor].Offset;
-        if (!validated.InstructionEntryStacks.TryGetValue(offset, out var stack) ||
-            producers.Producer(offset, stack.Length - parameters.Length + provider) is not { } value)
+        var stack = validated.InstructionEntryStacks[offset];
+        if (producers.Producer(offset, stack.Length - parameters.Length + provider) is not { } value)
         {
             return false;
         }
-        return body.Instructions[value] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } }
-            ? providers.GetValueOrDefault(local)
-            : HasNoCustomFormatter(body.Instructions[value]);
+        var pushed = body.Instructions[value];
+        return pushed.Operation == CilOperation.LoadLocal
+            ? providers.GetValueOrDefault(((CilOperand.Index)pushed.Operand).Value)
+            : HasNoCustomFormatter(pushed);
     }
 
     // Null, or the invariant culture, whose GetFormat gives no custom formatter.

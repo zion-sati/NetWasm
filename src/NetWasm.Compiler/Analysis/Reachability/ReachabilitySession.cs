@@ -99,7 +99,6 @@ internal sealed class ReachabilitySession : IDisposable
 
     // The type facts the program reads so far.
     internal RuntimeTypeFactReads TypeFactReads => new(
-        _state.RequiresTypeFacts,
         _state.RequiresGenericArguments,
         _state.RequiresDeclaringTypes,
         _state.RequiresGenericDefinitions,
@@ -351,14 +350,15 @@ internal sealed class ReachabilitySession : IDisposable
         EnqueueDispatches(candidates);
     }
 
-    // A dispatched slot use's candidates wait for the receiver flow when the closure dispatches by it.
-    internal ReceiverFlow.ReceiverFlowDispatchGate? DispatchGate { get; set; }
+    // A dispatched slot use's candidates wait for the receiver flow when the closure dispatches by it. The analyzer sets
+    // it right after making the session (the flow is made from the session's state), before anything is dispatched.
+    internal ReceiverFlow.ReceiverFlowDispatchGate DispatchGate { get; set; } = null!;
 
     private void EnqueueDispatches(ImmutableArray<DispatchCandidate> candidates)
     {
         foreach (var candidate in candidates)
         {
-            if (DispatchGate?.Holds(candidate) == true) continue;
+            if (DispatchGate.Holds(candidate)) continue;
             _state.PendingDispatches.Enqueue((
                 candidate.Slot,
                 candidate.Declaration,

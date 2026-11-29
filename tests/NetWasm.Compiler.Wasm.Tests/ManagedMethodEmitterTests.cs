@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
@@ -203,8 +204,12 @@ public sealed class ManagedMethodEmitterTests
         Assert.True(result.WasmInstructionCount > 0);
     }
 
-    [Fact]
-    public void ReservesManagedAddressForValueTypeReturn()
+    // A struct the classifier does not return in results, or with no classifier at all, is written to a buffer the
+    // caller passes first, ahead of the arguments.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ReservesManagedAddressForValueTypeReturn(bool classified)
     {
         var program = new FakeProgram();
         var valueType = CliTypeIdentity.Named(
@@ -223,7 +228,7 @@ public sealed class ManagedMethodEmitterTests
             I(1, CilOperation.Return));
 
         var result = EmitThroughContract(
-            CreateEmitter(program),
+            CreateEmitter(program, structResults: classified ? new ReturnsNoneInResults() : null),
             method,
             structured,
             new MethodRootMap(ConstructorKey, [], []),
@@ -232,6 +237,11 @@ public sealed class ManagedMethodEmitterTests
                 WasmInstruction.NoOperand(WasmOpcodes.Unreachable)));
 
         Assert.NotEmpty(result.Body);
+    }
+
+    private sealed class ReturnsNoneInResults : IStructResultClassifier
+    {
+        public StructResultShape? Classify(CliTypeIdentity type) => null;
     }
 
     [Fact]
@@ -264,7 +274,8 @@ public sealed class ManagedMethodEmitterTests
         FakeProgram program,
         IValueFrameLayoutPlanner? valueFrames = null,
         ITerminalBranchValueFramePlanner? branchFrames = null,
-        IMethodFrameEntryEmitter? frames = null)
+        IMethodFrameEntryEmitter? frames = null,
+        IStructResultClassifier? structResults = null)
     {
         var layouts = new RecordingLayoutProvider();
         var imports = WasmRuntimeImports.CreateCatalog();
@@ -297,7 +308,8 @@ public sealed class ManagedMethodEmitterTests
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader()),
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
             new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
-            TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner());
+            TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
+            structResults: structResults);
     }
 
     private sealed class EmptyFloatingCallPlanner : IScalarCallLifetimePlanner

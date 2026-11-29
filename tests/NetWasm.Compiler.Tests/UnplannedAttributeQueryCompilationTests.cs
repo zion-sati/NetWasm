@@ -95,6 +95,58 @@ public sealed class UnplannedAttributeQueryCompilationTests
             StringComparison.Ordinal));
     }
 
+    // An assembly or module target the compile knows is named in the warning, as a type target is.
+    [Fact]
+    public void AQueryOnAnAssemblyOrAModuleNamesItsTarget()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var library = assets.CompileSource("UnplannedScopeLibrary", """
+            namespace UnplannedScopeLibrary;
+            [System.AttributeUsage(System.AttributeTargets.Assembly | System.AttributeTargets.Module)]
+            public sealed class ScopedAttribute : System.Attribute
+            {
+                public int Weight { get; set; }
+            }
+            """);
+        var application = assets.CompileSource("UnplannedScopeApplication", """
+            using System;
+            [assembly: UnplannedScopeLibrary.Scoped(Weight = 3)]
+            [module: UnplannedScopeLibrary.Scoped(Weight = 4)]
+            namespace UnplannedScopeApplication;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var result = input;
+                    try { result += typeof(EntryPoint).Assembly.GetCustomAttributes(typeof(Attribute), false).Length; }
+                    catch (PlatformNotSupportedException) { result += 10; }
+                    try { result += typeof(EntryPoint).Module.GetCustomAttributes(typeof(Attribute), false).Length; }
+                    catch (PlatformNotSupportedException) { result += 100; }
+                    return result;
+                }
+            }
+            """, library);
+        // The library the program runs with: the attribute has no Weight to set.
+        _ = assets.CompileSource("UnplannedScopeLibrary", """
+            namespace UnplannedScopeLibrary;
+            [System.AttributeUsage(System.AttributeTargets.Assembly | System.AttributeTargets.Module)]
+            public sealed class ScopedAttribute : System.Attribute
+            {
+            }
+            """);
+
+        var result = Compile(new(application, [assets.CoreLib, library], "UnplannedScopeApplication.EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.O1), logs);
+
+        var warnings = logs.Entries.Where(entry => entry.Level == LogLevel.Warning).Select(entry => entry.Message).ToArray();
+        Assert.Contains(warnings, warning => warning.Contains(" on assembly UnplannedScopeApplication", StringComparison.Ordinal));
+        Assert.Contains(warnings, warning => warning.Contains(" on the module of UnplannedScopeApplication", StringComparison.Ordinal));
+        Assert.Equal(3 + 10 + 100, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3,
+            WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
     private static CompilerOptions Options(TestAssets assets, FinalWasmOptimization optimization)
     {
         var library = assets.CompileSource("UnplannedAttributeLibrary", """

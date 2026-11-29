@@ -96,9 +96,9 @@ public sealed class StackStorageTypeAnalyzer(
         {
             var closed = type.Substitute(method.Method.DeclaringType.TypeArguments, method.Method.MethodArguments);
             while (closed.Shape == CliTypeShape.Modified) closed = closed.ElementType!;
-            return closed.StackKind == CliValueKind.ManagedAddress
-                ? new StorageIdentity(closed, false, false, [closed.ElementType!],
-                    closed.ElementType!.StackKind != CliValueKind.ManagedAddress) : default;
+            // A local of address kind has an address type: the decoder takes a local's kind from its type.
+            return new StorageIdentity(closed, false, false, [closed.ElementType!],
+                closed.ElementType!.StackKind != CliValueKind.ManagedAddress);
         }).ToImmutableArray();
         var flow = _continuations.Analyze(method);
         var entries = new Dictionary<int, StorageState>();
@@ -167,13 +167,10 @@ public sealed class StackStorageTypeAnalyzer(
 
                 // What the instruction leaves, as it leaves it: a block's last instruction is read from the block's
                 // exit, not from a successor, whose join may take a native int this block leaves as a managed pointer.
+                // The stack validator records the exit of every block it reaches.
                 var outgoing = index + 1 < block.Instructions.Length
                     ? controlFlow.InstructionEntryStacks[block.Instructions[index + 1].Offset]
-                    : controlFlow.ExitStacks.TryGetValue(blockIndex, out var exit)
-                        ? exit
-                        : graph.Successors[blockIndex].IsEmpty
-                            ? []
-                            : controlFlow.EntryStacks[graph.Successors[blockIndex][0]];
+                    : controlFlow.ExitStacks[blockIndex];
                 var produced = ProducedCount(instruction);
                 var identity = producers.GetValueOrDefault(instruction.Offset);
                 StackStorageLocation? copySource = null;

@@ -23,8 +23,6 @@ internal interface IRepeatedArrayAccessPlanner
 // index against that dimension.
 internal sealed record RepeatedArrayAccessPlan(ImmutableHashSet<int> Checked, ImmutableHashSet<int> NonNull)
 {
-    public static RepeatedArrayAccessPlan Empty { get; } = new([], []);
-
     public ImmutableHashSet<(int Offset, int Dimension)> CheckedDimensions { get; init; } = [];
 }
 

@@ -252,7 +252,7 @@ public sealed class ValueLayoutResolverTests
         };
         foreach (var (name, kind, size) in primitives)
         {
-            var type = CliTypeIdentity.Primitive(name, kind);
+            var type = CliTypeIdentity.Primitive(name, kind, isValueType: kind != CliValueKind.ManagedReference);
             Assert.Equal(size, resolver.Resolve(type).Size);
             Assert.Equal(resolver.Resolve(type), resolver.Resolve(type));
         }

@@ -123,6 +123,29 @@ public sealed class AttributeQueryPlannerTests
         public bool Matches(CliTypeIdentity attributeType, CliTypeIdentity filter) => attributeType.Equals(filter);
     }
 
+    // A module's attributes, without a type filter, are each of its own; without the module reader, a module query is
+    // the composition's error.
+    [Fact]
+    public void AModuleQueryReadsTheModulesAttributesThroughItsReader()
+    {
+        var fixture = new Fixture();
+        var query = new ResolvedAttributeQuery(new(AttributeQueryOperation.GetMany, 2, null, Filter, 1), null, Filter, null)
+        {
+            TargetModule = new("Test"),
+        };
+
+        var result = ((IAttributeQueryPlanner)new AttributeQueryPlanner(fixture, fixture, moduleAttributes: new ModuleAttributes())).Plan(query);
+
+        Assert.Single(Assert.IsType<AttributeRetrievalResult>(result.Direct).Attributes);
+        Assert.Throws<InvalidOperationException>(() => ((IAttributeQueryPlanner)new AttributeQueryPlanner(fixture, fixture)).Plan(query));
+    }
+
+    private sealed class ModuleAttributes : IModuleAttributeDescriptorReader
+    {
+        public ImmutableArray<CustomAttributeDescriptor> Read(AssemblyIdentity assembly) =>
+            [new(assembly, 1, 2, Filter, CliGenericContext.Empty)];
+    }
+
     private sealed class AssemblyAttributes(CliTypeIdentity? alsoFound = null) : IAssemblyAttributeDescriptorReader
     {
         internal List<(AssemblyIdentity Assembly, string Name)> Requests { get; } = [];

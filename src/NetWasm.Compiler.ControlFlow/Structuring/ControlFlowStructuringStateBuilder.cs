@@ -73,10 +73,9 @@ internal sealed class ControlFlowStructuringStateBuilder(
                          domain.Blocks).Where(component =>
                          _cycles.Classify(discoveryGraph, component)))
             {
-                if (component.IsEmpty
-                        ? naturalLoops.Length == 0
-                        : !(loopsByBlock.TryGetValue(component.First(), out var holding) &&
-                            holding.Exists(loop => component.All(loop.Contains))))
+                // A strongly connected component holds at least the block it was found from.
+                if (!(loopsByBlock.TryGetValue(component.First(), out var holding) &&
+                    holding.Exists(loop => component.All(loop.Contains))))
                 {
                     foreach (var node in component)
                     {

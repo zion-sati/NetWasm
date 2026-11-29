@@ -42,6 +42,13 @@ public sealed class StackSlotOriginAnalyzerTests
         Assert.False(origins.IsOnlyReadBy(3, 6));
         Assert.False(origins.IsOnlyReadBy(5, 6));
         Assert.Equal(6, origins.Producer(7, 0));
+        // No origin for a slot past the stack or an offset that is no instruction's; the readers of a value that meets
+        // another are unknown, and a value no instruction reads has none.
+        Assert.Null(origins.Producer(6, 2));
+        Assert.Null(origins.Producer(99, 0));
+        Assert.Equal([6], origins.ReadersOf(0));
+        Assert.Empty(origins.ReadersOf(3));
+        Assert.Empty(origins.ReadersOf(99));
     }
 
     // A dup reads the value it copies and produces both copies; a pop reads what it pops.

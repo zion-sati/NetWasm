@@ -111,7 +111,6 @@ internal sealed record FlowSite(
 
 // What one method body contributes.
 internal sealed record ReceiverFlowSummary(
-    MethodInstanceModel Method,
     ImmutableArray<FlowEdge> Edges,
     ImmutableArray<FlowSite> Sites,
     // Methods it calls directly or makes a delegate to: reachable when it is.

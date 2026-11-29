@@ -118,7 +118,7 @@ internal static class RuntimeAsyncAwaits
                 Operation: CilOperation.Call or CilOperation.CallVirtual,
                 Operand: CilOperand.MethodInstance { Value: { Definition.Name: "ConfigureAwait" } method },
             } ||
-            method.Signature.ParameterSignatureTypes is not [{ CanonicalName: "primitive:bool" }] ||
+            method.Signature.ParameterSignatureTypes is not [var parameter] || parameter.CanonicalName != "primitive:bool" ||
             constant is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 0 or 1 } flag })
         {
             return null;

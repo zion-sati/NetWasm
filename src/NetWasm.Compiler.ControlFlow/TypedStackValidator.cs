@@ -932,24 +932,7 @@ public sealed class TypedStackValidator(
         }
     }
 
-    // An instruction's index, or -1, by a binary search: a body's instructions are in increasing offset order and an
-    // offset is part of an instruction's identity. A scan for each prefix and call made a method of N calls cost N
-    // squared.
-    private static int IndexOf(CilMethodBody body, CilInstruction instruction)
-    {
-        var instructions = body.Instructions;
-        var low = 0;
-        var high = instructions.Length - 1;
-        while (low <= high)
-        {
-            var middle = low + ((high - low) >> 1);
-            var at = instructions[middle].Offset;
-            if (at == instruction.Offset) return instructions[middle] == instruction ? middle : -1;
-            if (at < instruction.Offset) low = middle + 1;
-            else high = middle - 1;
-        }
-        return -1;
-    }
+    private static int IndexOf(CilMethodBody body, CilInstruction instruction) => CilInstructionIndex.Of(body.Instructions, instruction);
 
     private static bool IsConstrainedCall(
         CilMethodBody body,

@@ -984,6 +984,9 @@ internal sealed class RecordingLayoutProvider(
     public IEntryLookup<string, int> TypeObjectAddresses { get; init; } = Lookups.NoEntries<string, int>();
     public int TypeObjectTableAddress { get; init; }
     public int TypeObjectCacheAddress { get; init; }
+
+    // Types the program lays out no object for.
+    public ImmutableHashSet<string> TypesWithoutObjectLayout { get; init; } = [];
     public int TypeObjectCount { get; init; }
     public int TypeObjectSize { get; init; }
 
@@ -1011,7 +1014,7 @@ internal sealed class RecordingLayoutProvider(
     public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
     {
         layout = GetObjectLayout(type);
-        return true;
+        return !TypesWithoutObjectLayout.Contains(type.CanonicalName);
     }
 
     public ValueLayout GetValueLayout(CliTypeIdentity type) =>

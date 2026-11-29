@@ -33,11 +33,7 @@ internal enum ArenaRestoreSource
 }
 
 // A protected block's landing pad restore: one source per arena.
-internal sealed record LandingPadRestore(ArenaRestoreSource Root, ArenaRestoreSource Value, ArenaRestoreSource StackTrace)
-{
-    // Whether the block reads a mark as it begins.
-    public bool ReadsAtBlockEntry => Root == ArenaRestoreSource.BlockMark || Value == ArenaRestoreSource.BlockMark;
-}
+internal sealed record LandingPadRestore(ArenaRestoreSource Root, ArenaRestoreSource Value, ArenaRestoreSource StackTrace);
 
 internal interface ILandingPadRestorePlanner
 {
@@ -60,7 +56,9 @@ internal sealed class LandingPadRestorePlanner : ILandingPadRestorePlanner
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
         if (method.ExceptionGroups.Count == 0) return ImmutableDictionary<StructuredExceptionGroupId, LandingPadRestore>.Empty;
-        var placed = context.TerminalBranchValueFramePlacement is not null || context.FilterEnvironment.Size != 0;
+        // A method with exception groups has no terminal branch placement (TerminalBranchValueFramePlanner declines it), so
+        // only a filter environment places the frame after entry.
+        var placed = context.FilterEnvironment.Size != 0;
         var instructions = method.Header.Instructions;
         var localloc = instructions.Any(instruction => instruction.Operation == CilOperation.LocalAllocate);
         var rootFrame = placed || context.LazyRootFrame is not null
@@ -106,13 +104,7 @@ internal sealed class LandingPadRestorePlanner : ILandingPadRestorePlanner
     {
         foreach (var instruction in instructions)
         {
-            var targets = instruction.Operand switch
-            {
-                CilOperand.BranchTarget target => ImmutableArray.Create(target.Offset),
-                CilOperand.SwitchTargets table => table.Offsets,
-                _ => ImmutableArray<int>.Empty,
-            };
-            foreach (var target in targets)
+            foreach (var target in CilOperands.BranchTargets(instruction.Operand))
             {
                 if (target <= instruction.Offset) yield return (target, instruction.NextOffset);
             }

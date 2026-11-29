@@ -384,6 +384,37 @@ test("rejects malformed requests, host file systems and grants", () => {
   }
 });
 
+test("a preopen keeps the files below it, in the separator its host's real paths use", async () => {
+  const status = kind => ({
+    isDirectory: () => kind === "directory", isFile: () => kind === "file", isSymbolicLink: () => false,
+    nlink: 1, size: 0, atimeMs: 0, mtimeMs: 0, ctimeMs: 0,
+  });
+  const write = Object.freeze({ read: true, write: true });
+  const create = Object.freeze({ create: true });
+  const open = async (hostPath, realpathSync, name) => {
+    const filesystem = createWasiFilesystem(Object.freeze({
+      hostFiles: fakeHost({
+        lstatSync: path => status(realpathSync(path) === realpathSync(hostPath) ? "directory" : "file"),
+        statSync: path => status(realpathSync(path) === realpathSync(hostPath) ? "directory" : "file"),
+        realpathSync,
+        openSync: () => 3,
+        closeSync() {},
+      }),
+      preopens: Object.freeze([Object.freeze({ access: "readWrite", guestPath: "/w", hostPath })]),
+    }));
+    const [[directory]] = filesystem.preopens.getDirectories();
+    return (await directory.openAt(noFlags, name, create, write)).tag;
+  };
+  // Windows gives real paths in backslashes: a file below the root is inside it, and a sibling whose name starts with
+  // the root's is not.
+  const windows = path => path.replaceAll("/", "\\").replace("\\escape", "-other\\escape");
+  assert.equal(await open("C:\\work\\app", windows, "probe.txt"), "ok");
+  assert.deepEqual(await open("C:\\work\\app", path => windows(path), "escape"), "err");
+  // On POSIX a backslash is part of a name: a root named "app\\x" holds nothing of the directory "app/x".
+  const posix = path => (path === "/srv/app\\x/file" ? "/srv/app/x/file" : path);
+  assert.equal(await open("/srv/app\\x", posix, "file"), "err");
+});
+
 test("maps failing host changes to error codes and stops reading a stream it cannot write", async () => {
   const status = kind => ({
     isDirectory: () => kind === "directory", isFile: () => kind === "file", isSymbolicLink: () => kind === "link",

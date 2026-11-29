@@ -69,6 +69,40 @@ public sealed class SharedArrayCompilationTests(CorrectnessTestRunner runner)
             $"{differences.Count} of {CaseNames.Length} cases differ from desktop:\n" + string.Join("\n", differences));
     }
 
+    // The shared array table lists only targets whose element has a type id: an array of arrays the program never
+    // allocates, and an array of an interface, have none and are left out; the shared array still answers as desktop.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ArraysWhoseElementsHaveNoTypeIdAreNoTargets(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource($"SharedArrayTargets{target}", """
+            using System;
+
+            public class Leaf { }
+            public class Other { }
+            public interface IMarker { }
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var shared = Array.CreateInstance(typeof(Other), input);
+                    var jagged = new Leaf[2][];
+                    var markers = new IMarker[1];
+                    return shared.Length * 100 + jagged.Length * 10 + markers.Length + (shared is object[] ? 1000 : 0) +
+                        (shared is IMarker[] ? 5000 : 0);
+                }
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: FinalWasmOptimization.O3));
+
+        Assert.Equal(1000 + 300 + 20 + 1, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3,
+            target, result.StaticDataEnd));
+    }
+
     private static readonly string[] CaseNames =
     [
         "casts of a Derived[]",

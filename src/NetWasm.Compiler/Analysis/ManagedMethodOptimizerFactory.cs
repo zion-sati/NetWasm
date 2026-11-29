@@ -170,7 +170,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             new ConstantTripLoopUnroller(settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new LoopInvariantExpressionHoister(calledMethods, intrinsics,
                 settings.LoopInvariantExpressionHoisting == LoopInvariantExpressionHoistingPolicy.BranchingExpressions),
-            new ByRefLoopVersioner(calledMethods, intrinsics, vectorLoopMethods,
+            new ByRefLoopVersioner(intrinsics, vectorLoopMethods,
                 settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
             new AddressInductionRewriter(calledMethods, intrinsics,
                 settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),

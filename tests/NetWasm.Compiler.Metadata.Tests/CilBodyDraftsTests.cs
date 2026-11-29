@@ -121,13 +121,15 @@ public sealed class CilBodyDraftsTests
             new(14, 15, CilOperation.Return, new CilOperand.None()),
         ])
         {
-            ExceptionRegions = [new(CilExceptionRegionKind.Fault, 0, 4, 4, 2, null, null)],
+            // The region passes a value through local 0, which the draft names by its local.
+            ExceptionRegions = [new(CilExceptionRegionKind.Fault, 0, 4, 4, 2, null, null) { PassThroughLocal = 0 }],
             InitializesLocals = false,
         };
 
         var laid = new CilBodyLayout().Lay(CilBodyDrafts.Read(original).Draft, method, 2);
 
         AssertSameBody(original, laid);
+        Assert.Equal(0, Assert.Single(laid.ExceptionRegions).PassThroughLocal);
         Assert.Equal(40, laid.Instructions[0].SourceOffset);
         Assert.Throws<ArgumentNullException>(() => CilBodyDrafts.Read(null!));
         var empty = CilBodyDrafts.Read(original with { Instructions = [], ExceptionRegions = [] });

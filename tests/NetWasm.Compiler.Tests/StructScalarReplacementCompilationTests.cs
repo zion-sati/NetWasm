@@ -315,6 +315,81 @@ public sealed class StructScalarReplacementCompilationTests
             result.ApplicationModule, assets.Directory, input, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
+    // A struct of declared size keeps bytes beyond its fields, so a local of it that is read whole stays whole, and the
+    // call takes the value as desktop passes it.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32)]
+    public void AStructWithADeclaredSizePassesWhole(FinalWasmOptimization optimization, WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"SizedStructArgument{optimization}{target}", """
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+
+            public static class EntryPoint
+            {
+                [StructLayout(LayoutKind.Sequential, Size = 16)]
+                private struct Sized
+                {
+                    public int A;
+                    public int B;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Use(Sized value) => value.A * 10 + value.B;
+
+                public static int Run(int input)
+                {
+                    var sized = new Sized { A = input, B = input + 1 };
+                    var sum = sized.A + sized.B;
+                    return Use(sized) + sum;
+                }
+            }
+            """);
+        var result = Compile(assets, assembly, target, optimization, null);
+
+        Assert.Equal(3 * 10 + 4 + 7, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, target,
+            result.StaticDataEnd));
+    }
+
+    // A split local passed whole to a call that also takes a new rectangular array: the walk from the whole load to the
+    // call passes the array's constructor, which names its method too.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AWholeLoadBeforeANewRectangularArrayReachesItsCall(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"WholeLoadBeforeArray{optimization}", """
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                private struct Pair
+                {
+                    public int A;
+                    public int B;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Use(Pair pair, int[,] grid) => pair.A * 10 + pair.B + grid.Length * 100;
+
+                public static int Run(int input)
+                {
+                    var pair = new Pair { A = input, B = 2 };
+                    var first = pair.A;
+                    return Use(pair, new int[2, 3]) + first;
+                }
+            }
+            """);
+        var result = Compile(assets, assembly, WasmTarget.Wasm32, optimization, null);
+
+        Assert.Equal(3 * 10 + 2 + 600 + 3, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+    }
+
     private static CompilationResult Compile(
         TestAssets assets,
         string assembly,

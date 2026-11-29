@@ -89,6 +89,39 @@ public sealed class ConstantArgumentPropagationCompilationTests
         Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
     }
 
+    // A parameter that reaches more constants than the reducer keeps, some of them forwarded from a caller's own
+    // parameter, has no known values: Leaf is called with 40 constants and through Forward with 40 more, past the 64
+    // kept, so its switch is not pruned and every call answers as desktop does.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AParameterPastTheConstantLimitThroughAForwarderKeepsItsBranches(bool optimize)
+    {
+        var direct = string.Join(" + ", Enumerable.Range(0, 40).Select(value => $"Leaf({value})"));
+        var forwarded = string.Join(" + ", Enumerable.Range(100, 40).Select(value => $"Forward({value})"));
+        var source = $$"""
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int Leaf(int value) => value switch { 3 => 30, 120 => 1200, _ => value % 7 };
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int Forward(int value) => Leaf(value) + 1;
+                public static int Run(int input) => input + {{direct}} + {{forwarded}};
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var assembly = optimize ? assets.CompileOptimizedSource("ConstantArgumentLimit", source) : assets.CompileSource("ConstantArgumentLimit", source);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: WasmTarget.Wasm32, Optimization: FinalWasmOptimization.O3));
+
+        static int Leaf(int value) => value switch { 3 => 30, 120 => 1200, _ => value % 7 };
+        var expected = 1 + Enumerable.Range(0, 40).Sum(Leaf) + Enumerable.Range(100, 40).Sum(value => Leaf(value) + 1);
+        Assert.Equal(expected, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 1, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+    }
+
     // A generic method's instantiation takes its constant arguments as a non-generic method does: string's
     // ToUpperInvariant reaches TextInfo's ChangeCaseCommon<ToUpperConversion> with a null instance, and the culture
     // check it guards must go.

@@ -82,7 +82,8 @@ internal sealed class ByRefNullCheckPlanner(
     // of an index read between it and its store. Anything else is unknown.
     private static List<Origin> Entry(ValidatedControlFlowGraph controlFlow, BasicBlock block, Dictionary<int, List<Origin>> exits)
     {
-        var depth = controlFlow.InstructionEntryStacks.TryGetValue(block.Instructions[0].Offset, out var stack) ? stack.Length : 0;
+        // Only reached blocks are planned, and the validator records the stack each of their instructions starts with.
+        var depth = controlFlow.InstructionEntryStacks[block.Instructions[0].Offset].Length;
         var entry = Enumerable.Repeat(Origin.Unknown, depth).ToList();
         var predecessors = controlFlow.Graph.Predecessors[block.Index];
         if (depth == 0 || predecessors.Length == 0 ||
@@ -174,14 +175,10 @@ internal sealed class ByRefNullCheckPlanner(
         int block,
         PlanState state)
     {
-        // A branch only pops its operands; the values beneath them go on to the block it enters.
+        // A branch only pops its operands; the values beneath them go on to the block it enters. The tracked stack is as
+        // deep as the validated one at each instruction (PlanBlock), so the operands are there.
         if (BranchOperands(instruction.Operation) is { } operands)
         {
-            if (origins.Count < operands)
-            {
-                origins.Clear();
-                return;
-            }
             origins.RemoveRange(origins.Count - operands, operands);
             return;
         }

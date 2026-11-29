@@ -109,14 +109,11 @@ internal sealed class ImplicitCoercionRewriter(IControlFlowGraphBuilder graphs, 
         return sequence;
     }
 
-    // The declared type of a call's operand above the lowest one coerced: a parameter, or
-    // calli's function pointer on top; a numeric operand of an operation is its stack kind.
+    // The declared type of a call's operand above the lowest one coerced: a parameter, or calli's function pointer on
+    // top. Only a call has operands above a coerced one (a store's or a return's is its top or only operand), and a call
+    // names its method by its instance by now.
     private static CliTypeIdentity OperandType(CilInstruction consumer, ImmutableArray<CliValueKind> stack, int slot)
     {
-        if (consumer.Operand is not (CilOperand.CallSite or CilOperand.MethodInstance))
-        {
-            return CliTypeIdentity.FromStackKind(stack[slot]);
-        }
         var depth = stack.Length;
         var signature = consumer.Operand is CilOperand.CallSite site
             ? site.Signature

@@ -506,11 +506,11 @@ public sealed class LayoutContractCoverageTests
             },
             snapshot.StaticData);
         Assert.False(new TypeLayoutProvider(definitions, withoutObject).GetObjectLayout(
-            CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference),
+            CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false),
             out _));
         Assert.Throws<CompilerException>(() => new TypeLayoutProvider(
             definitions, withoutObject).GetObjectLayout(
-                CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference)));
+                CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false)));
 
         Assert.Throws<CompilerException>(() => provider.GetObjectLayout(
             new EntityKey(Assembly, 999)));

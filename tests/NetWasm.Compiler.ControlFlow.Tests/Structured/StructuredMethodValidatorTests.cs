@@ -622,6 +622,12 @@ public sealed class StructuredMethodValidatorTests
         Assert.Throws<InvalidOperationException>(() => ValidateTargets(WithHandler(new(
             [.. clause.HandlerBody.Regions[..^1], new New.StructuredLoop(null, true, new([end]), New.StructuredSequence.Empty,
                 New.StructuredSequence.Empty)]))));
+        // A labeled loop that ends the handler ends it with its body's last region; one region after the endfinally in
+        // its body runs on past it.
+        var label = ((New.StructuredCode)end).Occurrence.Block;
+        ValidateTargets(WithHandler(new([.. clause.HandlerBody.Regions[..^1], new New.StructuredLabeledLoop(label, new([end]))])));
+        Assert.Throws<InvalidOperationException>(() => ValidateTargets(WithHandler(new(
+            [.. clause.HandlerBody.Regions[..^1], new New.StructuredLabeledLoop(label, new([end, end]))]))));
     }
 
     [Fact]

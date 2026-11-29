@@ -23,8 +23,14 @@ internal sealed class NestedFlowClassifier : INestedFlowClassifier
             .Select(child => child.TryOffset)
             .Prepend(source.TryOffset)
             .ToArray();
-        var sorted = true;
-        for (var index = 1; index < partStarts.Length; index++) sorted &= partStarts[index - 1] <= partStarts[index];
+        // ExceptionGroupStructurer gives each group's children in try order, each starting within the group's try.
+        for (var index = 1; index < partStarts.Length; index++)
+        {
+            if (partStarts[index - 1] > partStarts[index])
+            {
+                throw new InvalidOperationException("A protected block's nested groups come in try order.");
+            }
+        }
         var sourceBlocks = BlocksStarting.Between(state.Graph, source.TryOffset, source.TryEnd);
         var visited = new HashSet<int>();
         foreach (var blockIndex in sourceBlocks)
@@ -63,28 +69,15 @@ internal sealed class NestedFlowClassifier : INestedFlowClassifier
         // The last part that starts at or before the offset, by binary search over the parts' starts in offset order.
         int FindPart(int offset)
         {
-            if (sorted)
+            var low = 1;
+            var high = partStarts.Length;
+            while (low < high)
             {
-                var low = 1;
-                var high = partStarts.Length;
-                while (low < high)
-                {
-                    var middle = low + ((high - low) >> 1);
-                    if (partStarts[middle] <= offset) low = middle + 1;
-                    else high = middle;
-                }
-                return low - 1;
+                var middle = low + ((high - low) >> 1);
+                if (partStarts[middle] <= offset) low = middle + 1;
+                else high = middle;
             }
-            var part = 0;
-            for (var index = 1; index < partStarts.Length; index++)
-            {
-                if (offset < partStarts[index])
-                {
-                    break;
-                }
-                part = index;
-            }
-            return part;
+            return low - 1;
         }
     }
 }

@@ -119,6 +119,31 @@ public sealed class FinallyClonerTests
         Assert.Equal(CilOperation.LoadLocal, result.Instructions[16].Operation);
     }
 
+    // A switch before the protected block keeps its targets, moved like a branch's past the copy placed after the
+    // handler: switch (x) { } try { x = 1; } finally { x = 2; } return x;
+    [Fact]
+    public void ASwitchsTargetsMovePastTheCopies()
+    {
+        var body = Body(
+            [Region(CilExceptionRegionKind.Finally, 2, 3, 5, 3)],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.Switch, new CilOperand.SwitchTargets([8])),
+            I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(3, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(4, CilOperation.Leave, new CilOperand.BranchTarget(8)),
+            I(5, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(6, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(7, CilOperation.EndFinally),
+            I(8, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(9, CilOperation.Return));
+
+        var result = new FinallyCloner(64).Rewrite(body);
+
+        Assert.Equal(CilExceptionRegionKind.Fault, Assert.Single(result.ExceptionRegions).Kind);
+        // The copy (three instructions) and its exit sit at 8 to 11, so the load the switch reaches moves to 12.
+        Assert.Equal([12], ((CilOperand.SwitchTargets)result.Instructions[1].Operand).Offsets);
+    }
+
     // A handler over the budget, a handler holding a protected block, and a budget of 0 keep the finally.
     [Fact]
     public void KeepsAFinallyThatDoesNotQualify()

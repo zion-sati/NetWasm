@@ -124,6 +124,26 @@ public sealed class AuthoritativeRootSourceSelectorTests
         Assert.Equal([argument], Create().Select(StoreThenLoop(), Context(Roots(0, 1)), new ArrayMetadataCachingPlan([], [])));
     }
 
+    // A safepoint the value planner records no fact for (it skips an aggregate access) keeps every publication, so a
+    // variable published in the loop is still authoritative.
+    [Fact]
+    public void ASafepointWithoutAValueFactKeepsItsPublications()
+    {
+        var local = new RootSource(RootSourceKind.Local, 0);
+        var roots = new MethodRootMap(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(local, 0),
+            ImmutableDictionary<int, SafepointRootMap>.Empty.Add(2, new SafepointRootMap(2, [local], [])));
+        var selector = new AuthoritativeRootSourceSelector(
+            new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new NoValueFacts());
+
+        Assert.Contains(local, selector.Select(StoreThenLoop(), Context(roots), new ArrayMetadataCachingPlan([], [])));
+    }
+
+    private sealed class NoValueFacts : IRootValueElisionPlanner
+    {
+        public ImmutableDictionary<int, ImmutableHashSet<int>> Plan(StructuredMethod method, MethodEmissionContext context) =>
+            ImmutableDictionary<int, ImmutableHashSet<int>>.Empty;
+    }
+
     private static MethodEmissionContext Context(MethodRootMap roots) => CreateMethodEmissionContext() with { RootMap = roots };
 
     // Block 0 stores local 0 at offset 0 and calls at 1; block 1 calls at 2 and branches back to itself at 3.

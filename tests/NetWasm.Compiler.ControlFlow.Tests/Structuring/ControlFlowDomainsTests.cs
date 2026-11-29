@@ -53,6 +53,9 @@ public sealed class ControlFlowDomainsTests
         Assert.False(domains.ClaimsOutside(first, 9));
         Assert.False(domains.Claims(9));
         Assert.Equal([first, second, again], domains.ToArray());
+        var untyped = ((System.Collections.IEnumerable)domains).GetEnumerator();
+        Assert.True(untyped.MoveNext());
+        Assert.Same(first, untyped.Current);
         Assert.Equal(3, domains.Count);
         Assert.Same(second, domains[1]);
     }

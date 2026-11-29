@@ -43,6 +43,8 @@ public sealed class CilLocalLivenessTests
     [InlineData(5, false)]
     [InlineData(7, true)]
     [InlineData(8, false)]
+    // Past the body's end nothing reads it.
+    [InlineData(20, false)]
     public void ALocalIsLiveWhereAPathReadsItBeforeAWrite(int index, bool live) =>
         Assert.Equal(live, Liveness(Join, 0).IsLive(0, index));
 

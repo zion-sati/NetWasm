@@ -95,9 +95,9 @@ internal sealed class ReachabilityInstructionAnalyzer(
             if (calledMethod is { Definition.Name: "GetCustomAttributes" } && AttributeQueryApis.IsQuery(calledMethod) &&
                 RetrievalFilter(calledMethod, instructions, instructionIndex) is { } filter)
             {
-                // An open generic filter's matches are of different constructed types: Attribute[].
-                var element = filter.Shape == CliTypeShape.Named && filter.TypeArguments.IsDefaultOrEmpty &&
-                    (filter.FullName ?? "").Contains('`', StringComparison.Ordinal)
+                // An open generic filter's matches are of different constructed types: Attribute[]. A named type has
+                // a full name and no type arguments (an instantiation is a generic instantiation's).
+                var element = filter.Shape == CliTypeShape.Named && filter.FullName!.Contains('`', StringComparison.Ordinal)
                         ? typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Attribute").Key)
                         : filter;
                 var answer = CliTypeIdentity.SzArray(element);

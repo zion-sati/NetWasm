@@ -70,7 +70,7 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
         var fixture = new Fixture();
         var definition = fixture.Enum("Outer`1+Code", genericArity: 1);
         var first = fixture.Close(definition, CliTypeIdentity.FromStackKind(CliValueKind.I4));
-        var second = fixture.Close(definition, CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference));
+        var second = fixture.Close(definition, CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
         var methods = new List<MethodInstanceModel> { fixture.Method(RuntimeIntrinsic.EnumGetValues) };
         if (boxElements)
         {
@@ -315,15 +315,18 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
         var value = fixture.Type("Value", isValue: true);
         var boxed = fixture.Type("Boxed", isValue: true);
         var allocatedClass = fixture.Type("Allocated");
+        // A sequential class the program allocates is a formatted class; an interface never is.
+        var formatted = fixture.Type("Formatted", layout: CliTypeLayoutKind.Sequential);
+        var sequentialInterface = fixture.Type("ISequential", isInterface: true, layout: CliTypeLayoutKind.Sequential);
         var generic = fixture.Type("Generic`1", isValue: true, genericArity: 1);
         var closed = fixture.Close(generic, value);
         var integer = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var text = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
 
         var plan = fixture.CreatePlanner().Plan([fixture.Method(intrinsic)], [],
-            [plain, value, closed, integer, text, value], [boxed, allocatedClass]);
+            [plain, value, closed, integer, text, value], [boxed, allocatedClass, formatted, sequentialInterface]);
 
-        AssertTypes([boxed, plain, value, integer], plan.StructMarshallingTypes);
+        AssertTypes([boxed, formatted, plain, value, integer], plan.StructMarshallingTypes);
         Assert.Equal(fieldNames, plan.StructMarshallingFieldNames);
         Assert.Empty(plan.UninitializedObjectTypes);
     }
@@ -621,7 +624,8 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
         }
 
         internal CliTypeIdentity Type(string name, bool isValue = false, bool isAbstract = false,
-            bool isInterface = false, bool byRefLike = false, int genericArity = 0)
+            bool isInterface = false, bool byRefLike = false, int genericArity = 0,
+            CliTypeLayoutKind layout = CliTypeLayoutKind.Auto)
         {
             var definition = new TypeDefinitionModel(new(Assembly, 0x02000001 + Definitions.Count),
                 "Fixtures", name, isValue, [], [])
@@ -630,6 +634,7 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
                 IsInterface = isInterface,
                 IsByRefLike = byRefLike,
                 GenericArity = genericArity,
+                LayoutKind = layout,
             };
             var identity = CliTypeIdentity.FromDefinition(definition);
             Definitions.Add(identity, definition);

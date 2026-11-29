@@ -161,6 +161,29 @@ public sealed class CilLivenessTests
         Assert.False(liveness.LocalLiveAfter(10, 0));
     }
 
+    // An initobj through an argument's address writes the whole argument, so it is dead before it; only the offsets asked
+    // for are recorded, and asking after another is the caller's error.
+    [Fact]
+    public void AnArgumentInitializedThroughItsAddressIsWrittenAndOnlyRecordedOffsetsAnswer()
+    {
+        var point = CliTypeIdentity.Named(Assembly, "", "Point", true);
+        var body = Body(0,
+        [
+            I(0, CilOperation.LoadArgumentAddress, new CilOperand.Index(0)),
+            I(1, CilOperation.InitializeObject, new CilOperand.TypeIdentity(point)),
+            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(3, CilOperation.Pop),
+            I(4, CilOperation.Return),
+        ]);
+
+        var liveness = CilLiveness.Compute(body, 1, CilAddressUses.Compute(body, 1, _ => false), [0, 1]);
+
+        Assert.False(liveness.ArgumentLiveAfter(0, 0));
+        Assert.True(liveness.ArgumentLiveAfter(1, 0));
+        Assert.Contains("IL_0003", Assert.Throws<InvalidOperationException>(() => liveness.ArgumentLiveAfter(3, 0)).Message,
+            StringComparison.Ordinal);
+    }
+
     private static CilLiveness Liveness(CilMethodBody body, int arguments) =>
         CilLiveness.Compute(body, arguments, CilAddressUses.Compute(body, arguments, _ => false));
 

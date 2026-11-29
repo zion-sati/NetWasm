@@ -146,11 +146,12 @@ internal sealed class ConstantCompositeFormatRewriter(
                     boxes.Add(box);
                     continue;
                 }
-                // A null literal is a string's null to the hole, which writes nothing for it.
+                // A null literal is a string's null to the hole, which writes nothing for it. The element's store is
+                // reached, so the static types hold its entry stack, as deep as the validated one.
                 var reference = producers.Producer(offset, slot) is { } literal &&
                     body.Instructions[literal].Operation == CilOperation.LoadNull
                     ? String
-                    : Declared(declared ??= staticTypes.Analyze(validated), offset, slot);
+                    : (declared ??= staticTypes.Analyze(validated))[offset][slot];
                 if (reference is { IsValueType: false } && toStringOnly.IsToStringOnly(reference))
                 {
                     arguments[argument] = reference;
@@ -248,10 +249,6 @@ internal sealed class ConstantCompositeFormatRewriter(
         type.IsValueType && !type.ContainsGenericParameters && nullables.Resolve(type) is null
             ? type
             : null;
-
-    private static CliTypeIdentity? Declared(
-        ImmutableDictionary<int, ImmutableArray<CliTypeIdentity?>> declared, int offset, int slot) =>
-        declared.TryGetValue(offset, out var stack) && slot < stack.Length ? stack[slot] : null;
 
     private CliTypeIdentity Hole(string hole, CliTypeIdentity type) =>
         CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(types.FindType(hole)), [type]);

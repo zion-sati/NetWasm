@@ -735,18 +735,19 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
     private static IEnumerable<CilBodyElement> Dispatch(CilBodyLocal state,
         IReadOnlyList<(int State, CilBodyLabel Target)> targets, CilBodyLabel next)
     {
-        var states = targets.Select(pair => (Target: (CilBodyLabel?)pair.Target, pair.State)).ToArray();
+        // Never empty: the resume dispatch is a method's with awaits that suspend, and a loop's holds its awaits.
+        var states = targets.Select(pair => (pair.Target, pair.State)).ToArray();
         var fallback = states.Any(pair => ReferenceEquals(pair.Target, next))
             ? next
             : states.GroupBy(pair => pair.Target, ReferenceEqualityComparer.Instance)
                 .OrderByDescending(group => group.Count()).ThenBy(group => group.Min(pair => pair.State))
-                .Select(group => (CilBodyLabel?)group.Key).FirstOrDefault() ?? next;
+                .Select(group => (CilBodyLabel)group.Key!).First();
         return [
             .. states.Where(pair => !ReferenceEquals(pair.Target, fallback)).SelectMany(pair => new[]
             {
                 Load(state),
                 Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(pair.State)),
-                Branch(CilOperation.BranchIfEqual, pair.Target!),
+                Branch(CilOperation.BranchIfEqual, pair.Target),
             }),
             Branch(CilOperation.Branch, fallback),
         ];
@@ -767,7 +768,7 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
             if (spilled.Any(type => type is null || type.Shape == CliTypeShape.ManagedByReference))
                 throw Unsupported(method, "keeps a reference, or a value it cannot type, on the evaluation stack across an await" +
                     $" (IL_{instruction.Offset:x4}, under the awaited value: " +
-                    string.Join(", ", spilled.Select(type => type?.ToString() ?? "a value of unknown type")) + ")");
+                    string.Join(", ", spilled.Select(type => type is null ? "a value of unknown type" : type.ToString())) + ")");
             if (inHandler[awaited.Index])
             {
                 throw Unsupported(method, "awaits inside an exception handler");
@@ -868,6 +869,8 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
         for (var position = 0; position < instructions.Length; position++) positions[instructions[position].Offset] = position;
         if (instructions.Length > 0) positions[instructions[^1].NextOffset] = instructions.Length;
         var marks = new int[instructions.Length + 1];
+        // The body is read before it is validated: a region that does not start and end at instructions (or the body's
+        // end) is left for the validator to name.
         void Mark(int start, int end)
         {
             if (!positions.TryGetValue(start, out var first) || !positions.TryGetValue(end, out var last)) return;

@@ -136,6 +136,8 @@ public sealed class CompilerMemoryWatchTests
         Assert.Equal(PollingCompilerMemoryWatch.Interval, timer.DueTime);
         Assert.Equal(PollingCompilerMemoryWatch.Interval, timer.Period);
         Assert.True(timer.Disposed);
+        Assert.Throws<ArgumentNullException>(() => new PollingCompilerMemoryWatch(null!, time));
+        Assert.Throws<ArgumentNullException>(() => new PollingCompilerMemoryWatch(releases, null!));
     }
 
     [Fact]

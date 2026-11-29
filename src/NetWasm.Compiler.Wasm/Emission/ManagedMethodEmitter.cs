@@ -103,7 +103,11 @@ internal sealed class ManagedMethodEmitter(
         var returnShape = effectiveSignature.ReturnSignatureType.StackKind == CliValueKind.ValueType
             ? structResults?.Classify(effectiveSignature.ReturnSignatureType)
             : null;
-        var lanes = structLanePlanner?.Plan(emissionStructure, rootMap, returnShape) ?? StructLanePlan.Empty;
+        var promotedLocals = managedAggregateValues?.Storages.Keys
+            .Where(storage => storage.Kind == ManagedAggregateStorageKind.Local)
+            .Select(storage => storage.Index)
+            .ToHashSet() ?? [];
+        var lanes = structLanePlanner?.Plan(emissionStructure, rootMap, returnShape, promotedLocals) ?? StructLanePlan.Empty;
         var returnLanes = lanes.Return;
         var callResultLanes = lanes.CallResults;
         var argumentLanes = lanes.Arguments;

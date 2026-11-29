@@ -103,7 +103,7 @@ internal sealed class StateMachineRewriter(
             {
                 continue;
             }
-            if (!Await(_members.Value, moveNext, index, stateLocal, positions, temporaries, rewrite)) return null;
+            if (!Await(_members.Value, moveNext, index, stateLocal, positions, temporaries, rewrite, fieldsStay: false)) return null;
         }
 
         // The result: `ldarg.0; ldflda <>t__builder; [value]; call SetResult; ret` returns the value.
@@ -315,6 +315,7 @@ internal sealed class StateMachineRewriter(
                 CilBodyElement.Switch table => table.Targets,
                 _ => ImmutableArray<CilBodyLabel>.Empty,
             };
+            // MoveNext is read before it is validated: a branch to its end is left for the validator to name.
             foreach (var label in named)
             {
                 var position = positions[offsets[label]];

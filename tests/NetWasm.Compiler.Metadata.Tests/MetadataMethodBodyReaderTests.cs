@@ -56,6 +56,23 @@ public sealed class MetadataMethodBodyReaderTests
         Assert.Equal((1, 1, 0), (fixture.InstanceDecodes, fixture.RuntimeAsyncBuilds, fixture.IntrinsicBuilds));
     }
 
+    // A runtime-async method's separate body, read by its definition, is its method's lowered body: the definition reads
+    // as the body over its method's instance (RuntimeAsyncBodies.Over), whose source is the method's.
+    [Fact]
+    public void ASeparateRuntimeAsyncBodyReadByItsDefinitionRunsItsMethodsLoweredBody()
+    {
+        using var fixture = new Fixture(physical: true, annotated: false, runtimeAsync: true) { SeparateBody = true };
+        var method = fixture.Method.Definition;
+        var body = new MethodDefinitionModel(new(method.Key.Assembly, RuntimeAsyncBodies.Token(method.Key.MetadataToken)),
+            method.DeclaringType, method.Name, method.IsStatic, RuntimeAsyncBodies.Signature(method.Signature), 0)
+        {
+            RuntimeAsyncBodyOf = method.Key,
+        };
+
+        Assert.Same(fixture.LoweredBody, fixture.CreateReader().ReadMethodBody(body));
+        Assert.Equal((1, 1), (fixture.InstanceDecodes, fixture.RuntimeAsyncBuilds));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -213,6 +230,9 @@ public sealed class MetadataMethodBodyReaderTests
         internal MissingMemberReference? MissingType { get; set; }
         // Whether the method is an Unsafe intrinsic, whose body the compiler builds.
         internal bool IntrinsicBody { get; init; }
+        // Whether a runtime-async method's separate body is read: the method is found by its key, and the body's instance
+        // and its source's are made afresh, so they are compared by key.
+        internal bool SeparateBody { get; init; }
 
         internal Fixture(bool physical, bool annotated, bool delegateCall = false, bool marshallingStub = false,
             bool runtimeAsync = false)
@@ -251,7 +271,8 @@ public sealed class MetadataMethodBodyReaderTests
         public CilMethodBody Decode(ManagedAssembly source, MethodInstanceModel method)
         {
             Assert.Same(_assembly, source);
-            Assert.Same(Method, method);
+            if (SeparateBody) Assert.Equal(Method.Definition.Key, method.Definition.Key);
+            else Assert.Same(Method, method);
             InstanceDecodes++;
             if (DecodeError is not null) throw DecodeError;
             return Body;
@@ -304,13 +325,15 @@ public sealed class MetadataMethodBodyReaderTests
             throw new InvalidOperationException("no resumption stub in these methods");
         CilMethodBody IRuntimeAsyncEntryBuilder.Build(MethodInstanceModel method) =>
             throw new InvalidOperationException("no runtime-async entry in these methods");
-        MethodDefinitionModel IMethodRepository.GetMethod(EntityKey key) =>
-            throw new InvalidOperationException("no method lookup in these methods");
+        MethodDefinitionModel IMethodRepository.GetMethod(EntityKey key) => SeparateBody && key == Method.Definition.Key
+            ? Method.Definition
+            : throw new InvalidOperationException("no method lookup in these methods");
         bool IRuntimeAsyncBodyPlacement.Separates(MethodDefinitionModel method) => false;
         CilMethodBody IRuntimeAsyncSourceReader.Read(MethodInstanceModel method) => Decode(_assembly, method);
         CilMethodBody IRuntimeAsyncBodyBuilder.Build(MethodInstanceModel method, CilMethodBody body)
         {
-            Assert.Same(Method, method);
+            if (SeparateBody) Assert.Equal(Method.Definition.Key, method.Definition.RuntimeAsyncBodyOf);
+            else Assert.Same(Method, method);
             Assert.Same(Body, body);
             RuntimeAsyncBuilds++;
             return LoweredBody;

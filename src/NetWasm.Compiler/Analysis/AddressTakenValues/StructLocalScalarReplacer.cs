@@ -437,10 +437,10 @@ internal sealed class StructLocalScalarReplacer(
             plans.Values.Any(plan => plan is CopySource { From: var from, To: var into } && from == local && accessed.Contains(into) ||
                 plan is CopyTarget { From: var source, To: var target } && target == local && accessed.Contains(source)))).ToHashSet();
         _joinSplits.Apply(split, joinSources);
-        if (split.Count != 0) KeepAmortizedTransfers(graph, instructions, plans, split, callResultStores, body.LocalSignatureTypes);
+        if (split.Count != 0)
+            KeepAmortizedTransfers(graph, instructions, plans, split, joinSources, callResultStores, body.LocalSignatureTypes);
         if (split.Count == 0) return body;
-        _joinSplits.Apply(split, joinSources);
-        return split.Count == 0 ? body : _depths.Fit(Splice(body, layouts, split, plans, callResultStores));
+        return _depths.Fit(Splice(body, layouts, split, plans, callResultStores));
 
         // The candidate's whole load a field read's dup copies, through the
         // chain of dups a deconstruction makes, recording who takes each copy.
@@ -481,15 +481,18 @@ internal sealed class StructLocalScalarReplacer(
     private bool ArgumentOfCall(ImmutableArray<CilInstruction> instructions, int index, CliTypeIdentity type)
     {
         // Only a struct the convention passes by its fields (at most four scalars), to a method with a body, with nothing
-        // between that branches, calls or could collect: the call then takes it from lanes.
-        if (Fields(type, out var declaredSize) is not { Length: <= 4 } || declaredSize) return false;
+        // between that branches, calls or could collect: the call then takes it from lanes. A local of declared size read
+        // whole never splits (rejected above), so the type has no declared size here.
+        if (Fields(type, out _) is not { Length: <= 4 }) return false;
         var above = 0;
-        for (var next = index + 1; next < instructions.Length; next++)
+        // A body ends with a return, a throw or a branch, none of which keeps lanes, so the walk ends inside it.
+        for (var next = index + 1; ; next++)
         {
             var instruction = instructions[next];
             if (instruction.Operation is CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject)
             {
-                if (instruction.Operand is not CilOperand.MethodInstance { Value: var called }) return false;
+                // A call names its method instance by now.
+                var called = ((CilOperand.MethodInstance)instruction.Operand).Value;
                 var pops = called.Signature.ParameterTypes.Length +
                     (!called.Definition.IsStatic && instruction.Operation != CilOperation.NewObject ? 1 : 0);
                 return pops > above && !called.Definition.IsIntrinsic && called.Definition.HasManagedBody;
@@ -501,7 +504,6 @@ internal sealed class StructLocalScalarReplacer(
             }
             above += effect.Pushes - effect.Pops;
         }
-        return false;
     }
 
     // Whether the instruction neither branches, calls, allocates, throws nor runs a class constructor.
@@ -525,12 +527,15 @@ internal sealed class StructLocalScalarReplacer(
     // field, so it pays off only where the fields are accessed in a loop it
     // sits outside of, as an enumerator assigned before the loop that moves it.
     // A struct copied out of an array on every iteration stays whole. Leaving
-    // one local whole turns its copies with others into such transfers.
+    // one local whole turns its copies with others into such transfers, and
+    // keeps whole each join it is copied into (the join constraint), so the
+    // two settle together.
     private void KeepAmortizedTransfers(
         ControlFlowGraph graph,
         ImmutableArray<CilInstruction> instructions,
         Dictionary<int, Plan> plans,
         HashSet<int> split,
+        ILookup<int, int> joinSources,
         HashSet<int> callResultStores,
         ImmutableArray<CliTypeIdentity> localTypes)
     {
@@ -557,6 +562,11 @@ internal sealed class StructLocalScalarReplacer(
                     changed = true;
                 }
             }
+            // A join target whose source stays whole stays whole with it, and its other sources then copy into a whole
+            // value: the next round weighs those transfers too.
+            var before = split.Count;
+            _joinSplits.Apply(split, joinSources);
+            changed |= split.Count != before;
         }
         while (changed);
 
@@ -570,8 +580,7 @@ internal sealed class StructLocalScalarReplacer(
             CopySource copy => copy.From == local && !split.Contains(copy.To),
             CopyTarget copy => copy.To == local && !split.Contains(copy.From),
             JoinCopy copy => copy.From == local && !split.Contains(copy.To),
-            JoinStore store => store.Local == local && plans.Values.OfType<JoinCopy>()
-                .Any(copy => copy.To == local && !split.Contains(copy.From)),
+            // A join target with a whole source is the join constraint's to keep whole, at the end of each round.
             _ => false,
         };
     }
@@ -677,10 +686,8 @@ internal sealed class StructLocalScalarReplacer(
             {
                 continue;
             }
-            var exitDepth = successors
-                .Select(successor => entryStacks.TryGetValue(graph.Blocks[successor].StartOffset, out var stack) ? stack.Length : 0)
-                .DefaultIfEmpty(0)
-                .Max();
+            // The block is reached, so its successors are, each with its entry stack.
+            var exitDepth = successors.Max(successor => entryStacks[graph.Blocks[successor].StartOffset].Length);
             if (exitDepth == 0) continue;
             // The slots below the operands the last instruction takes are the ones it leaves untouched; one it pushed
             // itself is its own. For a call, whose effect its method decides, every slot it could leave is searched,

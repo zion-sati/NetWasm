@@ -39,7 +39,7 @@ internal static class AsyncStateMachineKickoffs
     // Whether a builder is one of the task builders a state machine rewrite takes; any other (a pooling or custom
     // builder, async void's) keeps its machine.
     public static bool TakesBuilder(CliTypeIdentity builder) =>
-        (builder.Shape == CliTypeShape.GenericInstantiation ? builder.ElementType?.FullName : builder.FullName) is { } name &&
+        (builder.Shape == CliTypeShape.GenericInstantiation ? builder.ElementType!.FullName : builder.FullName) is { } name &&
         Builders.Contains(name);
 
     public static Dictionary<MethodDefinitionHandle, AsyncStateMachineKickoff> Find(MetadataReader reader) =>
@@ -102,12 +102,10 @@ internal static class AsyncStateMachineKickoffs
 
     private static bool IsStateMachineAttribute(MetadataReader reader, EntityHandle constructor, string attributeName)
     {
-        var owner = constructor.Kind switch
-        {
-            HandleKind.MemberReference => reader.GetMemberReference((MemberReferenceHandle)constructor).Parent,
-            HandleKind.MethodDefinition => reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType(),
-            _ => default(EntityHandle),
-        };
+        // A custom attribute's constructor is a MemberRef or a MethodDef (ECMA-335 II.22.10).
+        var owner = constructor.Kind == HandleKind.MemberReference
+            ? reader.GetMemberReference((MemberReferenceHandle)constructor).Parent
+            : (EntityHandle)reader.GetMethodDefinition((MethodDefinitionHandle)constructor).GetDeclaringType();
         return owner.Kind switch
         {
             HandleKind.TypeReference when reader.GetTypeReference((TypeReferenceHandle)owner) is var type =>

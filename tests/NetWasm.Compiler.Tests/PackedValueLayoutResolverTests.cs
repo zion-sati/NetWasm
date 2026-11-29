@@ -65,7 +65,7 @@ public sealed class PackedValueLayoutResolverTests
         var targetLayout = WasmTargetLayout.For(target);
         var (resolver, state, definition) = Create(1, targetLayout,
             CliTypeIdentity.Primitive("u1", CliValueKind.I4),
-            CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference),
+            CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false),
             CliTypeIdentity.Primitive("u1", CliValueKind.I4));
         var value = resolver.Resolve(Type, definition);
         Assert.Equal(targetLayout.ObjectReferenceSize * 3, value.Size);
@@ -110,7 +110,7 @@ public sealed class PackedValueLayoutResolverTests
     public void DeclaredSizeIsAMinimumAndOnlyReferenceStorageRequiresPadding(int declaredSize, bool reference)
     {
         var fieldType = reference
-            ? CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference)
+            ? CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false)
             : CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var (resolver, state, definition) = Create(1, WasmTargetLayout.Wasm64, fieldType);
         definition = definition with { DeclaredSize = declaredSize };

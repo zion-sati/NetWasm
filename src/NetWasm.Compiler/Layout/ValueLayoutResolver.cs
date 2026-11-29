@@ -239,11 +239,7 @@ internal sealed class ValueLayoutResolver(
                 new ValueLayout(type, 8, 8, []),
             "primitive:nativeint" or "primitive:nativeuint" =>
                 new ValueLayout(type, _target.AddressSize, _target.AddressSize, []),
-            "primitive:string" or "primitive:object" => new ValueLayout(
-                type,
-                _target.ObjectReferenceSize,
-                _target.ObjectReferenceAlignment,
-                [0]),
+            // string and object are references, which ResolveSeed lays out before a primitive's value is.
             "primitive:void" => throw Unsupported(type, "void storage"),
             _ => throw Unsupported(type, "unsupported primitive"),
         };

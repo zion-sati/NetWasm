@@ -1,9 +1,13 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using System.Globalization;
+using System.Reflection;
+using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using System.Text;
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -50,6 +54,16 @@ public sealed class InterpolatedHexHoleCompilationTests
                 handler = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(0, 1, new IntegerFormatter());
             }
 
+            // A handler built by hand that takes the invariant culture directly, not from a local.
+            public static string DirectByHand(int value)
+            {
+                var handler = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(1, 1,
+                    System.Globalization.CultureInfo.InvariantCulture);
+                handler.AppendFormatted(value, "X4");
+                handler.AppendLiteral("|");
+                return handler.ToStringAndClear();
+            }
+
             // A provider local that starts as the invariant culture and may become a custom formatter.
             public static string Conditional(int value)
             {
@@ -60,6 +74,28 @@ public sealed class InterpolatedHexHoleCompilationTests
                 }
                 return string.Create(provider, $"{value:X4}|{(byte)value:x2}");
             }
+
+            // A handler built by hand with a provider chosen on two paths: no one instruction pushed it.
+            public static string ByHand(int value)
+            {
+                var handler = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(0, 1,
+                    value > 40 ? new IntegerFormatter() : System.Globalization.CultureInfo.InvariantCulture);
+                handler.AppendFormatted(value, "X4");
+                return handler.ToStringAndClear();
+            }
+
+            // A handler appended to through a reference chosen on two paths: no one instruction pushed its address.
+            public static string EitherHandler(int value)
+            {
+                var first = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(0, 1);
+                var second = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(0, 1);
+                (value > 3 ? ref first : ref second).AppendFormatted(value, "x2");
+                return first.ToStringAndClear() + "|" + second.ToStringAndClear();
+            }
+
+            // A provider chosen on two paths straight into the call: no one instruction pushed it.
+            public static string Chosen(int value) =>
+                string.Create(value > 40 ? new IntegerFormatter() : System.Globalization.CultureInfo.InvariantCulture, $"{value:X4}");
 
             public static string Decoded(byte[] bytes)
             {
@@ -111,7 +147,11 @@ public sealed class InterpolatedHexHoleCompilationTests
             new StringBuilder().Append(new IntegerFormatter(), $"{input:X3}|{(byte)input:X2}").ToString());
         Check("Handlers.Mixed(input)", Mixed(input));
         Check("Handlers.Rebuilt(input)", Rebuilt(input));
+        Check("Handlers.DirectByHand(input)", DirectByHand(input));
         Check("Handlers.Conditional(input)", Conditional(input));
+        Check("Handlers.Chosen(input)", Chosen(input));
+        Check("Handlers.ByHand(input)", ByHand(input));
+        Check("Handlers.EitherHandler(input)", EitherHandler(input));
         // A native integer's digits are its target's width: four bytes on wasm32, eight on wasm64.
         var width = target == WasmTarget.Wasm64 ? 16 : 8;
         Check("$\"{(nint)(-input):X}|{(nuint)input:x4}|{(nuint)input,3:X}\"", new string('F', width - 2) + "D6|002a| 2A");
@@ -160,6 +200,60 @@ public sealed class InterpolatedHexHoleCompilationTests
         Assert.DoesNotContain(reached, static method => method is "System.Number::ParseFormatSpecifier" or "System.Number::FindSection");
     }
 
+    // IL may push a handler's address from two instructions on two paths that meet at an append: that value has no one
+    // producer, so its readers are unknown, and the handler's other hole, whose address is plain, keeps the handler's own
+    // formatting too, which desktop's matches.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AHandlerAddressPushedOnTwoPathsKeepsTheHandlersFormatting(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = new PersistedAssemblyBuilder(new AssemblyName("HexHoleJoin"), typeof(object).Assembly);
+        var module = assembly.DefineDynamicModule("HexHoleJoin.dll");
+        var type = module.DefineType("HexHoleJoin.EntryPoint", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+        var handlerType = typeof(DefaultInterpolatedStringHandler);
+        var il = type.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(int), [typeof(int)]).GetILGenerator();
+        var handler = il.DeclareLocal(handlerType);
+        var other = il.DefineLabel();
+        var join = il.DefineLabel();
+        il.Emit(OpCodes.Ldloca, handler);
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Ldc_I4_1);
+        il.Emit(OpCodes.Call, handlerType.GetConstructor([typeof(int), typeof(int)])!);
+        var append = handlerType.GetMethods().Single(static method => method.Name == nameof(DefaultInterpolatedStringHandler.AppendFormatted) &&
+            method.IsGenericMethodDefinition && method.GetParameters() is [_, { ParameterType: var format }] && format == typeof(string))
+            .MakeGenericMethod(typeof(int));
+        il.Emit(OpCodes.Ldloca, handler);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldstr, "X2");
+        il.Emit(OpCodes.Call, append);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Brtrue, other);
+        il.Emit(OpCodes.Ldloca, handler);
+        il.Emit(OpCodes.Br, join);
+        il.MarkLabel(other);
+        il.Emit(OpCodes.Ldloca, handler);
+        il.MarkLabel(join);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldstr, "X2");
+        il.Emit(OpCodes.Call, append);
+        il.Emit(OpCodes.Ldloca, handler);
+        il.Emit(OpCodes.Call, handlerType.GetMethod(nameof(DefaultInterpolatedStringHandler.ToStringAndClear))!);
+        il.Emit(OpCodes.Ldstr, "2A2A");
+        il.Emit(OpCodes.Call, typeof(string).GetMethod("op_Equality", [typeof(string), typeof(string)])!);
+        il.Emit(OpCodes.Ret);
+        type.CreateType();
+        var path = Path.Combine(assets.Directory, "HexHoleJoin.dll");
+        assembly.Save(path);
+
+        var result = NetWasmCompiler.Compile(new(path, [assets.CoreLib], "HexHoleJoin.EntryPoint", "Run", [],
+            Target: target, Optimization: FinalWasmOptimization.Oz,
+            ReferenceAssemblyAliases: ImmutableDictionary<string, string>.Empty.Add("System.Private.CoreLib", "NetWasm.CoreLib")));
+
+        Assert.Equal(1, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
+    }
+
     private static string Mixed(int value)
     {
         var builder = new StringBuilder();
@@ -167,6 +261,14 @@ public sealed class InterpolatedHexHoleCompilationTests
         builder.Append(CultureInfo.InvariantCulture, $"|{value:X2}");
         builder.Append(new IntegerFormatter(), $"|{value,5:x}");
         return builder.ToString();
+    }
+
+    private static string DirectByHand(int value)
+    {
+        var handler = new System.Runtime.CompilerServices.DefaultInterpolatedStringHandler(1, 1, CultureInfo.InvariantCulture);
+        handler.AppendFormatted(value, "X4");
+        handler.AppendLiteral("|");
+        return handler.ToStringAndClear();
     }
 
     private static string Conditional(int value)
@@ -178,6 +280,24 @@ public sealed class InterpolatedHexHoleCompilationTests
         }
         return string.Create(provider, $"{value:X4}|{(byte)value:x2}");
     }
+
+    private static string ByHand(int value)
+    {
+        var handler = new DefaultInterpolatedStringHandler(0, 1, value > 40 ? new IntegerFormatter() : CultureInfo.InvariantCulture);
+        handler.AppendFormatted(value, "X4");
+        return handler.ToStringAndClear();
+    }
+
+    private static string EitherHandler(int value)
+    {
+        var first = new DefaultInterpolatedStringHandler(0, 1);
+        var second = new DefaultInterpolatedStringHandler(0, 1);
+        (value > 3 ? ref first : ref second).AppendFormatted(value, "x2");
+        return first.ToStringAndClear() + "|" + second.ToStringAndClear();
+    }
+
+    private static string Chosen(int value) =>
+        string.Create(value > 40 ? new IntegerFormatter() : CultureInfo.InvariantCulture, $"{value:X4}");
 
     private static string Rebuilt(int value)
     {

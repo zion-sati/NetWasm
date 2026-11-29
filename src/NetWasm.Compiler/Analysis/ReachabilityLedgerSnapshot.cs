@@ -134,9 +134,8 @@ internal sealed record ReachabilityLedgerSnapshot(
             if (definition.WitImport is null && definition.JSImport is null && definition.NativeImport is null) continue;
             if (!paths.ContainsKey(definition.Key))
             {
-                paths.Add(definition.Key, ledger.MethodDependencyPaths.TryGetValue(instance.CanonicalName, out var path)
-                    ? path
-                    : ImmutableStack<CompilerDependencyStep>.Empty);
+                // Each instance was discovered, and discovery records its path.
+                paths.Add(definition.Key, ledger.MethodDependencyPaths[instance.CanonicalName]);
             }
         }
         return paths.ToImmutable();

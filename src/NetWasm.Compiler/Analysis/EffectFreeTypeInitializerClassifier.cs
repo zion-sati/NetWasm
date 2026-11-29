@@ -85,15 +85,10 @@ internal sealed class EffectFreeTypeInitializerClassifier(
         CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or
         CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertNumeric;
 
-    // A static field the initializer's own type declares.
+    // A static field the initializer's own type declares (the instruction is a static field access).
     private bool OwnStatic(CilInstruction instruction, MethodDefinitionModel initializer)
     {
-        var field = instruction.Operand switch
-        {
-            CilOperand.Entity entity => _fields.GetField(entity.Key),
-            CilOperand.FieldInstance instance => instance.Value.Definition,
-            _ => null,
-        };
-        return field is { IsStatic: true } && field.DeclaringType == initializer.DeclaringType;
+        var field = _fields.GetField(CilOperands.FieldKey(instruction.Operand));
+        return field.IsStatic && field.DeclaringType == initializer.DeclaringType;
     }
 }

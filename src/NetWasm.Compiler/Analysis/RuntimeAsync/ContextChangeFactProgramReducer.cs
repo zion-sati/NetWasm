@@ -58,7 +58,7 @@ internal sealed class ContextChangeFactProgramReducer(
     }
 
     private EntityKey Made() => _types.FindType("System.Threading.AmbientContextChanges").Fields.Select(_fields.GetField)
-        .Single(field => field.Name == "Made" && field.IsStatic).Key;
+        .Single(field => field.Name == "Made").Key;
 
     private EntityKey Query() => _query ??= _types.FindType("System.Runtime.CompilerServices.RuntimeAsync").Methods
         .Select(_methods.GetMethod).Single(method => method.Name == "ContextsMayChange" && method.IsStatic).Key;

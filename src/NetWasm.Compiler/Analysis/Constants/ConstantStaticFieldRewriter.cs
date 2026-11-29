@@ -158,15 +158,7 @@ internal sealed class ConstantStaticFieldRewriter(
     // field's address.
     private static HashSet<EntityKey> ZeroFields(CilMethodBody body, CilInstruction[] operations)
     {
-        var entries = new List<int>();
-        foreach (var instruction in body.Instructions)
-        {
-            switch (instruction.Operand)
-            {
-                case CilOperand.BranchTarget target: entries.Add(target.Offset); break;
-                case CilOperand.SwitchTargets targets: entries.AddRange(targets.Offsets); break;
-            }
-        }
+        var entries = CilBranchTargets.Of(body.Instructions).ToList();
         foreach (var region in body.ExceptionRegions)
         {
             entries.Add(region.HandlerOffset);

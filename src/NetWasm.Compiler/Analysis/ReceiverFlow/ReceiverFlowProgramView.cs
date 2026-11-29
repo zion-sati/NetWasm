@@ -108,9 +108,10 @@ internal sealed class ReachableProgramFlowView : IReceiverFlowProgramView
     {
         public bool TryGetValue(string key, out DispatchTargetList value)
         {
-            if (program.DispatchCallSites.TryGetValue(key, out var site) &&
-                System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(site.Targets) is { } array)
+            // A site's targets are never a default array (the program builder and the unit codec make each).
+            if (program.DispatchCallSites.TryGetValue(key, out var site))
             {
+                var array = System.Runtime.InteropServices.ImmutableCollectionsMarshal.AsArray(site.Targets)!;
                 value = new(array, array);
                 return true;
             }

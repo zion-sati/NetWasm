@@ -154,8 +154,9 @@ public sealed class CilStackTypesTests
     }
 
     // Where paths meet with different types in one slot: two references (null and a class, two classes) are objects,
-    // two primitives of one stack type (a bool local and an int constant) that stack type; a reference and an int, or two
-    // value types, stay unknown.
+    // two primitives of one stack type (a bool local and an int constant) that stack type; a reference and an int, two
+    // value types, or anything and a value whose type the lowering does not follow (a type token's handle), stay
+    // unknown.
     [Theory]
     [InlineData("null or class", "object")]
     [InlineData("two classes", "object")]
@@ -163,6 +164,8 @@ public sealed class CilStackTypesTests
     [InlineData("enum or int", "i4")]
     [InlineData("class or int", null)]
     [InlineData("two structs", null)]
+    [InlineData("token or class", null)]
+    [InlineData("class or token", null)]
     public void JoinsWhatBothPathsPush(string shape, string? expected)
     {
         var other = CliTypeIdentity.Named(Assembly, "", "Other", false);
@@ -173,6 +176,7 @@ public sealed class CilStackTypesTests
         {
             "null" => Instruction(CilOperation.LoadNull),
             "int" => Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            "token" => Instruction(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Holder)),
             _ => Instruction(CilOperation.LoadLocal, new CilOperand.Index(what switch
             {
                 "Holder" => 0,
@@ -190,6 +194,8 @@ public sealed class CilStackTypesTests
             "bool or int" => ("bool", "int"),
             "enum or int" => ("Color", "int"),
             "class or int" => ("Holder", "int"),
+            "token or class" => ("token", "Holder"),
+            "class or token" => ("Holder", "token"),
             _ => ("Point", "Size"),
         };
         var method = Method("M", true, new MethodSignatureModel(CliValueKind.Void, []));

@@ -26,6 +26,16 @@ public sealed class ConstantCompositeFormatCompilationTests
                 string.Format(provider, format, arg0, arg1);
             public static string FormatMany(string format, params object?[]? args) =>
                 args is null ? format : string.Format(format, args);
+            // Not forwarders: a try around the call, and the arguments passed on in another order.
+            public static string Guarded(string format, object? arg0)
+            {
+                try { return string.Format(format, arg0); }
+                catch (FormatException) { throw; }
+            }
+            public static string Swapped(string format, object? arg0, object? arg1) => string.Format(format, arg1, arg0);
+            // Nor are these: a call to another method, and a body that starts with something other than a parameter.
+            public static string Concatenated(string format, object? arg0) => string.Concat(format, arg0);
+            public static string Fixed(string format, object? arg0) => string.Format("{0:N1}", arg0);
         }
 
         public sealed class IntegerFormatter : IFormatProvider, ICustomFormatter
@@ -317,6 +327,10 @@ public sealed class ConstantCompositeFormatCompilationTests
     [InlineData("string.Format(input > 0 ? \"a{0}\" : \"b{0}\", input)", true, true)]
     [InlineData("string.Format(\"[{0,2047}]\", input)", false, false)]
     [InlineData("string.Format(\"[{0,-2049}]\", input)", true, true)]
+    [InlineData("Messages.Guarded(\"{0:N2}\", input)", true, true)]
+    [InlineData("Messages.Swapped(\"{0} {1:N2}\", input, input)", true, true)]
+    [InlineData("Messages.Concatenated(\"{0:N2}\", input) + string.Format(\"{0}\", input)", false, false)]
+    [InlineData("Messages.Fixed(\"{0}\", input)", false, true)]
     public void ConstantFormatsReachOnlyTheirArgumentsFormatting(string expression, bool compositeParser, bool formatParser)
     {
         var reached = ReachedMethods($"public static int Run(int input) => ({expression}).Length;");

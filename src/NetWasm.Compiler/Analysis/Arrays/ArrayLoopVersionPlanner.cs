@@ -83,7 +83,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
             var checks = ImmutableHashSet.CreateBuilder<int>();
             // Each check's block and the local holding the length it tests: the proven ones, and those the copy makes
             // against a length the loop leaves alone.
-            var tested = new Dictionary<int, (int Block, int Length)>();
+            var tested = new Dictionary<int, ArrayLoopCheck>();
             // Every block of the body: the guard's taken branch enters it, so each runs only once the guard holds.
             foreach (var blockIndex in loop.LoopBlocks.Where(block => block != loop.GuardBlock))
             {
@@ -126,7 +126,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                         {
                             ranges.Add((start, length));
                             checks.Add(instruction.Offset);
-                            tested[instruction.Offset] = (blockIndex, length);
+                            tested[instruction.Offset] = ArrayLoopCheck.Of(blockIndex, length, instruction);
                         }
                         else if (checkedIndex.Term is not { } term ||
                                  term != loop.IndexLocal && term != start && term != length && Invariant(term))
@@ -136,7 +136,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                                 ? (Math.Min(known.Low, added), Math.Max(known.High, added))
                                 : (added, added);
                             checks.Add(instruction.Offset);
-                            tested[instruction.Offset] = (blockIndex, length);
+                            tested[instruction.Offset] = ArrayLoopCheck.Of(blockIndex, length, instruction);
                         }
                     }
                     // `if ((uint)(index + k) >= (uint)length) throw` against a length that is not the loop's bound:
@@ -155,7 +155,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                             ? (Math.Min(known.Low, ahead), Math.Max(known.High, ahead))
                             : (ahead, ahead);
                         checks.Add(instruction.Offset);
-                        tested[instruction.Offset] = (blockIndex, measured);
+                        tested[instruction.Offset] = ArrayLoopCheck.Of(blockIndex, measured, instruction);
                     }
                     // Any other check against a length the loop leaves alone, as `table[values[index] & 255]` checks an
                     // index read from memory: the copy still makes it, so its read lies in the length's run too.
@@ -164,7 +164,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                              origins[^1] is { Local: { } bounding, Offset: 0, Constant: false, Length: false, Base: null, Term: null } &&
                              Invariant(bounding))
                     {
-                        tested[instruction.Offset] = (blockIndex, bounding);
+                        tested[instruction.Offset] = ArrayLoopCheck.Of(blockIndex, bounding, instruction);
                     }
                     ValueOrigins.Track(instruction, origins, copies);
                 }

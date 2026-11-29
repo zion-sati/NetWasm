@@ -37,7 +37,7 @@ internal sealed class SoleAllocatedTypeProgramReducer(
             for (var index = 1; index < instructions.Length; index++)
             {
                 if (instructions[index] is not { Operation: CilOperation.GetObjectType, Operand: CilOperand.None } getType) continue;
-                targets ??= BranchTargets(instructions);
+                targets ??= CilBranchTargets.Of(instructions);
                 if (targets.Contains(getType.Offset) || StaticType(method.Method, body, instructions[index - 1]) is not { } type ||
                     type.IsValueType || type.ContainsGenericParameters ||
                     type.Shape is CliTypeShape.SzArray or CliTypeShape.ManagedByReference)
@@ -127,31 +127,13 @@ internal sealed class SoleAllocatedTypeProgramReducer(
                     if (argument == 0) return method.DeclaringType;
                     argument--;
                 }
-                var parameters = method.Signature.ParameterSignatureTypes;
-                return (uint)argument < (uint)parameters.Length ? parameters[argument] : null;
+                // A validated body loads only the method's own arguments.
+                return method.Signature.ParameterSignatureTypes[argument];
             case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } }
                 when (uint)local < (uint)body.LocalSignatureTypes.Length:
                 return body.LocalSignatureTypes[local];
             default:
                 return null;
         }
-    }
-
-    private static HashSet<int> BranchTargets(ImmutableArray<CilInstruction> instructions)
-    {
-        var targets = new HashSet<int>();
-        foreach (var instruction in instructions)
-        {
-            switch (instruction.Operand)
-            {
-                case CilOperand.BranchTarget branch:
-                    targets.Add(branch.Offset);
-                    break;
-                case CilOperand.SwitchTargets cases:
-                    targets.UnionWith(cases.Offsets);
-                    break;
-            }
-        }
-        return targets;
     }
 }

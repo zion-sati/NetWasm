@@ -517,6 +517,73 @@ public sealed class CilExceptionRegionValidatorTests
             "leave target does not exit to an enclosing exception region");
     }
 
+    // A branch to an offset no instruction starts at (invalid IL, which later checks report) is placed in the regions
+    // around that offset by scanning them: outside every region it is a plain transfer, into a try it crosses the try's
+    // boundary.
+    [Fact]
+    public void ABranchIntoTheMiddleOfAnInstructionIsPlacedByTheRegionsAroundIt()
+    {
+        // A region elsewhere, so the transfers are checked at all.
+        var outside = Body(CliValueKind.Void, 0, [],
+            I(0, CilOperation.Leave, new CilOperand.BranchTarget(3)),
+            I(1, CilOperation.Nop),
+            I(2, CilOperation.EndFinally),
+            new CilInstruction(3, 5, CilOperation.Nop, new CilOperand.None()),
+            I(5, CilOperation.Branch, new CilOperand.BranchTarget(4)),
+            I(6, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 1, 1, 2, null, null)],
+        };
+        CreateExceptionRegionValidator().Validate(outside, outside.Instructions[^1].NextOffset);
+
+        var intoTry = Body(CliValueKind.Void, 0, [],
+            new CilInstruction(0, 2, CilOperation.Nop, new CilOperand.None()),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            I(3, CilOperation.Nop),
+            I(4, CilOperation.EndFinally),
+            I(5, CilOperation.Branch, new CilOperand.BranchTarget(1)),
+            I(6, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 3, 3, 2, null, null)],
+        };
+        AssertDiagnostic(
+            () => CreateExceptionRegionValidator().Validate(intoTry, intoTry.Instructions[^1].NextOffset),
+            "branch crosses an exception-region boundary without leave");
+    }
+
+    // Tries that overlap without nesting: the graph still reaches each handler from the blocks its try holds, found by
+    // testing every region at each block.
+    [Fact]
+    public void TriesThatOverlapWithoutNestingStillReachTheirHandlers()
+    {
+        // A finally around 0-1 and a filtered catch around 1-2: neither holds the other.
+        var body = Body(CliValueKind.Void, 0, [],
+            I(0, CilOperation.Nop),
+            I(1, CilOperation.Nop),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            I(3, CilOperation.Nop),
+            I(4, CilOperation.EndFinally),
+            I(5, CilOperation.Nop),
+            I(6, CilOperation.EndFilter),
+            I(7, CilOperation.Nop),
+            I(8, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            I(9, CilOperation.Return)) with
+        {
+            ExceptionRegions =
+            [
+                new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 2, 3, 2, null, null),
+                new CilExceptionRegion(CilExceptionRegionKind.Filter, 1, 2, 7, 2, null, 5),
+            ],
+        };
+
+        var graph = CreateGraphBuilder().Build(body);
+
+        foreach (var start in new[] { 3, 5, 7 })
+        {
+            Assert.Contains(graph.Blocks, block => block.StartOffset == start && graph.ReachableBlocks.Contains(block.Index));
+        }
+    }
+
     private static CilMethodBody FinallyBody() => Body(
         CliValueKind.Void,
         0,

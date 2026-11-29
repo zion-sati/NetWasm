@@ -43,4 +43,28 @@ public sealed class AmbientContextWriterFinderTests
 
         Assert.Equal(finds, new AmbientContextWriterFinder().Finds(lease.Snapshot));
     }
+
+    // IL may name a writer's member on an array type (a member reference whose parent is the array's type
+    // specification); it is no writer.
+    [Fact]
+    public void AWritersNameOnAnArrayTypeIsNoWriter()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = new System.Reflection.Emit.PersistedAssemblyBuilder(new System.Reflection.AssemblyName("ArrayStart"), typeof(object).Assembly);
+        var module = assembly.DefineDynamicModule("ArrayStart.dll");
+        var type = module.DefineType("Program", System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Abstract |
+            System.Reflection.TypeAttributes.Sealed);
+        var il = type.DefineMethod("Run", System.Reflection.MethodAttributes.Public | System.Reflection.MethodAttributes.Static, typeof(void),
+            [typeof(int[,])]).GetILGenerator();
+        il.Emit(System.Reflection.Emit.OpCodes.Ldarg_0);
+        il.Emit(System.Reflection.Emit.OpCodes.Call, module.GetArrayMethod(typeof(int[,]), "Start",
+            System.Reflection.CallingConventions.HasThis, typeof(void), []));
+        il.Emit(System.Reflection.Emit.OpCodes.Ret);
+        type.CreateType();
+        var path = Path.Combine(assets.Directory, "ArrayStart.dll");
+        assembly.Save(path);
+        using var lease = MetadataCompilationTestFactory.Load(path, [assets.CoreLib]);
+
+        Assert.False(new AmbientContextWriterFinder().Finds(lease.Snapshot));
+    }
 }

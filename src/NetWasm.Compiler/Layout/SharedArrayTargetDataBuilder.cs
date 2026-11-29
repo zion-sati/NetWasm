@@ -110,10 +110,9 @@ internal sealed class SharedArrayTargetDataBuilder(
             : (null, 0);
     }
 
+    // A pointer, function pointer or by-reference type is a value type here, and a generic parameter is open.
     private static bool IsReference(CliTypeIdentity type) =>
-        !type.IsValueType && !type.ContainsGenericParameters && !SharedArrayShapes.IsElement(type) &&
-        type.Shape is not (CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer or
-            CliTypeShape.FunctionPointer or CliTypeShape.GenericTypeParameter or CliTypeShape.GenericMethodParameter);
+        !type.IsValueType && !type.ContainsGenericParameters && !SharedArrayShapes.IsElement(type);
 
     private int? TypeId(CliTypeIdentity type)
     {

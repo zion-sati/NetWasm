@@ -153,14 +153,7 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
         {
             var count = fragment.LocalTypes.Length;
             var reusable = new bool[count];
-            if (fragment.Instructions.Any(instruction => instruction.Operation == CilOperation.Switch))
-            {
-                return reusable;
-            }
-            var targets = fragment.Instructions
-                .Select(instruction => instruction.Operand is CilOperand.BranchTarget target ? target.Offset : -1)
-                .Where(offset => offset >= 0)
-                .ToHashSet();
+            var targets = CilBranchTargets.Of(fragment.Instructions);
             var first = new int[count];
             var last = new int[count];
             Array.Fill(first, -1);

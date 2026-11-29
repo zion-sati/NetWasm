@@ -43,7 +43,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
 
     public static TheoryData<string> Problems => new()
     {
-        "returns", "by reference", "follow", "stack", "try", "handler", "filter",
+        "returns", "by reference", "follow", "stack", "untyped", "reference", "try", "handler", "filter", "stray region",
     };
 
     [Theory]
@@ -76,8 +76,28 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                 new(5, 6, CilOperation.Leave, new CilOperand.BranchTarget(7)),
                 new(6, 7, CilOperation.Pop, new CilOperand.None()),
                 new(7, 8, CilOperation.Return, new CilOperand.None())],
-            // A type token's handle is a value whose type the lowering does not follow, so it cannot spill it.
-            "stack" => [
+            // A type token's handle is a value whose type the lowering does not follow, so it cannot spill it. The body is
+            // read before it is validated: a region that ends past every instruction ("stray region") is the
+            // validator's to name, and the lowering names what it cannot lower.
+            // An int on one path and a long on the other leave the slot under the awaited task without a type.
+            "untyped" => [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                new(1, 2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+                new(2, 3, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                new(3, 4, CilOperation.Branch, new CilOperand.BranchTarget(5)),
+                new(4, 5, CilOperation.LoadInt64, new CilOperand.ConstantI8(1)),
+                new(5, 6, CilOperation.LoadNull, new CilOperand.None()),
+                new(6, 7, CilOperation.Call, await),
+                new(7, 8, CilOperation.Pop, new CilOperand.None()),
+                new(8, 9, CilOperation.Return, new CilOperand.None())],
+            // A local's address under the awaited task: a reference the frame cannot keep across the suspension.
+            "reference" => [
+                new(0, 1, CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.LoadNull, new CilOperand.None()),
+                new(2, 3, CilOperation.Call, await),
+                new(3, 4, CilOperation.Pop, new CilOperand.None()),
+                new(4, 5, CilOperation.Return, new CilOperand.None())],
+            "stack" or "stray region" => [
                 new(0, 1, CilOperation.LoadTypeToken, new CilOperand.None()),
                 new(1, 2, CilOperation.LoadNull, new CilOperand.None()),
                 new(2, 3, CilOperation.Call, await),
@@ -97,9 +117,15 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             "try" => [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 3, 3, 3, null, null)],
             "handler" => [new CilExceptionRegion(CilExceptionRegionKind.Fault, 6, 1, 3, 3, null, null)],
             "filter" => [new CilExceptionRegion(CilExceptionRegionKind.Filter, 2, 1, 6, 1, null, 3)],
+            "stray region" => [new CilExceptionRegion(CilExceptionRegionKind.Fault, 3, 1, 4, 9, null, null)],
             _ => ImmutableArray<CilExceptionRegion>.Empty,
         };
-        var body = new CilMethodBody(definition, 4, [], instructions) { ExceptionRegions = regions, MethodInstance = method };
+        var body = new CilMethodBody(definition, 4, problem == "reference" ? [CliValueKind.I4] : [], instructions)
+        {
+            ExceptionRegions = regions,
+            MethodInstance = method,
+            LocalSignatureTypes = problem == "reference" ? [integer] : [],
+        };
         var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
@@ -113,9 +139,49 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             "returns" => "returns neither",
             "by reference" => "takes a parameter by reference",
             "follow" => "does not follow",
-            "stack" => "a value it cannot type, on the evaluation stack across an await",
+            "stack" or "stray region" => "a value it cannot type, on the evaluation stack across an await",
+            "untyped" => "under the awaited value: a value of unknown type",
+            "reference" => "keeps a reference, or a value it cannot type, on the evaluation stack across an await (IL_0002, " +
+                "under the awaited value: primitive:int&)",
             _ => "inside an exception handler",
         }, exception.Diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    // Two loops entered at one place, one inside the other: a condition branches back to the inner body and then to the
+    // outer one, each holding an await, and every way in from outside reaches that condition. Their heads are one block,
+    // so each keeps its own start as the place its dispatch passes through.
+    [Fact]
+    public void TwoLoopsEnteredAtOneConditionKeepTheirStarts()
+    {
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
+            new MethodSignatureModel(Identity("System.Threading.Tasks.Task"), []), 1);
+        var method = new MethodInstanceModel(definition, CliTypeIdentity.Named(Assembly, "", "Shapes", false), [],
+            definition.Signature);
+        var await = new CilOperand.MethodInstance(AwaitTask());
+        var body = new CilMethodBody(definition, 2, [],
+        [
+            new(0, 1, CilOperation.Branch, new CilOperand.BranchTarget(6)),
+            new(1, 2, CilOperation.LoadNull, new CilOperand.None()),
+            new(2, 3, CilOperation.Call, await),
+            new(3, 4, CilOperation.Branch, new CilOperand.BranchTarget(6)),
+            new(4, 5, CilOperation.LoadNull, new CilOperand.None()),
+            new(5, 6, CilOperation.Call, await),
+            new(6, 7, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(7, 8, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+            new(8, 9, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(9, 10, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
+            new(10, 11, CilOperation.Return, new CilOperand.None()),
+        ])
+        { MethodInstance = method };
+        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+            new Stubs([]), _fields,
+            new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
+
+        var lowered = builder.Build(method, body);
+
+        // Both awaits are lowered: neither original Await call stays.
+        Assert.DoesNotContain(lowered.Instructions, instruction => instruction.Operand is CilOperand.MethodInstance
+        { Value.Definition.Name: "Await" });
     }
 
     // A loop that starts the body, and locals the lowering does not save: pinned, by reference and byref-like ones,
@@ -200,6 +266,89 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                 new(6, 7, CilOperation.Return, new CilOperand.None())],
         };
         Assert.NotEmpty(builder.Build(method, before).Instructions);
+    }
+
+    // A pointer saved across an await is kept as a native int, which a generic argument can be, and a local under a
+    // custom modifier (a volatile one) as its type without the modifier.
+    [Fact]
+    public void APointerIsSavedAsANativeIntAndAModifiedLocalAsItsType()
+    {
+        var task = Identity("System.Threading.Tasks.Task");
+        var integer = CliTypeIdentity.Primitive("int", CliValueKind.I4);
+        var modified = CliTypeIdentity.Modified(integer, Identity("System.Runtime.CompilerServices.IsVolatile"), isRequired: true);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
+            new MethodSignatureModel(task, []), 1);
+        var method = new MethodInstanceModel(definition, CliTypeIdentity.Named(Assembly, "", "Shapes", false), [],
+            definition.Signature);
+        var await = new CilOperand.MethodInstance(AwaitTask());
+        var body = new CilMethodBody(definition, 4, [CliValueKind.NativeInt, CliValueKind.I4],
+        [
+            new(0, 1, CilOperation.LoadNull, new CilOperand.None()),
+            new(1, 2, CilOperation.Call, await),
+            new(2, 3, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            new(3, 4, CilOperation.Pop, new CilOperand.None()),
+            new(4, 5, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            new(5, 6, CilOperation.Pop, new CilOperand.None()),
+            new(6, 7, CilOperation.Return, new CilOperand.None()),
+        ])
+        {
+            LocalSignatureTypes = [CliTypeIdentity.UnmanagedPointer(integer), modified],
+            MethodInstance = method,
+        };
+        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+            new Stubs([]), _fields,
+            new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
+
+        var lowered = builder.Build(method, body);
+
+        var frameType = lowered.Instructions.Select(instruction => instruction.Operand).OfType<CilOperand.MethodInstance>()
+            .Select(call => call.Value.DeclaringType)
+            .First(type => type.ElementType?.FullName?.StartsWith("System.Runtime.CompilerServices.RuntimeAsyncFrame", StringComparison.Ordinal) == true);
+        var slots = frameType.TypeArguments[0].TypeArguments;
+        Assert.Contains(slots, slot => slot.StackKind == CliValueKind.NativeInt);
+        Assert.Contains(slots, slot => slot.Equals(integer));
+        Assert.DoesNotContain(slots, slot => slot.Shape is CliTypeShape.Modified or CliTypeShape.UnmanagedPointer);
+    }
+
+    // A local of a type parameter (the method's or its type's) is saved across an await as that parameter: it may hold a
+    // reference, and it is not one the frame names by its object type.
+    [Fact]
+    public void ALocalOfATypeParameterIsSavedAsThatParameter()
+    {
+        var task = Identity("System.Threading.Tasks.Task");
+        var parameter = CliTypeIdentity.GenericParameter(method: true, 0);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
+            new MethodSignatureModel(task, []), 1)
+        { GenericArity = 1 };
+        var method = new MethodInstanceModel(definition, CliTypeIdentity.Named(Assembly, "", "Shapes", false), [parameter],
+            definition.Signature);
+        var await = new CilOperand.MethodInstance(AwaitTask());
+        var typeParameter = CliTypeIdentity.GenericParameter(method: false, 0);
+        var body = new CilMethodBody(definition, 4, [CliValueKind.Unknown, CliValueKind.Unknown],
+        [
+            new(0, 1, CilOperation.LoadNull, new CilOperand.None()),
+            new(1, 2, CilOperation.Call, await),
+            new(2, 3, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            new(3, 4, CilOperation.Pop, new CilOperand.None()),
+            new(4, 5, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            new(5, 6, CilOperation.Pop, new CilOperand.None()),
+            new(6, 7, CilOperation.Return, new CilOperand.None()),
+        ])
+        {
+            LocalSignatureTypes = [parameter, typeParameter],
+            MethodInstance = method,
+        };
+        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+            new Stubs([]), _fields,
+            new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
+
+        var lowered = builder.Build(method, body);
+
+        var frameType = lowered.Instructions.Select(instruction => instruction.Operand).OfType<CilOperand.MethodInstance>()
+            .Select(call => call.Value.DeclaringType)
+            .First(type => type.ElementType?.FullName?.StartsWith("System.Runtime.CompilerServices.RuntimeAsyncFrame", StringComparison.Ordinal) == true);
+        Assert.Contains(parameter, frameType.TypeArguments[0].TypeArguments);
+        Assert.Contains(typeParameter, frameType.TypeArguments[0].TypeArguments);
     }
 
     // The dispatch tests a state only where it goes somewhere other than its default, the target most states share: at
@@ -594,12 +743,14 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
     // `try { try { } finally { } await ...; } finally { }` at one offset, while the enclosing block holds an await
     // outside them: the enclosing block's dispatch runs before they start, so no branch but a leave crosses into or out
     // of a protected block. "none": the nested block holds no await; "await": it holds one of the two; "catch": nested
-    // catches; "loop": a loop at the nested block's start, whose back edge stays inside it.
+    // catches; "loop": a loop at the nested block's start, whose back edge stays inside it; "switch": the same back edge
+    // as a switch, beside a target that falls through.
     [Theory]
     [InlineData("none")]
     [InlineData("await")]
     [InlineData("catch")]
     [InlineData("loop")]
+    [InlineData("switch")]
     public void NestedProtectedBlocksAtOneStartAreEnteredAtTheirStarts(string shape)
     {
         var task = Identity("System.Threading.Tasks.Task");
@@ -627,6 +778,10 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                 "loop" => [
                     new(1, 2, CilOperation.LoadNull, new CilOperand.None()),
                     new(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
+                ],
+                "switch" => [
+                    new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                    new(2, 3, CilOperation.Switch, new CilOperand.SwitchTargets([1, 3])),
                 ],
                 _ => [new(1, 2, CilOperation.Nop, new CilOperand.None()), new(2, 3, CilOperation.Nop, new CilOperand.None())],
             },

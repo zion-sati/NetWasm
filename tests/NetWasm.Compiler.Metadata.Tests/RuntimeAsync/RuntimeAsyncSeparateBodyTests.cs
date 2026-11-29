@@ -77,6 +77,21 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
         Assert.Equal(CilOperation.LoadLocal, instructions[index - 1].Operation);
     }
 
+    // The pairing is asked only of its own side: a body of the body, the method of the method, and a resumption stub's
+    // method of a method that is no stub are rejected by name.
+    [Fact]
+    public void ARelationAskedOfTheWrongSideIsRejected()
+    {
+        var (method, body) = Pair(0x06000002, true, [Identity("System.String")]);
+        var methods = new Repository(method.Definition, body);
+        var bodyInstance = RuntimeAsyncBodies.For(methods, method);
+
+        Assert.Equal("method", Assert.Throws<ArgumentException>(() => RuntimeAsyncBodies.For(methods, bodyInstance)).ParamName);
+        Assert.Equal("body", Assert.Throws<ArgumentException>(() => RuntimeAsyncBodies.Of(methods, method)).ParamName);
+        Assert.Equal("resumer", Assert.Throws<ArgumentException>(() => new RuntimeAsyncResumerBodyBuilder(methods).Build(method)).ParamName);
+        Assert.Equal(method.Definition, RuntimeAsyncBodies.Of(methods, bodyInstance).Definition);
+    }
+
     [Fact]
     public void TheBodyTakesItsModeFromItsLastArgumentAndHasNoCatch()
     {
@@ -184,6 +199,52 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
         .Where(instruction => instruction.Operation == CilOperation.Call)
         .Select(instruction => instruction.Operand is CilOperand.MethodInstance call ? call.Value.Definition.Name : null)
         .OfType<string>()];
+
+    // The suspension facts take a method whose source cannot be read, and an await of a call that names no method
+    // instance (no direct call), as able to suspend.
+    [Fact]
+    public void AnUnreadableSourceOrAnUnnamedCalleeMaySuspend()
+    {
+        var caller = Instance(new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000002), "Caller", true,
+            new MethodSignatureModel(Identity("System.Threading.Tasks.Task"), []), 1)
+        { IsRuntimeAsync = true });
+        var unnamed = new CilMethodBody(caller.Definition, 2, [],
+        [
+            new(0, 1, CilOperation.Call, new CilOperand.Entity(new(Assembly, 0x06000003))),
+            new(1, 2, CilOperation.Call, new CilOperand.MethodInstance(AwaitTask())),
+            new(2, 3, CilOperation.Return, new CilOperand.None()),
+        ])
+        { MethodInstance = caller };
+
+        Assert.True(new RuntimeAsyncSuspensionFacts(
+            new Sources(_ => throw new CompilerException(new(DiagnosticCode.UnsupportedMetadata, "unreadable"))), () => _members)
+            .CanSuspend(caller));
+        Assert.True(new RuntimeAsyncSuspensionFacts(new Sources(_ => unnamed), () => _members).CanSuspend(caller));
+    }
+
+    private sealed class Sources(Func<MethodInstanceModel, CilMethodBody> read) : IRuntimeAsyncSourceReader
+    {
+        public CilMethodBody Read(MethodInstanceModel method) => read(method);
+    }
+
+    // Each kind of member resolves to the one method of its name, shape and arity: a runtime member with and without
+    // method arguments, an AsyncHelpers member with them, and the ConfigureAwait(bool) of a Task beside its options
+    // overload.
+    [Fact]
+    public void EachMemberKindResolvesToItsOneMethod()
+    {
+        var int32 = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var task = Identity("System.Threading.Tasks.Task");
+        var awaiter = Identity("System.Runtime.CompilerServices.TaskAwaiter");
+
+        Assert.Equal("CaptureExecution", _members.Resolve(new RuntimeAsyncMember.Named("CaptureExecution", default)).Definition.Name);
+        Assert.Equal([int32], _members.Resolve(new RuntimeAsyncMember.Named("TakeResult", [int32])).MethodArguments);
+        Assert.Equal([awaiter], _members.Resolve(new RuntimeAsyncMember.AsyncHelpersNamed("AwaitAwaiter", [awaiter])).MethodArguments);
+        var configure = _members.Resolve(new RuntimeAsyncMember.ConfigureAwait(task));
+        Assert.Equal(("ConfigureAwait", CliTypeShape.Primitive),
+            (configure.Definition.Name, configure.Definition.Signature.ParameterSignatureTypes[0].Shape));
+        Assert.Equal("Made", _members.ContextsChanged.Definition.Name);
+    }
 
     // AsyncHelpers.Await(Task).
     private MethodInstanceModel AwaitTask()

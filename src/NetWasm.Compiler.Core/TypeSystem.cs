@@ -151,6 +151,10 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
         bool isValueType = true)
     {
         ArgumentNullException.ThrowIfNull(name);
+        if (stackKind == CliValueKind.ManagedReference && isValueType)
+        {
+            throw new ArgumentException("A primitive on the reference stack is a reference type.", nameof(isValueType));
+        }
         return Volatile.Read(ref s_primitives).TryGetValue((name, stackKind, isValueType), out var shared)
             ? shared
             : ImmutableInterlocked.GetOrAdd(

@@ -101,33 +101,20 @@ public sealed class MetadataMethodBodyReaderFactory(
                 StringComparer.Ordinal),
             materialized.ReferenceAssemblyAliases,
             availability);
+        // Each actor that needs the runtime async members makes its resolver from this, when it first needs one.
+        Func<IRuntimeAsyncMemberResolver> runtimeAsyncMembers = () => new RuntimeAsyncMemberResolver(
+            new MetadataTypeFinderFactory(_materializations), snapshot, methods, fields, typeDefinitions, stackTypes);
         var runtimeAsyncSources = new RuntimeAsyncSourceReader(decoders, assemblies,
             new CachedStateMachineBodyBuilder(new StateMachineBodyBuilder(decoders, assemblies, methods,
-                new StateMachineRewriter(
-                    () => new RuntimeAsyncMemberResolver(new MetadataTypeFinderFactory(_materializations), snapshot,
-                        methods, fields, typeDefinitions, stackTypes),
-                    fields,
-                    new CilBodyLayout(),
-                    stackTypes))),
+                new StateMachineRewriter(runtimeAsyncMembers, fields, new CilBodyLayout(), stackTypes))),
             new CachedStateMachineBodyBuilder(new AsyncIteratorBodyBuilder(decoders, assemblies, methods,
-                new AsyncIteratorRewriter(
-                    () => new RuntimeAsyncMemberResolver(new MetadataTypeFinderFactory(_materializations), snapshot,
-                        methods, fields, typeDefinitions, stackTypes),
-                    fields,
-                    new CilBodyLayout()),
-                () => new RuntimeAsyncMemberResolver(new MetadataTypeFinderFactory(_materializations), snapshot,
-                    methods, fields, typeDefinitions, stackTypes),
+                new AsyncIteratorRewriter(runtimeAsyncMembers, fields, new CilBodyLayout()), runtimeAsyncMembers,
                 new CilBodyLayout())));
         // A compile whose analysis stays within each method (the early cutoff's) lowers every await as one that may
         // suspend; any other knows which lowered methods cannot (RuntimeAsyncSuspensionFacts).
         IRuntimeAsyncSuspensionFacts suspensions = wholeProgramSuspension
-            ? new RuntimeAsyncSuspensionFacts(runtimeAsyncSources,
-                () => new RuntimeAsyncMemberResolver(new MetadataTypeFinderFactory(_materializations), snapshot, methods,
-                    fields, typeDefinitions, stackTypes))
+            ? new RuntimeAsyncSuspensionFacts(runtimeAsyncSources, runtimeAsyncMembers)
             : new AnyRuntimeAsyncMethodMaySuspend();
-        // One resolver serves the lowering's builders, as each made its own before.
-        Func<IRuntimeAsyncMemberResolver> runtimeAsyncMembers = () => new RuntimeAsyncMemberResolver(
-            new MetadataTypeFinderFactory(_materializations), snapshot, methods, fields, typeDefinitions, stackTypes);
         var catches = new RuntimeAsyncCatchEmitter(runtimeAsyncMembers);
         // Bodies are separated where the whole-program facts fold the context question, as the suspension facts are, and
         // only in a program that refers to no API changing an ambient context, where the question folds to false.

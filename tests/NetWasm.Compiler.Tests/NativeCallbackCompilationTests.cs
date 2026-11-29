@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.TestInfrastructure;
@@ -94,6 +95,54 @@ public sealed class NativeCallbackCompilationTests
         Assert.Equal("netwasm_calli_ii", Assert.Single(support.Trampolines));
         var getter = Assert.Single(support.Callbacks).RuntimeGetterExportName;
         Assert.Equal([getter!, "netwasm_calli_ii"], support.TemporaryRuntimeExports);
+    }
+
+    // A callback whose managed method returns a small struct in results: the thunk stores the results where the C ABI
+    // returns the struct, through locals of the struct's fields.
+    [Fact]
+    public void ACallbackReturningAStructInResultsCompiles()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileUnsafeSource(
+            "UnmanagedStructCallFixture",
+            """
+            using System.Runtime.InteropServices;
+
+            namespace UnmanagedStructCallFixture;
+
+            public struct Pair
+            {
+                public int First;
+                public int Second;
+            }
+
+            public static unsafe class EntryPoint
+            {
+                public static int Run(int value)
+                {
+                    delegate* unmanaged<int, Pair> make = &Native.Make;
+                    var pair = make(value);
+                    return pair.First * 10 + pair.Second;
+                }
+            }
+
+            public static class Native
+            {
+                [UnmanagedCallersOnly]
+                public static Pair Make(int value) => new() { First = value, Second = value + 1 };
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly,
+            [assets.CoreLib],
+            "UnmanagedStructCallFixture.EntryPoint",
+            "Run",
+            [],
+            Target: WasmTarget.Wasm32,
+            Optimization: FinalWasmOptimization.O3));
+
+        Assert.Single(Assert.IsType<WasmNativeCallbackSupportArtifact>(result.NativeCallbackSupport).Callbacks);
     }
 
     // Every convention desktop .NET 11 accepts is the C ABI: calls through each, to native code and

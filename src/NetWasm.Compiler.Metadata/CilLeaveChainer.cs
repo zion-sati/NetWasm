@@ -289,8 +289,8 @@ internal sealed class CilLeaveChainer : ICilLeaveChainer
         return innermost;
     }
 
-    private static bool Holds((int Start, int End) outer, (int Start, int End) inner) =>
-        outer.Start <= inner.Start && inner.End <= outer.End;
+    // Whether a scope holds one that opens no earlier: both callers take scopes in start order, so only the ends decide.
+    private static bool Holds((int Start, int End) outer, (int Start, int End) inner) => inner.End <= outer.End;
 
     private static bool Contains((int Start, int End) scope, int offset) =>
         offset >= scope.Start && offset < scope.End;

@@ -53,6 +53,13 @@ class MergeCoverletReportsTests(unittest.TestCase):
         self.assertEqual({"10": 2**32 - 2066561544 + 3}, method["Lines"])
         self.assertEqual(2**32 - 1, method["Branches"][0]["Hits"])
 
+    # A merged report's counts can pass 2^32; merging it again keeps them.
+    def test_merges_a_merged_report_whose_counts_pass_two_to_the_32(self):
+        merged = self.merge(report(9_295_955_476, 2**32 + 7), report(3, 0))
+        method = merged["Compiler.dll"]["Compiler.cs"]["Compiler"]["Run"]
+        self.assertEqual({"10": 9_295_955_479}, method["Lines"])
+        self.assertEqual(2**32 + 7, method["Branches"][0]["Hits"])
+
     def test_keeps_distinct_branches_and_methods_apart(self):
         other = report(1, 4, ordinal=1)
         other["Compiler.dll"]["Compiler.cs"]["Compiler"]["Stop"] = {"Lines": {"20": 0}, "Branches": []}

@@ -107,10 +107,13 @@ internal sealed class CompositeFormatCallResolver(
             }
         }
         var call = body.Instructions[parameters];
+        // A Format overload of no supported shape (a span's or a CompositeFormat's, whose parameters a forwarder's
+        // in-order loads cannot fill in valid IL) reads as the default shape, which no forwarder's is: each has an
+        // argument or takes an array.
         return call.Operation == CilOperation.Call &&
             calledMethods.Resolve(call) is { } target &&
             IsFormat(target) &&
-            Shape(target) == shape &&
+            Shape(target).GetValueOrDefault() == shape &&
             body.Instructions[parameters + 1].Operation == CilOperation.Return;
     }
 

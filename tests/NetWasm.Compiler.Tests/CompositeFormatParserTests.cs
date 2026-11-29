@@ -21,6 +21,8 @@ public sealed partial class CompositeFormatParserTests
         "{0,3 }", "{0,}", "{0,-}", "{0,- 3}", "{0,x}", "{0:X}", "{0:x2}", "{1:X8}", "{0:X100}", "{0:N2}", "{2:D}",
         "{0:}", "{0,4:X2}", "{0 , -4 :x}", "{0:{}", "{0:}}", "{0:a b}", "{0", "{0,", "{0:", "{a}", "{-1}", "{0x}",
         "{00}", "{01}", "{12}", "{9999999}", "{10000000}", "{0,9999999}", "{0,10000000}", "{0,1000000:X}",
+        // A format that ends inside a hole: in a multi-digit index, after an alignment's sign, in its digits, after it.
+        "{12", "{0,-", "{0,12", "{0,3 ",
     ];
 
     [Fact]

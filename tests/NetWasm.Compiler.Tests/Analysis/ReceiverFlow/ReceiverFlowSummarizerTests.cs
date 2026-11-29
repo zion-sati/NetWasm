@@ -1,0 +1,258 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ReceiverFlow;
+using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
+
+// A body's summary from shapes compiled code rarely carries: a reference copied between addresses, a box of a reference,
+// a clone of the receiver, an await of a runtime-async call, and what the analysis cannot model (a call or constructor
+// it cannot resolve, an instruction whose stack effect it does not know, an argument or local past the method's, a pop
+// of an empty stack), each a source bounded by why the analysis stopped.
+public sealed class ReceiverFlowSummarizerTests
+{
+    private static readonly AssemblyIdentity Assembly = new("Flow");
+    private static readonly CliTypeIdentity Object = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
+    private static readonly CliTypeIdentity ObjectReference = CliTypeIdentity.ManagedByReference(Object);
+    private static readonly CliTypeIdentity Owner = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
+    private static readonly CliTypeIdentity SystemObject = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System", "Object", false);
+    private static readonly CliTypeIdentity Helpers =
+        CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Runtime.CompilerServices", "AsyncHelpers", false);
+
+    [Fact]
+    public void AReferenceCopiedBetweenAddressesFlowsAndOneFromAnUnknownAddressIsBounded()
+    {
+        var copy = new CilOperand.TypeIdentity(Object);
+        var summary = Summarize(Method("Copy", 1, true, Object, ObjectReference), [Object, Object], _ => null,
+            (I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadLocalAddress, new CilOperand.Index(1)), [Address]),
+            (I(2, CilOperation.CopyObject, copy), [Address, Address]),
+            (I(3, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(4, CilOperation.LoadArgument, new CilOperand.Index(0)), [Address]),
+            (I(5, CilOperation.CopyObject, copy), [Address, Address]),
+            (I(6, CilOperation.LoadNull), []),
+            (I(7, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Local, Key.Index: 1 } &&
+            edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
+        Assert.Contains(summary.Edges, edge => Cause(edge) == "copy from an address of unknown origin");
+    }
+
+    [Fact]
+    public void ABoxOfAReferenceIsTheReferenceAndACloneIsItsReceiver()
+    {
+        var clone = Method("MemberwiseClone", 2, false, Object, declaring: SystemObject);
+        var summary = Summarize(Method("Clone", 1, false, Object), [], instruction => instruction.Offset == 4 ? clone : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Box, new CilOperand.TypeIdentity(Object)), [Reference]),
+            (I(2, CilOperation.Pop), [Reference]),
+            (I(3, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(4, CilOperation.CallVirtual, new CilOperand.MethodInstance(clone)), [Reference]),
+            (I(5, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Parameter, Key.Index: 0 } &&
+            edge.Target.Kind is FlowNodeKind.Result or FlowNodeKind.Return);
+    }
+
+    [Fact]
+    public void AnAwaitOfARuntimeAsyncCallIsThatMethodsReturnedValue()
+    {
+        var task = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Threading.Tasks", "Task`1", false);
+        var callee = Method("Callee", 2, true, task);
+        callee = callee with { Definition = callee.Definition with { IsRuntimeAsync = true } };
+        var await = Method("Await", 3, true, Object, [task], Helpers);
+        var summary = Summarize(Method("Caller", 1, true, Object), [], instruction => instruction.Offset switch
+        {
+            0 => callee,
+            1 => await,
+            _ => null,
+        },
+            (I(0, CilOperation.Call, new CilOperand.MethodInstance(callee)), []),
+            (I(1, CilOperation.Call, new CilOperand.MethodInstance(await)), [Reference]),
+            (I(2, CilOperation.Return), [Reference]));
+
+        Assert.Contains(callee, summary.Reached);
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.AsyncReturn });
+    }
+
+    // An await of a task the method did not get from a runtime-async call is bounded; the task escapes.
+    [Fact]
+    public void AnAwaitOfAnotherTaskIsBounded()
+    {
+        var task = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Threading.Tasks", "Task`1", false);
+        var await = Method("Await", 3, true, Object, [task], Helpers);
+        var summary = Summarize(Method("Caller", 1, true, Object, task), [], instruction => instruction.Offset == 1 ? await : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Call, new CilOperand.MethodInstance(await)), [Reference]),
+            (I(2, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => Cause(edge) == "await of a task the analysis does not follow");
+    }
+
+    // A box names its type by any type operand; a field of a generic owner is its own node for each instance of the
+    // owner; the address of a local the method does not declare is not a reference's.
+    [Fact]
+    public void TypeOperandsGenericFieldsAndUnknownLocalsAreRead()
+    {
+        var generic = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "Fixtures", "Box`1", false), [Object]);
+        var field = new FieldInstanceModel(new FieldDefinitionModel(new(Assembly, 0x04000001), new(Assembly, 0x02000002), "Value",
+            CliValueKind.ManagedReference, true), generic, Object);
+        var summary = Summarize(Method("Mixed", 1, true, Object, Object), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Box, new CilOperand.ExactType(Object)), [Reference]),
+            (I(2, CilOperation.Box, new CilOperand.Entity(new(Assembly, 0x02000001))), [Reference]),
+            (I(3, CilOperation.StoreStaticField, new CilOperand.FieldInstance(field)), [Reference]),
+            (I(4, CilOperation.LoadLocalAddress, new CilOperand.Index(9)), []),
+            (I(5, CilOperation.Pop), [Address]),
+            (I(6, CilOperation.LoadStaticField, new CilOperand.FieldInstance(field)), []),
+            (I(7, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => edge.Target.Kind == FlowNodeKind.Field &&
+            edge.Target.Owner.EndsWith(generic.CanonicalName, StringComparison.Ordinal));
+    }
+
+    // A reference left on the stack flows into the next block's entry slot. Two blocks that only feed each other alias
+    // their slots in a cycle, which keeps its first node.
+    [Fact]
+    public void AStackSlotFlowsIntoItsSuccessorAndACycleOfSlotsKeepsItsFirstNode()
+    {
+        var summary = Summarize(Method("Carry", 1, true, Object, Object), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Branch, new CilOperand.BranchTarget(6)), [Reference]),
+            (I(2, CilOperation.Nop), [Reference]),
+            (I(3, CilOperation.Branch, new CilOperand.BranchTarget(4)), [Reference]),
+            (I(4, CilOperation.Nop), [Reference]),
+            (I(5, CilOperation.Branch, new CilOperand.BranchTarget(2)), [Reference]),
+            (I(6, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Parameter } &&
+            edge.Target.Kind == FlowNodeKind.Return);
+    }
+
+    // An instruction whose stack effect the analysis does not know, last in its block, leaves the next block's entry
+    // slots bounded.
+    [Fact]
+    public void AnUnknownEffectAtABlocksEndBoundsItsSuccessor()
+    {
+        var summary = Summarize(Method("Unknown", 1, true, Object, Object), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadArgument, new CilOperand.Index(0)), [Reference]),
+            (I(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)), [Reference, Reference]),
+            (I(3, CilOperation.Call, new CilOperand.None()), [Reference]),
+            (I(4, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => Cause(edge) == "unmodeled stack effect");
+    }
+
+    [Fact]
+    public void WhatTheAnalysisCannotModelIsBoundedByWhy()
+    {
+        var unknown = Method("Unknown", 2, true, Object);
+        var summary = Summarize(Method("Opaque", 1, true, Object), [], _ => null,
+            (I(0, CilOperation.Call, new CilOperand.MethodInstance(unknown)), []),
+            (I(1, CilOperation.Pop), [Reference]),
+            (I(2, CilOperation.NewObject, new CilOperand.MethodInstance(unknown)), []),
+            (I(3, CilOperation.Pop), [Reference]),
+            (I(4, CilOperation.LoadArgument, new CilOperand.Index(5)), []),
+            (I(5, CilOperation.Pop), [Reference]),
+            (I(6, CilOperation.LoadLocal, new CilOperand.Index(9)), []),
+            (I(7, CilOperation.Pop), [Reference]),
+            (I(8, CilOperation.Pop), []),
+            (I(9, CilOperation.LoadNull), []),
+            (I(10, CilOperation.Box, new CilOperand.None()), [Reference]),
+            (I(11, CilOperation.Pop), [Reference]),
+            (I(12, CilOperation.LoadStaticField, new CilOperand.None()), []),
+            (I(13, CilOperation.Pop), [Reference]),
+            (I(14, CilOperation.LoadNull), []),
+            (I(15, CilOperation.Call, new CilOperand.None()), [Reference]),
+            (I(16, CilOperation.Branch, new CilOperand.BranchTarget(17)), [Reference]),
+            (I(17, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => Cause(edge) == "unmodeled stack effect");
+    }
+
+    private static string? Cause(FlowEdge edge) => edge.Source is FlowSource.Top top ? top.Bound.Cause : null;
+
+    private const CliValueKind Reference = CliValueKind.ManagedReference;
+    private const CliValueKind Address = CliValueKind.ManagedAddress;
+
+    // Each instruction with the stack kinds it starts with, as the typed stack validator records them.
+    private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
+        Func<CilInstruction, MethodInstanceModel?> calls, params (CilInstruction Instruction, CliValueKind[] Entry)[] instructions)
+    {
+        var body = new CilMethodBody(method.Definition, 8, [.. locals.Select(local => local.StackKind)],
+            [.. instructions.Select(item => item.Instruction)])
+        {
+            MethodInstance = method,
+            LocalSignatureTypes = [.. locals],
+        };
+        var entries = instructions.ToImmutableDictionary(item => item.Instruction.Offset, item => item.Entry.ToImmutableArray());
+        var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+        var managed = new ManagedMethodBody(method, new(graph, entries, entries));
+        var summarizer = new ReceiverFlowSummarizer(new Calls(calls), new TypeOperands(), new NoFields(), new NoDelegates(),
+            new SiteKeys(), static _ => false, new NoReachingStores(), new NoRuntimeFields(), new NoReflectionObjects());
+        return summarizer.Summarize(managed);
+    }
+
+    private static CilInstruction I(int offset, CilOperation operation, CilOperand? operand = null) =>
+        new(offset, offset + 1, operation, operand ?? new CilOperand.None());
+
+    private static MethodInstanceModel Method(string name, int token, bool isStatic, CliTypeIdentity returns,
+        CliTypeIdentity[]? parameters = null, CliTypeIdentity? declaring = null)
+    {
+        var signature = new MethodSignatureModel(returns, [.. parameters ?? []]);
+        return new(new(new(Assembly, token), new(Assembly, 0x02000001), name, isStatic, signature, 0), declaring ?? Owner, [], signature);
+    }
+
+    private static MethodInstanceModel Method(string name, int token, bool isStatic, CliTypeIdentity returns, CliTypeIdentity parameter) =>
+        Method(name, token, isStatic, returns, [parameter]);
+
+    private sealed class Calls(Func<CilInstruction, MethodInstanceModel?> calls) : ICalledMethodResolver
+    {
+        public MethodInstanceModel? Resolve(CilInstruction instruction) => calls(instruction);
+    }
+
+    private sealed class TypeOperands : ITypeOperandResolver
+    {
+        public CliTypeIdentity Resolve(CilInstruction instruction, MethodInstanceModel? methodInstance) => instruction.Operand switch
+        {
+            CilOperand.TypeIdentity type => type.Value,
+            CilOperand.ExactType type => type.Value,
+            _ => Object,
+        };
+    }
+
+    private sealed class NoFields : IFieldRepository
+    {
+        public FieldDefinitionModel GetField(EntityKey key) => throw new InvalidOperationException("No field is read.");
+    }
+
+    private sealed class NoDelegates : IDelegateTypeRecognizer
+    {
+        public bool Recognize(CliTypeIdentity type) => false;
+    }
+
+    private sealed class SiteKeys : IDispatchSiteKeyBuilder
+    {
+        public string Build(string caller, int offset) => $"{caller}@{offset}";
+    }
+
+    private sealed class NoReachingStores : IReachingLocalStores
+    {
+        public IReadOnlyDictionary<int, ImmutableArray<int>>? Resolve(ControlFlowGraph graph, IReadOnlySet<int> locals) => null;
+    }
+
+    private sealed class NoRuntimeFields : IRuntimeWrittenFields
+    {
+        public bool IsWritten(FieldDefinitionModel field) => false;
+    }
+
+    private sealed class NoReflectionObjects : IReflectionObjectBounds
+    {
+        public CliTypeIdentity? Of(CilOperation operation) => null;
+    }
+}

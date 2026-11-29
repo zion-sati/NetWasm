@@ -428,9 +428,13 @@ export function createWasiFilesystem(request) {
     return `${parent}/${segments.at(-1)}`;
   }
 
+  // Both are real paths the host gives, in its own separator: a slash on POSIX, where a backslash is a character a name
+  // may hold, and a backslash on Windows, where a real path has no slash. A path is inside when it is the root or starts
+  // with the root and a separator, so a sibling whose name only starts with the root's stays outside.
   function insideRoot(real, root) {
     const realRoot = hostFiles.realpathSync(root);
-    return real === realRoot || real.startsWith(realRoot.endsWith("/") ? realRoot : `${realRoot}/`);
+    const separator = realRoot.includes("/") ? "/" : "\\";
+    return real === realRoot || real.startsWith(realRoot.endsWith(separator) ? realRoot : `${realRoot}${separator}`);
   }
 
   function openHost(directory, segments, followSymlinks) {

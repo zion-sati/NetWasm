@@ -356,11 +356,13 @@ public sealed class ExceptionRegionEmitterTests
     }
 
     // A method that enters its root frame lazily keeps the frame local as a block begins, entering the frame first when
-    // the block is eager, and restores it after the landing pad's unwind.
+    // the block is eager, and restores it after the landing pad's unwind: a marked region's, a catch's and a registered
+    // filter frame's.
     [Theory]
     [InlineData(CilExceptionRegionKind.Catch, false)]
     [InlineData(CilExceptionRegionKind.Catch, true)]
     [InlineData(CilExceptionRegionKind.Finally, false)]
+    [InlineData(CilExceptionRegionKind.Filter, false)]
     public void ALazyFrameLocalIsSavedAsABlockBeginsAndRestoredAtItsPad(CilExceptionRegionKind kind, bool eager)
     {
         var program = new FakeProgram();
@@ -514,6 +516,64 @@ public sealed class ExceptionRegionEmitterTests
             Assert.Throws<InvalidOperationException>(() => frames.Emit(new RecordingInstructionWriter(), step,
                 WithGroups(method, group), group, context, Lookups.Of(CreateModuleData(group).ExceptionMetadata)));
         }
+    }
+
+    // Each frame strategy rejects a step outside its enumeration (a marked region's own test covers its clause steps), and
+    // a pass-through catch rejects the shapes no lowering gives it: a group without its local, a local that is not a plain
+    // int32 one, another clause beside it and a filter. The landing pad's restores reject their impossible inputs too.
+    [Fact]
+    public void EveryStrategyRejectsAStepItDoesNotKnowAndAPassThroughCatchItsImpossibleShapes()
+    {
+        var program = new FakeProgram();
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var layouts = new RecordingLayoutProvider();
+        var method = StructureWithLocals(program, program.GetMethod(EntryKey), [CliValueKind.I4, CliValueKind.I8],
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return));
+        var calls = new ExceptionFrameCallEmitter(layouts, imports, new StructuredExceptionGroupKeyFactory());
+        var lazy = new LazyRootFrameEmitter(layouts, imports);
+        var restores = new LandingPadRestoreEmitter(layouts, imports);
+        var registered = new RegisteredExceptionFrame(calls, lazy);
+        var passThrough = new PassThroughExceptionFrame(layouts, calls, new PassThroughCatchLocalFinder(), restores, lazy);
+        StructuredExceptionGroup Catch(params StructuredExceptionClause[] clauses) =>
+            Group(0, 1, [new StructuredExceptionCode(StructuredSequence.Empty)], [.. clauses], []);
+        var passing = Clause(CilExceptionRegionKind.Catch, TypeKey) with { PassThroughLocal = 0 };
+        void Rejects<TException>(IExceptionFrameStrategy strategy, ExceptionFrameStep step, StructuredExceptionGroup group)
+            where TException : Exception =>
+            Assert.Throws<TException>(() => strategy.Emit(new RecordingInstructionWriter(), step,
+                new ExceptionFrameRequest(WithGroups(method, group), group, CreateContext(group), null)));
+
+        var plain = Catch(Clause(CilExceptionRegionKind.Catch, TypeKey));
+        foreach (var strategy in new IExceptionFrameStrategy[]
+        {
+            registered, new UnregisteredCatchFrame(calls, restores, lazy),
+            new FilterGuardedCatchFrame(layouts, calls, restores, lazy, registered),
+        })
+        {
+            Rejects<ArgumentOutOfRangeException>(strategy, (ExceptionFrameStep)99, plain);
+        }
+        Rejects<ArgumentOutOfRangeException>(passThrough, (ExceptionFrameStep)99, Catch(passing));
+        Rejects<InvalidOperationException>(passThrough, ExceptionFrameStep.Enter, plain);
+        Rejects<InvalidOperationException>(passThrough, ExceptionFrameStep.Enter, Catch(passing with { PassThroughLocal = 1 }));
+        Rejects<InvalidOperationException>(passThrough, ExceptionFrameStep.Enter, Catch(passing with { PassThroughLocal = 5 }));
+        Rejects<InvalidOperationException>(passThrough, ExceptionFrameStep.Enter, Catch(passing, Clause(CilExceptionRegionKind.Catch, TypeKey)));
+        Rejects<InvalidOperationException>(passThrough, ExceptionFrameStep.Enter, Catch(passing with { FilterOffset = 0 }));
+
+        // The landing pad's restores: a method without entry marks reads its block's, a root arena is always restored, a
+        // block's steps name their block, and a step outside the enumeration is rejected.
+        var context = CreateContext(plain) with { EntryMarks = null };
+        restores.Emit(new RecordingInstructionWriter(), LandingPadRestoreStep.Pad, context, plain.Id);
+        var unrestored = context with
+        {
+            LandingPadRestores = context.LandingPadRestores.SetItem(plain.Id,
+                new LandingPadRestore(ArenaRestoreSource.None, ArenaRestoreSource.BlockMark, ArenaRestoreSource.None)),
+        };
+        Assert.Throws<InvalidOperationException>(() =>
+            restores.Emit(new RecordingInstructionWriter(), LandingPadRestoreStep.Pad, unrestored, plain.Id));
+        Assert.Throws<ArgumentNullException>(() => restores.Emit(new RecordingInstructionWriter(), LandingPadRestoreStep.Pad, context));
+        Assert.Throws<ArgumentOutOfRangeException>(() =>
+            restores.Emit(new RecordingInstructionWriter(), (LandingPadRestoreStep)99, context, plain.Id));
+        Assert.Throws<ArgumentOutOfRangeException>(() => calls.Emit(new RecordingInstructionWriter(), (ExceptionFrameCall)99,
+            new ExceptionFrameRequest(WithGroups(method, plain), plain, CreateContext(plain), null)));
     }
 
     [Fact]

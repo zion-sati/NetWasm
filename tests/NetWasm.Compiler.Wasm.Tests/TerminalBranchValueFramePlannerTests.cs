@@ -123,6 +123,28 @@ public sealed class TerminalBranchValueFramePlannerTests
         Assert.Same(loop, plan.WhenTrue.Regions[0]);
     }
 
+    // A switch table in an arm stays in it only where its cases and its default all go to labels the arm opened.
+    [Theory]
+    [InlineData(5, 5, true)]
+    [InlineData(5, 9, false)]
+    [InlineData(9, 5, false)]
+    public void ASwitchInAnArmTakesOnlyItsOwnLabels(int caseTarget, int defaultTarget, bool accepted)
+    {
+        var method = Method();
+        var branch = (StructuredIf)method.Body.Regions[0];
+        var table = new StructuredLabeledBlock(new(5), new([
+            new StructuredSwitch(new(new(4), StructuredBlockRole.Owner), [], [new(caseTarget)], new(defaultTarget)),
+            Code(1),
+        ]));
+        method = method with
+        {
+            Blocks = method.Blocks.Add(new(4), Block(4, [], new StructuredFallthroughExit(new(1)))),
+            Body = new([branch with { WhenTrue = new([table]) }, Code(3)]),
+        };
+
+        Assert.Equal(accepted, _planner.Plan(method, Layout(), _roots, copyTails: true) is not null);
+    }
+
     // A flattened else-if chain in an arm is a labeled block its conditions branch to the end of: the branches stay in
     // the arm, so the plan takes it. A branch to a label the arm did not open would leave the framed arm without
     // releasing its frame, so the plan does not.

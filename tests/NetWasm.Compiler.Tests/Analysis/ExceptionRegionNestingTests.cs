@@ -44,6 +44,8 @@ public sealed class ExceptionRegionNestingTests
         Assert.Equal([Outer], nesting.TriesLeft(6, 9));
         Assert.Empty(nesting.TriesLeft(0, 9));
         Assert.Empty(nesting.TriesLeft(3, 2));
+        // From past the last instruction no protected block is left.
+        Assert.Empty(nesting.TriesLeft(10, 9));
         Assert.Equal(Outer, nesting.EnclosingTry(Inner));
         Assert.Equal(-1, nesting.EnclosingTry(Outer));
     }

@@ -20,6 +20,8 @@ internal sealed class AttributeQueryCompileTimeAnswerer(
     private readonly IAttributeQueryResolver _resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
     private readonly IAttributeQueryPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
     private readonly IAttributeQueryCilBuilder _fragments = fragments ?? throw new ArgumentNullException(nameof(fragments));
+    private readonly MethodInstanceModel _ambiguityConstructor = ambiguityConstructor ??
+        throw new ArgumentNullException(nameof(ambiguityConstructor));
 
     public AttributeQueryAnswer Answer(AttributeQueryCall call, ImmutableArray<AttributeValueProof> stack, int firstLocal)
     {
@@ -38,6 +40,6 @@ internal sealed class AttributeQueryCompileTimeAnswerer(
             return new AttributeQueryAnswer.Unbuildable(exception, query.Broad);
         }
         return new AttributeQueryAnswer.Answered(_fragments.Build(new(call.Operation, plan, call.ArgumentCount,
-            call.InheritArgument, query.InheritConstant, query.ResultArrayType, ambiguityConstructor, firstLocal)));
+            call.InheritArgument, query.InheritConstant, query.ResultArrayType, _ambiguityConstructor, firstLocal)));
     }
 }

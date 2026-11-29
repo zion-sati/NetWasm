@@ -428,9 +428,6 @@ internal sealed class EmittedUnitSegments(
     // The segments still open, the last possibly empty.
     internal IReadOnlyList<UnitSegmentWriter> Writers => _writers;
 
-    // The segments sealed so far.
-    internal IReadOnlyList<UnitStoreSegment> Sealed => _sealed;
-
     internal void Add(CompiledUnit unit)
     {
         ArgumentNullException.ThrowIfNull(unit);

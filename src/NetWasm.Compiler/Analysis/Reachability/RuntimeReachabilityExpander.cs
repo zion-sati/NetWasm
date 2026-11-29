@@ -101,7 +101,8 @@ internal sealed class RuntimeReachabilityExpander(
         var shared = intrinsicRoots.AllocatedTypes.Where(SharedArrayShapes.IsShared).ToArray();
         if (shared.Length != 0 && (session.State.SharedArrays is null || shared.Length != session.State.SharedArrays.Types.Length))
         {
-            var typeOf = session.State.SharedArrays?.TypeOf ?? _sharedArrayTypeOf.Resolve();
+            // The same CoreLib method each time the shared arrays grow.
+            var typeOf = _sharedArrayTypeOf.Resolve();
             session.State.SharedArrays = new([.. shared.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)], typeOf);
             session.VisitGenerated(CilOperation.Call, typeOf);
         }

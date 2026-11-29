@@ -70,6 +70,17 @@ public sealed class StateMachineKickoffTests : IDisposable
 
             public Task<int> NotAsync() => Task.FromResult(_total);
 
+            // The attribute written by hand, naming a nested machine with no builder field.
+            [System.Runtime.CompilerServices.AsyncStateMachine(typeof(Builderless))]
+            public Task<int> Attributed() => Task.FromResult(_total);
+
+            public sealed class Builderless : System.Runtime.CompilerServices.IAsyncStateMachine
+            {
+                public void MoveNext() { }
+
+                public void SetStateMachine(System.Runtime.CompilerServices.IAsyncStateMachine stateMachine) { }
+            }
+
         #pragma warning disable CS1998
             public async Task<int> NoAwait(int x) => x + _total;
         #pragma warning restore CS1998
@@ -124,7 +135,7 @@ public sealed class StateMachineKickoffTests : IDisposable
             Assert.True(method.IsRuntimeAsync, name);
             Assert.Equal("MoveNext", MetadataCapabilityTestData.Methods(lease.Snapshot).GetMethod(method.StateMachineMoveNext!.Value).Name);
         }
-        foreach (var (type, name) in new[] { ("Shapes", "Fire"), ("Shapes", "Iterate"), ("Shapes", "NotAsync"), ("Copied", "Copy") })
+        foreach (var (type, name) in new[] { ("Shapes", "Fire"), ("Shapes", "Iterate"), ("Shapes", "NotAsync"), ("Shapes", "Attributed"), ("Copied", "Copy") })
         {
             var method = methods[(type, name)];
             Assert.False(method.IsRuntimeAsync, name);

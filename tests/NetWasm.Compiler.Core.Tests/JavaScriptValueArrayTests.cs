@@ -36,7 +36,7 @@ public sealed class JavaScriptValueArrayTests
                      number,
                      CliTypeIdentity.SzArray(CliTypeIdentity.Primitive("bool", CliValueKind.I4)),
                      CliTypeIdentity.SzArray(CliTypeIdentity.Primitive("char", CliValueKind.I4)),
-                     CliTypeIdentity.SzArray(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference)),
+                     CliTypeIdentity.SzArray(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false)),
                      CliTypeIdentity.Array(number, 2),
                  })
         {

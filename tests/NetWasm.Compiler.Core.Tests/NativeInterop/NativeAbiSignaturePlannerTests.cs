@@ -214,8 +214,8 @@ public sealed class NativeAbiSignaturePlannerTests
         {
             CliTypeIdentity.Primitive("bool", CliValueKind.I4),
             CliTypeIdentity.Primitive("char", CliValueKind.I4),
-            CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference),
-            CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference),
+            CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false),
+            CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false),
             aggregate,
             reference,
             CliTypeIdentity.SzArray(scalar),

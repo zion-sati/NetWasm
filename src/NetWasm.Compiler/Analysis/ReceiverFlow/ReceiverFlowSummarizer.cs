@@ -166,7 +166,7 @@ internal sealed class ReceiverFlowSummarizer(
                 // may be written there (a cached delegate's dup and branch keeps a field's address across one).
                 foreach (var left in _stack) Escape(left);
             }
-            return new ReceiverFlowSummary(body.Method, Collapsed(), [.. _sites], [.. _reached], [.. _addressEscapes],
+            return new ReceiverFlowSummary(Collapsed(), [.. _sites], [.. _reached], [.. _addressEscapes],
                 [.. _reinterpretations]);
         }
 
@@ -565,7 +565,8 @@ internal sealed class ReceiverFlowSummarizer(
         private Slot? Intrinsic(MethodInstanceModel callee, Slot? receiver, Slot[] arguments, FlowNodeKey result,
             CliTypeIdentity returned)
         {
-            var declaring = callee.DeclaringType.FullName;
+            // Object's identity is the primitive one, which has no full name.
+            var declaring = callee.DeclaringType.CanonicalName == "primitive:object" ? "System.Object" : callee.DeclaringType.FullName;
             var name = callee.Definition.Name;
             switch (declaring, name, arguments.Length)
             {
@@ -765,7 +766,7 @@ internal sealed class ReceiverFlowSummarizer(
             {
                 case CilOperand.FieldInstance { Value: var field }:
                     {
-                        var name = field.DeclaringType.TypeArguments.IsDefaultOrEmpty
+                        var name = field.DeclaringType.Shape != CliTypeShape.GenericInstantiation
                             ? field.Definition.Key.ToString()
                             : $"{field.Definition.Key}|{field.DeclaringType.CanonicalName}";
                         return (new FlowNodeKey(FlowNodeKind.Field, name), field.FieldType,

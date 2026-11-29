@@ -132,6 +132,71 @@ public sealed class MethodSpecializerTests
         Assert.Same(body, rewritten);
     }
 
+    // Which calls the rule lowers, by the location's type: compare-exchange of every integer width, the floats and a
+    // reference; And and Or of each integer and of an enum (not a runtime handle, nor a float); Volatile's reads and
+    // writes with a location, and none without one. A type parameter is no reference to it.
+    public static TheoryData<string, string, bool, string, bool> LocationTypes()
+    {
+        var data = new TheoryData<string, string, bool, string, bool>();
+        foreach (var integer in new[] { "u1", "i1", "i2", "u2", "i4", "u4", "i8", "u8", "nativeint", "nativeuint" })
+        {
+            data.Add("System.Threading.Interlocked", "CompareExchange", false, integer, true);
+            data.Add("System.Threading.Interlocked", "And", true, integer, true);
+            data.Add("System.Threading.Interlocked", "Or", true, integer, true);
+        }
+        foreach (var floating in new[] { "f4", "f8" })
+        {
+            data.Add("System.Threading.Interlocked", "CompareExchange", false, floating, true);
+            data.Add("System.Threading.Interlocked", "And", true, floating, false);
+        }
+        data.Add("System.Threading.Interlocked", "CompareExchange", false, "reference", true);
+        data.Add("System.Threading.Interlocked", "CompareExchange", false, "struct", false);
+        data.Add("System.Threading.Interlocked", "CompareExchange", false, "type parameter", false);
+        data.Add("System.Threading.Interlocked", "Or", true, "enum", true);
+        data.Add("System.Threading.Interlocked", "And", true, "handle", false);
+        data.Add("System.Threading.Volatile", "Read", false, "i4", true);
+        data.Add("System.Threading.Volatile", "Write", false, "i4", true);
+        data.Add("System.Threading.Volatile", "Read", false, "no location", false);
+        data.Add("System.Threading.Volatile", "Write", false, "no location", false);
+        data.Add("System.Threading.Volatile", "Fence", false, "i4", false);
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(LocationTypes))]
+    public void InterlockedRuleLowersByTheLocationsType(string type, string name, bool generic, string location, bool lowered)
+    {
+        var assembly = new AssemblyIdentity("in-memory");
+        var value = location switch
+        {
+            "reference" => CliTypeIdentity.Named(assembly, "Fixtures", "Reference", false),
+            "struct" => CliTypeIdentity.Named(assembly, "Fixtures", "Pair", true),
+            "type parameter" => CliTypeIdentity.GenericParameter(false, 0),
+            "enum" => CliTypeIdentity.Named(assembly, "Fixtures", "Flags", true, CliValueKind.I8),
+            "handle" => CliTypeIdentity.Named(assembly, "System", "RuntimeMethodHandle", true, CliValueKind.NativeInt),
+            "no location" or "i4" => CliTypeIdentity.Primitive("i4", CliValueKind.I4),
+            "f4" => CliTypeIdentity.Primitive("f4", CliValueKind.F4),
+            "f8" => CliTypeIdentity.Primitive("f8", CliValueKind.F8),
+            "i8" or "u8" => CliTypeIdentity.Primitive(location, CliValueKind.I8),
+            "nativeint" or "nativeuint" => CliTypeIdentity.Primitive(location, CliValueKind.NativeInt),
+            _ => CliTypeIdentity.Primitive(location, CliValueKind.I4),
+        };
+        var target = generic
+            ? Target(name, 15, type, [value], genericArity: 1)
+            : Target(name, 15, type) with
+            {
+                Signature = new MethodSignatureModel(value,
+                    location == "no location" ? [value, value] : [CliTypeIdentity.ManagedByReference(value), value, value]),
+            };
+        var body = Body(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.Entity(target.Definition.Key)));
+
+        var rewritten = Rewrite(
+            new InterlockedCallRewriter(new FixedCalledMethodResolver(target), new FixedSymbolFormatter(type)),
+            body);
+
+        Assert.Equal(lowered, !ReferenceEquals(body, rewritten));
+    }
+
     // A non-generic overload names the location's type by its first parameter, an address of it.
     [Fact]
     public void InterlockedRuleRewritesNonGenericCompareExchangeOfItsLocationsType()

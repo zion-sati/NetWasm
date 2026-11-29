@@ -201,6 +201,81 @@ public sealed class AsyncCompilationTests
             result.StaticDataEnd));
     }
 
+    // Async iterators whose awaits take other shapes: a custom awaitable, an await in a finally around a yield, and an
+    // await of a configured task. Each runs as desktop runs it, whether its machine is rewritten or kept. A Debug build
+    // stores an await's result to a field of the machine (`ldarg.0; ldloca awaiter; call GetResult; stfld`), whose
+    // rewrite once put the Await's value before the machine's address (NW1002).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AsyncIteratorsWithOtherAwaitShapesRunAsDesktopRunsThem(bool optimized)
+    {
+        using var assets = TestAssets.Create();
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
+            using System.Threading.Tasks;
+
+            namespace AsyncIteratorShapes;
+
+            public readonly struct Ready(int value)
+            {
+                public Awaiter GetAwaiter() => new(value);
+
+                public readonly struct Awaiter(int value) : INotifyCompletion
+                {
+                    public bool IsCompleted => true;
+                    public int GetResult() => value;
+                    public void OnCompleted(Action continuation) => continuation();
+                }
+            }
+
+            public static class EntryPoint
+            {
+                private static int s_finallies;
+
+                public static int Run(int input) => Consume(input).Result;
+
+                private static async Task<int> Consume(int input)
+                {
+                    var total = 0;
+                    await foreach (var value in Values(input)) total += value;
+                    await foreach (var value in Values(input))
+                    {
+                        total += value * 100;
+                        break;
+                    }
+                    return total * 10 + s_finallies;
+                }
+
+                private static async IAsyncEnumerable<int> Values(int input)
+                {
+                    yield return await new Ready(input);
+                    try
+                    {
+                        yield return input + 1;
+                    }
+                    finally
+                    {
+                        s_finallies += await new Ready(1);
+                    }
+                    yield return await Task.FromResult(input + 2).ConfigureAwait(false);
+                }
+            }
+            """;
+        var assembly = optimized
+            ? assets.CompileOptimizedSource("AsyncIteratorShapes", source)
+            : assets.CompileSource("AsyncIteratorShapes", source);
+
+        var result = NetWasmCompiler.Compile(CreateAsyncOptions(assets, assembly, "AsyncIteratorShapes.EntryPoint", "Run",
+            WasmTarget.Wasm32));
+
+        // 10 + 11 + 12, then 10 * 100 from the loop that breaks before the finally's try, one finally run.
+        Assert.Equal((10 + 11 + 12 + 1000) * 10 + 1, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, 10, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
     [Theory]
     [InlineData(false, WasmTarget.Wasm32)]
     [InlineData(false, WasmTarget.Wasm64)]

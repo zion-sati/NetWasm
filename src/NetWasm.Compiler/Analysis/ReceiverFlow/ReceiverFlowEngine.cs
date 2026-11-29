@@ -204,8 +204,6 @@ internal sealed class ReceiverFlowEngine
         }
     }
 
-    public IEnumerable<string> Reached => _reached;
-
     internal ImmutableArray<string> UnreachedSample(int count) =>
         [.. _view.Bodies.Select(static body => body.Method.CanonicalName).Where(name => !_reached.Contains(name))
                 .Order(StringComparer.Ordinal).Take(count)];
@@ -364,19 +362,19 @@ internal sealed class ReceiverFlowEngine
         var count = ArgumentCount(method);
         for (var argument = 0; argument < count; argument++)
         {
-            if (ArgumentType(method, argument) is { } type && IsReference(type) && (native || IsDelegateLike(type)))
+            if (ArgumentType(method, argument) is { } type && IsReference(type) && (native || _services.Delegates.Recognize(type)))
                 Graph.AddEdge(Parameter(method, argument, type), escape, []);
         }
     }
 
+    // Each site once: a method's body is applied once, and its sites are its calls, each at its own offset. A dispatch
+    // site is one the view gives targets for (the summarizer asks the same view).
     private void Register(FlowSite site, string caller)
     {
-        if (_sites.ContainsKey(site.Key)) return;
         TargetIndex? index = null;
         if (site.Kind == FlowSiteKind.Dispatch)
         {
-            if (!_view.DispatchTargets.TryGetValue(site.Key, out var found)) return;
-            var (list, targets) = found;
+            var (list, targets) = _view.DispatchTargets.Required(site.Key);
             if (!_indexes.TryGetValue(list, out index))
             {
                 index = new TargetIndex(_indexes.Count);
@@ -478,11 +476,12 @@ internal sealed class ReceiverFlowEngine
         }
     }
 
-    // The call's arguments and result go through its list's hubs.
+    // The call's arguments and result go through its list's hubs. Once per call, on a shared list: when the call
+    // registers on one, or when its list first becomes shared (before any call shares its hubs).
     private void Share(TargetIndex index, SiteState state)
     {
         index.HubsMade = true;
-        if (!index.Shared || !state.SharesHubs.Add(index.Hub)) return;
+        state.SharesHubs.Add(index.Hub);
         for (var argument = 0; argument < state.Site.ArgumentCount; argument++)
         {
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, state.Site.Key, argument)),
@@ -654,9 +653,6 @@ internal sealed class ReceiverFlowEngine
     private int Parameter(MethodInstanceModel method, int argument, CliTypeIdentity type) =>
         Graph.Id(new FlowNodeKey(FlowNodeKind.Parameter, method.CanonicalName, argument), type);
 
-    private bool IsDelegateLike(CliTypeIdentity type) =>
-        type.FullName is "System.Delegate" or "System.MulticastDelegate" || _services.Delegates.Recognize(type);
-
     private sealed class Totals
     {
         private int _sites;
@@ -691,8 +687,9 @@ internal sealed class ReceiverFlowEngine
             if (argument == 0) return method.DeclaringType.IsValueType ? null : method.DeclaringType;
             argument--;
         }
-        var parameters = method.Signature.ParameterSignatureTypes;
-        return (uint)argument < (uint)parameters.Length ? parameters[argument] : null;
+        // Callers pass an argument of the method's own signature, or of a call with the same parameters (a delegate
+        // target past its bound object).
+        return method.Signature.ParameterSignatureTypes[argument];
     }
 
     private static bool IsReference(CliTypeIdentity type) => type.StackKind == CliValueKind.ManagedReference;

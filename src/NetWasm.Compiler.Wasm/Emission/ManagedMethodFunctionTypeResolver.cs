@@ -34,7 +34,8 @@ internal sealed class ManagedMethodFunctionTypeResolver(IStructResultClassifier?
     private ImmutableArray<CliValueKind> FieldParameters(ImmutableArray<CliValueKind> parameters, bool isStatic,
         MethodSignatureModel signature)
     {
-        if (structResults is null || signature.ParameterSignatureTypes.Length + (isStatic ? 0 : 1) != parameters.Length)
+        if (structResults is not { } classifier ||
+            signature.ParameterSignatureTypes.Length + (isStatic ? 0 : 1) != parameters.Length)
         {
             return parameters;
         }
@@ -42,7 +43,7 @@ internal sealed class ManagedMethodFunctionTypeResolver(IStructResultClassifier?
         var first = isStatic ? 0 : 1;
         for (var index = 0; index < parameters.Length; index++)
         {
-            if (index >= first && FieldArgument(signature.ParameterSignatureTypes[index - first]) is { } shape)
+            if (index >= first && FieldArgument(classifier, signature.ParameterSignatureTypes[index - first]) is { } shape)
             {
                 builder.AddRange(shape.Results);
             }
@@ -55,8 +56,8 @@ internal sealed class ManagedMethodFunctionTypeResolver(IStructResultClassifier?
     }
 
     // Whether a parameter of the type is passed by its fields.
-    private StructResultShape? FieldArgument(CliTypeIdentity type) =>
-        type.StackKind == CliValueKind.ValueType && !type.ContainsGenericParameters ? structResults?.Classify(type) : null;
+    private static StructResultShape? FieldArgument(IStructResultClassifier classifier, CliTypeIdentity type) =>
+        type.StackKind == CliValueKind.ValueType && !type.ContainsGenericParameters ? classifier.Classify(type) : null;
 
     private WasmFunctionType Create(ImmutableArray<CliValueKind> parameters, MethodSignatureModel signature)
     {

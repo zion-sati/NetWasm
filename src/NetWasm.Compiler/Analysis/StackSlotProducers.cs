@@ -92,7 +92,7 @@ internal sealed record StackSlotProducers(
                 }
                 index = branch;
             }
-            else if (IsConditionalBranch(Body.Instructions[index]) &&
+            else if (IsBranch(Body.Instructions[index]) &&
                 !acrossBranches && !(acrossThrowPaths && TargetThrows(index)))
             {
                 return null;
@@ -148,11 +148,10 @@ internal sealed record StackSlotProducers(
         return true;
     }
 
-    // A branch that may also fall through to the next instruction.
-    private static bool IsConditionalBranch(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.SwitchTargets ||
-        instruction.Operand is CilOperand.BranchTarget &&
-        instruction.Operation is not (CilOperation.Branch or CilOperation.Leave);
+    // A branch. The walk meets only conditional ones, which may also fall through: the instruction after an unconditional
+    // branch is reached only as a target, an entry the walk stops at first.
+    private static bool IsBranch(CilInstruction instruction) =>
+        instruction.Operand is CilOperand.SwitchTargets or CilOperand.BranchTarget;
 
     // Whether a conditional branch's target, which only that branch reaches, runs
     // into a throw that works only on values it pushes itself, as ThrowsAbove asks
@@ -167,7 +166,9 @@ internal sealed record StackSlotProducers(
         {
             return false;
         }
-        for (var index = target; index < Body.Instructions.Length; index++)
+        // The walk ends at the throw, a branch, or before the last instruction, and every instruction it passes is
+        // reached on from the target, so the validator recorded its stack.
+        for (var index = target; ; index++)
         {
             var instruction = Body.Instructions[index];
             if (index > target && _entries.Contains(instruction.Offset))
@@ -176,7 +177,7 @@ internal sealed record StackSlotProducers(
             }
             if (instruction.Operation == CilOperation.Throw)
             {
-                return Stacks.TryGetValue(instruction.Offset, out var thrown) && thrown.Length > start.Length;
+                return Stacks[instruction.Offset].Length > start.Length;
             }
             if (instruction.Operand is CilOperand.BranchTarget or CilOperand.SwitchTargets ||
                 Pushed(instruction) is not { } pushed || index + 1 >= Body.Instructions.Length ||
@@ -186,7 +187,6 @@ internal sealed record StackSlotProducers(
                 return false;
             }
         }
-        return false;
     }
 
     private Dictionary<int, int> Indices()

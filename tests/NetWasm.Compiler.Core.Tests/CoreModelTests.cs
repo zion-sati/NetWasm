@@ -30,6 +30,40 @@ public sealed class CoreModelTests
         Assert.Equal(0, layout.DimensionLengthOffset);
     }
 
+    // A method's descriptor facts include the methods it pairs with (its runtime async resumer, its body, the method it
+    // is the body of, a native import's forwarder either way): equal when both lack one or both name the same, not when
+    // one lacks it or they differ.
+    [Theory]
+    [InlineData("resumer")]
+    [InlineData("body")]
+    [InlineData("body of")]
+    [InlineData("forwarder")]
+    [InlineData("forwards")]
+    public void RuntimeAsyncPairingsTakePartInAMethodsDescriptorFacts(string pairing)
+    {
+        MethodInstanceModel Method(EntityKey? key)
+        {
+            var definition = new MethodDefinitionModel(new(Assembly, 0x06000010), TypeKey, "Run", true,
+                MethodSignatureModel.Create(CliValueKind.Void), 0)
+            {
+                RuntimeAsyncResumer = pairing == "resumer" ? key : null,
+                RuntimeAsyncBody = pairing == "body" ? key : null,
+                RuntimeAsyncBodyOf = pairing == "body of" ? key : null,
+                NativeImportForwarder = pairing == "forwarder" ? key : null,
+                ForwardsNativeImport = pairing == "forwards" ? key : null,
+            };
+            return new(definition, CliTypeIdentity.Named(Assembly, "Fixture", "Owner", false), [], definition.Signature);
+        }
+        var first = new EntityKey(Assembly, 0x06000020);
+        var second = new EntityKey(Assembly, 0x06000021);
+
+        Assert.True(Method(null).HasEquivalentDescriptorFacts(Method(null)));
+        Assert.True(Method(first).HasEquivalentDescriptorFacts(Method(first)));
+        Assert.False(Method(first).HasEquivalentDescriptorFacts(Method(null)));
+        Assert.False(Method(null).HasEquivalentDescriptorFacts(Method(first)));
+        Assert.False(Method(first).HasEquivalentDescriptorFacts(Method(second)));
+    }
+
     private static readonly AssemblyIdentity Assembly = new("Fixture");
     private static readonly EntityKey TypeKey = new(Assembly, 0x02000001);
 
@@ -793,6 +827,9 @@ public sealed class CoreModelTests
         Assert.Equal(0, staticDataLayout.TypeObjectCacheAddress);
         Assert.Equal(0, staticDataLayout.TypeObjectCount);
         Assert.Equal(0, staticDataLayout.TypeObjectSize);
+        // Nor a shared arrays' cast table.
+        Assert.Equal(0, staticDataLayout.SharedArrayTargetsAddress);
+        Assert.Equal(0, staticDataLayout.SharedArrayTargetCount);
         Assert.Empty(layout.ConstructedTypeDescriptors);
         Assert.Empty(layout.ValueTypeDescriptors);
 

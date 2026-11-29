@@ -208,6 +208,13 @@ public sealed class SynchronousJSExportEmitterTests
         Assert.Equal(hasOffer ? 77 : null, terminal.ExceptionObserver);
     }
 
+    // A program that builds JSExceptions holding JavaScript errors has reached the offer its exports give them to;
+    // a plan that says otherwise is an error, not a boundary without an observer.
+    [Fact]
+    public void AProgramThatBuildsJavaScriptErrorsWithoutTheOfferFailsLoudly() =>
+        Assert.Contains("no export failure offer was reached", Assert.Throws<InvalidOperationException>(
+            () => (EmptyInteropImports() with { RequiresExportFailure = true }).ExportFailure).Message, StringComparison.Ordinal);
+
     private static InteropImportPlan EmptyInteropImports() => new(
         [],
         OptionalFunctionIndex.Missing,

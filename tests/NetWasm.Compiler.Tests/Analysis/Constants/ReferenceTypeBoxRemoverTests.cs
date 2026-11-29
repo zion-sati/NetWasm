@@ -19,7 +19,7 @@ public sealed class ReferenceTypeBoxRemoverTests
     private static readonly CliTypeIdentity Struct = CliTypeIdentity.Named(Assembly, "Fixture", "Pair", true);
     // A reference by its stack kind whose definition says value type: the definition decides.
     private static readonly CliTypeIdentity Misreported = CliTypeIdentity.Named(Assembly, "Fixture", "Misreported", false);
-    private static readonly CliTypeIdentity String = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference);
+    private static readonly CliTypeIdentity String = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
 
     public static TheoryData<string> Removed() => ["string", "class", "array"];
 
@@ -44,7 +44,7 @@ public sealed class ReferenceTypeBoxRemoverTests
             [result.Instructions[0], result.Instructions[2], result.Instructions[3], result.Instructions[4]]);
     }
 
-    public static TheoryData<string> Kept() => ["value type", "integer", "open", "misreported"];
+    public static TheoryData<string> Kept() => ["value type", "integer", "open", "misreported", "modified"];
 
     [Theory]
     [MemberData(nameof(Kept))]
@@ -55,6 +55,9 @@ public sealed class ReferenceTypeBoxRemoverTests
             "value type" => Struct,
             "integer" => CliTypeIdentity.Primitive("i4", CliValueKind.I4),
             "open" => CliTypeIdentity.GenericParameter(false, 0),
+            // A reference type under a custom modifier is none of the shapes it knows boxes as a reference.
+            "modified" => CliTypeIdentity.Modified(CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false),
+                CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "IsVolatile", false), isRequired: true),
             _ => Misreported,
         };
         var body = NullTest(type);

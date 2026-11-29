@@ -123,6 +123,41 @@ public sealed class DispatcherSequenceStepExecutorTests
         Assert.Empty(state.SuppressedLoopHeaders);
     }
 
+    // An unconditional loop structured a second time (a replica: its header's body is claimed) that crosses the boundary
+    // clips by the active path, keeping a block the boundary claimed for the first, and asks which active blocks stay.
+    [Fact]
+    public void AReplicaOfAnUnconditionalLoopAcrossTheBoundaryClipsByThePath()
+    {
+        var state = ControlFlowStructuringStateTestFactory.Create();
+        state.LoopsByHeader.Add(0, new LoopRegion(0, null, 0, 3, 3, [0, 1, 2], [0, 1, 2], []));
+        state.LoopExitTargets.Push(99);
+        state.LoopContinueTargets.Push(101);
+        state.BoundaryClaimedBlockBodies.Add(1);
+        state.ClaimedBlockBodies.Add(0);
+        var builder = new RecordingLoopBuilder();
+        var retention = new RecordingRetention();
+        var command = new DispatcherSequenceStepExecutor(new ActiveControlFlowBlockClipper(), retention);
+        var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
+
+        ((IStructuredSequenceStepExecutor)command).Execute(builder, state, 0, null, [0, 1], [], regions);
+
+        Assert.IsType<StructuredLoopDraft>(Assert.Single(regions));
+        Assert.Contains(1, Assert.Single(builder.Calls).Allowed);
+        Assert.Equal(1, retention.Calls);
+        Assert.Equal([0, 1, 2], state.BoundaryOwnedBlocks.Order());
+    }
+
+    private sealed class RecordingRetention : ILoopActiveBlockRetentionSelector
+    {
+        internal int Calls { get; private set; }
+
+        public ImmutableHashSet<int> Select(ControlFlowStructuringState state, LoopRegion loop)
+        {
+            Calls++;
+            return [];
+        }
+    }
+
     private sealed class RecordingLoopBuilder : IStructuredControlFlowBuilder
     {
         internal List<Call> Calls { get; } = [];

@@ -74,7 +74,8 @@ internal sealed class JavaScriptErrorConstructorRecorder(
         CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false).CanonicalName;
     private static readonly string HandleParameter = CliTypeIdentity.FromStackKind(CliValueKind.I4).CanonicalName;
 
-    private EntityKey? _errorConstructor;
+    // Set, with _resolved, the first time a candidate is asked about.
+    private EntityKey _errorConstructor;
     private bool _resolved;
 
     public void Record(ReachabilitySession session, MethodInstanceModel method)

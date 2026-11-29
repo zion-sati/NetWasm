@@ -800,7 +800,7 @@ public sealed class EnumIntrinsicBranchTests
         var metadata = new EnumMetadataFixture(
             CliTypeIdentity.Primitive("i4", CliValueKind.I4));
         var stringType = primitive
-            ? CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference)
+            ? CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false)
             : CliTypeIdentity.Named(
                 TestAssembly,
                 "System",
@@ -834,7 +834,7 @@ public sealed class EnumIntrinsicBranchTests
             [CliValueKind.ManagedReference],
             [CliValueKind.ManagedReference, CliValueKind.ManagedReference],
             parameterSignatureTypes:
-            [CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference)],
+            [CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false)],
             functionIndices: new FixedFunctionIndexResolver());
         var code = new RecordingInstructionWriter();
 

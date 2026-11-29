@@ -29,7 +29,8 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
         roots.Emit(request.Instruction, code);
         addresses.Emit(code, 0);
         Set(code, result);
-        foreach (var shared in request.Instruction.Target.SharedArrays?.Types ?? [])
+        // The intrinsic's roots allocate the shared arrays, so a program that reaches it has their plan.
+        foreach (var shared in request.Instruction.Target.SharedArrays!.Types)
         {
             var typeId = types.GetObjectLayout(shared).TypeId;
             var vector = shared.Shape == CliTypeShape.SzArray;

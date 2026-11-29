@@ -36,7 +36,7 @@ internal sealed class SharedVirtualDispatchFunctionEmitter(
     IStaticInitializationEmitter initialization,
     IMethodInitializationTriggerClassifier initializationTriggers,
     IGeneratedFunctionWriterFactory writers,
-    IStructResultClassifier? structResults = null) : ISharedVirtualDispatchFunctionEmitter
+    IStructResultClassifier structResults) : ISharedVirtualDispatchFunctionEmitter
 {
     public byte[] Emit(
         SharedVirtualDispatchPlan dispatch,
@@ -51,7 +51,7 @@ internal sealed class SharedVirtualDispatchFunctionEmitter(
         // A buffer for a value type the declaration returns comes before the receiver; results need none, and the
         // target's results pass through the return.
         var returned = declaration.Signature.ReturnSignatureType;
-        var receiver = returned.StackKind == CliValueKind.ValueType && structResults?.Classify(returned) is null ? 1 : 0;
+        var receiver = returned.StackKind == CliValueKind.ValueType && structResults.Classify(returned) is null ? 1 : 0;
         var typeIdLocal = parameterCount;
         // The shared body serves unbounded calls on object: its targets are every allocated type.
         var plan = plans.Build(declaration, dispatch.Targets, exhaustive: true);

@@ -65,7 +65,6 @@ public sealed class RootDecisionClassifier(
         {
             return MayRunTypeInitializer(request.Method, instruction) &&
                 (protectedBlock || IsAllocatingStaticInitialization(
-                    request.Method,
                     instruction,
                     request.AllocatingMethods,
                     request.AllocatingConstructedMethods));
@@ -149,25 +148,15 @@ public sealed class RootDecisionClassifier(
     }
 
     private bool IsAllocatingStaticInitialization(
-        ManagedMethodBody accessor,
         CilInstruction instruction,
         IMembership<EntityKey> allocatingMethods,
         IMembership<string> allocatingConstructedMethods)
     {
-        var field = instruction.Operand switch
-        {
-            CilOperand.FieldInstance instance => instance.Value.Definition,
-            CilOperand.Entity entity => _fields.GetField(entity.Key),
-            _ => null,
-        };
-        if (field is null)
-            return false;
+        // The caller asked MayRunTypeInitializer first: the access has an initialization check.
+        var field = _fields.GetField(CilOperands.FieldKey(instruction.Operand));
         var declaringType = (instruction.Operand as CilOperand.FieldInstance)?.Value.DeclaringType;
-        // An access with no initialization check cannot run the initializer.
-        return !_initializedFields.IsInitializedFor(accessor.Method.Definition, accessor.Method.DeclaringType,
-                accessor.Body.Instructions, instruction) &&
-            TypeInitializerAllocation.IsAllocating(_types, _methods, field.DeclaringType, declaringType,
-                allocatingMethods, allocatingConstructedMethods);
+        return TypeInitializerAllocation.IsAllocating(_types, _methods, field.DeclaringType, declaringType,
+            allocatingMethods, allocatingConstructedMethods);
     }
 
     private bool IsAllocatingMethodInitialization(

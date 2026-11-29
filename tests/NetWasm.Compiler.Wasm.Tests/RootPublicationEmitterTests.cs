@@ -544,6 +544,33 @@ public sealed class RootPublicationEmitterTests
         Assert.Contains("Unknown root source", exception.Message);
     }
 
+    // A reference field of an argument read in place lives in the parameter that holds it; a root at an offset where the
+    // argument's shape has no field is a planning error, named.
+    [Fact]
+    public void AnInPlaceArgumentWithNoFieldAtTheRootsOffsetIsRejected()
+    {
+        var pair = CliTypeIdentity.Named(new AssemblyIdentity("RootPublicationTests"), "Test", "Pair", true);
+        var int32 = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var shape = new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape(pair,
+            [new(0, 4, int32, CliValueKind.I4), new(4, 4, int32, CliValueKind.I4)], 8);
+        var misplaced = new RootSource(RootSourceKind.Argument, 0, ByteOffset: 2);
+        var rootMap = new MethodRootMap(
+            EntryKey,
+            ImmutableDictionary<RootSource, int>.Empty.Add(misplaced, 0),
+            ImmutableDictionary<int, SafepointRootMap>.Empty.Add(0, new SafepointRootMap(0, [misplaced], [misplaced])));
+        var request = CreateInstructionRequest(
+            CilOperation.Call,
+            context: CreateMethodEmissionContext() with
+            {
+                RootMap = rootMap,
+                InPlaceFieldArguments = ImmutableDictionary<int, FieldArgument>.Empty.Add(0, new(shape, FirstParameter: 3)),
+            });
+
+        var exception = Assert.Throws<InvalidOperationException>(() => CreateEmitter().Emit(request, GetCodeWriter(request)));
+
+        Assert.Contains("Argument 0 in place has no field at 2", exception.Message);
+    }
+
     [Fact]
     public void InvalidPhysicalAssignmentsFailBeforeAnyPublication()
     {

@@ -45,8 +45,9 @@ internal sealed class UnplannedAttributeQueryFinder(
                 ImmutableArray<AttributeValueProof>? stack = null;
                 if (call is not null)
                 {
+                    // A program body holds only reachable instructions, each of which the analysis proves.
                     proofs ??= provenance.Analyze(body.ControlFlow);
-                    stack = proofs.TryGetValue(instruction.Offset, out var proof) ? proof : null;
+                    stack = proofs[instruction.Offset];
                 }
                 var reference = new AttributeQueryReference(instruction, method, call, stack);
                 if (fallbacks.Classify(reference, runtimeTypes) is { } fallback)

@@ -2285,6 +2285,39 @@ public sealed class RuntimeAsyncExecutionTests
             public static async ValueTask<int> ValueLeaf(int value) => value * 7;
 
             public static async ValueTask<int> ValueTop(int value) => await ValueLeaf(value) + await ValueLeaf(1);
+
+            // A task with no result from a method that cannot suspend: its await takes nothing.
+            private static int s_noted;
+
+            public static async Task Note(int value) => s_noted += value;
+
+            public static async Task<int> Noted(int value)
+            {
+                await Note(value);
+                await Note(value * 2);
+                return s_noted;
+            }
+
+            // Two do-while loops that start together, the inner holding an await that suspends: each resumes where it
+            // left off.
+            public static async Task<int> SharedHead(int count)
+            {
+                var total = 0;
+                var index = 0;
+                do
+                {
+                    do
+                    {
+                        await Task.Yield();
+                        total += index;
+                        index++;
+                    }
+                    while (index % 3 != 0);
+                    total *= 2;
+                }
+                while (index < count);
+                return total;
+            }
         }
 
         public static class Program
@@ -2302,6 +2335,8 @@ public sealed class RuntimeAsyncExecutionTests
                 Console.WriteLine("virtual " + await Plain.Virtual(new Doubling(), 3));
                 Console.WriteLine("echoes " + await Plain.Echoes(9));
                 Console.WriteLine("value " + await Plain.ValueTop(2));
+                Console.WriteLine("noted " + await Plain.Noted(4));
+                Console.WriteLine("shared head " + await Plain.SharedHead(7));
                 return 0;
             }
         }
@@ -2319,6 +2354,8 @@ public sealed class RuntimeAsyncExecutionTests
         "virtual 9",
         "echoes 9/s9",
         "value 21",
+        "noted 12",
+        "shared head 114",
     ];
 
     [Theory]

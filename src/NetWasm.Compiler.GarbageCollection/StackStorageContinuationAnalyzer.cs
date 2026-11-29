@@ -158,7 +158,8 @@ public sealed class StackStorageContinuationAnalyzer : IStackStorageContinuation
             var offset = block.Terminator.Offset;
             while (next < cleanups.Length && regions[cleanups[next]].HandlerOffset <= offset) open.Add(cleanups[next++]);
             open.RemoveAll(index => regions[index].HandlerOffset + regions[index].HandlerLength <= offset);
-            var holding = open.Where(index => InHandler(regions[index], offset)).ToArray();
+            // The open handlers start at or before the endfinally and end after it: each holds it.
+            var holding = open.ToArray();
             if (holding.Length == 0) continue;
             var shortest = holding.Min(index => regions[index].HandlerLength);
             foreach (var index in holding)
@@ -211,10 +212,6 @@ public sealed class StackStorageContinuationAnalyzer : IStackStorageContinuation
 
     private static bool InTry(CilExceptionRegion region, int offset) =>
         offset >= region.TryOffset && offset < region.TryOffset + region.TryLength;
-
-    private static bool InHandler(CilExceptionRegion region, int offset) =>
-        offset >= region.HandlerOffset && offset < region.HandlerOffset + region.HandlerLength;
-
 
     private static ImmutableDictionary<int, ImmutableArray<StackStorageFlowEdge>> Freeze(
         Dictionary<int, HashSet<StackStorageFlowEdge>> edges) => edges.ToImmutableDictionary(pair => pair.Key,

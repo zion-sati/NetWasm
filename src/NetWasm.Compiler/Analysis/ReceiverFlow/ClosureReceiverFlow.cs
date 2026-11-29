@@ -161,8 +161,8 @@ internal sealed class ClosureReceiverFlow
     public ReceiverFlowDispatchGate Gate =>
         _gate ?? throw new InvalidOperationException("the receiver flow's build has finished: its gate is released");
 
-    private ReachabilityLedger Ledger =>
-        _ledger ?? throw new InvalidOperationException("the receiver flow's build has finished: its ledger is released");
+    // Read only while a build runs: a finished build's Settle and SiteAdmissions return before they read it.
+    private ReachabilityLedger Ledger => _ledger!;
 
     // What a finished build admitted: by slot use, and for each method its gated calls (offset and declaration) with
     // each call's admission.

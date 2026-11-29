@@ -299,6 +299,55 @@ public sealed class BranchJoinSelectorTests
         Assert.Equal(ImmutableHashSet.Create(3, 4), result.DuplicatedPrefixBlocks);
     }
 
+    // From the second candidate on, each start's candidate path narrows the search. A start that is a loop transfer has
+    // none, so it rejects nothing; a start outside the allowed blocks is closed only as the candidate itself, so every
+    // later candidate but the stop lies off its path.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStartThatIsALoopTransferOrOutsideTheAllowedBlocksHasNoPathBeyondItself(bool loopTransfer)
+    {
+        var state = CreateState(Edges(
+            (1, [3]),
+            (2, [3]),
+            (3, [4]),
+            (4, [10]),
+            (10, [11]),
+            (11, [12]),
+            (12, [])));
+        var selector = CreateSelector(
+            join: 12,
+            new MappedReachableBlockFinder(
+                ((1, 10), [1, 3, 4]),
+                ((2, 10), [2, 3, 4]),
+                ((1, 11), [1, 3, 4, 10]),
+                ((2, 11), [2, 3, 4, 10]),
+                ((1, 12), [1, 3, 4, 10, 11]),
+                ((2, 12), [2, 3, 4, 10, 11]),
+                ((10, null), [10]),
+                ((11, null), [11]),
+                ((12, null), [12])),
+            new MappedDistanceFinder(
+                (1, [(11, 1), (10, 2), (12, 3)]),
+                (2, [(11, 1), (10, 2), (12, 3)])),
+            overlaps: true,
+            duplicationPolicy: BranchPrefixDuplicationPolicy.Speed);
+
+        var result = selector.Select(new(
+            state,
+            1,
+            2,
+            null,
+            loopTransfer ? state.Graph.ReachableBlocks : state.Graph.ReachableBlocks.Remove(2),
+            loopTransfer ? 2 : null,
+            null));
+
+        // The loop transfer leaves the search as it was: the candidate with the fewest duplicated blocks. The start
+        // outside them rejects the rest, so the selection keeps the join it started from.
+        Assert.Equal(loopTransfer ? 10 : 12, result.Join);
+        Assert.Equal(loopTransfer ? ImmutableHashSet.Create(3, 4) : [], result.DuplicatedPrefixBlocks);
+    }
+
     [Fact]
     public void SpeedSelectionAcceptsAnyStructurallySafeSharedPrefix()
     {

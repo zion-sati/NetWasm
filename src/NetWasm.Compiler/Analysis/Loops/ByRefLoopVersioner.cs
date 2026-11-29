@@ -31,7 +31,6 @@ internal interface IByRefLoopVersioner
 // keeps the marks. Innermost loops only, entered nowhere else and within the array versioner's copy budget; methods with
 // protected regions are left alone, as the null-check proof leaves them.
 internal sealed class ByRefLoopVersioner(
-    ICalledMethodResolver calledMethods,
     IRuntimeIntrinsicRegistry intrinsics,
     IVectorLoopMethodResolver methods,
     bool enabled) : IByRefLoopVersioner
@@ -39,7 +38,6 @@ internal sealed class ByRefLoopVersioner(
     // The deepest the tests stack values, past what the bound needs.
     private const int TestStack = 6;
 
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
 
@@ -418,13 +416,15 @@ internal sealed class ByRefLoopVersioner(
         var reads = new List<Read>();
         for (var add = head + 2; add < update; add++)
         {
-            if (Intrinsic(instructions[add]) != RuntimeIntrinsic.UnsafeAdd ||
-                _calledMethods.Resolve(instructions[add]) is not
-                {
-                    MethodArguments: [_],
-                    Signature.ParameterTypes: [CliValueKind.ManagedAddress, var offset and (CliValueKind.I4 or CliValueKind.NativeInt)],
-                } ||
-                targets.Contains(instructions[add + 1].Offset))
+            if (Intrinsic(instructions[add]) != RuntimeIntrinsic.UnsafeAdd)
+            {
+                continue;
+            }
+            // Unsafe.Add<T>(source, elementOffset): every overload's offset is an int or a native int, and the pointer
+            // overload's source is no reference.
+            var parameters = Method(instructions[add]).Signature.ParameterTypes;
+            var offset = parameters[1];
+            if (parameters[0] != CliValueKind.ManagedAddress || targets.Contains(instructions[add + 1].Offset))
             {
                 continue;
             }
@@ -441,10 +441,14 @@ internal sealed class ByRefLoopVersioner(
                 parsed = (end, source.Offset);
             }
             if (parsed is not var (index, step) ||
-                Previous(instructions, index, head) is var reference && reference < head ||
                 (kind, conversion is null, offset) is not ((CliValueKind.I4, true, CliValueKind.I4) or
-                    (CliValueKind.I4, false, CliValueKind.NativeInt) or (CliValueKind.NativeInt, true, CliValueKind.NativeInt)) ||
-                Key(instructions[reference]) is not { } variable ||
+                    (CliValueKind.I4, false, CliValueKind.NativeInt) or (CliValueKind.NativeInt, true, CliValueKind.NativeInt)))
+            {
+                continue;
+            }
+            // The reference pushed before the index; one before the loop's start is the jump into it, no variable.
+            var reference = Previous(instructions, index, head);
+            if (Key(instructions[reference]) is not { } variable ||
                 written.Contains(variable) || addressed.Contains(variable) ||
                 !IsReference(body, variable) ||
                 Enumerable.Range(reference + 1, add - reference).Any(next => targets.Contains(instructions[next].Offset)))
@@ -480,7 +484,7 @@ internal sealed class ByRefLoopVersioner(
     private static (int Start, int Offset)? Index(
         ImmutableArray<CilInstruction> instructions, int end, int head, int counter, CliValueKind kind)
     {
-        if (end < head) return null;
+        // An end before head is head - 1, the jump into the loop, which neither form matches.
         if (instructions[end] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } })
         {
             return local == counter ? (end, 0) : null;

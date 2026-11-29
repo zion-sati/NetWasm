@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.RuntimeAsyncAwaits;
@@ -84,13 +85,12 @@ internal sealed class RuntimeAsyncEntryBuilder(
         var firstArgument = method.Definition.IsStatic ? 0 : 1;
         var arguments = firstArgument + method.Signature.ParameterSignatureTypes.Length;
         // The body's call: the arguments as they came, and the mode.
-        IEnumerable<CilBodyElement> CallBody()
-        {
-            for (var argument = 0; argument < arguments; argument++)
-                yield return Op(CilOperation.LoadArgument, new CilOperand.Index(argument));
-            yield return Load(mode);
-            yield return Call(body);
-        }
+        CilBodyElement[] CallBody() =>
+        [
+            .. Enumerable.Range(0, arguments).Select(argument => Op(CilOperation.LoadArgument, new CilOperand.Index(argument))),
+            Load(mode),
+            Call(body),
+        ];
         List<CilBodyElement> elements =
         [
             Op(CilOperation.LoadFunction, new CilOperand.MethodInstance(method)),

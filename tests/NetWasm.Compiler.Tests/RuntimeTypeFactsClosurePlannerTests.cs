@@ -169,10 +169,10 @@ public sealed class RuntimeTypeFactsClosurePlannerTests
         fixture.Interfaces[declared] = [baseInterface];
         var planner = fixture.Create();
 
-        var roots = planner.Plan([derived], new RuntimeTypeFactReads(true, Interfaces: true));
+        var roots = planner.Plan([derived], new RuntimeTypeFactReads(Interfaces: true));
 
         Assert.True(roots.ToHashSet().SetEquals([parent, declared, inherited, baseInterface]));
-        Assert.True(planner.Plan([derived], new RuntimeTypeFactReads(true)).ToHashSet().SetEquals([parent]));
+        Assert.True(planner.Plan([derived], new RuntimeTypeFactReads()).ToHashSet().SetEquals([parent]));
     }
 
     private static ImmutableArray<CliTypeIdentity> Plan<TPlanner>(TPlanner planner,
@@ -180,7 +180,7 @@ public sealed class RuntimeTypeFactsClosurePlannerTests
         bool includeGenericDefinitions = false, bool includeElementTypes = false)
         where TPlanner : IRuntimeTypeFactsClosurePlanner =>
         planner.Plan(seeds, new RuntimeTypeFactReads(
-            true, includeGenericArguments, includeDeclaringTypes, includeGenericDefinitions, includeElementTypes));
+            includeGenericArguments, includeDeclaringTypes, includeGenericDefinitions, includeElementTypes));
 
     private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Assembly, "Fixture", name, false);
 

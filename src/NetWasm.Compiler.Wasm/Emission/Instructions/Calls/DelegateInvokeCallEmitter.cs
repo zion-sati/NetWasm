@@ -27,8 +27,9 @@ internal sealed class DelegateInvokeCallEmitter(
             CliValueKind.ManagedReference);
         EmitNullCheck(code, delegateLocal, request.Instruction.Context.ManagedThrowFunction);
         var returnsValue = signature.ReturnSignatureType.StackKind == CliValueKind.ValueType;
-        var lanes = instruction.Context.CallResultLanes.Calls.ContainsKey(instruction.Instruction.Offset);
-        var returnOffset = returnsValue && !lanes
+        // A delegate's Invoke has no body, so its value-type result never stays in a call's lanes (CallResultLanes plans
+        // only calls to a body): it goes to the call's temporary.
+        var returnOffset = returnsValue
             ? instruction.Context.ValueLayout.TemporaryOffsets[
                 instruction.Instruction.Offset]
             : 0;
@@ -51,7 +52,7 @@ internal sealed class DelegateInvokeCallEmitter(
         {
             resultConventions.Create(signature.ReturnSignatureType).Emit(code,
                 writer => EmitValueFrameAddress(writer, instruction.Context, returnOffset), new(instruction.Context.StructResultLocals,
-                    instruction.Context.VectorScratch, lanes),
+                    instruction.Context.VectorScratch, false),
                 EmitCall);
         }
         else
@@ -66,11 +67,7 @@ internal sealed class DelegateInvokeCallEmitter(
                 signature.ReturnType));
         }
         instruction.Stack.RemoveRange(request.ArgumentBase, request.Consumed);
-        if (returnsValue && lanes)
-        {
-            instruction.Stack.Add(CliValueKind.ValueType);
-        }
-        else if (returnsValue)
+        if (returnsValue)
         {
             EmitValueFrameAddress(code, instruction.Context, returnOffset);
             WriteLocalSet(code, GetStackLocal(

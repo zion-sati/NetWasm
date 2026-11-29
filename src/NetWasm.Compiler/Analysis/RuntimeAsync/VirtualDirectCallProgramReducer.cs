@@ -46,9 +46,8 @@ internal sealed class VirtualDirectCallProgramReducer(
             for (var index = 0; index < instructions.Length; index++)
             {
                 if (!RuntimeAsyncVirtualRequest.Is(instructions[index])) continue;
-                var targets = index + 1 < instructions.Length
-                    ? Targets(program, body, instructions[index + 1])?.ToArray()
-                    : null;
+                // A validated body does not end with a call, so the request has an instruction after it.
+                var targets = Targets(program, body, instructions[index + 1])?.ToArray();
                 // A call no lowered override can take keeps no request: its targets need not decline it.
                 var undeclinable = targets is null || !targets.Any(target => target.Definition.IsRuntimeAsync);
                 var needed = new List<ManagedMethodBody>();
@@ -185,7 +184,7 @@ internal sealed class VirtualDirectCallProgramReducer(
             return null;
         }
         if (program.DispatchCallSites.TryGetValue($"{caller.Method.CanonicalName}@{call.Offset:x8}", out var site))
-            return site.Targets.IsDefault ? null : site.Targets.Select(target => target.Method);
+            return site.Targets.Select(target => target.Method);
         return [method];
     }
 
@@ -194,8 +193,9 @@ internal sealed class VirtualDirectCallProgramReducer(
         !_intrinsics.TryGetIntrinsic(method.Definition.Key, out _) && method.Definition.NativeImport is null &&
         method.Definition.JSImport is null && method.Definition.WitImport is null;
 
+    // Every reached body has an instruction (at least its ret or throw).
     private static bool Declines(CilMethodBody body) =>
-        body.Instructions.Length > 0 && RuntimeAsyncVirtualRequest.IsRuntimeAsyncCall(body.Instructions[0], "DeclineDirect");
+        RuntimeAsyncVirtualRequest.IsRuntimeAsyncCall(body.Instructions[0], "DeclineDirect");
 
     private MethodInstanceModel Decline()
     {

@@ -1222,8 +1222,8 @@ public sealed class InteropContractCoverageTests
             new MethodSignatureModel(
                 JavaScriptType("JSObject"),
                 [
-                    CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference),
-                    CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference),
+                    CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false),
+                    CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false),
                     JavaScriptType("JSObject"),
                 ]),
             MethodSignatureModel.Create(CliValueKind.Void));

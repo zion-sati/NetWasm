@@ -55,7 +55,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4]'
+      shards: '[1, 2, 3, 4, 5, 6]'
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       corpus-backend: linked
@@ -77,7 +77,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4]'
+      shards: '[1, 2, 3, 4, 5, 6]'
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       corpus-backend: linked
@@ -121,7 +121,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4]'
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
       timings: eng/compiler-test-full-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       corpus-backend: ${{ matrix.corpus-backend || '' }}
@@ -142,7 +142,7 @@ jobs:
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
-      shards: '[1, 2, 3, 4, 5, 6]'
+      shards: '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
       timings: eng/compiler-test-compiled-units-durations.json
       classes: eng/compiler-gc-stress-classes.txt
       compiled-units: verify

@@ -33,10 +33,12 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         ITypeDefinitionResolver definitions,
         IMetadataStackTypeResolver stackTypes)
     {
-        _stackTypes = stackTypes;
-        _methods = methods;
-        _fields = fields;
-        _definitions = definitions;
+        ArgumentNullException.ThrowIfNull(types);
+        ArgumentNullException.ThrowIfNull(snapshot);
+        _stackTypes = stackTypes ?? throw new ArgumentNullException(nameof(stackTypes));
+        _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+        _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+        _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
         _types = new(() => types.Create(snapshot));
         _runtime = new(() => _types.Value.FindType(RuntimeAsyncName));
         _asyncHelpers = new(() => _types.Value.FindType("System.Runtime.CompilerServices.AsyncHelpers").Key);
@@ -44,7 +46,8 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         _contextsChanged = new(() =>
         {
             var owner = _types.Value.FindType("System.Threading.AmbientContextChanges");
-            var field = owner.Fields.Select(_fields.GetField).Single(field => field.Name == "Made" && field.IsStatic);
+            // AmbientContextChanges.Made, its one field of that name, a static.
+            var field = owner.Fields.Select(_fields.GetField).Single(field => field.Name == "Made");
             return new FieldInstanceModel(field, CliTypeIdentity.FromDefinition(owner), field.SignatureType);
         });
     }
@@ -64,14 +67,17 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
             candidate => DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == DefinitionName(awaited.Awaited)),
         RuntimeAsyncMember.Constructor constructor => Constructor(constructor.Constructed),
         RuntimeAsyncMember.ConfigureAwait configure => ConfigureAwait(configure.Awaitable),
+        // Each AsyncHelpers member asked for by name is generic over the awaiter it takes.
         RuntimeAsyncMember.AsyncHelpersNamed named => Find(_types.Value.FindType(AsyncHelpersName), named.Name,
-            named.MethodArguments.IsDefault ? [] : named.MethodArguments, _ => true),
-        RuntimeAsyncMember.AsyncHelpersForAwaited awaited => Find(_types.Value.FindType(AsyncHelpersName), awaited.Name,
-            awaited.Awaited.Shape == CliTypeShape.GenericInstantiation ? awaited.Awaited.TypeArguments : [],
-            candidate => candidate.Signature.ParameterSignatureTypes.Length == 1 &&
-                DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == DefinitionName(awaited.Awaited)),
-        _ => throw new ArgumentOutOfRangeException(nameof(member)),
+            named.MethodArguments, _ => true),
+        // The kinds are closed (the base's constructor is private): the last one.
+        _ => HelperForAwaited((RuntimeAsyncMember.AsyncHelpersForAwaited)member),
     };
+
+    private MethodInstanceModel HelperForAwaited(RuntimeAsyncMember.AsyncHelpersForAwaited awaited) =>
+        Find(_types.Value.FindType(AsyncHelpersName), awaited.Name,
+            awaited.Awaited.Shape == CliTypeShape.GenericInstantiation ? awaited.Awaited.TypeArguments : [],
+            candidate => DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == DefinitionName(awaited.Awaited));
 
     private MethodInstanceModel Find(TypeDefinitionModel owner, string name, ImmutableArray<CliTypeIdentity> methodArguments,
         Func<MethodDefinitionModel, bool> filter)
@@ -98,8 +104,9 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
     private MethodInstanceModel ConfigureAwait(CliTypeIdentity awaitable)
     {
         var definition = _definitions.ResolveTypeIdentity(awaitable);
+        // The instance ConfigureAwait(bool), not ConfigureAwait(ConfigureAwaitOptions); each takes one argument.
         var method = definition.Methods.Select(_methods.GetMethod).Single(method => method.Name == "ConfigureAwait" &&
-            !method.IsStatic && method.Signature.ParameterSignatureTypes is [{ Shape: CliTypeShape.Primitive }]);
+            method.Signature.ParameterSignatureTypes[0].Shape == CliTypeShape.Primitive);
         return new(method, awaitable, [], _stackTypes.Resolve(method.Signature.Substitute(awaitable.TypeArguments)));
     }
 

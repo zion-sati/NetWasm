@@ -46,9 +46,9 @@ internal sealed class ExceptionalFlowFinder : IExceptionalFlowFinder
             entries.Add(graph.GetBlockAtOffset(region.HandlerOffset).Index);
             if (region.FilterOffset is not int filter) continue;
             entries.Add(graph.GetBlockAtOffset(filter).Index);
-            // The blocks from the filter's start up to its handler's, in offset order.
-            var first = Array.BinarySearch(blockStarts, filter);
-            for (var at = first < 0 ? ~first : first; at < blockStarts.Length && blockStarts[at] < region.HandlerOffset; at++)
+            // The blocks from the filter's start up to its handler's, in offset order: a filter starts a block, and its
+            // handler's block follows it.
+            for (var at = Array.BinarySearch(blockStarts, filter); blockStarts[at] < region.HandlerOffset; at++)
             {
                 filterBlocks.Add(graph.GetBlockAtOffset(blockStarts[at]).Index);
             }

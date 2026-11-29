@@ -109,9 +109,11 @@ internal static class StateMachineShapes
 
     // One await at its builder call: the IsCompleted test before the suspension, the suspension (from its state store to
     // its leave), and the resumption up to the GetResult the test branches to (after the machine's address, when the
-    // result goes to one of its fields). Nothing kept may branch into what goes.
+    // result goes to one of its fields). Nothing kept may branch into what goes. fieldsStay: the rewrite keeps the
+    // machine's field accesses (an async iterator's), rather than turning them into locals and dropping their address
+    // (a state machine's).
     internal static bool Await(IRuntimeAsyncMemberResolver members, CilMethodBody moveNext, int call, int stateLocal,
-        Dictionary<int, int> positions, bool[] temporaries, Rewriting rewrite)
+        Dictionary<int, int> positions, bool[] temporaries, Rewriting rewrite, bool fieldsStay)
     {
         var instructions = moveNext.Instructions;
         var start = call - 4;
@@ -143,8 +145,11 @@ internal static class StateMachineShapes
         }
 
         // An awaitable this knows: its Await, from the GetAwaiter (or the temporary a struct goes through) on to the
-        // GetResult, whose value is the Await's.
-        if (start >= 5 &&
+        // GetResult, whose value is the Await's. Where the result goes to one of the machine's fields (`ldarg.0; ldloca
+        // awaiter; call GetResult; stfld`, a hoisted local's or a spill's) and the field access stays, the Await's value
+        // would come before the address the store takes, so that await goes through its awaiter below, which keeps the
+        // order; where the access becomes a local's, its address goes and the order does not matter.
+        if ((getResult == resumeEnd || !fieldsStay) && start >= 5 &&
             instructions[start - 4] is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var stored } } &&
             stored == awaiter &&
             instructions[start - 5] is
@@ -551,10 +556,10 @@ internal static class StateMachineShapes
             below.Add(under);
             return pushedBy.Count - 1;
         }
+        // The right stack is always one a reached instruction has.
         int Merge(int left, int right)
         {
             if (left == Unreached) return right;
-            if (right == Unreached) return left;
             var differing = new List<int>();
             while (left != right && left != Empty && right != Empty)
             {
@@ -600,14 +605,8 @@ internal static class StateMachineShapes
                 after = below[after];
             }
             for (var push = 0; push < pushes; push++) after = Push(index, after);
-            var targets = instruction.Operand switch
-            {
-                CilOperand.BranchTarget branch => [branch.Offset],
-                CilOperand.SwitchTargets table => table.Offsets,
-                _ => ImmutableArray<int>.Empty,
-            };
             var carried = instruction.Operation == CilOperation.Leave ? Empty : after;
-            foreach (var target in targets)
+            foreach (var target in CilOperands.BranchTargets(instruction.Operand))
             {
                 if (target <= instruction.Offset)
                 {
@@ -744,7 +743,7 @@ internal static class StateMachineShapes
         (AsyncStateMachineKickoffs.TakesBuilder(method.DeclaringType) || AsyncStateMachineKickoffs.TakesIteratorBuilder(method.DeclaringType));
 
     internal static string? DefinitionName(CliTypeIdentity type) =>
-        type.Shape == CliTypeShape.GenericInstantiation ? type.ElementType?.FullName : type.FullName;
+        type.Shape == CliTypeShape.GenericInstantiation ? type.ElementType!.FullName : type.FullName;
 
     // Instructions whose effect, if any, the rewrite takes over elsewhere.
     internal static void Remove(Rewriting rewrite, int start, int count) => Array.Fill(rewrite.Removed, true, start, count);

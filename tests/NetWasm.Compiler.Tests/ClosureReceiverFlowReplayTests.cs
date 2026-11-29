@@ -194,20 +194,64 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.False(ledger.IsAlive, "the finished first build still holds its ledger");
         Assert.NotNull(flow.Admitted());
         Assert.Throws<InvalidOperationException>(() => flow.Gate);
+        // A finished build settles nothing more and gives the sites it finished with.
+        Assert.Equal(0, flow.Settle());
+        Assert.Same(flow.SiteAdmissions(), flow.SiteAdmissions());
+    }
+
+    // A qualification build (the receiver flow audit) fails where the closure compiled a method the flow did not reach,
+    // so each such path gets modeled; it audits only where the flow gates every virtual call.
+    [Fact]
+    public void AnAuditedBuildFailsOnAMethodTheFlowDidNotReach()
+    {
+        var ledger = new ReachabilityLedger();
+        var body = NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Managed();
+        ledger.Methods.Add(body.Method.Definition.Key, body);
+        var flow = new ClosureReceiverFlow(Services(), ledger, null, [], ReachabilityRoots.Empty,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: true);
+
+        var error = Assert.Throws<CompilerException>(() => flow.Settle());
+
+        Assert.Contains("the closure compiled 1 methods the flow did not reach", error.Message, StringComparison.Ordinal);
+        Assert.Contains(body.Method.CanonicalName, error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void RejectsAMissingLedgerExportsOrRoots()
+    {
+        var ledger = new ReachabilityLedger();
+        Assert.Throws<ArgumentNullException>(() => new ClosureReceiverFlow(Services(), null!, null, [], ReachabilityRoots.Empty,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false));
+        Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(null!, null, [], ReachabilityRoots.Empty));
+        Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(ledger, null, null!, ReachabilityRoots.Empty));
+        Assert.Throws<ArgumentNullException>(() => new ReachabilityLedgerFlowView(ledger, null, [], null!));
+    }
+
+    // A call the ledger, or the finished program, holds no site for has no targets in the view.
+    [Fact]
+    public void TheViewHasNoTargetsForACallTheLedgerDoesNotDeclare()
+    {
+        var view = new ReachabilityLedgerFlowView(new ReachabilityLedger(), null, [], ReachabilityRoots.Empty);
+        var program = new ReachableProgramFlowView(NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Program(
+            NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Managed()), ReachabilityRoots.Empty);
+
+        Assert.False(view.DispatchTargets.TryGetValue("Caller@00000001", out _));
+        Assert.False(program.DispatchTargets.TryGetValue("Caller@00000001", out _));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (ClosureReceiverFlow Flow, WeakReference Ledger) StartFirstBuild()
     {
         var ledger = new ReachabilityLedger();
-        var services = new ReceiverFlowServices(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(),
-            Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
-            Unused<ITypeRelationshipClassifier>(), Unused<IRuntimeIntrinsicRegistry>(), Unused<IRuntimeWrittenFields>(),
-            Unused<IReflectionObjectBounds>());
-        var flow = new ClosureReceiverFlow(services, ledger, null, [], ReachabilityRoots.Empty,
+        var flow = new ClosureReceiverFlow(Services(), ledger, null, [], ReachabilityRoots.Empty,
             ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: false);
         return (flow, new WeakReference(ledger));
     }
+
+    private static ReceiverFlowServices Services() => new(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(),
+        Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
+        Unused<ITypeRelationshipClassifier>(), Unused<IRuntimeIntrinsicRegistry>(), Unused<IRuntimeWrittenFields>(),
+        Unused<IReflectionObjectBounds>());
 
     // A collaborator an empty build never calls.
     private static T Unused<T>() where T : class => DispatchProxy.Create<T, UnexpectedCall>();

@@ -78,7 +78,7 @@ internal sealed class AsyncIteratorRewriter(
             {
                 continue;
             }
-            if (!Await(_members.Value, moveNext, index, stateLocal, positions, temporaries, rewrite)) return null;
+            if (!Await(_members.Value, moveNext, index, stateLocal, positions, temporaries, rewrite, fieldsStay: true)) return null;
         }
 
         // builder.Complete() goes; promise.SetResult(b); ret returns b; promise.SetException(e) rethrows.
@@ -199,6 +199,8 @@ internal sealed class AsyncIteratorRewriter(
                 CilBodyElement.Switch table => table.Targets,
                 _ => ImmutableArray<CilBodyLabel>.Empty,
             };
+            // The rewrite's own label (running) is new; MoveNext is read before it is validated, so a branch to its end is
+            // left for the validator to name.
             foreach (var label in named)
             {
                 if (!offsets.TryGetValue(label, out var offset)) continue;

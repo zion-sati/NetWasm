@@ -87,13 +87,13 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
         int rank,
         RuntimeImportSymbol import)
     {
-        var elementsAreReferences = element.StackKind == CliValueKind.ManagedReference;
+        // The element is a value: an array of references is the shared array of its rank.
         Get(code, rank);
         Get(code, request.Local(2, CliValueKind.NativeInt));
         I32(code, descriptor.TypeId);
         I32(code, elementTypeId);
-        I32(code, elementsAreReferences ? 0 : values.GetValueLayout(element).Size);
-        I32(code, elementsAreReferences ? 1 : 0);
+        I32(code, values.GetValueLayout(element).Size);
+        I32(code, 0);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)imports.Resolve(import,
                 request.Instruction.Target.RuntimeImportSelection))));

@@ -51,6 +51,30 @@ public sealed class ReceiverFlowAuditCompilationTests
             result.StaticDataEnd));
     }
 
+    // A compiled unit's fingerprint includes the receivers an audit build checks at each dispatch site and the message it
+    // fails with: a unit compiled with the audit is reused only by a compile with the same audit. The program runs the
+    // same compiled and served from its units.
+    [Fact]
+    public void AnAuditBuildsUnitsCarryTheirAuditedReceivers()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowAuditUnitsFixture", ReceiverFlowSourceKindCompilationTests.Source);
+        var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32,
+            Optimization: FinalWasmOptimization.None)
+        {
+            ReceiverFlowAudit = true,
+            IntermediateOutputPath = Path.Combine(assets.Directory, "obj"),
+            CompiledUnits = true,
+        };
+
+        var first = NetWasmCompiler.Compile(options);
+        var second = NetWasmCompiler.Compile(options);
+
+        Assert.Equal(first.ApplicationModule, second.ApplicationModule);
+        Assert.Equal(22, ExecuteWithStandardWasiNode(second.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32,
+            second.StaticDataEnd));
+    }
+
     // Type objects and handles the runtime makes (GetType, typeof, Enum's names) and a field set through a cached
     // delegate's branch and Interlocked.CompareExchange, whose address crosses blocks: the audit failed at each before
     // the analysis treated compiler-only instructions, handle fields and addresses across blocks as unknown.

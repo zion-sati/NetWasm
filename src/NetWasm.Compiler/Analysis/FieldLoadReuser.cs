@@ -188,10 +188,9 @@ internal sealed class FieldLoadReuser(
         };
     }
 
-    // What every predecessor's exit holds; nothing for a block none reaches.
+    // What every predecessor's exit holds. The block is reachable and no entry, so one predecessor at least reaches it.
     private static HashSet<Key> Meet(IEnumerable<HashSet<Key>> predecessors) =>
-        predecessors.Aggregate((HashSet<Key>?)null, static (meet, predecessor) =>
-            meet is null ? [.. predecessor] : [.. meet.Intersect(predecessor)]) ?? [];
+        predecessors.Select(static exit => (IEnumerable<Key>)exit).Aggregate(static (meet, exit) => meet.Intersect(exit)).ToHashSet();
 
     // A slot's field read, `ldloc s; ldfld f` within one block, or a static field read.
     private (Key Key, CliTypeIdentity Type)? Read(ImmutableArray<CilInstruction> instructions, int index, HashSet<int> starts)

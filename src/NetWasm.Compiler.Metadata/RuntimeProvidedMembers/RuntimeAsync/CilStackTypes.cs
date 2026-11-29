@@ -159,11 +159,9 @@ internal static class CilStackTypes
             : null;
     }
 
-    // A class, interface, array or string: not a value type, a pointer, or a generic parameter that may be one.
-    private static bool IsReference(CliTypeIdentity type) =>
-        type.StackKind == CliValueKind.ManagedReference && !type.IsValueType &&
-        type.Shape is CliTypeShape.Primitive or CliTypeShape.Named or CliTypeShape.SzArray or CliTypeShape.Array or
-            CliTypeShape.GenericInstantiation;
+    // A class, interface, array or string: what sits on the reference stack. A value type, a pointer or a by-reference
+    // type has another stack kind, and a generic parameter that may be a value type an unknown one.
+    private static bool IsReference(CliTypeIdentity type) => type.StackKind == CliValueKind.ManagedReference;
 
     // A primitive's stack type: what arithmetic on it gives.
     private static CliTypeIdentity? Primitive(CliTypeIdentity? operand) =>

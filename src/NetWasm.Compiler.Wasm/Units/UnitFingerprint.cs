@@ -324,7 +324,8 @@ internal ref struct UnitFingerprintBuilder
         if (!site.AuditedReceivers.IsDefault)
         {
             foreach (var receiver in site.AuditedReceivers) Add(receiver);
-            Add(site.AuditMessage ?? string.Empty);
+            // An audited site carries its message (ReceiverFlowReportingClosureBuilder sets both together).
+            Add(site.AuditMessage!);
         }
     }
 

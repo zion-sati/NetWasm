@@ -87,8 +87,6 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
         return id;
     }
 
-    internal bool Contains(FlowNodeKey key) => _ids.ContainsKey(key);
-
     internal void Apply(FlowEdge edge)
     {
         ArgumentNullException.ThrowIfNull(edge);

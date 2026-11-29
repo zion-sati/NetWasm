@@ -19,12 +19,25 @@ internal sealed record ArrayLoopNonZeroReads(ImmutableArray<ArrayLoopNonZeroRun>
     public static ArrayLoopNonZeroReads None { get; } = new([], ImmutableDictionary<int, CliTypeIdentity>.Empty);
 }
 
+// A bounds check the copy proves or still makes: its block, the local holding the length it tests and where it goes
+// when the index is in range (blt's target, or the instruction after a bge).
+internal readonly record struct ArrayLoopCheck(int Block, int Length, int Passing)
+{
+    // The check `if ((uint)index >= (uint)length)` as Roslyn and the span indexers write it: blt.un or blt to the read,
+    // or bge.un or bge to the throw.
+    public static ArrayLoopCheck Of(int block, int length, CilInstruction check) => new(block, length,
+        check.Operation is CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanSigned
+            ? ((CilOperand.BranchTarget)check.Operand).Offset
+            : check.NextOffset);
+}
+
 internal interface IArrayLoopNonZeroReadFinder
 {
     // Checks maps each check the copy proves or still makes against a length the loop leaves alone (by offset) to its
-    // block and the local holding its length; invariant says which locals the loop leaves alone.
+    // block, the local holding its length and where it goes when the index is in range; invariant says which locals
+    // the loop leaves alone.
     ArrayLoopNonZeroReads Find(ValidatedControlFlowGraph controlFlow, ArrayLoopInduction loop,
-        IReadOnlyDictionary<int, (int Block, int Length)> checks, Func<int, bool> invariant);
+        IReadOnlyDictionary<int, ArrayLoopCheck> checks, Func<int, bool> invariant);
 }
 
 // The reads a versioned loop's copy may take without checking their address. An inlined span indexer checks
@@ -43,7 +56,7 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
 
     public ArrayLoopNonZeroReads Find(ValidatedControlFlowGraph controlFlow, ArrayLoopInduction loop,
-        IReadOnlyDictionary<int, (int Block, int Length)> checks, Func<int, bool> invariant)
+        IReadOnlyDictionary<int, ArrayLoopCheck> checks, Func<int, bool> invariant)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         ArgumentNullException.ThrowIfNull(loop);
@@ -53,10 +66,10 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
         var locals = graph.MethodBody.Locals;
         var runs = new HashSet<ArrayLoopNonZeroRun>();
         var reads = ImmutableDictionary.CreateBuilder<int, CliTypeIdentity>();
-        foreach (var (offset, (blockIndex, length)) in checks.OrderBy(static check => check.Key))
+        foreach (var (offset, (blockIndex, length, passing)) in checks.OrderBy(static check => check.Key))
         {
             var block = graph.GetBlock(blockIndex).Instructions;
-            if (block[^1] is not { Offset: var last } check || last != offset) continue;
+            if (block[^1].Offset != offset) continue;
             // `ldloc x; ldloc length; blt.un ok` (or bge.un fail), past nops.
             var lengthLoad = Previous(block, block.Length - 1);
             var indexLoad = Previous(block, lengthLoad);
@@ -67,14 +80,6 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
             {
                 continue;
             }
-            var passing = check.Operation switch
-            {
-                CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanSigned =>
-                    ((CilOperand.BranchTarget)check.Operand).Offset,
-                CilOperation.BranchIfGreaterThanOrEqualUnsigned or CilOperation.BranchIfGreaterThanOrEqualSigned => check.NextOffset,
-                _ => -1,
-            };
-            if (passing < 0) continue;
             var target = graph.GetBlockAtOffset(passing);
             if (!loop.LoopBlocks.Contains(target.Index) || graph.Predecessors[target.Index] is not [var only] ||
                 only != blockIndex)

@@ -31,9 +31,10 @@ public sealed partial class SharedVirtualDispatchCompilationTests
         var result = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
 
-        // One each for Area, Bounds and Name (named by metadata token).
+        // One each for Area, Bounds, Spread and Name (named by metadata token). Spread returns a struct of five fields,
+        // which comes back through a buffer before the receiver; Bounds's two come back as results.
         var shared = SharedDispatchFunctions(assets, result.ApplicationModule);
-        Assert.Equal(3, shared.Length);
+        Assert.Equal(4, shared.Length);
         Assert.All(shared, function => Assert.StartsWith("IShape::", function, StringComparison.Ordinal));
         Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(
             result.ApplicationModule, assets.Directory, 41, target, result.StaticDataEnd));
@@ -58,13 +59,15 @@ public sealed partial class SharedVirtualDispatchCompilationTests
     {
         var source = new StringBuilder("""
             public struct Pair { public long A; public int B; }
-            public interface IShape { int Area(int scale); Pair Bounds(int x); string Name(); }
+            public struct Quint { public int A, B, C, D, E; }
+            public interface IShape { int Area(int scale); Pair Bounds(int x); Quint Spread(int x); string Name(); }
 
             """);
         var area = 0;
         long boundsA = 0;
         var boundsB = 0;
         var nameLength = 0;
+        var spread = 0;
         for (var i = 0; i < count; i++)
         {
             var kind = i % 2 == 0 ? "sealed class" : "struct";
@@ -81,6 +84,7 @@ public sealed partial class SharedVirtualDispatchCompilationTests
                     public T{{i}}(int v) { V = v; }
                     public int Area(int scale) => {{i}} * scale + {{(precise ? "s_bias" : "1")}};
                     public Pair Bounds(int x) => new Pair { A = {{i}}L * 1000 + x, B = V + {{i}} };
+                    public Quint Spread(int x) => new Quint { A = x, B = {{i}}, C = V, D = 1, E = 2 };
                     public string Name() => "t{{i}}";
                 }
                 """);
@@ -88,6 +92,7 @@ public sealed partial class SharedVirtualDispatchCompilationTests
             boundsA += i * 1000L + 3;
             boundsB += (precise ? 0 : i) + i;
             nameLength += ("t" + i).Length;
+            spread += 4 + i + (precise ? 0 : i) + 3;
         }
         var shapes = string.Join(", ", Enumerable.Range(0, count).Select(i => i == 1 ? "new T1()" : $"new T{i}({i})"));
         source.AppendLine(CultureInfo.InvariantCulture, $$"""
@@ -100,15 +105,19 @@ public sealed partial class SharedVirtualDispatchCompilationTests
                     long boundsA = 0;
                     var boundsB = 0;
                     var names = 0;
+                    var spread = 0;
                     foreach (var shape in shapes)
                     {
+                        var quint = shape.Spread(4);
+                        spread += quint.A + quint.B + quint.C + quint.D + quint.E;
                         area += shape.Area(2);
                         var bounds = shape.Bounds(3);
                         boundsA += bounds.A;
                         boundsB += bounds.B;
                         names += shape.Name().Length;
                     }
-                    return area == {{area}} && boundsA == {{boundsA}}L && boundsB == {{boundsB}} && names == {{nameLength}}
+                    return area == {{area}} && boundsA == {{boundsA}}L && boundsB == {{boundsB}} && names == {{nameLength}} &&
+                        spread == {{spread}}
                         ? input + 1 : 0;
                 }
             }

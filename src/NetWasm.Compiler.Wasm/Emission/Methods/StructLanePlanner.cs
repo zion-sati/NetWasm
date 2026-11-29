@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
@@ -25,7 +26,8 @@ internal sealed record StructLanePlan(ReturnLanePlan? Return, CallResultLanePlan
 
 internal interface IStructLanePlanner
 {
-    StructLanePlan Plan(StructuredMethod method, MethodRootMap roots, StructResultShape? returnShape);
+    // promotedLocals: the locals the aggregate value plan keeps in lanes of its own.
+    StructLanePlan Plan(StructuredMethod method, MethodRootMap roots, StructResultShape? returnShape, IReadOnlySet<int> promotedLocals);
 }
 
 internal sealed class StructLanePlanner(IStructResultClassifier classifier, IInstanceFieldLayoutProvider layouts,
@@ -37,13 +39,17 @@ internal sealed class StructLanePlanner(IStructResultClassifier classifier, IIns
     private readonly IStructResultClassifier _classifier = classifier ?? throw new ArgumentNullException(nameof(classifier));
     private readonly IInstanceFieldLayoutProvider _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
 
-    public StructLanePlan Plan(StructuredMethod method, MethodRootMap roots, StructResultShape? returnShape)
+    public StructLanePlan Plan(StructuredMethod method, MethodRootMap roots, StructResultShape? returnShape,
+        IReadOnlySet<int> promotedLocals)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(roots);
-        // A local an exception filter captures is read from the frame by the filter's funclet, so it keeps its slot.
+        ArgumentNullException.ThrowIfNull(promotedLocals);
+        // A local an exception filter captures is read from the frame by the filter's funclet, so it keeps its slot. A
+        // local the aggregate value plan promotes is that plan's: its reads and writes go to the plan's lanes, and it
+        // materializes the local into its slot where something takes the whole value.
         var filterCaptures = FilterCapturedSlots.Find(method, _exceptionGroups, roots);
-        bool Captured(int local) => filterCaptures?.Contains(new CapturedSlot(false, local)) == true;
+        bool Captured(int local) => filterCaptures?.Contains(new CapturedSlot(false, local)) == true || promotedLocals.Contains(local);
         return new(
             returnShape is null ? null : ReturnBufferLocals.FindLanes(method, roots, returnShape, Field, Captured),
             CallResultLanes.Find(method, roots, type => _classifier.Classify(type), Field, _calls.CallsBody, Captured),

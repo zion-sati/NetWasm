@@ -65,7 +65,8 @@ public sealed class FrameSlotZeroingTests
         FrameRangeZeroing.Emit(expected, layout, Start, slots * layout.ObjectReferenceSize);
         var code = new RecordingInstructionWriter();
 
-        FrameSlotZeroing.Emit(code, layout, Start, slots, written ? new HashSet<int> { 0, 3 } : new HashSet<int>());
+        // Slots outside the frame (before it, or past its end) are no writes in it.
+        FrameSlotZeroing.Emit(code, layout, Start, slots, written ? new HashSet<int> { 0, 3 } : new HashSet<int> { -1, slots });
 
         // A v128 constant's operand holds its bytes by reference, so instructions compare by their text.
         Assert.Equal(expected.ToInstructions().Select(static instruction => instruction.ToString()),

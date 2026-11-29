@@ -142,7 +142,7 @@ internal sealed class AttributeQueryFallbackClassifier(
     private CliTypeIdentity? Answering(CliTypeIdentity receiver, IEnumerable<CliTypeIdentity> runtimeTypes) => runtimeTypes
         .Where(type => type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation && !type.ContainsGenericParameters &&
             relationships.Classify(type, receiver).IsAssignmentCompatible &&
-            (type.Assembly != attributeType.Assembly || IsParameter(type)))
+            (!Equals(type.Assembly, attributeType.Assembly) || IsParameter(type)))
         .OrderBy(IsParameter)
         .ThenBy(static type => type.CanonicalName, StringComparer.Ordinal)
         .FirstOrDefault();
@@ -161,7 +161,8 @@ internal sealed class AttributeQueryFallbackClassifier(
     private bool ChecksFilter(MethodInstanceModel method, AttributeValueProof target) =>
         target.Kind is AttributeValueKind.Type or AttributeValueKind.RuntimeType or AttributeValueKind.Assembly or
             AttributeValueKind.Module ||
-        method.Signature.ParameterSignatureTypes is [var first, ..] && (first.Equals(assemblyType) || first.Equals(moduleType));
+        // Every one of them takes its target first.
+        method.Signature.ParameterSignatureTypes[0] is var first && (first.Equals(assemblyType) || first.Equals(moduleType));
 
     private bool IsAttributeFilter(CliTypeIdentity filter) =>
         AttributeTypeFilter.IsOpenGenericDefinition(filter, definitions) ||

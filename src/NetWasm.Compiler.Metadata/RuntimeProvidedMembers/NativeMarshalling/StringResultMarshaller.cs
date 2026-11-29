@@ -15,7 +15,7 @@ internal static class StringResultMarshaller
     public static NativeResultStreams Plan(NativeStringForm form, NativeMarshallingMembers members)
     {
         var native = new CilBodyLocal(CliTypeIdentity.FromStackKind(CliValueKind.NativeInt));
-        var result = new CilBodyLocal(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference));
+        var result = new CilBodyLocal(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
         return new(
             [native, result],
             [],

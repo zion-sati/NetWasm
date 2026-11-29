@@ -77,6 +77,24 @@ public sealed class ExceptionAwareDispatcherBlockSelectorTests
         Assert.Equal([0], selected);
     }
 
+    // A component smaller than the registered groups looks up its own entries; the extents of groups it enters that
+    // touch (11 and 12) are one range, and a group it does not enter (21, 22) excludes nothing.
+    [Fact]
+    public void ASmallComponentExcludesTheTouchingExtentsOfTheGroupsItEnters()
+    {
+        var state = ControlFlowStructuringStateTestFactory.Create();
+        foreach (var entry in new[] { 11, 12, 21, 22 }) state.ExceptionGroupsByEntry.Add(entry, CreateExceptionGroup(entry));
+        var component = ImmutableHashSet.Create(0, 11, 12);
+        var selector = new ExceptionAwareDispatcherBlockSelector();
+
+        var selected = ((IExceptionAwareDispatcherBlockSelector)selector).Select(
+            state,
+            component,
+            ImmutableHashSet.Create(0, 11, 12, 13, 21));
+
+        Assert.Equal([0], selected);
+    }
+
     [Fact]
     public void SelectRejectsNullInputs()
     {

@@ -129,7 +129,7 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
         {
             foreach (var next in StructuredBlockEdges.Successors(block.Exit))
             {
-                if (predecessors.TryGetValue(next, out var list)) list.Add(id);
+                predecessors[next].Add(id);
             }
         }
         var fixedStart = new Dictionary<StructuredBlockId, bool> { [method.EntryBlock] = false };
@@ -150,7 +150,7 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
             var atEnd = atStart[block] || publishing.Contains(block);
             foreach (var next in StructuredBlockEdges.Successors(method.Blocks[block].Exit))
             {
-                if (!atStart.TryGetValue(next, out var known) || !known || atEnd) continue;
+                if (!atStart[next] || atEnd) continue;
                 atStart[next] = false;
                 if (queued.Add(next)) pending.Enqueue(next);
             }

@@ -27,28 +27,13 @@ internal sealed class SolePredecessorResolver : ISolePredecessorResolver
     {
         var body = request.Header.Instructions;
         var offset = request.Instruction.Offset;
-        var index = IndexOf(body, request.Instruction);
+        // An instruction the body does not hold (-1) has no proof either.
+        var index = CilInstructionIndex.Find(body, request.Instruction);
         if (index <= 0 || body[index - 1].NextOffset != offset)
             return null;
         if (_branchTargets.GetValue(request.Header, BranchTargets).Contains(offset))
             return null;
         return body[index - 1];
-    }
-
-    // The instruction's index, or -1: offsets are unique and part of an instruction's identity.
-    private static int IndexOf(ImmutableArray<CilInstruction> body, CilInstruction instruction)
-    {
-        var low = 0;
-        var high = body.Length - 1;
-        while (low <= high)
-        {
-            var middle = low + ((high - low) >> 1);
-            var at = body[middle].Offset;
-            if (at == instruction.Offset) return body[middle] == instruction ? middle : -1;
-            if (at < instruction.Offset) low = middle + 1;
-            else high = middle - 1;
-        }
-        return -1;
     }
 
     private static HashSet<int> BranchTargets(StructuredMethodHeader header)

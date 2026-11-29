@@ -159,14 +159,10 @@ internal sealed class CilControlFlowGraphBuilder : IControlFlowGraphBuilder
         var byStart = Enumerable.Range(0, regions.Length).OrderBy(index => regions[index].TryOffset).ToArray();
         var open = new List<int>();
         var next = 0;
+        // Every block holds an instruction: Build cuts each at the next leader after its first.
         foreach (var block in blocks.OrderBy(block => block.StartOffset))
         {
             targets.Clear();
-            if (block.Instructions.IsEmpty)
-            {
-                result[block.Index] = [];
-                continue;
-            }
             var first = block.Instructions[0].Offset;
             var last = block.Instructions[^1].Offset;
             while (next < byStart.Length && regions[byStart[next]].TryOffset <= last) open.Add(byStart[next++]);

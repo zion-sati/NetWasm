@@ -58,9 +58,8 @@ internal static class ReturnBufferLocals
             {
                 return null;
             }
-            var local = CilOperandReader.GetIndex(load);
-            if (method.Header.LocalSignatureTypes[local].StackKind != CliValueKind.ValueType) return null;
-            found = new(local, load.Offset, ret.Offset);
+            // The ret's stack holds a value type, so the local the load pushes is one.
+            found = new(CilOperandReader.GetIndex(load), load.Offset, ret.Offset);
         }
         if (found is null) return null;
         var home = method.Blocks.Values.Single(block => block.Exit is StructuredTerminalExit { Instruction.Offset: var at } &&
@@ -99,8 +98,7 @@ internal static class ReturnBufferLocals
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(field);
-        var signature = method.Header.MethodInstance?.Signature ?? method.Header.Method.Signature;
-        if (signature.ReturnSignatureType.StackKind != CliValueKind.ValueType) return null;
+        // The method returns a value type: the shape is its return type's.
         var locals = ImmutableHashSet.CreateBuilder<int>();
         var wholeLoads = ImmutableHashSet.CreateBuilder<int>();
         var returns = ImmutableHashSet.CreateBuilder<int>();
@@ -189,17 +187,12 @@ internal static class ReturnBufferLocals
         CilOperandReader.GetIndex(instruction) == local;
 
     // The instruction that pops what the one at index pushed: the first after it whose exit height falls to its entry's.
-    private static CilOperation? Consumer(StructuredMethod method, System.Collections.Immutable.ImmutableArray<CilInstruction> instructions, int index)
+    // The block ends with `ldloc V` on an empty stack (the ret takes only V), so one before that load always does.
+    private static CilOperation Consumer(StructuredMethod method, ImmutableArray<CilInstruction> instructions, int index)
     {
-        if (!method.InstructionEntryStacks.TryGetValue(instructions[index].Offset, out var entry)) return null;
-        for (var next = index + 1; next < instructions.Length; next++)
-        {
-            var after = next + 1 < instructions.Length &&
-                method.InstructionEntryStacks.TryGetValue(instructions[next + 1].Offset, out var stack)
-                    ? stack.Length : -1;
-            if (after < 0) return null;
-            if (after <= entry.Length) return instructions[next].Operation;
-        }
-        return null;
+        var entry = method.InstructionEntryStacks[instructions[index].Offset].Length;
+        var next = index + 1;
+        while (method.InstructionEntryStacks[instructions[next + 1].Offset].Length > entry) next++;
+        return instructions[next].Operation;
     }
 }

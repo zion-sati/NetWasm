@@ -443,6 +443,10 @@ public sealed class TypeRelationshipClassifierActorTests
         var genericParameterArray = CliTypeIdentity.SzArray(
             CliTypeIdentity.GenericParameter(method: true, index: 0));
         Assert.True(classifier.Classify(genericParameterArray, genericParameterArray).IsAssignmentCompatible);
+        // A shared array converts to no array whose element is still a generic parameter.
+        var shared = CliTypeIdentity.SzArray(CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System",
+            "SharedArrayElement", false));
+        Assert.False(classifier.Classify(shared, genericParameterArray).IsAssignmentCompatible);
     }
 
     [Fact]
