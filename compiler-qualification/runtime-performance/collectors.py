@@ -11,8 +11,10 @@ then run twice under memory-host to record its peak aggregate linear-memory
 capacity. Results go to <output>/summary.json and a Markdown table is printed.
 
 --desktop adds desktop .NET 11 to the same rotation, as the default tiered JIT
-(`jit`) and NativeAOT (`aot`), for scale. Desktop runs native code for the host
-CPU, so it has no linear memory or component size.
+(`jit`), the JIT with tiering off (`jit-optimized`, optimized code from the first
+call, as an ahead-of-time compiler's) and NativeAOT (`aot`). Desktop compiles the
+workload's own async methods with runtime async, as NetWasm does. Desktop runs
+native code for the host CPU, so it has no linear memory or component size.
 
 --mono-aot adds Mono, compiled ahead of time for wasi-wasm with Wasm SIMD and
 run by the same Wasmtime: the same .NET-on-Wasm comparison. It names a .NET SDK
@@ -149,8 +151,9 @@ def main():
     parser.add_argument('--scenarios', nargs='+', choices=run.SCENARIOS, default=DEFAULT_SCENARIOS)
     parser.add_argument('--warmups', type=int, default=3)
     parser.add_argument('--samples', type=int, default=15)
-    parser.add_argument('--desktop', nargs='*', choices=['jit', 'aot'], default=[],
-                        help='also time desktop .NET 11 with the tiered JIT and/or NativeAOT')
+    parser.add_argument('--desktop', nargs='*', choices=['jit', 'jit-optimized', 'aot'], default=[],
+                        help='also time desktop .NET 11 with the tiered JIT, the JIT with tiering off and/or '
+                             'NativeAOT')
     parser.add_argument('--mono-aot', nargs=2, type=Path, metavar=('DOTNET_ROOT', 'WASI_SDK'),
                         help='also time Mono AOT for wasi-wasm under the same Wasmtime')
     parser.add_argument('--memory-host', type=Path,
@@ -174,6 +177,9 @@ def main():
                 references[name] = run.execute(['dotnet', str(assembly), *run.SCENARIOS[name][1]])[1]
         if 'jit' in args.desktop:
             commands['desktop-jit', workload] = ['dotnet', str(assembly)]
+        if 'jit-optimized' in args.desktop:
+            commands['desktop-jit-optimized', workload] = ['env', 'DOTNET_TieredCompilation=0', 'dotnet',
+                                                           str(assembly)]
         if 'aot' in args.desktop:
             project = assembly.parents[3] / f'{assembly.stem}.csproj'
             commands['desktop-aot', workload] = [str(desktop_native(project, root))]

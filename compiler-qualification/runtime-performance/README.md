@@ -63,6 +63,23 @@ python3 compiler-qualification/runtime-performance/run.py \
   methods down, at once or after the innermost method suspends.
   Completions come from queued work or the event loop, never another thread,
   so every runtime runs the same interleaving and the checksum is exact.
+- `corelib-async`: CoreLib's own async methods under the event loop. Every read
+  and write of a stream that yields suspends once, so CoreLib's loops suspend
+  and resume inside it: `stream-copy` (`Stream.CopyToAsync`), `read-lines`
+  (`StreamReader.ReadLineAsync`), `read-exactly` (`ReadExactlyAsync`),
+  `buffered-read` (`BufferedStream`), `stream-writer` (`StreamWriter`) and
+  `semaphore` (`SemaphoreSlim.WaitAsync` with a cancellation token).
+- `libraries-async`: the framework libraries' async methods the same way:
+  `json-write` and `json-read` (`System.Text.Json` over a yielding stream),
+  `json-read-ready` (a stream that completes every read at once), `pipe`
+  (`System.IO.Pipelines`), `channel` (a bounded `System.Threading.Channels`
+  channel) and `deflate-read` (`DeflateStream`).
+
+NetWasm compiles every async method with runtime async. Desktop .NET 11 ships
+its libraries compiled with runtime async too, and the runner turns it on for
+the workload's own methods (`<Features>runtime-async=on</Features>`), so both
+run the same compilation; Mono AOT cannot run runtime async and runs state
+machines.
 
 `gc_statistics.py` reports NetWasmGC's allocator statistics for each
 scenario's timed region: allocations by path, run refills, bitmap search,
@@ -131,8 +148,11 @@ python3 compiler-qualification/runtime-performance/collectors.py \
 `--desktop jit aot` adds desktop .NET 11 to the same rotation, run with the
 default tiered JIT and published with NativeAOT, for scale. Each run is a fresh
 process timing the same region the components time, so the JIT row includes
-whatever tiering happens inside that region. Desktop runs native code for the
-host CPU, so its rows have no linear memory or component size.
+whatever tiering happens inside that region. `jit-optimized` runs the JIT with
+tiering off (`DOTNET_TieredCompilation=0`), so it runs optimized code from the
+first call, as an ahead-of-time compiler's does; the async comparison uses it
+with `aot`. Desktop runs native code for the host CPU, so its rows have no
+linear memory or component size.
 
 `--mono-aot <dotnet-root> <wasi-sdk>` adds Mono, compiled ahead of time for
 `wasi-wasm` with Wasm SIMD and run under the same Wasmtime, with the same

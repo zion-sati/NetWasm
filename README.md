@@ -109,9 +109,37 @@ export function show(message) {
 [HTTP services](docs/http-services.md) ·
 [What a project can build](docs/project-kinds.md)
 
+## Runtime async, faster than desktop .NET
+
+.NET 11's runtime async drops the state machine C# writes for every async
+method: the runtime suspends and resumes the method itself. NetWasm compiles
+your async methods and .NET's own libraries this way, with nothing to set, in
+the browser and under WASI. On .NET 11, Blazor WebAssembly runs on Mono,
+which cannot run runtime-async methods
+([dotnet/runtime#137984](https://github.com/dotnet/runtime/issues/137984)).
+
+On 23 async workloads, from awaits and `Task.Yield` to channels, pipes,
+streams, JSON and Deflate, NetWasm runs **about 1.5 times as fast as desktop
+.NET 11's JIT** and **more than five times as fast as Mono AOT**. Desktop
+compiles them with runtime async too, and its JIT runs optimized code from the
+first call. Share of the other runtime's time that NetWasm takes, geometric
+mean, lower is faster:
+
+| Async workload | Scenarios | Mono AOT | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
+| --- | ---: | ---: | ---: | ---: |
+| Awaits, yields, `WhenAll`, iterators, exceptions | 11 | 0.09 | 0.49 | 0.57 |
+| CoreLib's stream loops and `SemaphoreSlim` | 6 | 0.31 | 0.84 | 0.98 |
+| JSON, pipes, channels and Deflate | 6 | 0.39 | 0.80 | 1.14 |
+| All | 23 | **0.18** | **0.64** | **0.79** |
+
+Five thousand exceptions, each thrown ten async methods down and caught at the
+top, take 4.1 ms, against 9.2 ms on desktop NativeAOT and 440 ms on Mono AOT. Across the 171
+async micro-benchmarks, NetWasm takes 0.74 of desktop's time and 0.12 of Mono
+AOT's. [Every scenario, and how it was measured](docs/performance.md#async)
+
 ## C# at less than half Rust's Wasm size
 
-**NetWasm + precise GC: 27,583 bytes**<br>
+**NetWasm + precise GC: 26,444 bytes**<br>
 **Rust 1.100.0 size-oriented profile: 63,528 bytes**
 
 For the same print-`42` workload, NetWasm's result includes the runtime and
@@ -119,13 +147,13 @@ precise Compact garbage collector. Both artifacts are standalone WASI 0.3
 components, built the way a developer gets them out of the box: each
 toolchain's standard library and ordinary build, with no hand-added tools.
 
-**56.6% smaller raw. 41.0% smaller with Brotli-11.**
+**58.4% smaller raw. 42.2% smaller with Brotli-11.**
 
-![Wasm footprint landscape with raw and Brotli-11 sizes. NetWasm with precise GC is 27,583 raw and 11,525 compressed bytes; Rust is 63,528 and 19,519; Rust's WASI 0.2 build, shown for context, is 53,382 and 16,725; Kotlin/Wasm is 79,293 and 22,655; TinyGo is 93,043 and 26,931. NetWasm and Rust are the matched WASI 0.3 comparison; Kotlin and TinyGo are contextual Preview 1 references.](docs/images/wasm-footprint-27583.svg)
+![Wasm footprint landscape with raw and Brotli-11 sizes. NetWasm with precise GC is 26,444 raw and 11,285 compressed bytes; Rust is 63,528 and 19,519; Rust's WASI 0.2 build, shown for context, is 53,382 and 16,725; Kotlin/Wasm is 79,293 and 22,655; TinyGo is 93,043 and 26,931. NetWasm and Rust are the matched WASI 0.3 comparison; Kotlin and TinyGo are contextual Preview 1 references.](docs/images/wasm-footprint-26444.svg)
 
 | Toolchain | Raw Wasm | Brotli 11 | Comparison role |
 | --- | ---: | ---: | --- |
-| **NetWasm, Compact GC** | **27,583 B** | **11,525 B** | WASI 0.3 component; precise GC included |
+| **NetWasm, Compact GC** | **26,444 B** | **11,285 B** | WASI 0.3 component; precise GC included |
 | Rust 1.100.0, size profile | 63,528 B | 19,519 B | Matched WASI 0.3 component reference |
 | *Rust 1.100.0, size profile* | *53,382 B* | *16,725 B* | *WASI 0.2 component, for context* |
 | Kotlin 2.4.0 `wasmWasi` | 79,293 B | 22,655 B | P1 context; GC supplied by the host engine |
@@ -134,7 +162,7 @@ toolchain's standard library and ordinary build, with no hand-added tools.
 NetWasm's figure is the template's default Release publish; Rust's adds Cargo's
 documented size settings. A real program is bigger and still one file: the
 [HTTP service](docs/http-services.md) template, with .NET's HTTP stack, is a
-1,176,838-byte component, 262,723 bytes with Brotli, that `wasmtime serve` runs
+1,043,482-byte component, 251,134 bytes with Brotli, that `wasmtime serve` runs
 as it is. [Sources, settings and reproduction](docs/size-and-methodology.md)
 
 ## Your NuGet packages, native ones included
@@ -161,7 +189,7 @@ desktop .NET**, through Skia, with no change to Avalonia.
 
 ## More than three times as fast as Mono AOT
 
-Across 2,213 micro-benchmark cases, dotnet/performance's and NetWasm's own,
+Across 2,389 micro-benchmark cases, dotnet/performance's and NetWasm's own,
 NetWasm runs **more than three times as fast as Mono AOT** (geometric mean),
 compiled from the same C# and run by the same Wasmtime, and at about two-thirds
 of the speed of desktop .NET 11's JIT, which runs native code outside any
@@ -169,19 +197,19 @@ sandbox.
 [Every case](docs/micro-benchmarks.md)
 
 A real application too: David Fowler's [DoomSharp](https://github.com/davidfowl/doomsharp)
-renders about 1.4 times as fast as its Mono AOT build in the browser, from an
-eighth of the download.
+renders about 1.4 times as fast as its Mono AOT build in the browser, from a
+ninth of the download.
 
-![DoomSharp in headless Chromium on an Apple M1 Max: rendering 120 frames, warmed up, takes 1,686 ms with NetWasm and 2,311 ms with its Blazor WebAssembly build, which is Mono AOT; the page downloads 0.49 MiB with NetWasm and 4.03 MiB with Mono AOT, every file compressed at Brotli quality 11, not counting the game's WAD. Lower is better.](docs/images/doomsharp-vs-mono-aot.svg)
+![DoomSharp in headless Chromium on an Apple M1 Max: rendering 120 frames, warmed up, takes 1,655 ms with NetWasm and 2,343 ms with its Blazor WebAssembly build, which is Mono AOT; the page downloads 0.45 MiB with NetWasm and 4.03 MiB with Mono AOT, every file compressed at Brotli quality 11, not counting the game's WAD. Lower is better.](docs/images/doomsharp-vs-mono-aot-1655.svg)
 
 On allocation and garbage-collection workloads NetWasmGC is **2 to 5 times as
 fast as Mono AOT**, and beats native code too:
 
 | Workload | NetWasm, NetWasmGC | Mono AOT, .NET 11 | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
 | --- | ---: | ---: | ---: | ---: |
-| Full transaction | **27.3 ms** | 57.4 ms | 51.1 ms | 33.7 ms |
-| Retained object graph | **4.1 ms** | 14.5 ms | 10.1 ms | 7.9 ms |
-| UI churn | **5.5 ms** | 27.4 ms | 9.0 ms | 6.9 ms |
+| Full transaction | **25.9 ms** | 56.9 ms | 49.5 ms | 32.4 ms |
+| Retained object graph | **4.3 ms** | 14.1 ms | 9.7 ms | 7.5 ms |
+| UI churn | **5.1 ms** | 26.5 ms | 8.5 ms | 6.6 ms |
 
 Medians of 15 runs on an Apple M1 Max, under Wasmtime 50.0.1, each checked
 against desktop .NET's result. [Versions, settings and reproduction](docs/performance.md)
@@ -197,16 +225,16 @@ without conservative scanning.
 
 | Collector | Best fit | Raw component | Brotli 11 |
 | --- | --- | ---: | ---: |
-| **Compact (default)** | Small applications and low-churn UI | **27,583 B** | **11,525 B** |
-| NetWasmGC | Higher allocation throughput | 31,588 B | 13,312 B |
-| **NetWasmGen** | A large live heap with short-lived garbage on top: **up to 3 times NetWasmGC's speed** | 34,930 B | 14,709 B |
-| Bump | Bounded, one-shot jobs | 22,981 B | 9,523 B |
+| **Compact (default)** | Small applications and low-churn UI | **26,444 B** | **11,285 B** |
+| NetWasmGC | Higher allocation throughput | 30,449 B | 13,011 B |
+| **NetWasmGen** | A large live heap with short-lived garbage on top: **up to 3 times NetWasmGC's speed** | 33,705 B | 14,425 B |
+| Bump | Bounded, one-shot jobs | 21,842 B | 9,261 B |
 
 **NetWasmGen** is NetWasmGC with generations. Most of its collections look only
 at the objects allocated since the last one and at the old objects the program
 stored a reference into, so a program that keeps a large set of objects alive
 while short-lived ones come and go runs **up to three times as fast** as under
-NetWasmGC, and binary-trees 1.6 to 1.8 times as fast. Choose it for a service
+NetWasmGC, and binary-trees 1.5 to 1.8 times as fast. Choose it for a service
 answering requests against in-memory state, a game or simulation making garbage
 every frame, or a compiler building and discarding trees; stay on NetWasmGC for
 short runs and for data that dies all at once. Across 57 garbage-collection
@@ -235,8 +263,8 @@ measurements, the tradeoffs and diagnostics.
   clean-room classic WAD game engine in C#, has a NetWasm browser build you can
   [play](https://doom-sharp.netwasm.com/netwasm/)
   ([source](https://github.com/zion-sati/doomsharp)). It renders frames
-  **about 1.5 times as fast as Mono AOT**, in the browser and under Wasmtime,
-  from an eighth of the download.
+  **about 1.4 times as fast as Mono AOT** in the browser and 1.6 times as fast
+  under Wasmtime, from a ninth of the download.
 - **[NetWasm.UI](https://github.com/matengo/NetWasm.UI)** by Mattias Engman,
   a signal-driven C# UI framework for the browser in the style of Solid and
   Svelte: components build their DOM once, and signals patch only the nodes
@@ -248,7 +276,7 @@ measurements, the tradeoffs and diagnostics.
 
 ## What else it does
 
-**C# 15** · **JavaScript modules and Web Workers** · **native archives** · **WIT/WASI 0.3** ·
+**C# 15** · **runtime async** · **JavaScript modules and Web Workers** · **native archives** · **WIT/WASI 0.3** ·
 **HTTP/JSON/XML/Regex** · **TLS and HTTP/2** · **expression trees** · **reflection-free DI** ·
 **TUnit/VSTest** · **Avalonia** · **wasm64** · **four garbage collectors**
 
@@ -325,9 +353,9 @@ they run. The normal portable output is a
 wasm32 WASI 0.3 component; raw wasm32 and wasm64 modules serve JavaScript and
 custom hosts.
 
-Done: WASI 0.3, a fast incremental development loop, and NuGet packages under
-`net10.0-netwasm`. Next: globalization modes and optional culture data,
-expression-tree completion, runtime async, a stable platform and runtime
+Done: WASI 0.3, a fast incremental development loop, NuGet packages under
+`net10.0-netwasm`, and runtime async. Next: globalization modes and optional
+culture data, expression-tree completion, a stable platform and runtime
 contract, and production diagnostics with broader host qualification.
 
 [Supported APIs and limitations](docs/support-status.md) ·
@@ -337,9 +365,9 @@ contract, and production diagnostics with broader host qualification.
 
 | Version | What's new |
 | --- | --- |
-| [0.15.0](docs/releases/0.15.0.md) | NuGet packages under `net10.0-netwasm`, native ones included; the generational NetWasmGen collector; collection while a program waits; TLS clients; interop as on .NET. |
-| [0.14.2](docs/releases/0.14.2.md) | A program built with the Bump collector can use `ArrayPool<T>.Shared` again, along with finalizers, weak references and `ConditionalWeakTable`. |
-| [0.14.1](docs/releases/0.14.1.md) | A method builds at `O3` when inlining into it would make its WebAssembly function larger than browsers and Node accept, instead of failing with `NW1013`. |
+| [0.16.0](docs/releases/0.16.0.md) | Runtime async in WebAssembly, faster than desktop .NET on async workloads; debugging by C# line; calls that dispatch only to the types that reach them; large applications compile in less memory. |
+| [0.15.2](docs/releases/0.15.2.md) | HTTP service handlers that finish under the JavaScript host. |
+| [0.15.1](docs/releases/0.15.1.md) | Loops in exception handlers, `Math` as .NET computes it, and a JavaScript host that releases what calls held. |
 
 [Full changelog](docs/changelog.md)
 
