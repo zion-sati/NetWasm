@@ -56,10 +56,23 @@ SCENARIOS = {
     'exception-chain': ('async', ['exception-chain', '5000']),
     'exception-chain-yield': ('async', ['exception-chain-yield', '2000']),
     'crc32': ('compute', ['crc32', '16']),
+    'stream-copy': ('corelib-async', ['copy', '6000']),
+    'read-lines': ('corelib-async', ['read-lines', '3000']),
+    'read-exactly': ('corelib-async', ['read-exactly', '10000']),
+    'buffered-read': ('corelib-async', ['buffered', '3000']),
+    'stream-writer': ('corelib-async', ['writer', '12000']),
+    'semaphore': ('corelib-async', ['semaphore', '2000']),
+    'json-write': ('libraries-async', ['json-write', '4000']),
+    'json-read': ('libraries-async', ['json-read', '1000']),
+    'json-read-ready': ('libraries-async', ['json-read-ready', '1500']),
+    'pipe': ('libraries-async', ['pipe', '3500']),
+    'channel': ('libraries-async', ['channel', '4000']),
+    'deflate-read': ('libraries-async', ['deflate-read', '1500']),
 }
 COLLECTORS = ['Compact', 'NetWasm', 'NetWasmGen', 'Bump']
 NAMES = {'transaction': 'Transaction', 'gc': 'GcWorkloads', 'net11': 'Net11Patterns', 'corelib': 'CoreLibPaths',
-         'compute': 'ComputeKernels', 'async': 'AsyncPatterns'}
+         'compute': 'ComputeKernels', 'async': 'AsyncPatterns', 'corelib-async': 'CoreLibAsync',
+         'libraries-async': 'LibrariesAsync'}
 
 
 def run(command, cwd, env, log):
@@ -127,6 +140,8 @@ def desktop_reference(workload, root, sdk, framework):
     (cell / f'{name}.csproj').write_text(
         '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
         f'<TargetFramework>{framework}</TargetFramework><Nullable>enable</Nullable>'
+        # Runtime async for the workload's own async methods, as NetWasm compiles them by default.
+        '<Features>$(Features);runtime-async=on</Features>'
         '<Optimize>true</Optimize><AllowUnsafeBlocks>true</AllowUnsafeBlocks></PropertyGroup></Project>\n')
     (cell / 'global.json').write_text(json.dumps({'sdk': {'version': sdk, 'rollForward': 'disable'}}))
     env = isolated_environment(root / 'desktop')
