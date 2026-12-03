@@ -30,14 +30,14 @@ internal sealed class NonNullCalls(IReadOnlySet<string> methods, IReadOnlyDictio
 
     // The same methods with no dispatch site, for a body rewritten since the sites were found, whose offsets they may no
     // longer name: a virtual call's result is then not known.
-    public NonNullCalls WithoutSites() => new(_methods, ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
+    internal NonNullCalls WithoutSites() => new(_methods, ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
 
     // Whether the call at position in the caller's block never gives null.
-    public bool Returns(MethodInstanceModel caller, ImmutableArray<CilInstruction> block, int position, MethodInstanceModel target) =>
+    internal bool Returns(MethodInstanceModel caller, ImmutableArray<CilInstruction> block, int position, MethodInstanceModel target) =>
         Sources(caller, block, position, target, _sites) is { } sources && sources.All(_methods.Contains);
 
     // Whether a value that needs these methods to be a reference that is not null is one: null needs one that may be null.
-    public bool Proves(IReadOnlySet<string>? needs) => needs is not null && needs.All(_methods.Contains);
+    internal bool Proves(IReadOnlySet<string>? needs) => needs is not null && needs.All(_methods.Contains);
 
     // Whether the call at position runs its callee: a method that is not virtual, or a virtual one a call names with no
     // constrained prefix (a base call). A constrained call of a static virtual method runs the type argument's own, of

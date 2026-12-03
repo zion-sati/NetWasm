@@ -15,7 +15,8 @@ internal interface IRuntimeWrittenFields
 
 // The fields NetWasm's lowerings and runtime write without IL (RECEIVER_TYPE_FLOW_DESIGN.md, 4.3): a delegate's
 // target and invocation list (delegate construction and combination are lowered), an exception's message and stack
-// trace (the runtime's exceptions), the task and value-task fields JavaScript interop's glue completes, the runtime
+// trace (the runtime's exceptions), the task and value-task fields JavaScript interop's glue completes, the host
+// handles it fills into the JSObject and JSSubscription objects it makes for a JavaScript value, the runtime
 // handles a token load makes, whose type, method and field objects are static data, and the member descriptors the
 // compiler writes as static data (MemberDescriptorTypes: a property's accessors, an accessor's property, a name).
 internal sealed class RuntimeWrittenFields(ITypeRepository types) : IRuntimeWrittenFields
@@ -32,7 +33,8 @@ internal sealed class RuntimeWrittenFields(ITypeRepository types) : IRuntimeWrit
     private static readonly HashSet<string> WholeTypes =
     [
         "System.Delegate", "System.MulticastDelegate", "System.RuntimeTypeHandle", "System.RuntimeMethodHandle",
-        "System.RuntimeFieldHandle", "System.ModuleHandle", .. Layout.MemberDescriptorTypes.All,
+        "System.RuntimeFieldHandle", "System.ModuleHandle", "System.Runtime.InteropServices.JavaScript.JSObject",
+        "System.Runtime.InteropServices.JavaScript.JSSubscription", .. Layout.MemberDescriptorTypes.All,
     ];
 
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));

@@ -49,6 +49,13 @@ internal sealed class StructuredControlFlowBuilder(
             }
             if (!allowed.Contains(current.Value))
             {
+                // An enclosing loop's exit, reached inside a loop nested in it: ending the sequence here would continue
+                // the inner loop, so the code branches to the label after the enclosing loop.
+                if (state.EnclosingLoopExits.TryGetValue(current.Value, out var scope) && scope == state.LabelScope)
+                {
+                    regions.Add(new StructuredLabelBranchDraft(current.Value));
+                    state.BranchedLoopExits.Add(current.Value);
+                }
                 break;
             }
             // Every reachable cycle is claimed by the natural-loop or SCC
@@ -88,6 +95,7 @@ internal sealed class StructuredControlFlowBuilder(
         int? exitStop,
         HashSet<int> path)
     {
+        var enclosingScope = state.BeginLabelScope();
         var shellBuild = _exceptionAwareDispatcherShells.Build(state, entry, component, allowed, exitStop);
         var shell = shellBuild.Dispatcher;
         state.ActiveDispatchers.Push(shellBuild.OwnedBlocks);
@@ -108,6 +116,7 @@ internal sealed class StructuredControlFlowBuilder(
         finally
         {
             state.ActiveDispatchers.Pop();
+            state.EndLabelScope(enclosingScope);
         }
     }
 }

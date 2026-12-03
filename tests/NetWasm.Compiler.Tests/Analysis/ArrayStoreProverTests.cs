@@ -88,7 +88,7 @@ public sealed class ArrayStoreProverTests
             },
         };
 
-        var proved = ArrayStoreProver.Create(new Types(), new Fields(), new WasmOptimizationSettingsResolver().Resolve(optimization))
+        var proved = ArrayStoreProverFactory.Create(new Types(), new Fields(), new WasmOptimizationSettingsResolver().Resolve(optimization))
             .Prove(body, EntryStacks);
 
         Assert.Equal(proves, proved.ArrayStoreProof?.ExactStores.Contains(3) == true);
@@ -97,7 +97,7 @@ public sealed class ArrayStoreProverTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => ArrayStoreProver.Create(new Types(), new Fields(), null!));
+        Assert.Throws<ArgumentNullException>(() => ArrayStoreProverFactory.Create(new Types(), new Fields(), null!));
         Assert.Throws<ArgumentNullException>(() => new ArrayStoreProver(null!, true));
         var prover = new ArrayStoreProver(new Stores([]), true);
         Assert.Throws<ArgumentNullException>(() => prover.Prove(null!, EntryStacks));

@@ -26,8 +26,8 @@ internal sealed class NonNullFlow(NonNullBlockEntry?[] entries, BlockLocalValues
     public ImmutableHashSet<string>? Returns { get; } = returns;
 
     // What the block's stack values need, from the bottom.
-    public ImmutableHashSet<string>?[] Stack(int block) => entries[block]!.Stack;
+    internal ImmutableHashSet<string>?[] Stack(int block) => entries[block]!.Stack;
 
     // What a local needs as the block starts: null where it may be null, and for a local not followed across blocks.
-    public ImmutableHashSet<string>? Local(int block, int local) => locals.Read(entries[block]!.Locals, local);
+    internal ImmutableHashSet<string>? Local(int block, int local) => locals.Read(entries[block]!.Locals, local);
 }

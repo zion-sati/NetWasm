@@ -80,7 +80,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
             optimizer,
             // A body a whole-program reduction rewrote finds its proofs again.
             CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, settings),
-            ArrayStoreProver.Create(typeDefinitions, fields, settings),
+            ArrayStoreProverFactory.Create(typeDefinitions, fields, settings),
             exceptionDiscovery,
             _stackValidators,
             _graphBuilders.Create(),

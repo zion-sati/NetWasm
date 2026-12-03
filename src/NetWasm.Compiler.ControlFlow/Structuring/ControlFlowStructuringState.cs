@@ -25,6 +25,30 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
 
     internal Stack<ImmutableHashSet<int>> ActiveDispatchers { get; } = new();
 
+    // The label scope code is being built in. A dispatcher's code and an exception region's bodies are emitted apart
+    // from the code around them, so a branch inside one cannot reach a label outside it: each starts its own scope.
+    internal int LabelScope { get; private set; }
+
+    private int _labelScopes;
+
+    // The exits of the loops whose structure is being built, each with its loop's label scope. Code in a loop nested in
+    // one that reaches its exit leaves every loop up to that one, by a branch to a label after it, when both are in the
+    // same scope.
+    internal Dictionary<int, int> EnclosingLoopExits { get; } = [];
+
+    // The enclosing loop exits code has branched to: the loop with that exit is wrapped in a labeled block ending there.
+    internal HashSet<int> BranchedLoopExits { get; } = [];
+
+    // Starts a label scope and returns the one it replaces, for EndLabelScope to restore.
+    internal int BeginLabelScope()
+    {
+        var enclosing = LabelScope;
+        LabelScope = ++_labelScopes;
+        return enclosing;
+    }
+
+    internal void EndLabelScope(int enclosing) => LabelScope = enclosing;
+
 
     internal HashSet<int> ContinuationOwnedBlocks { get; } = [];
 

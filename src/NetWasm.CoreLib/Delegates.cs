@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: MIT
+
 // NetWasm's runtime implementation of Delegate and MulticastDelegate (the CoreCLR and Mono runtimes have their own).
 // The delegate types themselves are upstream's, in Action.cs and EventHandler.cs.
 using System.Runtime.CompilerServices;

@@ -234,26 +234,16 @@ public static partial class PageExports
             target.IsDisposed, disposed.IsDisposed && refused);
     }
 
-    // JSHost.ImportAsync completes with a module the build declared, whatever its URL, and fails for one the host does
-    // not have; JSHost.GlobalThis is the page's global object.
+    // JSHost.ImportAsync completes with a module the build declared, whatever its URL (the build refuses a module
+    // nothing supplies, NWSDK112); JSHost.GlobalThis is the page's global object.
     [JSExport("importBound")]
     public static async Task<string> ImportBound()
     {
         using var bundled = await JSHost.ImportAsync("app.bundled", "./bundled.mjs");
         using var format = bundled.GetPropertyAsJSObject("Format");
-        string absent;
-        try
-        {
-            using var imported = await JSHost.ImportAsync("app.absent", "./absent.mjs");
-            absent = "imported";
-        }
-        catch (JSException)
-        {
-            absent = "refused";
-        }
         using var global = JSHost.GlobalThis;
         return bundled.GetTypeOfProperty("stamp") + ":" + (format?.GetPropertyAsString("prefix") ?? "none") + ":"
-            + absent + ":" + global.GetTypeOfProperty("document");
+            + global.GetTypeOfProperty("document");
     }
 
     // An ArraySegment crosses as .NET's MemoryView, which an asynchronous import reads after it awaits, and through

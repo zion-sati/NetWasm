@@ -55,164 +55,202 @@ internal sealed class DispatcherSequenceStepExecutor(
             var effectiveContinue = loop.Continue;
             loopAllowed = loopAllowed.Add(effectiveContinue);
             var clipsLoopBoundary = !withinAllowed;
-            if (loop.Condition is not int condition)
+            var first = regions.Count;
+            // A loop nested in one with the same exit takes that exit's label over while it is built.
+            var hasEnclosing = state.EnclosingLoopExits.TryGetValue(loop.Exit, out var enclosingScope);
+            state.EnclosingLoopExits[loop.Exit] = state.LabelScope;
+            try
             {
-                regions.Add(BuildUnconditionalLoop(
-                    structuredControlFlowBuilder,
-                    state,
-                    loop,
-                    loopAllowed,
-                    clipsLoopBoundary,
-                    path,
-                    retainedActiveBlocks));
-                return new StructuredSequenceStepResult(
-                    StructuredSequenceStepDisposition.Continue,
-                    loop.Exit);
+                BuildLoop(structuredControlFlowBuilder, state, loop, allowed, loopAllowed, effectiveContinue,
+                    clipsLoopBoundary, path, retainedActiveBlocks, regions);
             }
-            var conditionBlock = state.Graph.GetBlock(condition);
-            var conditionIsOriginal = state.ClaimedBlockBodies.Add(conditionBlock.Index);
-            if (clipsLoopBoundary)
+            finally
             {
-                state.BoundaryOwnedBlocks.UnionWith(loop.BodyComponent);
-                state.BoundaryOwnedBlocks.UnionWith(loop.ConditionExitComponent);
-                state.BoundaryClaimedBlockBodies.Add(conditionBlock.Index);
-            }
-            // A loop structured a second time (a replica, where enclosing branches reach it twice) clips by the active
-            // path, keeping its own blocks as a loop inside the caller's blocks does: the boundary-claimed bodies hold
-            // every block the first emitted, which would leave it without a body.
-            IReadOnlySet<int> activeBlocks = clipsLoopBoundary && conditionIsOriginal
-                ? state.BoundaryClaimedBlockBodies
-                : path;
-            if (clipsLoopBoundary && !conditionIsOriginal)
-            {
-                retainedActiveBlocks = _activeBlockRetention.Select(state, loop);
-            }
-            var target = state.Graph.Successors[condition][0];
-            var branchSelectsBody = loop.CoreComponent.Contains(target);
-            // CreateLoop establishes that the condition has a conditional branch
-            // and fallthrough successors, exactly one of which remains in the loop.
-            var continueWhenTrue =
-                conditionBlock.Terminator.Operation is CilOperation.BranchIfTrue or
-                    CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or
-                    CilOperation.BranchIfGreaterThanSigned or
-                    CilOperation.BranchIfGreaterThanUnsigned or
-                    CilOperation.BranchIfGreaterThanOrEqualSigned or
-                    CilOperation.BranchIfGreaterThanOrEqualUnsigned or
-                    CilOperation.BranchIfLessThanSigned or
-                    CilOperation.BranchIfLessThanUnsigned or
-                    CilOperation.BranchIfLessThanOrEqualSigned or
-                    CilOperation.BranchIfLessThanOrEqualUnsigned
-                    ? branchSelectsBody
-                    : !branchSelectsBody;
-            if (condition == loop.Header)
-            {
-                var bodyStart = state.Graph.Successors[loop.Header]
-                    .Single(loop.CoreComponent.Contains);
-                state.LoopExitTargets.Push(loop.Exit);
-                state.LoopContinueTargets.Push(effectiveContinue);
-                StructuredSequenceDraft loopBody;
-                try
+                if (hasEnclosing)
                 {
-                    loopBody = structuredControlFlowBuilder.Build(state,
-                        bodyStart,
-                        effectiveContinue,
-                _allowedBlocks.Clip(
-                    loopAllowed,
-                    activeBlocks,
-                    retainedActiveBlocks),
-                []);
+                    state.EnclosingLoopExits[loop.Exit] = enclosingScope;
                 }
-                finally
+                else
                 {
-                    state.LoopContinueTargets.Pop();
-                    state.LoopExitTargets.Pop();
+                    state.EnclosingLoopExits.Remove(loop.Exit);
                 }
-                regions.Add(new StructuredLoopDraft(
-                    conditionBlock,
-                    continueWhenTrue,
-                    loopBody,
-                    structuredControlFlowBuilder.Build(state,
-                        effectiveContinue,
-                        loop.Header,
-                _allowedBlocks.Clip(
-                    loopAllowed,
-                    activeBlocks,
-                    retainedActiveBlocks),
-                []),
-                    structuredControlFlowBuilder.Build(state,
-                        loop.ConditionExit,
-                        loop.Exit,
-                _allowedBlocks.Clip(
-                    loop.ConditionExitComponent.Within(allowed),
-                    activeBlocks,
-                        retainedActiveBlocks),
-                []))
-                {
-                    IsOriginal = conditionIsOriginal,
-                });
             }
-            else
+            // Code in a nested loop that leaves this one branches to the label ending just before its exit.
+            if (state.BranchedLoopExits.Remove(loop.Exit))
             {
-                state.SuppressedLoopHeaders.Add(loop.Header);
-                state.LoopExitTargets.Push(loop.Exit);
-                state.LoopContinueTargets.Push(loop.Continue);
-                StructuredSequenceDraft loopBody;
-                StructuredSequenceDraft continueBody;
-                try
-                {
-                    loopBody = structuredControlFlowBuilder.Build(state,
-                        loop.Header,
-                        condition,
-                _allowedBlocks.Clip(
-                    loopAllowed,
-                    activeBlocks,
-                    retainedActiveBlocks),
-                []);
-                    // The continuation is still inside this loop. Its early
-                    // exits must retain this loop's break target and may run
-                    // the condition-exit extension before reaching that target.
-                    continueBody = structuredControlFlowBuilder.Build(state,
-                        state.Graph.Successors[condition]
-                            .Single(loop.CoreComponent.Contains),
-                        loop.Header,
-                        _allowedBlocks.Clip(
-                            loopAllowed.Union(loop.ConditionExitComponent.Within(allowed)),
-                            activeBlocks,
-                            retainedActiveBlocks),
-                        []);
-                }
-                finally
-                {
-                    state.LoopContinueTargets.Pop();
-                    state.SuppressedLoopHeaders.Remove(loop.Header);
-                    state.LoopExitTargets.Pop();
-                }
-                regions.Add(new StructuredPostTestLoopDraft(
-                    loopBody,
-                    conditionBlock,
-                    continueWhenTrue,
-                    continueBody,
-                    structuredControlFlowBuilder.Build(state,
-                        loop.ConditionExit,
-                        loop.Exit,
-                _allowedBlocks.Clip(
-                    loop.ConditionExitComponent.Within(allowed),
-                    activeBlocks,
-                        retainedActiveBlocks),
-                []))
-                {
-                    IsOriginal = conditionIsOriginal,
-                });
+                var built = new StructuredSequenceDraft([.. regions.Skip(first)]);
+                regions.Count = first;
+                regions.Add(new StructuredLabeledBlockDraft(loop.Exit, built));
             }
-            current = loop.Exit;
             return new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
-                current);
+                loop.Exit);
         }
 
         return new StructuredSequenceStepResult(
             StructuredSequenceStepDisposition.NotHandled,
             current);
+    }
+
+    private void BuildLoop(
+        IStructuredControlFlowBuilder structuredControlFlowBuilder,
+        ControlFlowStructuringState state,
+        LoopRegion loop,
+        ImmutableHashSet<int> allowed,
+        ImmutableHashSet<int> loopAllowed,
+        int effectiveContinue,
+        bool clipsLoopBoundary,
+        HashSet<int> path,
+        ImmutableHashSet<int> retainedActiveBlocks,
+        ImmutableArray<StructuredRegionDraft>.Builder regions)
+    {
+        if (loop.Condition is not int condition)
+        {
+            regions.Add(BuildUnconditionalLoop(
+                structuredControlFlowBuilder,
+                state,
+                loop,
+                loopAllowed,
+                clipsLoopBoundary,
+                path,
+                retainedActiveBlocks));
+            return;
+        }
+        var conditionBlock = state.Graph.GetBlock(condition);
+        var conditionIsOriginal = state.ClaimedBlockBodies.Add(conditionBlock.Index);
+        if (clipsLoopBoundary)
+        {
+            state.BoundaryOwnedBlocks.UnionWith(loop.BodyComponent);
+            state.BoundaryOwnedBlocks.UnionWith(loop.ConditionExitComponent);
+            state.BoundaryClaimedBlockBodies.Add(conditionBlock.Index);
+        }
+        // A loop structured a second time (a replica, where enclosing branches reach it twice) clips by the active
+        // path, keeping its own blocks as a loop inside the caller's blocks does: the boundary-claimed bodies hold
+        // every block the first emitted, which would leave it without a body.
+        IReadOnlySet<int> activeBlocks = clipsLoopBoundary && conditionIsOriginal
+            ? state.BoundaryClaimedBlockBodies
+            : path;
+        if (clipsLoopBoundary && !conditionIsOriginal)
+        {
+            retainedActiveBlocks = _activeBlockRetention.Select(state, loop);
+        }
+        var target = state.Graph.Successors[condition][0];
+        var branchSelectsBody = loop.CoreComponent.Contains(target);
+        // CreateLoop establishes that the condition has a conditional branch
+        // and fallthrough successors, exactly one of which remains in the loop.
+        var continueWhenTrue =
+            conditionBlock.Terminator.Operation is CilOperation.BranchIfTrue or
+                CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or
+                CilOperation.BranchIfGreaterThanSigned or
+                CilOperation.BranchIfGreaterThanUnsigned or
+                CilOperation.BranchIfGreaterThanOrEqualSigned or
+                CilOperation.BranchIfGreaterThanOrEqualUnsigned or
+                CilOperation.BranchIfLessThanSigned or
+                CilOperation.BranchIfLessThanUnsigned or
+                CilOperation.BranchIfLessThanOrEqualSigned or
+                CilOperation.BranchIfLessThanOrEqualUnsigned
+                ? branchSelectsBody
+                : !branchSelectsBody;
+        if (condition == loop.Header)
+        {
+            var bodyStart = state.Graph.Successors[loop.Header]
+                .Single(loop.CoreComponent.Contains);
+            state.LoopExitTargets.Push(loop.Exit);
+            state.LoopContinueTargets.Push(effectiveContinue);
+            StructuredSequenceDraft loopBody;
+            try
+            {
+                loopBody = structuredControlFlowBuilder.Build(state,
+                    bodyStart,
+                    effectiveContinue,
+            _allowedBlocks.Clip(
+                loopAllowed,
+                activeBlocks,
+                retainedActiveBlocks),
+            []);
+            }
+            finally
+            {
+                state.LoopContinueTargets.Pop();
+                state.LoopExitTargets.Pop();
+            }
+            regions.Add(new StructuredLoopDraft(
+                conditionBlock,
+                continueWhenTrue,
+                loopBody,
+                structuredControlFlowBuilder.Build(state,
+                    effectiveContinue,
+                    loop.Header,
+            _allowedBlocks.Clip(
+                loopAllowed,
+                activeBlocks,
+                retainedActiveBlocks),
+            []),
+                structuredControlFlowBuilder.Build(state,
+                    loop.ConditionExit,
+                    loop.Exit,
+            _allowedBlocks.Clip(
+                loop.ConditionExitComponent.Within(allowed),
+                activeBlocks,
+                    retainedActiveBlocks),
+            []))
+            {
+                IsOriginal = conditionIsOriginal,
+            });
+        }
+        else
+        {
+            state.SuppressedLoopHeaders.Add(loop.Header);
+            state.LoopExitTargets.Push(loop.Exit);
+            state.LoopContinueTargets.Push(loop.Continue);
+            StructuredSequenceDraft loopBody;
+            StructuredSequenceDraft continueBody;
+            try
+            {
+                loopBody = structuredControlFlowBuilder.Build(state,
+                    loop.Header,
+                    condition,
+            _allowedBlocks.Clip(
+                loopAllowed,
+                activeBlocks,
+                retainedActiveBlocks),
+            []);
+                // The continuation is still inside this loop. Its early
+                // exits must retain this loop's break target and may run
+                // the condition-exit extension before reaching that target.
+                continueBody = structuredControlFlowBuilder.Build(state,
+                    state.Graph.Successors[condition]
+                        .Single(loop.CoreComponent.Contains),
+                    loop.Header,
+                    _allowedBlocks.Clip(
+                        loopAllowed.Union(loop.ConditionExitComponent.Within(allowed)),
+                        activeBlocks,
+                        retainedActiveBlocks),
+                    []);
+            }
+            finally
+            {
+                state.LoopContinueTargets.Pop();
+                state.SuppressedLoopHeaders.Remove(loop.Header);
+                state.LoopExitTargets.Pop();
+            }
+            regions.Add(new StructuredPostTestLoopDraft(
+                loopBody,
+                conditionBlock,
+                continueWhenTrue,
+                continueBody,
+                structuredControlFlowBuilder.Build(state,
+                    loop.ConditionExit,
+                    loop.Exit,
+            _allowedBlocks.Clip(
+                loop.ConditionExitComponent.Within(allowed),
+                activeBlocks,
+                    retainedActiveBlocks),
+            []))
+            {
+                IsOriginal = conditionIsOriginal,
+            });
+        }
     }
 
     private StructuredLoopDraft BuildUnconditionalLoop(
