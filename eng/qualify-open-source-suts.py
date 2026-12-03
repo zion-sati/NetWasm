@@ -95,6 +95,9 @@ def project(name: str, packages: list[tuple[str, str]], netwasm: bool,
             "    <ImplicitUsings>disable</ImplicitUsings>\n"
             "    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>\n"
             "    <InvariantGlobalization>true</InvariantGlobalization>\n"
+            # A system prints what desktop prints, so a library's messages are its sentences, not the resource keys
+            # NetWasm's SDK answers with by default, as Blazor WebAssembly's does.
+            "    <UseSystemResourceKeys>false</UseSystemResourceKeys>\n"
             # The pins are the versions tested; an advisory about one is not the program's output.
             "    <NuGetAudit>false</NuGetAudit>\n"
             + assignments

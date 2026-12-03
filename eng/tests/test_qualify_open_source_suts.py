@@ -76,6 +76,7 @@ class ProjectTests(unittest.TestCase):
             self.assertIn('<PackageReference Include="Sep" Version="0.18.0" />', text)
             self.assertIn("<AssemblyName>OpenSourceSut.sep</AssemblyName>", text)
             self.assertIn("<InvariantGlobalization>true</InvariantGlobalization>", text)
+            self.assertIn("<UseSystemResourceKeys>false</UseSystemResourceKeys>", text)
             self.assertIn("<NuGetAudit>false</NuGetAudit>", text)
 
     def test_the_system_properties_join_the_property_group_escaped(self) -> None:
