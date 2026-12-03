@@ -55,7 +55,16 @@ internal sealed class CompilationPreparation(
     // logs at trace level.
     public bool ReportsReceiverFlow { get; init; }
 
+    // The options the preparation came from, for the diagnostics analysis writes before it validates the program
+    // (the receiver flow report, which a compile that then fails still leaves).
+    public CompilerOptions? Options { get; init; }
+
     // When precise dispatch sites check their receivers against the receiver flow analysis's sets, the method a
     // receiver outside its set fails through (CoreLib's ReceiverFlowAudit.Fail, rooted for it).
     public EntityKey? ReceiverFlowAuditFailure { get; init; }
+
+    // Whether what one reduction round's program build carries over to the next is checked against a fresh build.
+    public bool VerifiesRoundReuse { get; init; }
+
+    public int? ClosureOrderSeed { get; init; }
 }

@@ -12,7 +12,9 @@ internal interface ICompositeFormatCallResolver
 {
     // The call when the instruction calls string.Format(string, object...) or string.Format(IFormatProvider, string,
     // object...) with one to three objects, directly or through a method whose body only passes its parameters on to
-    // it, as each library's SR.Format does; null for any other instruction.
+    // it, as each library's SR.Format does; null for any other instruction. CoreLib's SR.Format writes its arguments
+    // after the key instead under System.Resources.UseSystemResourceKeys, so its body is read past the branch the
+    // project's switches decide.
     CompositeFormatCall? Resolve(CilInstruction instruction);
 }
 
@@ -22,9 +24,14 @@ internal readonly record struct CompositeFormatCall(int Arguments, bool Provider
 
 internal sealed class CompositeFormatCallResolver(
     ICalledMethodResolver calledMethods,
-    ICalleeMethodBodyReader calleeBodies) : ICompositeFormatCallResolver
+    ICalleeMethodBodyReader calleeBodies,
+    ISwitchDecidedBranchPruner switchDecided) : ICompositeFormatCallResolver
 {
     private const int MaximumArguments = 3;
+
+    // How many forwarders a call may pass through to reach string.Format, as a namespace's SR.Format forwards to
+    // CoreLib's, which forwards to it.
+    private const int MaximumForwarders = 4;
 
     // By method: the call it makes, or none for a method that neither is string.Format nor passes its parameters on.
     private readonly ConcurrentDictionary<EntityKey, CompositeFormatCall?> _methods = new();
@@ -32,23 +39,27 @@ internal sealed class CompositeFormatCallResolver(
     public CompositeFormatCall? Resolve(CilInstruction instruction)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        if (instruction.Operation != CilOperation.Call ||
-            calledMethods.Resolve(instruction) is not { } method ||
-            Shape(method) is not { } shape)
+        if (instruction.Operation != CilOperation.Call || calledMethods.Resolve(instruction) is not { } method)
         {
             return null;
         }
-        return _methods.GetOrAdd(method.Definition.Key, _ => IsFormat(method) || Forwards(method, shape) ? shape : null);
+        return _methods.GetOrAdd(method.Definition.Key, _ => Call(method, 0));
     }
 
-    // A static, non-generic method returning a string of an optional IFormatProvider, a string and one to three
-    // objects or an array of objects.
+    // The call a method makes when it is string.Format or forwards to it, through at most MaximumForwarders others.
+    private CompositeFormatCall? Call(MethodInstanceModel method, int forwarders) =>
+        Shape(method) is { } shape && (IsFormat(method) || forwarders < MaximumForwarders && Forwards(method, shape, forwarders))
+            ? shape
+            : null;
+
+    // A static, non-virtual, non-generic method returning a string of an optional IFormatProvider, a string and one to
+    // three objects or an array of objects. A static virtual one answers by the type its constrained. prefix names.
     private static CompositeFormatCall? Shape(MethodInstanceModel method)
     {
         var definition = method.Definition;
         var parameters = definition.Signature.ParameterSignatureTypes;
-        if (!definition.IsStatic || definition.GenericArity != 0 || !method.DeclaringType.TypeArguments.IsEmpty ||
-            parameters.Length < 2 || !IsString(definition.Signature.ReturnSignatureType))
+        if (!definition.IsStatic || definition.IsVirtual || definition.GenericArity != 0 ||
+            !method.DeclaringType.TypeArguments.IsEmpty || parameters.Length < 2 || !IsString(definition.Signature.ReturnSignatureType))
         {
             return null;
         }
@@ -76,16 +87,17 @@ internal sealed class CompositeFormatCallResolver(
     private static bool IsFormat(MethodInstanceModel method) =>
         method.Definition.Name == "Format" && method.DeclaringType.CanonicalName == "primitive:string";
 
-    // Its body loads each parameter in order, calls string.Format with them and returns what it returns. A params
-    // forwarder may first return the format for a null array, as `args is null ? format : string.Format(format,
-    // args)` does: a call that passes an array it builds reaches string.Format all the same.
-    private bool Forwards(MethodInstanceModel method, CompositeFormatCall shape)
+    // Its body loads each parameter in order, calls string.Format (or a forwarder to it) with them and returns what it
+    // returns. A params forwarder may first return the format for a null array, as `args is null ? format :
+    // string.Format(format, args)` does: a call that passes an array it builds reaches string.Format all the same.
+    private bool Forwards(MethodInstanceModel method, CompositeFormatCall shape, int forwarders)
     {
         var parameters = (shape.Params ? 1 : shape.Arguments) + (shape.Provider ? 2 : 1);
-        if (!calleeBodies.TryReadMethodBody(method, out var body) || !body.ExceptionRegions.IsEmpty)
+        if (!calleeBodies.TryReadMethodBody(method, out var read) || !read.ExceptionRegions.IsEmpty)
         {
             return false;
         }
+        var body = switchDecided.Prune(read);
         if (shape.Params && body.Instructions.Length == parameters + 6 &&
             Loads(body.Instructions[0], parameters - 1) &&
             body.Instructions[1] is { Operation: CilOperation.BranchIfFalse, Operand: CilOperand.BranchTarget { Offset: var nullTarget } } &&
@@ -108,12 +120,10 @@ internal sealed class CompositeFormatCallResolver(
         }
         var call = body.Instructions[parameters];
         // A Format overload of no supported shape (a span's or a CompositeFormat's, whose parameters a forwarder's
-        // in-order loads cannot fill in valid IL) reads as the default shape, which no forwarder's is: each has an
-        // argument or takes an array.
+        // in-order loads cannot fill in valid IL) has no call, so no forwarder reaches it.
         return call.Operation == CilOperation.Call &&
             calledMethods.Resolve(call) is { } target &&
-            IsFormat(target) &&
-            Shape(target).GetValueOrDefault() == shape &&
+            Call(target, forwarders + 1) == shape &&
             body.Instructions[parameters + 1].Operation == CilOperation.Return;
     }
 

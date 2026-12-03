@@ -50,6 +50,19 @@ namespace System.Linq
         {
             if (comparer is null)
             {
+                if (typeof(TSource).IsValueType)
+                {
+                    foreach (TSource element in source)
+                    {
+                        if (EqualityComparer<TSource>.Default.Equals(element, value))
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                }
+
                 comparer = EqualityComparer<TSource>.Default;
             }
 

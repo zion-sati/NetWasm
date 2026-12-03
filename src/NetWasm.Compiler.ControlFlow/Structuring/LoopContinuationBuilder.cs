@@ -18,12 +18,12 @@ internal sealed class LoopContinuationBuilder(IBlockRangeStructurer ranges) : IL
     private readonly IBlockRangeStructurer _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
 
     public StructuredSequenceDraft Build(ControlFlowStructuringState state,
-        int offset,
-        int length,
+        int entry,
+        int start,
+        int end,
         LoopRegion loop)
     {
-        var start = state.Graph.GetBlockAtOffset(offset).Index;
-        if (start == loop.Continue)
+        if (state.Graph.GetBlockAtOffset(entry).Index == loop.Continue)
         {
             return new StructuredSequenceDraft([new StructuredLoopContinueDraft()]);
         }
@@ -31,7 +31,7 @@ internal sealed class LoopContinuationBuilder(IBlockRangeStructurer ranges) : IL
         state.LoopContinueTargets.Push(loop.Continue);
         try
         {
-            return _ranges.Structure(state, offset, length);
+            return _ranges.Structure(state, entry, start, end);
         }
         finally
         {

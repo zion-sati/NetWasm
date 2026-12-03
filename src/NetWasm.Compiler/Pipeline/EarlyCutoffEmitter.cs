@@ -142,8 +142,13 @@ internal sealed class EarlyCutoffEmitter(
         var analyzed = editedMethods.Analyze(metadata, preparation, edited, plans.Program.AllocatedTypes);
         if (!analyzed.Unanalyzed.IsEmpty)
             return Declined($"{analyzed.Unanalyzed[0]} has no instance of its own to analyze alone");
+        // With every virtual call dispatched by receiver flow, a contribution also covers what the method gives the flow, as
+        // the full compile records it (MethodFlowContributionRecorder).
         var contributions = analyzed.Methods.ToDictionary(method => method.Method.CanonicalName, method => new MethodContributionRecord(
-            method.Method.Definition.Key.Assembly.Name, method.Method.Definition.Key.MetadataToken, method.Contribution),
+            method.Method.Definition.Key.Assembly.Name, method.Method.Definition.Key.MetadataToken,
+            analyzed.FlowFingerprints.TryGetValue(method.Method.CanonicalName, out var flow)
+                ? Analysis.ReceiverFlow.MethodFlowContributionRecorder.Combine(method.Contribution, flow)
+                : method.Contribution),
             StringComparer.Ordinal);
         if (EditedContributions.Compare(EditedContributions.Bodies(inputs.Changes), inputs.Previous.Contributions, contributions)
             .Obstacle is { } obstacle)
@@ -154,7 +159,7 @@ internal sealed class EarlyCutoffEmitter(
         // A method analyzed alone keeps its loads of static fields, which a full compile folds where nothing writes the
         // field: an edited method reading such a field compiles in full. (An edit adding or removing a write changes its
         // contribution, which declined above.)
-        if (plans.Program.WrittenStaticFields is { } written)
+        if (plans.Program.WrittenFields is { } written)
         {
             var foldable = typeDefinitionResolvers.Create(metadata);
             foreach (var method in analyzed.Methods)
@@ -175,18 +180,41 @@ internal sealed class EarlyCutoffEmitter(
                             "which nothing wrote in the last compile, so a full compile folds it");
                     }
                 }
+
+                // The same for an instance field read through this, which the instance fold folds (counted wherever
+                // its type has a constant load: the fold's other conditions only decline less).
+                for (var index = 1; index < loads.Length; index++)
+                {
+                    if (loads[index].Operation != CilOperation.LoadField ||
+                        loads[index - 1] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 0 } })
+                    {
+                        continue;
+                    }
+                    var field = fields.GetField(CilOperands.FieldKey(loads[index].Operand));
+                    if (!field.IsStatic && !written.Contains(field.Key) &&
+                        Analysis.Constants.StaticFieldConstantLoads.Storage(field.SignatureType, foldable) is not null)
+                    {
+                        return Declined($"{method.Method.CanonicalName} reads {symbols.Format(field.DeclaringType)}.{field.Name}, " +
+                            "which nothing wrote in the last compile, so a full compile folds it");
+                    }
+                }
             }
         }
 
-        // A call dispatched by receiver flow has the targets of the receivers other methods bring it, which an edit
-        // anywhere can change and a method analyzed alone cannot know.
-        if (analyzed.Sites.DispatchCallSites.Values.FirstOrDefault(site =>
-                // The site keeps no receiver bound: a call constrained to a value type counts as gated here, which
-                // only declines more edits.
-                Analysis.ReceiverFlow.ReceiverFlowDispatchGate.Gates(preparation.OptimizationSettings.ReceiverFlowDispatch,
-                    CilOperation.CallVirtual, site.Declaration, receiverBound: null)) is { } flowed)
+        // A call dispatched by receiver flow has the targets of the receivers other methods bring it, which a method
+        // analyzed alone cannot know. Where the contributions cover what each method gives the flow, every edited
+        // method gave the flow what it gave before (compared above), so every call's targets are the last compile's,
+        // and each edited method's calls pair, in offset order, with the calls the last compile planned for it.
+        // Elsewhere (only generic virtual calls dispatched by flow) an edited method with such a call compiles in full.
+        var flowPairs = new List<(DispatchCallSiteModel Planned, string Kept)>();
+        if (analyzed.FlowFingerprints.IsEmpty)
         {
-            return Declined($"{flowed.Caller} has a call dispatched by receiver flow");
+            if (analyzed.Sites.DispatchCallSites.Values.FirstOrDefault(site => FlowDispatched(preparation, site)) is { } flowed)
+                return Declined($"{flowed.Caller} has a call dispatched by receiver flow");
+        }
+        else if (FlowPairs(analyzed, inputs.Previous.Contributions, preparation, flowPairs) is { } unpaired)
+        {
+            return Declined(unpaired);
         }
 
         // Its own facts: call, dispatch and type-test sites, and by-ref effects as before.
@@ -211,7 +239,16 @@ internal sealed class EarlyCutoffEmitter(
             overlay[(UnitQueryKind.StackTraceLocationSymbols, id.ToString(CultureInfo.InvariantCulture))] = locations;
 
         using var store = stores.Load(inputs.Directory);
-        var answers = UnitAnswers.Over(store, methods, fields).Overlaid(overlay, owners);
+        // A call dispatched by flow takes the last compile's site, its targets the flow's, at the call's offset now.
+        var lastAnswers = UnitAnswers.Over(store, methods, fields);
+        foreach (var (planned, keptKey) in flowPairs)
+        {
+            var site = lastAnswers.Get<UnitLookup<DispatchCallSiteModel>>(UnitQueryKind.DispatchCallSite, keptKey);
+            if (!site.Found) return Declined($"the last compile has no call at {keptKey}");
+            overlay[(UnitQueryKind.DispatchCallSite, planned.Key)] =
+                new UnitLookup<DispatchCallSiteModel>(true, site.Value! with { IlOffset = planned.IlOffset });
+        }
+        var answers = lastAnswers.Overlaid(overlay, owners);
         var typeClassifier = typeClassifiers.Create(metadata);
         var typeDefinitions = typeDefinitionResolvers.Create(metadata);
 
@@ -277,6 +314,41 @@ internal sealed class EarlyCutoffEmitter(
                 Kept = kept,
                 Facts = facts,
             };
+    }
+
+    // Whether receiver flow dispatches the call (the site keeps no receiver bound: a call constrained to a value type
+    // counts as dispatched by flow here, which only declines more edits).
+    private static bool FlowDispatched(CompilationPreparation preparation, DispatchCallSiteModel site) =>
+        Analysis.ReceiverFlow.ReceiverFlowDispatchGate.Gates(preparation.OptimizationSettings.ReceiverFlowDispatch,
+            CilOperation.CallVirtual, site.Declaration, receiverBound: null);
+
+    // Each edited method's planned calls paired, in offset order, with the calls the last compile planned for it (its
+    // contribution lists them), those receiver flow dispatches into pairs; or why they do not pair: a different number
+    // of calls, or a call to a different declaration.
+    private static string? FlowPairs(EditedMethods analyzed, System.Collections.Frozen.FrozenDictionary<string, MethodContributionRecord> previous,
+        CompilationPreparation preparation, List<(DispatchCallSiteModel Planned, string Kept)> pairs)
+    {
+        var plannedByCaller = analyzed.Sites.DispatchCallSites.Values
+            .GroupBy(static site => site.Caller, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => group.OrderBy(static site => site.IlOffset).ToArray(),
+                StringComparer.Ordinal);
+        foreach (var method in analyzed.Methods)
+        {
+            var name = method.Method.CanonicalName;
+            var planned = plannedByCaller.GetValueOrDefault(name, []);
+            var before = previous.TryGetValue(name, out var record) && !record.FlowSites.IsDefault ? record.FlowSites : [];
+            if (planned.Length != before.Length)
+                return $"{name} has {planned.Length} dispatched calls, where the last compile had {before.Length}";
+            for (var index = 0; index < planned.Length; index++)
+            {
+                if (planned[index].Declaration.CanonicalName != before[index].Declaration)
+                    return $"{name}'s dispatched call {index} calls {planned[index].Declaration.CanonicalName}, " +
+                        $"where the last compile's called {before[index].Declaration}";
+                if (FlowDispatched(preparation, planned[index]))
+                    pairs.Add((planned[index], $"{name}@{before[index].Offset:x8}"));
+            }
+        }
+        return null;
     }
 
     // Why an edited method's by-ref effects may differ from the last compile's: they read

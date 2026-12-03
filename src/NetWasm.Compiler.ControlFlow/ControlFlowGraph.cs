@@ -114,6 +114,7 @@ public sealed record ControlFlowGraph
     private readonly Dictionary<int, BasicBlock> _blocksByOffset;
     private readonly Lazy<ImmutableHashSet<int>> _protectedEntries;
     private readonly Lazy<ExceptionRegionBlocks> _regionBlocks;
+    private readonly Lazy<(BlockEdgeDictionary Successors, BlockEdgeDictionary Predecessors)> _finallyEdges;
 
     internal ControlFlowGraph(
         CilMethodBody methodBody,
@@ -138,6 +139,11 @@ public sealed record ControlFlowGraph
             .Where(_blocksByOffset.ContainsKey)
             .Select(offset => _blocksByOffset[offset].Index)]);
         _regionBlocks = new(() => new ExceptionRegionBlocks(methodBody, blocks));
+        _finallyEdges = new(() =>
+        {
+            var (successors, predecessors) = FinallyLeaveEdges.Build(methodBody, blocks, _blocksByOffset);
+            return (BlockEdgeDictionary.Over(successors), BlockEdgeDictionary.Over(predecessors));
+        });
     }
 
     public CilMethodBody MethodBody { get; }
@@ -154,6 +160,12 @@ public sealed record ControlFlowGraph
 
     // The method's exception regions against its blocks, indexed once.
     internal ExceptionRegionBlocks RegionBlocks => _regionBlocks.Value;
+
+    // Where a leave runs through the finally handlers it exits (FinallyLeaveEdges), which the normal edges skip: for
+    // dataflow that follows what a finally reads and stores. Structuring takes a leave and its finally from the
+    // method's exception regions instead.
+    public BlockEdgeDictionary FinallySuccessors => _finallyEdges.Value.Successors;
+    public BlockEdgeDictionary FinallyPredecessors => _finallyEdges.Value.Predecessors;
 
     public BasicBlock GetBlock(int index) => Blocks[index];
     public BasicBlock GetBlockAtOffset(int offset) => _blocksByOffset[offset];

@@ -24,6 +24,7 @@ namespace System.Text.Json.Serialization.Converters
             {
                 state.Current.ReturnValue = collection;
             }
+            ;
         }
 
         protected override void CreateCollection(ref Utf8JsonReader reader, scoped ref ReadStack state, JsonSerializerOptions options)

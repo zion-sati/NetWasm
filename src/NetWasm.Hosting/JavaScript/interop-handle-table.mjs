@@ -31,6 +31,13 @@ export function createInteropHandleTable(options = { maximumHandle: 0xffff_ffff 
       entries.set(handle, { value, subscription: false });
       return handle;
     },
+    // The JavaScript error a JSException holds: released when the exception is done with it, or at a later import
+    // failure after the exception is collected, so at most max(16, twice the live exceptions) stay held.
+    acquireHeldError(value) {
+      const handle = allocate();
+      entries.set(handle, { value, subscription: false, heldError: true });
+      return handle;
+    },
     acquireSubscription(value, releaseManagedCallbacks) {
       const handle = allocate();
       entries.set(handle, { value, subscription: true, releaseManagedCallbacks });
@@ -69,6 +76,11 @@ export function createInteropHandleTable(options = { maximumHandle: 0xffff_ffff 
       disposed = true;
     },
     get count() { return entries.size; },
+    get heldErrorCount() {
+      let count = 0;
+      for (const entry of entries.values()) if (entry.heldError) count++;
+      return count;
+    },
   });
 }
 

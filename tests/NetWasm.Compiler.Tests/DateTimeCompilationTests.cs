@@ -826,15 +826,28 @@ public sealed class DateTimeCompilationTests
                         5,
                         678,
                         global::System.TimeSpan.FromMinutes(630));
+                    // Utf8Formatter's round-trip symbol is upper-case 'O'; desktop rejects 'o'.
                     if (!global::System.Buffers.Text.Utf8Formatter.TryFormat(
                             offset,
                             bytes,
                             out written,
-                            new global::System.Buffers.StandardFormat('o'))
+                            new global::System.Buffers.StandardFormat('O'))
                         || global::System.Text.Encoding.UTF8.GetString(bytes[..written])
                             != "2020-01-02T03:04:05.6780000+10:30")
                     {
                         return -2;
+                    }
+                    try
+                    {
+                        global::System.Buffers.Text.Utf8Formatter.TryFormat(
+                            offset,
+                            bytes,
+                            out written,
+                            new global::System.Buffers.StandardFormat('o'));
+                        return -9;
+                    }
+                    catch (global::System.FormatException)
+                    {
                     }
 
                     if (!global::System.Buffers.Text.Utf8Formatter.TryFormat(

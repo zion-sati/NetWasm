@@ -2,6 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
@@ -38,7 +40,7 @@ namespace System.Text.Json.Serialization.Converters
                 ThrowHelper.ThrowJsonException();
             }
 
-            return value!;
+            return value;
         }
 
         internal override void WriteAsPropertyNameCore(Utf8JsonWriter writer, Uri value, JsonSerializerOptions options, bool isWritingExtensionDataProperty)
@@ -48,5 +50,9 @@ namespace System.Text.Json.Serialization.Converters
             writer.WritePropertyName(value.OriginalString);
         }
 
+        internal override JsonSchema? GetSchema(JsonNumberHandling _) =>
+            new() { Type = JsonSchemaType.String, Format = "uri" };
+
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling _) => JsonValueType.String;
     }
 }

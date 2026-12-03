@@ -40,6 +40,12 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? ByRefNullCheckEliminationPolicy.Disabled
             : ByRefNullCheckEliminationPolicy.VersionedLoops;
 
+    // The speed presets run a versioned loop's original in the method's loop twin; the others keep it in the function.
+    private static LoopVersionPlacementPolicy LoopVersionPlacement(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? LoopVersionPlacementPolicy.MethodTwin
+            : LoopVersionPlacementPolicy.InFunction;
+
     // Every optimizing preset copies small finally handlers into their normal exits: the speed ones up to 256
     // instructions of copies, the size ones up to 48.
     private static int FinallyCloningBudget(FinalWasmOptimization preset) => preset switch
@@ -159,12 +165,10 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? RuntimeAsyncSuspensionPolicy.WholeProgram
             : RuntimeAsyncSuspensionPolicy.Local;
 
-    // The presets whose managed analysis is local to each method dispatch only generic virtual calls by receiver flow:
-    // the early cutoff serves edits there, analyzing each edited method alone.
+    // Every preset dispatches every virtual call by receiver flow, so every level reaches the same host imports; the
+    // early cutoff serves an edit at None and O0 when the edited methods give the flow what they gave before.
     private static ReceiverFlowDispatchPolicy ReceiverFlowDispatch(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
-            ? ReceiverFlowDispatchPolicy.GenericVirtualCalls
-            : ReceiverFlowDispatchPolicy.EveryVirtualCall;
+        ReceiverFlowDispatchPolicy.EveryVirtualCall;
 
     // At every level: the fold decides which host imports a program reaches, which no level may change.
     private static UnwrittenStaticFieldFoldingPolicy UnwrittenStaticFieldFolding(FinalWasmOptimization preset) =>
@@ -275,6 +279,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             {
                 ByRefNullCheckElimination = enabled
                     ? ByRefNullCheckEliminationPolicy.VersionedLoops : ByRefNullCheckEliminationPolicy.Disabled,
+                LoopVersionPlacement = enabled ? LoopVersionPlacement(preset) : LoopVersionPlacementPolicy.InFunction,
             }, byRefNullChecks);
             Assert.Equal(baseline with
             {
@@ -643,7 +648,8 @@ public sealed class WasmOptimizationSettingsResolverTests
             RuntimeAsyncSuspension: RuntimeAsyncSuspension(preset),
             ByRefNullCheckElimination: ByRefNullChecks(preset),
             FinallyCloningBudget: FinallyCloningBudget(preset),
-            ReceiverFlowDispatch: ReceiverFlowDispatch(preset));
+            ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
+            LoopVersionPlacement: LoopVersionPlacement(preset));
         var actual = resolver.Resolve(preset);
         Assert.Equal(expected, actual);
         Assert.Equal(preset, actual.BackendPreset);
@@ -781,7 +787,8 @@ public sealed class WasmOptimizationSettingsResolverTests
                     RuntimeAsyncSuspension: RuntimeAsyncSuspension(preset),
                     ByRefNullCheckElimination: ByRefNullChecks(preset),
                     FinallyCloningBudget: FinallyCloningBudget(preset),
-                    ReceiverFlowDispatch: ReceiverFlowDispatch(preset)),
+                    ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
+                    LoopVersionPlacement: LoopVersionPlacement(preset)),
                 resolver.Resolve(preset, new(hint)));
         }
     }

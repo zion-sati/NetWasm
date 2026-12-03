@@ -19,7 +19,10 @@ internal interface IRangeBranchRewriter
 // constant branch's does. Upstream guards its scalar fallbacks with
 // `length < Vector128<T>.Count`, so inside one `while (length >= 8)` never
 // runs: its body is dead code that would still be compiled, and the loop rules
-// that come next would still rewrite it.
+// that come next would still rewrite it. Constant branch folding runs here
+// whether or not a range settled a branch: inlining and scalar replacement leave
+// constants only folding after them can decide, as an inlined array enumerator's
+// bound is the length of an empty array.
 internal sealed class RangeBranchRewriter(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
@@ -40,7 +43,8 @@ internal sealed class RangeBranchRewriter(
                 instruction.Operation is >= CilOperation.BranchIfTrue and <= CilOperation.BranchIfLessThanOrEqualUnsigned)
             .Select(static instruction => instruction.Offset)
             .ToHashSet();
-        if (!enabled || branches.Count == 0) return body;
+        if (!enabled) return body;
+        if (branches.Count == 0) return _cutOff.Rewrite(body);
         var operands = _ranges.StacksAt(_stacks.Validate(_graphs.Build(body)), branches);
         var replacements = new List<CilInstruction>[body.Instructions.Length];
         var changed = false;
@@ -58,6 +62,6 @@ internal sealed class RangeBranchRewriter(
             if (taken) replacements[index].Add(instruction with { Operation = CilOperation.Branch });
             changed = true;
         }
-        return changed ? _cutOff.Rewrite(RenumberedInstructions.Splice(body, replacements)) : body;
+        return _cutOff.Rewrite(changed ? RenumberedInstructions.Splice(body, replacements) : body);
     }
 }

@@ -27,19 +27,23 @@ internal interface IArrayLoopVersioner
 // its own, which starts where the loop's does, so each loop has one initialization and one increment of its index
 // and stays a counted loop for the passes after this one. Where the plan names runs of elements its reads lie in, the
 // test also fails when one may hold address 0, and the copy marks those reads NonZeroAddress, so their accesses check
-// nothing; that takes the methods that mark them.
+// nothing; that takes the methods that mark them. Where the fallback names one (the method's loop twin), a failed test
+// runs it in place of the loop as written, which then runs only in the twin (ILoopVersionFallback).
 internal sealed class ArrayLoopVersioner(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IArrayLoopVersionPlanner planner,
+    ILoopVersionFallback fallback,
     int loopInstructionBudget,
     IVectorLoopMethodResolver? nonZeroAddresses = null) : IArrayLoopVersioner
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IArrayLoopVersionPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+    private readonly ILoopVersionFallback _fallback = fallback ?? throw new ArgumentNullException(nameof(fallback));
 
-    // A copy at most this large: a hot inner loop's body, as the unroller's expanded budget bounds its own copies.
+    // A copy at most this large: a hot inner loop's body, as the unroller's expanded budget bounds its own copies. It
+    // counts the code a copy emits, nops aside (LoopCopyCost).
     internal const int LoopInstructionBudget = 256;
 
     public (CilMethodBody Body, ImmutableHashSet<int> Proven) Version(CilMethodBody body)
@@ -57,6 +61,7 @@ internal sealed class ArrayLoopVersioner(
         var redirects = new Dictionary<int, int>();
         var proven = ImmutableHashSet.CreateBuilder<int>();
         var versioned = new HashSet<int>();
+        Dictionary<int, int>? indices = null;
         var next = body.Instructions[^1].NextOffset;
         // The source offset the test's instructions report, the guard's.
         var source = 0;
@@ -68,7 +73,8 @@ internal sealed class ArrayLoopVersioner(
             var blocks = loop.LoopBlocks.Select(graph.GetBlock).OrderBy(block => block.StartOffset).ToArray();
             // An enclosing or enclosed loop already copied would need its own copy of this one.
             if (blocks.Any(block => versioned.Contains(block.Index)) ||
-                blocks.Sum(block => block.Instructions.Length) > loopInstructionBudget)
+                blocks.Sum(block => block.Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop)) >
+                    loopInstructionBudget)
                 continue;
             versioned.UnionWith(loop.LoopBlocks);
             var guard = graph.GetBlock(loop.GuardBlock).StartOffset;
@@ -148,6 +154,12 @@ internal sealed class ArrayLoopVersioner(
                     Failed();
                 }
             }
+            // A failed test runs the loop as written, or what the fallback runs in its place.
+            indices ??= body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
+                .ToDictionary(static pair => pair.Offset, static pair => pair.index);
+            var entries = version.Entries.Select(entry => indices[entry]).ToArray();
+            var fallback = entries.Length == 0 || failures == 0 ? [] : _fallback.Fallback(body, entries[0], entries[1..]);
+            var failure = code.Count;
             if (failures != 0) Append(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(guard));
             var index = locals.Count;
             locals.Add(CliValueKind.I4);
@@ -197,6 +209,11 @@ internal sealed class ArrayLoopVersioner(
                         copied.TryGetValue(last.NextOffset, out var fallthrough) ? fallthrough : last.NextOffset));
                 }
             }
+            if (!fallback.IsEmpty)
+            {
+                code[failure] = code[failure] with { Operand = new CilOperand.BranchTarget(next) };
+                foreach (var instruction in fallback) Append(instruction.Operation, instruction.Operand);
+            }
         }
         if (proven.Count == 0) return (body, []);
         for (var index = 0; index < body.Instructions.Length; index++)
@@ -207,7 +224,8 @@ internal sealed class ArrayLoopVersioner(
         var result = body with
         {
             Instructions = code.ToImmutable(),
-            MaxStack = Math.Max(4, body.MaxStack),
+            // A fallback to the twin pushes every argument.
+            MaxStack = Math.Max(Math.Max(4, body.MaxStack), body.Method.WasmParameterTypes.Length),
             Locals = locals.ToImmutable(),
             LocalSignatureTypes = signatures.ToImmutable(),
             ArrayBoundsProof = null,

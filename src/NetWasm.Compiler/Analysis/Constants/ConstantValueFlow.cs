@@ -10,12 +10,17 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-// A constant a local holds: an int32 value, or a null reference.
-internal readonly record struct KnownConstant(bool IsNull, int Value)
+// A constant a local holds: an int32 value, a null reference, or an array whose length is known (Value), as `new T[0]`
+// is: its ldlen is that length, so a loop over it, an inlined enumerator's included, runs its count of times.
+internal readonly record struct KnownConstant(bool IsNull, int Value, bool IsArray = false)
 {
     public static KnownConstant Null => new(true, 0);
 
     public static KnownConstant Int32(int value) => new(false, value);
+
+    public static KnownConstant ArrayOfLength(int length) => new(false, length, IsArray: true);
+
+    public bool IsInt32 => !IsNull && !IsArray;
 }
 
 // The constant each local load reads, whichever way control reaches it: a read-only view, by the load's offset.
@@ -201,6 +206,15 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
                 case CilOperation.LoadNull:
                     state.Push(KnownConstant.Null);
                     break;
+                case CilOperation.NewArray:
+                    state.Push(state.Pop() is { IsInt32: true, Value: >= 0 and var length } ? KnownConstant.ArrayOfLength(length) : null);
+                    break;
+                case CilOperation.LoadArrayLength:
+                    state.Push(state.Pop() is { IsArray: true, Value: var arrayLength } ? KnownConstant.Int32(arrayLength) : null);
+                    break;
+                case CilOperation.ConvertInt32:
+                    state.Push(state.Pop() is { IsInt32: true } converted ? converted : null);
+                    break;
                 case CilOperation.LoadLocal when instruction.Operand is CilOperand.Index local &&
                     (uint)local.Value < (uint)tracked.Length:
                     var value = tracked[local.Value] ? locals.Read(state.Locals, local.Value) : null;
@@ -250,11 +264,11 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         return state;
     }
 
-    // What a store leaves in a local of this kind: a null in a reference local, an int32 in an int32 local.
+    // What a store leaves in a local of this kind: a null or an array in a reference local, an int32 in an int32 local.
     private static KnownConstant? Accepts(CliValueKind kind, KnownConstant? value) => value switch
     {
-        { IsNull: true } when kind == CliValueKind.ManagedReference => value,
-        { IsNull: false } when kind == CliValueKind.I4 => value,
+        { IsNull: true } or { IsArray: true } when kind == CliValueKind.ManagedReference => value,
+        { IsInt32: true } when kind == CliValueKind.I4 => value,
         _ => null,
     };
 

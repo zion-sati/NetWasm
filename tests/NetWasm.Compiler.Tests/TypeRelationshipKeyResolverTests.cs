@@ -145,6 +145,19 @@ public sealed class TypeRelationshipKeyResolverTests
         Assert.Equal([Own(Value)], keys.Resolve(CliTypeIdentity.SzArray(Value)).Arguments![Own(List)]!);
     }
 
+    // An enum decoded from another assembly's reference carries no underlying type yet equals the one decoded from
+    // its definition: its array is filed under the reduced key of its definition's underlying type all the same.
+    [Fact]
+    public void AnEnumArrayIsFiledByItsDefinitionsUnderlyingType()
+    {
+        var (_, keys) = Create();
+        var referenced = keys.Resolve(CliTypeIdentity.SzArray(Named("Tests", "Color", valueType: true)));
+        var (_, others) = Create();
+
+        Assert.Equal(others.Resolve(CliTypeIdentity.SzArray(UInt)).ArgumentKey, referenced.ArgumentKey);
+        Assert.Equal(others.Resolve(CliTypeIdentity.SzArray(Color)).ArgumentKey, referenced.ArgumentKey);
+    }
+
     // An array of a generic instantiation narrows the arrays and array interfaces it reaches by what its element
     // admits of their element's argument: IEnumerable<Dog>[] converts to IEnumerable<Animal>[], not to
     // IEnumerable<String>[], though all of them are filed by IEnumerable`1.
@@ -176,7 +189,7 @@ public sealed class TypeRelationshipKeyResolverTests
         var unremembering = new UnrememberedTypeRelationshipClassifierFactory().Create(
             new Finder(), new Definitions(), new Identities(), new Interfaces(), bases);
         var remembering = new TypeRelationshipClassifierFactory().Create(
-            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases());
+            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(), new TypeNumbering());
 
         var first = unremembering.Classify(Dog, Animal);
         var computed = bases.Calls;
@@ -249,7 +262,7 @@ public sealed class TypeRelationshipKeyResolverTests
         Model(Shelter, 17),
         // A generic definition whose metadata records no variance.
         Model(Plain, 16),
-        Model(Color, 18),
+        Model(Color, 18) with { IsEnum = true, EnumUnderlyingType = Int },
         // NetWasm names these as primitives, so their models are made from their names.
         PrimitiveModel("Int32", 19), PrimitiveModel("UInt32", 20), PrimitiveModel("Int64", 21),
     }.ToImmutableDictionary(model => model.FullName);

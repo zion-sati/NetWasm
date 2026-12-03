@@ -92,6 +92,20 @@ public sealed class CorpusCompilerRequestFactoryTests
         Assert.Equal(expected, request.GarbageCollector);
     }
 
+    // A fixture's feature switches reach the compile, as an SDK project's do; a fixture without any passes none.
+    [Fact]
+    public void CreatePassesTheFixturesFeatureSwitches()
+    {
+        var switches = ImmutableDictionary<string, bool>.Empty.Add("System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault", false);
+        var factory = CreateFactory();
+        var compilation = CreateCompilation();
+
+        Assert.Null(factory.Create(compilation, WasmTarget.Wasm32, null, "module", null, []).FeatureSwitches);
+        var request = factory.Create(compilation with { Fixture = compilation.Fixture with { FeatureSwitches = switches } },
+            WasmTarget.Wasm32, null, "module", null, []);
+        Assert.Equal(switches, request.FeatureSwitches);
+    }
+
     [Fact]
     public void CreateMergesCompatibleAliasesWithoutMutatingPolicy()
     {

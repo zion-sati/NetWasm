@@ -30,14 +30,14 @@ internal interface IStructLanePlanner
     StructLanePlan Plan(StructuredMethod method, MethodRootMap roots, StructResultShape? returnShape, IReadOnlySet<int> promotedLocals);
 }
 
-internal sealed class StructLanePlanner(IStructResultClassifier classifier, IInstanceFieldLayoutProvider layouts,
+internal sealed class StructLanePlanner(IStructResultClassifier classifier, IStructLaneFieldResolver fields,
     IStructConventionCallClassifier calls, IExceptionGroupEnumerator exceptionGroups) : IStructLanePlanner
 {
     private readonly IExceptionGroupEnumerator _exceptionGroups = exceptionGroups ??
         throw new ArgumentNullException(nameof(exceptionGroups));
     private readonly IStructConventionCallClassifier _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly IStructResultClassifier _classifier = classifier ?? throw new ArgumentNullException(nameof(classifier));
-    private readonly IInstanceFieldLayoutProvider _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IStructLaneFieldResolver _fields = fields ?? throw new ArgumentNullException(nameof(fields));
 
     public StructLanePlan Plan(StructuredMethod method, MethodRootMap roots, StructResultShape? returnShape,
         IReadOnlySet<int> promotedLocals)
@@ -51,17 +51,11 @@ internal sealed class StructLanePlanner(IStructResultClassifier classifier, IIns
         var filterCaptures = FilterCapturedSlots.Find(method, _exceptionGroups, roots);
         bool Captured(int local) => filterCaptures?.Contains(new CapturedSlot(false, local)) == true || promotedLocals.Contains(local);
         return new(
-            returnShape is null ? null : ReturnBufferLocals.FindLanes(method, roots, returnShape, Field, Captured),
-            CallResultLanes.Find(method, roots, type => _classifier.Classify(type), Field, _calls.CallsBody, Captured),
-            ArgumentLanes.Find(method, type => StructParameters.Shape(_classifier, type), instruction =>
-                instruction.Operand is CilOperand.FieldInstance field ? _layouts.GetFieldLayout(field.Value).Offset : null,
-                _calls.CallsBody, Captured));
+            returnShape is null ? null : ReturnBufferLocals.FindLanes(method, roots, returnShape, _fields.Resolve, Captured),
+            CallResultLanes.Find(method, roots, type => _classifier.Classify(type), _fields.Resolve, _calls.CallsBody, Captured),
+            ArgumentLanes.Find(method, type => StructParameters.Shape(_classifier, type), _fields.Resolve, _calls.CallsBody,
+                Captured));
     }
-
-    private (int Offset, CliTypeIdentity Type)? Field(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.FieldInstance field
-            ? (_layouts.GetFieldLayout(field.Value).Offset, field.Value.FieldType)
-            : null;
 }
 
 // Lanes and arguments read in place are no roots: a lane holds its value only where nothing can collect (the lanes'

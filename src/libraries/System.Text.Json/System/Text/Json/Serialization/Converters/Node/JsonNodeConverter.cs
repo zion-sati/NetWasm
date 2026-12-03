@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
@@ -13,14 +14,6 @@ namespace System.Text.Json.Serialization.Converters
     internal sealed class JsonNodeConverter : JsonConverter<JsonNode?>
     {
         internal static JsonNodeConverter Instance { get; } = new JsonNodeConverter();
-
-        public JsonNodeConverter()
-        {
-            // NetWasm intentionally does not identify framework converters by reflection.
-            // This converter is part of this assembly's built-in converter set.
-            IsInternalConverter = true;
-            CanUseDirectReadOrWrite = true;
-        }
 
         public override void Write(Utf8JsonWriter writer, JsonNode? value, JsonSerializerOptions options)
         {
@@ -106,5 +99,6 @@ namespace System.Text.Json.Serialization.Converters
             return node;
         }
 
+        internal override JsonSchema? GetSchema(JsonNumberHandling _) => JsonSchema.CreateTrueSchema();
     }
 }

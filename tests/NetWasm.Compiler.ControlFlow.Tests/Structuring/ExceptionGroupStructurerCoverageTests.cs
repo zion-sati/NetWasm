@@ -266,7 +266,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
     // Ends continuations at the boundary unless a target lies past it, or always at the method's end when they run past it.
     private sealed class BoundaryContinuationExtentFinder(bool runsPast = false) : IContinuationExtentFinder
     {
-        public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int boundary, int methodEnd) =>
+        public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int start, int boundary, int methodEnd) =>
             runsPast || targets.Any(target => target > boundary) ? methodEnd : boundary;
     }
 
@@ -275,9 +275,9 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public List<int> Targets { get; } = [];
 
         public StructuredSequenceDraft Build(
-            ControlFlowStructuringState state, int offset, int length, LoopRegion loop)
+            ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop)
         {
-            Targets.Add(offset);
+            Targets.Add(entry);
             return new StructuredSequenceDraft([new StructuredLoopBreakDraft()]);
         }
     }
@@ -286,8 +286,9 @@ public sealed class ExceptionGroupStructurerCoverageTests
     {
         public StructuredSequenceDraft Build(
             ControlFlowStructuringState state,
-            int offset,
-            int length,
+            int entry,
+            int start,
+            int end,
             LoopRegion loop) => throw new InvalidOperationException();
     }
 
@@ -309,6 +310,12 @@ public sealed class ExceptionGroupStructurerCoverageTests
             int length)
         {
             Starts.Add(offset);
+            return StructuredSequenceDraft.Empty;
+        }
+
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+        {
+            Starts.Add(entry);
             return StructuredSequenceDraft.Empty;
         }
     }

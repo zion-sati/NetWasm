@@ -75,8 +75,8 @@ public sealed class SubstitutionSignatureTypeNameProviderTests
 
         var stubs = FeatureSwitchSubstitutionReaderTests.Reader().Read(pe, pe.GetMetadataReader());
 
-        Assert.Equal([new FeatureSwitchStub([("Tracing", false)], false)], stubs[MetadataTokens.GetToken(handles.IsEnabled)]);
-        Assert.Equal([new FeatureSwitchStub([("Tracing", false)], false)], stubs[MetadataTokens.GetToken(handles.Finalize)]);
+        Assert.Equal([new FeatureSwitchStub([new("Tracing", false)], false)], stubs[MetadataTokens.GetToken(handles.IsEnabled)]);
+        Assert.Equal([new FeatureSwitchStub([new("Tracing", false)], false)], stubs[MetadataTokens.GetToken(handles.Finalize)]);
         Assert.Equal(2, stubs.Count);
     }
 

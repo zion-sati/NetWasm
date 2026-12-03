@@ -7,8 +7,9 @@ using NetWasm.TestInfrastructure;
 namespace NetWasm.Compiler.Tests;
 
 // VerifyImportParity analyzes an O0 program at O1 as well and fails when the two reach different host imports, naming
-// the import and how it was reached. A native import behind a call only O0's dispatch by type reaches (a Native
-// object is allocated but never reaches the Shape call) is reached at O0 alone.
+// the import and how it was reached (ImportParityVerifierTests). O0 dispatches every virtual call by which receivers
+// reach it, as O1 does, so a native import behind a call no receiver of its type reaches (a Native object is allocated
+// but never reaches the Shape call), which O0's dispatch by type once reached alone, is reached at neither level.
 public sealed class ImportParityCompilationTests
 {
     private const string Source = """
@@ -35,7 +36,7 @@ public sealed class ImportParityCompilationTests
         """;
 
     [Fact]
-    public void AnImportOnlyOneLevelReachesFailsNamingHowItWasReached()
+    public void AnImportNoReceiverReachesIsReachedAtNoLevel()
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("ImportParity", Source);
@@ -43,12 +44,9 @@ public sealed class ImportParityCompilationTests
             Optimization: FinalWasmOptimization.O0)
         { VerifyImportParity = true };
 
-        var failure = Assert.ThrowsAny<Exception>(() => NetWasmCompiler.Compile(options));
+        var result = NetWasmCompiler.Compile(options);
 
-        var message = failure.ToString();
-        Assert.Contains("host imports differ between optimization levels", message, StringComparison.Ordinal);
-        Assert.Contains("only this level reaches", message, StringComparison.Ordinal);
-        Assert.Contains("Native", message, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Program.MethodInstances.Values, static method => method.Definition.NativeImport is not null);
     }
 
     [Fact]

@@ -235,22 +235,25 @@ public sealed class StructuredMethodValidatorTests
         var targets = new TargetProbe(calls);
         var exceptions = new ExceptionProbe(calls);
         var stacks = new StackProbe(calls);
+        var edges = new EdgeProbe(calls);
 
         var validator = new New.StructuredMethodValidator(
             instructions,
             ownership,
             targets,
             exceptions,
-            stacks);
+            stacks,
+            edges);
         ((New.IStructuredMethodValidator)validator).Validate(SimpleMethod());
 
-        Assert.Equal(["instructions", "ownership", "targets", "exceptions", "stacks"], calls);
+        Assert.Equal(["instructions", "ownership", "targets", "exceptions", "stacks", "edges"], calls);
         Assert.Throws<ArgumentNullException>(() => ((New.IStructuredMethodValidator)validator).Validate(null!));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(null!, ownership, targets, exceptions, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, null!, targets, exceptions, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, null!, exceptions, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, exceptions, null!));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(null!, ownership, targets, exceptions, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, null!, targets, exceptions, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, null!, exceptions, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, null!, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, exceptions, null!, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, exceptions, stacks, null!));
     }
 
     [Fact]
@@ -1165,5 +1168,10 @@ public sealed class StructuredMethodValidatorTests
     private sealed class StackProbe(List<string> calls) : New.IStructuredStackContractValidator
     {
         public void Validate(New.StructuredMethod method) => calls.Add("stacks");
+    }
+
+    private sealed class EdgeProbe(List<string> calls) : New.IStructuredEdgeValidator
+    {
+        public void Validate(New.StructuredMethod method) => calls.Add("edges");
     }
 }

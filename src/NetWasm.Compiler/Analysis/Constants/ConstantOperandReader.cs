@@ -10,7 +10,8 @@ using NetWasm.Compiler.Core.Types;
 namespace NetWasm.Compiler.Analysis.Constants;
 
 // Reads the constant that a short, effect-free producer sequence pushes:
-// integer, null and string literals, and byte spans over read-only static data.
+// integer, null and string literals, byte spans over read-only static data, and the literal a select of two literals
+// picks by a literal condition (a conditional if-conversion made a select after inlining made its condition constant).
 internal sealed class ConstantOperandReader(
     ICalledMethodResolver calledMethods,
     IFieldRepository fields,
@@ -23,7 +24,7 @@ internal sealed class ConstantOperandReader(
     private readonly IPreciseStaticConstructorClassifier _constructors = constructors ??
         throw new ArgumentNullException(nameof(constructors));
 
-    public int MaximumLength => 3;
+    public int MaximumLength => 4;
 
     public ScalarConstant? Read(IReadOnlyList<CilInstruction> producers)
     {
@@ -41,6 +42,10 @@ internal sealed class ConstantOperandReader(
             { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 length },
             { Operation: CilOperation.NewObject } construction,
             ] when IsBytePointerConstructor(_calledMethods.Resolve(construction)) => ReadBytes(_fields.GetField(field.Key), length.Value),
+            [var whenTrue, var whenFalse, { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 condition }, { Operation: CilOperation.Select }]
+                => Read([condition.Value != 0 ? whenTrue : whenFalse]) is { } picked && Read([condition.Value != 0 ? whenFalse : whenTrue]) is not null
+                    ? picked
+                    : null,
             _ => null,
         };
     }

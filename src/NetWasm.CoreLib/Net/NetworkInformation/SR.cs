@@ -7,16 +7,15 @@ namespace System.Net.NetworkInformation
 {
     internal static class SR
     {
-        internal const string net_invalid_ip_addr =
-            "IPv4 address 0.0.0.0 and IPv6 address ::0 are unspecified addresses that cannot be used as a target address.";
+        internal static string net_invalid_ip_addr => global::System.SR.UsingResourceKeys() ? "net_invalid_ip_addr" : "IPv4 address 0.0.0.0 and IPv6 address ::0 are unspecified addresses that cannot be used as a target address.";
 
         internal static string Format(string format, object? arg0) =>
-            string.Format(format, arg0);
+            global::System.SR.Format(format, arg0);
 
         internal static string Format(string format, object? arg0, object? arg1) =>
-            string.Format(format, arg0, arg1);
+            global::System.SR.Format(format, arg0, arg1);
 
         internal static string Format(string format, object? arg0, object? arg1, object? arg2) =>
-            string.Format(format, arg0, arg1, arg2);
+            global::System.SR.Format(format, arg0, arg1, arg2);
     }
 }

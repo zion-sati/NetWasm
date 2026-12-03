@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using System;
 using System.Collections.Immutable;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
@@ -299,7 +300,7 @@ public sealed class ManagedMethodEmitterTests
             new ArrayLengthRunPlanner(types),
             new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
                 new ImplicitExceptionEmitter(layouts)),
-            new ArrayStoreCheckPlanner(types, new UnusedTypeDefinitionResolver()),
+            new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysis(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
             new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(),
             new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
                 new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), layouts),

@@ -15,15 +15,7 @@ internal static class CilBranchTargets
         var targets = new HashSet<int>();
         foreach (var instruction in instructions)
         {
-            switch (instruction.Operand)
-            {
-                case CilOperand.BranchTarget branch:
-                    targets.Add(branch.Offset);
-                    break;
-                case CilOperand.SwitchTargets cases:
-                    targets.UnionWith(cases.Offsets);
-                    break;
-            }
+            if (instruction.Operand is CilOperand.BranchTarget branch) targets.Add(branch.Offset);
         }
         return targets;
     }

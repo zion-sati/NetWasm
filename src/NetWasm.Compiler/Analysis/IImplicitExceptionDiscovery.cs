@@ -8,5 +8,6 @@ namespace NetWasm.Compiler.Analysis;
 
 internal interface IImplicitExceptionDiscovery
 {
-    ImmutableArray<ReachabilityExceptionRequirement> Discover(CilInstruction instruction);
+    // The exceptions the instruction can throw on its own, but those the body's proofs rule out.
+    ImmutableArray<ReachabilityExceptionRequirement> Discover(CilMethodBody body, CilInstruction instruction);
 }

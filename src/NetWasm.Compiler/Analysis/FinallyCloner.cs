@@ -167,10 +167,6 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
                                 Emit(instruction, instruction.Operation,
                                     new CilOperand.BranchTarget(start + nesting.Position(branch.Offset) - first));
                                 break;
-                            case { Operand: CilOperand.SwitchTargets table }:
-                                Emit(instruction, instruction.Operation, new CilOperand.SwitchTargets(
-                                    [.. table.Offsets.Select(offset => start + nesting.Position(offset) - first)]));
-                                break;
                             default:
                                 Emit(instruction, instruction.Operation, instruction.Operand);
                                 break;
@@ -198,9 +194,6 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
                     break;
                 case { Operand: CilOperand.BranchTarget branch }:
                     Emit(instruction, instruction.Operation, new CilOperand.BranchTarget(starts[branch.Offset]));
-                    break;
-                case { Operand: CilOperand.SwitchTargets table }:
-                    Emit(instruction, instruction.Operation, new CilOperand.SwitchTargets([.. table.Offsets.Select(offset => starts[offset])]));
                     break;
                 default:
                     Emit(instruction, instruction.Operation, instruction.Operand);

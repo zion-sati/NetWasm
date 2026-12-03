@@ -49,6 +49,35 @@ public sealed class MethodFrameEntryEmitterTests
         Assert.Equal(WasmOpcodes.I32Constant, instructions[stores[2].index - 1].Opcode);
     }
 
+    // A method enters and leaves its stack trace frame; a loop twin, which runs in its method's frame, neither.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALoopTwinJoinsItsCallersStackTraceFrame(bool joins)
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(WasmTarget.Wasm32));
+        var program = new FakeProgram();
+        var imports = WasmRuntimeImports.CreateCatalog();
+        var context = CreateMethodEmissionContext() with
+        {
+            StackTraceMethodId = 17,
+            JoinsCallerStackTraceFrame = joins,
+            RuntimeImportSelection = CreateMethodEmissionContext().RuntimeImportSelection with { IncludeStackTrace = true },
+        };
+        var entry = new RecordingInstructionWriter();
+        var exit = new RecordingInstructionWriter();
+
+        CreateMethodFrameEntry(program, layouts, imports).Emit(
+            entry, new StructuredMethodHeader(program.GetMethod(EntryKey), null, 1, [], [], []), context);
+        CreateMethodFrameExit(imports).Emit(exit, context);
+
+        bool Calls(RecordingInstructionWriter code, RuntimeImportSymbol symbol) => code.ToInstructions().Any(instruction =>
+            instruction.Opcode == WasmOpcodes.Call &&
+            instruction.Operand.UnsignedValue == (uint)imports.Resolve(symbol, context.RuntimeImportSelection));
+        Assert.Equal(!joins, Calls(entry, RuntimeImportSymbol.StackTraceFrameEnter));
+        Assert.Equal(!joins, Calls(exit, RuntimeImportSymbol.StackTraceFrameLeave));
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]

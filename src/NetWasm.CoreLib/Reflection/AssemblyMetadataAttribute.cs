@@ -1,18 +1,20 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Reflection/AssemblyMetadataAttribute.cs
 
-namespace System.Reflection;
-
-[AttributeUsage(AttributeTargets.Assembly, Inherited = false, AllowMultiple = true)]
-public sealed class AssemblyMetadataAttribute : Attribute
+namespace System.Reflection
 {
-    public AssemblyMetadataAttribute(string key, string? value)
+    [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true, Inherited = false)]
+    public sealed class AssemblyMetadataAttribute : Attribute
     {
-        Key = key;
-        Value = value;
+        public AssemblyMetadataAttribute(string key, string? value)
+        {
+            Key = key;
+            Value = value;
+        }
+
+        public string Key { get; }
+
+        public string? Value { get; }
     }
-
-    public string Key { get; }
-
-    public string? Value { get; }
 }

@@ -1,11 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
-// NetWasm adaptation: System.Linq.Enumerable lives in the optional System.Linq library, so ToReadOnly
-// copies through CoreLib's EnumerableHelpers.ToArray instead of Enumerable.ToArray.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Linq.Expressions/src/System/Dynamic/Utils/CollectionExtensions.cs
+// NetWasm: ToReadOnly copies through CoreLib's EnumerableHelpers.ToArray (#if NETWASM); System.Linq is an optional library.
 
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Runtime.CompilerServices;
 
 namespace System.Dynamic.Utils
@@ -71,11 +71,17 @@ namespace System.Dynamic.Utils
                     return builder.ToReadOnlyCollection();
                 }
 
+#if NETWASM
+                // NetWasm: System.Linq.Enumerable lives in the optional System.Linq library, so the copy goes through
+                // CoreLib's EnumerableHelpers.ToArray.
                 T[] array = EnumerableHelpers.ToArray(enumerable, out int length);
                 if (array.Length != length)
                 {
                     Array.Resize(ref array, length);
                 }
+#else
+                T[] array = enumerable.ToArray();
+#endif
                 if (array.Length != 0)
                 {
                     return new TrueReadOnlyCollection<T>(array);

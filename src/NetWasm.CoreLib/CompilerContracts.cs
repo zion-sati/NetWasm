@@ -305,6 +305,14 @@ namespace System.Runtime.CompilerServices
         public delegate void CleanupCode(object? userData, bool exceptionThrown);
         public delegate void TryCode(object? userData);
 
+        // Upstream's (RuntimeHelpers.CoreCLR.cs), for the comparers' runtime parts. NetWasm: not intrinsics; the
+        // constrained Enum.Equals and Enum.CompareTo calls they make are (EnumEquals, EnumCompareTo), and they inline.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool EnumEquals<T>(T x, T y) where T : struct, Enum => x.Equals(y);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static int EnumCompareTo<T>(T x, T y) where T : struct, Enum => x.CompareTo(y);
+
         [Intrinsic]
         public static bool IsReferenceOrContainsReferences<T>()
             where T : allows ref struct => false;
@@ -667,15 +675,6 @@ namespace System.Runtime.CompilerServices
             get => Value;
             set => Value = (T)value!;
         }
-    }
-
-    public enum UnsafeAccessorKind
-    {
-        Constructor,
-        Method,
-        StaticMethod,
-        Field,
-        StaticField,
     }
 
     [AttributeUsage(AttributeTargets.Property, Inherited = true)]

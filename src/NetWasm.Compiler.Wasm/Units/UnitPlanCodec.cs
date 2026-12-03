@@ -49,7 +49,7 @@ internal sealed record UnitProgramFacts(
     ImmutableArray<string> ConstructedMethods,
     IReadOnlyDictionary<string, ManagedByRefMethodEffects> ByRefEffects,
     IReadOnlyDictionary<string, ImmutableArray<string>> ByRefCallees,
-    ImmutableHashSet<EntityKey>? WrittenStaticFields = null);
+    ImmutableHashSet<EntityKey>? WrittenFields = null);
 
 /// <summary>The runtime object offsets a compile laid out, as its plans keep them.</summary>
 internal sealed record UnitRuntimeObjectLayout(
@@ -76,7 +76,7 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    private const int Version = 20;
+    private const int Version = 21;
 
     public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program)
     {
@@ -284,8 +284,8 @@ internal static class UnitPlanCodec
             writer.Int(callees.Length);
             foreach (var callee in callees) writer.String(callee);
         }
-        writer.Bool(program.WrittenStaticFields is not null);
-        if (program.WrittenStaticFields is { } written)
+        writer.Bool(program.WrittenFields is not null);
+        if (program.WrittenFields is { } written)
         {
             writer.Int(written.Count);
             foreach (var field in written.OrderBy(key => key.Assembly.Name, StringComparer.Ordinal)

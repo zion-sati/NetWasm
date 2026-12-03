@@ -32,7 +32,8 @@ internal sealed record CompilationRequest(
     string? InteropManifestPath = null,
     bool StructuredDiagnostics = false,
     FinalWasmOptimization Optimization = FinalWasmOptimization.Oz,
-    string? GarbageCollector = null);
+    string? GarbageCollector = null,
+    ImmutableDictionary<string, bool>? FeatureSwitches = null);
 
 internal sealed record CompilationResponse(
     ImmutableDictionary<int, string> TypeNames,

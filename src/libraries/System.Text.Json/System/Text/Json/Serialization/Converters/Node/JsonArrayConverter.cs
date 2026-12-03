@@ -3,19 +3,12 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
     internal sealed class JsonArrayConverter : JsonConverter<JsonArray?>
     {
-        public JsonArrayConverter()
-        {
-            // NetWasm intentionally does not identify framework converters by reflection.
-            // This converter is part of this assembly's built-in converter set.
-            IsInternalConverter = true;
-            CanUseDirectReadOrWrite = true;
-        }
-
         public override void Write(Utf8JsonWriter writer, JsonArray? value, JsonSerializerOptions options)
         {
             if (value is null)
@@ -71,5 +64,8 @@ namespace System.Text.Json.Serialization.Converters
             return null;
         }
 
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling _) => JsonValueType.Array;
+
+        internal override JsonSchema? GetSchema(JsonNumberHandling _) => new() { Type = JsonSchemaType.Array };
     }
 }

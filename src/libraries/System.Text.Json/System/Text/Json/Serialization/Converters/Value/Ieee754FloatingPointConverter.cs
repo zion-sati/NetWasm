@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Diagnostics;
 using System.Globalization;
 using System.Numerics;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
@@ -125,6 +126,12 @@ namespace System.Text.Json.Serialization.Converters
                 WriteCore(writer, value);
             }
         }
+
+        internal override JsonSchema? GetSchema(JsonNumberHandling numberHandling) =>
+            GetSchemaForNumericType(JsonSchemaType.Number, numberHandling, isIeeeFloatingPoint: true);
+
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling numberHandling) =>
+            GetSupportedJsonValueTypesForNumericType(numberHandling);
 
         // Reads the current token as a number. When the token is a string or property name,
         // non-finite results are rejected: the underlying parsers accept named literals such as "naN"

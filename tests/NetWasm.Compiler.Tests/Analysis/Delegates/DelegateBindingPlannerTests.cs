@@ -149,6 +149,105 @@ public sealed class DelegateBindingPlannerTests
             bindings.Select(binding => binding.TargetIdentity.CanonicalName));
     }
 
+    // Filing targets by shape tries each Invoke against fewer targets but binds exactly the pairs, in exactly the order,
+    // that trying every pair binds: checked against every pair over all shapes of up to two values drawn from related
+    // references, an unrelated reference, two scalars and a value type, with static and instance targets.
+    [Fact]
+    public void PlannerBindsWhatTryingEveryPairBindsInTheSameOrder()
+    {
+        var baseType = Type("Base");
+        var derived = Type("Derived");
+        var other = Type("Other");
+        var value = CliTypeIdentity.Named(Assembly, "DelegateTests", "Value", isValueType: true);
+        CliTypeIdentity[] alphabet =
+        [
+            baseType, derived, other, value,
+            CliTypeIdentity.FromStackKind(CliValueKind.I4), CliTypeIdentity.FromStackKind(CliValueKind.I8),
+        ];
+        var relationships = new RecordingRelationships((derived, baseType));
+        var shapes = new List<CliTypeIdentity[]> { Array.Empty<CliTypeIdentity>() };
+        shapes.AddRange(alphabet.Select(static type => new[] { type }));
+        shapes.AddRange(alphabet.SelectMany(_ => alphabet, static (first, second) => new[] { first, second }));
+        var invokes = new List<MethodInstanceModel>();
+        var targets = new List<MethodInstanceModel>();
+        var count = 0;
+        foreach (var returnType in alphabet)
+        {
+            foreach (var parameters in shapes)
+            {
+                invokes.Add(Method($"Invoke{count}", Type($"Callback{count}"), returnType, parameters));
+                var target = Method($"Target{count}", Type($"Owner{count}"), returnType, parameters);
+                targets.Add(target);
+                targets.Add(target with
+                {
+                    Definition = target.Definition with
+                    {
+                        Key = new EntityKey(Assembly, target.Definition.Key.MetadataToken + 1),
+                        IsStatic = false,
+                    },
+                });
+                count++;
+            }
+        }
+        var planner = new[]
+        {
+            new DelegateBindingPlanner(relationships, new ManagedMethodIdentityFactory()),
+        }.Cast<IDelegateBindingPlanner>().Single();
+
+        var planned = planner.Plan(invokes, targets)
+            .Select(static binding => (binding.Invoke.CanonicalName, binding.Target.CanonicalName,
+                binding.ClosedOverFirstArgument))
+            .ToArray();
+
+        var expected = new List<(string, string, bool)>();
+        foreach (var invoke in invokes.DistinctBy(static m => m.CanonicalName)
+                     .OrderBy(static m => m.CanonicalName, StringComparer.Ordinal))
+        {
+            foreach (var target in targets.DistinctBy(static m => m.CanonicalName)
+                         .OrderBy(static m => m.CanonicalName, StringComparer.Ordinal))
+            {
+                if (EveryPairBinds(invoke, target, relationships) is { } closed)
+                {
+                    expected.Add((invoke.CanonicalName, target.CanonicalName, closed));
+                }
+            }
+        }
+        Assert.NotEmpty(expected);
+        Assert.Equal(expected, planned);
+    }
+
+    // The rules trying every pair applies: the Invoke's values bind the target's (after a closed static target's
+    // first reference), and the target's return binds the Invoke's, each the same type or references that convert.
+    private static bool? EveryPairBinds(MethodInstanceModel invoke, MethodInstanceModel target,
+        ITypeRelationshipClassifier relationships)
+    {
+        var invokeParameters = invoke.Signature.ParameterSignatureTypes;
+        var targetParameters = target.Signature.ParameterSignatureTypes;
+        var closed = target.Definition.IsStatic && targetParameters.Length == invokeParameters.Length + 1 &&
+            targetParameters[0].StackKind == CliValueKind.ManagedReference;
+        if (closed)
+        {
+            targetParameters = targetParameters[1..];
+        }
+        else if (invokeParameters.Length != targetParameters.Length)
+        {
+            return null;
+        }
+        for (var index = 0; index < invokeParameters.Length; index++)
+        {
+            if (!Binds(invokeParameters[index], targetParameters[index]))
+            {
+                return null;
+            }
+        }
+        return Binds(target.Signature.ReturnSignatureType, invoke.Signature.ReturnSignatureType) ? closed : null;
+
+        bool Binds(CliTypeIdentity source, CliTypeIdentity destination) =>
+            source.Equals(destination) ||
+            source.StackKind == CliValueKind.ManagedReference && destination.StackKind == CliValueKind.ManagedReference &&
+            relationships.Classify(source, destination).IsAssignmentCompatible;
+    }
+
     [Fact]
     public void PlannerRejectsMissingDependenciesAndInputs()
     {

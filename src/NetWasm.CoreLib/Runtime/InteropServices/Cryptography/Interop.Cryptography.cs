@@ -11,5 +11,10 @@ namespace System
             byte* buffer,
             int length) => Runtime.InteropServices.PlatformServices.Random.Fill(
                 new Span<byte>(buffer, length));
+
+        // Upstream's non-cryptographic source (SystemNative_GetNonCryptographicallySecureRandomBytes, used by
+        // Path.GetRandomFileName): WASI has one random interface, so it reads the same bytes.
+        internal static void GetRandomBytes(byte* buffer, int length) =>
+            GetCryptographicallySecureRandomBytes(buffer, length);
     }
 }

@@ -4,16 +4,19 @@
 using System;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
 internal sealed class IntegerCheckEliminatorFactory : IIntegerCheckEliminatorFactory
 {
     public IIntegerCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, ICalledMethodResolver calledMethods,
-        WasmOptimizationSettings settings)
+        IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new IntegerCheckEliminator(graphs, stacks, new IntegerRangeAnalysis(new StackEffectResolver(calledMethods)),
+            new IntegerDivRemCalls(calledMethods, intrinsics),
+            new GuardedDivisorProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
             settings.IntegerCheckElimination == IntegerCheckEliminationPolicy.ProvenRanges);
     }
 }

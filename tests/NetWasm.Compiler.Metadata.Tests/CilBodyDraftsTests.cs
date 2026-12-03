@@ -103,9 +103,9 @@ public sealed class CilBodyDraftsTests
         Assert.Equal(["pinned", "uninitialized"], shapes.Order());
     }
 
-    // The decoder lowers a CIL switch into branches, but a rewrite's own dispatch is one.
+    // A fault region with its pass-through local, a conditional branch and source offsets survive the round trip.
     [Fact]
-    public void AFaultRegionASwitchAndSourceOffsetsSurvive()
+    public void AFaultRegionABranchAndSourceOffsetsSurvive()
     {
         var definition = new MethodDefinitionModel(new(new AssemblyIdentity("draft"), 0x06000001),
             new(new AssemblyIdentity("draft"), 0x02000002), "M", true, new MethodSignatureModel(CliValueKind.Void, []), 1);
@@ -116,7 +116,7 @@ public sealed class CilBodyDraftsTests
             new(2, 4, CilOperation.Leave, new CilOperand.BranchTarget(6)),
             new(4, 6, CilOperation.EndFinally, new CilOperand.None()),
             new(6, 8, CilOperation.LoadLocal, new CilOperand.Index(0)),
-            new(8, 13, CilOperation.Switch, new CilOperand.SwitchTargets([6, 13, 14])),
+            new(8, 13, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(14)),
             new(13, 14, CilOperation.Nop, new CilOperand.None()),
             new(14, 15, CilOperation.Return, new CilOperand.None()),
         ])
@@ -175,16 +175,9 @@ public sealed class CilBodyDraftsTests
             Assert.Equal((position, position + 1), (after.Offset, after.NextOffset));
             Assert.Equal(before.Operation, after.Operation);
             Assert.Equal(before.SourceOffset, after.SourceOffset);
-            CilOperand expected = before.Operand switch
-            {
-                CilOperand.BranchTarget target => new CilOperand.BranchTarget(index[target.Offset]),
-                CilOperand.SwitchTargets targets => new CilOperand.SwitchTargets([.. targets.Offsets.Select(offset => index[offset])]),
-                var operand => operand,
-            };
-            if (expected is CilOperand.SwitchTargets cases)
-                Assert.Equal(cases.Offsets, ((CilOperand.SwitchTargets)after.Operand).Offsets);
-            else
-                Assert.Equal(expected, after.Operand);
+            Assert.Equal(before.Operand is CilOperand.BranchTarget target
+                ? new CilOperand.BranchTarget(index[target.Offset])
+                : before.Operand, after.Operand);
         }
         Assert.Equal(
             original.ExceptionRegions.Select(region => region with

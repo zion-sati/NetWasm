@@ -52,7 +52,8 @@ internal sealed record CompilerCorrectnessEnvironment(
             oracleFrameworkVersion,
             Path.Combine(repositoryRoot, "tests", "NetWasm.Testing.CompilerHost",
                 "bin", configuration, "net10.0", "NetWasm.Testing.CompilerHost.dll"),
-            TimeSpan.FromMinutes(10));
+            // Ten minutes unless NETWASM_TEST_EXECUTION_TIMEOUT_SECONDS sets it for a slow machine (ProcessExits).
+            ProcessExits.Limit);
     }
 
     internal static string ResolveBuildConfiguration(

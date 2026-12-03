@@ -64,7 +64,7 @@ public sealed class ReturnLaneFieldCompilationTests
 
     // A struct with a struct field is not split into locals, so its field reads stay reads of its address; returned in
     // lanes, each read of a field lane reads that lane. The struct is generic, whose field accesses name their instance
-    // fields, as the lane planner reads them.
+    // fields; the non-generic twin below names them by their definitions.
     private const string NestedSource = """
         using System.Runtime.CompilerServices;
 
@@ -140,6 +140,63 @@ public sealed class ReturnLaneFieldCompilationTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
 
         Assert.Equal(DesktopNested(4), ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 4, target, result.StaticDataEnd));
+    }
+
+    // The same program with a non-generic struct, whose field accesses the decoder names by their definitions: its
+    // lanes read and write each field as the generic one's do.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32)]
+    public void FieldsOfANonGenericStructWithAStructFieldReadTheirLanes(FinalWasmOptimization optimization, WasmTarget target)
+    {
+        var source = NestedSource.Replace("Outer<T>", "Outer", StringComparison.Ordinal)
+            .Replace("Outer<int>", "Outer", StringComparison.Ordinal)
+            .Replace("public T X;", "public int X;", StringComparison.Ordinal);
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"ReturnLaneNonGeneric_{optimization}_{target}", source);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
+
+        Assert.Equal(DesktopNested(4), ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 4, target, result.StaticDataEnd));
+    }
+
+    // An object initializer builds a struct in a temporary, field by field, only to pass it whole to a call that takes
+    // it by its fields: the temporary lives in the call's argument lanes. The struct is not generic, so its field
+    // stores name the fields by their definitions.
+    private const string BuiltArgumentSource = """
+        using System.Runtime.CompilerServices;
+
+        public struct Pair
+        {
+            public int A;
+            public short B;
+        }
+
+        public static class EntryPoint
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Sum(Pair value) => value.A * 10 + value.B;
+
+            public static int Run(int input) =>
+                Sum(new Pair { A = input, B = 7 }) * 1000 + Sum(new Pair { A = 3, B = -2 });
+        }
+        """;
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm64)]
+    public void ANonGenericStructBuiltForACallFillsItsArgumentLanes(FinalWasmOptimization optimization, WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"BuiltArgument_{optimization}_{target}", BuiltArgumentSource);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
+
+        Assert.Equal((4 * 10 + 7) * 1000 + 3 * 10 - 2,
+            ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 4, target, result.StaticDataEnd));
     }
 
     // NestedSource's Run, as desktop runs it.

@@ -33,12 +33,12 @@ internal interface IFieldArgumentPlanner
         StructResultShape? returnShape);
 }
 
-internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, IInstanceFieldLayoutProvider layouts,
+internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, Methods.IStructLaneFieldResolver fields,
     IStructConventionCallClassifier calls) : IFieldArgumentPlanner
 {
     private readonly IStructConventionCallClassifier _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly IStructResultClassifier _classifier = classifier ?? throw new ArgumentNullException(nameof(classifier));
-    private readonly IInstanceFieldLayoutProvider _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly Methods.IStructLaneFieldResolver _fields = fields ?? throw new ArgumentNullException(nameof(fields));
 
     public FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
         StructResultShape? returnShape)
@@ -152,12 +152,12 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, I
                         chain.Add(at);
                         foreach (var load in chain)
                         {
-                            if (instructions[load].Operand is not CilOperand.FieldInstance chained)
+                            if (_fields.Resolve(instructions[load]) is not { } chained)
                             {
                                 only = false;
                                 break;
                             }
-                            var lane = fieldArgument.Shape.LaneOf(_layouts.GetFieldLayout(chained.Value).Offset, chained.Value.FieldType);
+                            var lane = fieldArgument.Shape.LaneOf(chained.Offset, chained.Type);
                             if (lane < 0)
                             {
                                 only = false;

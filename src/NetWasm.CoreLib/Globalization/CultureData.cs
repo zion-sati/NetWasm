@@ -165,5 +165,11 @@ namespace System.Globalization
         internal string[] AbbrevEraNames(CalendarId calendarId) => ["AD"];
         internal string[] AbbreviatedEnglishEraNames(CalendarId calendarId) => ["AD"];
         internal string CalendarName(CalendarId calendarId) => "Gregorian Calendar";
+
+        // Upstream's CultureData.IsCustomCultureId, which CompareInfo.GetCompareInfo(int) checks.
+        internal static bool IsCustomCultureId(int cultureId)
+        {
+            return cultureId == CultureInfo.LOCALE_CUSTOM_DEFAULT || cultureId == CultureInfo.LOCALE_CUSTOM_UNSPECIFIED;
+        }
     }
 }

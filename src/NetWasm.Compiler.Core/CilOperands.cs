@@ -31,11 +31,7 @@ public static class CilOperands
             ? type
             : throw new InvalidOperationException($"Operand '{operand}' names no type.");
 
-    // The offsets a branch, a leave or a switch goes to; none for any other operand.
-    public static ImmutableArray<int> BranchTargets(CilOperand operand) => operand switch
-    {
-        CilOperand.BranchTarget branch => [branch.Offset],
-        CilOperand.SwitchTargets table => table.Offsets,
-        _ => [],
-    };
+    // The offset a branch or a leave goes to; none for any other operand (decoded IL holds no switch).
+    public static ImmutableArray<int> BranchTargets(CilOperand operand) =>
+        operand is CilOperand.BranchTarget branch ? [branch.Offset] : [];
 }

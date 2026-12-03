@@ -13,12 +13,14 @@ internal interface IReachableMethodAnalyzerFactory
     IReachableMethodAnalyzer Create(
         IMethodBodyReader methodBodies,
         ITypeRepository types,
+        ITypeDefinitionResolver typeDefinitions,
         IFieldRepository fields,
         IMethodRepository methods,
         IMethodSpecializer specializer,
         IManagedMethodOptimizer optimizer,
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
+        Loops.IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings,
         IImplicitExceptionDiscovery exceptionDiscovery,
         IReachabilityInstructionAnalyzer instructionAnalyzer);

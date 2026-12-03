@@ -189,9 +189,6 @@ internal ref struct UnitFingerprintBuilder
             case CilOperand.BranchTarget target:
                 Add(6); Add(target.Offset);
                 break;
-            case CilOperand.SwitchTargets targets:
-                Add(7); Add(targets.Offsets);
-                break;
             case CilOperand.Entity entity:
                 Add(8); Add(entity.Key);
                 break;

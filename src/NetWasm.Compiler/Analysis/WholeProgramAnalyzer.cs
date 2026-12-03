@@ -32,8 +32,11 @@ internal sealed class ReachabilityClosureBuilder(
     IModuleInitializerOrderer moduleInitializerOrderer,
     IAnalysisStepRecorder steps,
     ICompilerMemoryReleaser memory,
-    ReceiverFlow.IClosureReceiverFlowFactory receiverFlows) : IReachabilityClosureBuilder
+    ReceiverFlow.IClosureReceiverFlowFactory receiverFlows,
+    ReceiverFlow.IMethodFlowContributionRecorder flowContributions) : IReachabilityClosureBuilder
 {
+    private readonly ReceiverFlow.IMethodFlowContributionRecorder _flowContributions = flowContributions ??
+        throw new ArgumentNullException(nameof(flowContributions));
     private readonly IReachabilitySessionFactory _sessions = sessions ??
         throw new ArgumentNullException(nameof(sessions));
     private readonly IReachabilityRootSeeder _roots = roots ??
@@ -83,7 +86,7 @@ internal sealed class ReachabilityClosureBuilder(
             snapshot,
             _delegateTypes,
             _typeTestPlanner));
-        return program with
+        return _steps.Record("flow contributions", () => _flowContributions.Record(program)) with
         {
             ModuleInitializers = _moduleInitializerOrderer.Order(program.ModuleInitializers),
         };

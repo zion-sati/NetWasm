@@ -20,7 +20,7 @@ internal sealed class ContinuationExtentFinder(IReachableBlockFinder reachableBl
     private readonly IReachableBlockFinder _reachableBlocks =
         reachableBlocks ?? throw new ArgumentNullException(nameof(reachableBlocks));
 
-    public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int boundary, int methodEnd)
+    public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int start, int boundary, int methodEnd)
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(targets);
@@ -28,7 +28,7 @@ internal sealed class ContinuationExtentFinder(IReachableBlockFinder reachableBl
         if (targets.Any(target => target > boundary)) return methodEnd;
         var before = targets.Where(target => target < boundary).ToArray();
         if (before.Length == 0) return boundary;
-        var within = BlocksStarting.Between(graph, before.Min(), boundary);
+        var within = BlocksStarting.Between(graph, Math.Min(before.Min(), start), boundary);
         var reached = new HashSet<int>();
         foreach (var target in before)
         {

@@ -127,6 +127,33 @@ public sealed class ConstantBranchRewriterTests
 
     // A null stored to a local decides the branches on the local's loads, as an earlier pass leaves a static field read
     // once and kept in a local; the store stays, and a load is never turned into an int32 constant.
+    // Whatever x is, x <u 0 is never true and x >=u 0 always is: the 0's push pops x, and the branch goes or always
+    // jumps. Against any other constant the branch waits for x.
+    [Theory]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned, 0, false)]
+    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned, 0, true)]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned, 1, null)]
+    [InlineData(CilOperation.BranchIfLessThanSigned, 0, null)]
+    public void FoldsAnUnsignedComparisonWithZero(CilOperation branch, int right, bool? taken)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(right)),
+            Instruction(2, branch, new CilOperand.BranchTarget(4)),
+            Instruction(3, CilOperation.Return),
+            Instruction(4, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        if (taken is not { } jumps)
+        {
+            Assert.Same(body, rewritten);
+            return;
+        }
+        Assert.Equal(CilOperation.Pop, rewritten.Instructions[1].Operation);
+        Assert.Equal(jumps ? CilOperation.Branch : CilOperation.Nop, rewritten.Instructions[2].Operation);
+    }
+
     [Fact]
     public void FoldsBranchesOnANullStoredToALocal()
     {

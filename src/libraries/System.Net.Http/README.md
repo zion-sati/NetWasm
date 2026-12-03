@@ -1,12 +1,14 @@
-# NetWasm.System.Net.Http
+# System.Net.Http
 
-`NetWasm.System.Net.Http` supplies the `System.Net.Http` assembly for the
-`netwasm0.1` profile: upstream .NET's `HttpClient`, `HttpRequestMessage`,
-`HttpResponseMessage` and content types over WASI 0.3's `wasi:http`.
+`System.Net.Http` provides upstream .NET's `HttpClient`, `HttpRequestMessage`,
+`HttpResponseMessage` and content types over WASI 0.3's `wasi:http`. It does not
+add a JavaScript HTTP fallback.
 
-The package carries the `NetWasm,Version=v0.1` asset and preserves the public
-`System.Net.Http` assembly identity. It does not add a JavaScript HTTP fallback
-or replace desktop .NET's built-in `System.Net.Http` reference.
+`System.Net.Http` is part of NetWasm.App, the framework every `net10.0-netwasm`
+project (and the deprecated `netwasm0.1`) references, so a project uses it with
+no package reference. It is built from this directory into the NetWasm.App.Ref
+and NetWasm.App.Runtime packs and keeps .NET's `System.Net.Http` assembly
+identity.
 
 ## Outgoing requests
 
@@ -31,8 +33,7 @@ and so a plain `HttpClient`, stays on `wasi:http`.
 ## HTTP services
 
 A project with `<OutputType>Component</OutputType>` and
-`<NetWasmWorld>service</NetWasmWorld>` that references this package is a
-`wasi:http` service. Implement one method in the project's root namespace (or
+`<NetWasmWorld>service</NetWasmWorld>` is a `wasi:http` service. Implement one method in the project's root namespace (or
 in `NetWasmHttpServiceNamespace`):
 
 ```csharp
@@ -49,7 +50,7 @@ public static partial class ServiceExports
 }
 ```
 
-The package generates the `wasi:http` handler that turns each request into an
+The SDK generates the `wasi:http` handler that turns each request into an
 `HttpRequestMessage`, calls `Handle`, and streams the `HttpResponseMessage`
 back with its status, headers and content. An exception from `Handle` answers
 with `wasi:http`'s internal error, which hosts send as a 500. `Handle` can use

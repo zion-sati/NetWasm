@@ -28,8 +28,11 @@ public sealed class CountedWalkTests
         Assert.Equal(found ? 1 : 0, CountedWalks.Find(Walk(before), new OperandMethods()).Count());
 
     [Fact]
-    public void TheWalkUnrollerRequiresItsResolver() =>
-        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(null!, true));
+    public void TheWalkUnrollerRequiresItsResolvers()
+    {
+        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(null!, new NoVectorMethods(), true));
+        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(new OperandMethods(), null!, true));
+    }
 
     // before, then do { sum += *p; p = ref Unsafe.Add(ref p, 1); n--; } while (n != 0),
     // with p in local 0, sum in local 1 and n in local 2.
@@ -67,6 +70,12 @@ public sealed class CountedWalkTests
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000002), new(Assembly, 0x02000002), "Add", true, signature, 1);
         return new(definition, CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "Unsafe", isValueType: false),
             ImmutableArray.Create(Int32), signature);
+    }
+
+    private sealed class NoVectorMethods : IVectorLoopMethodResolver
+    {
+        public MethodInstanceModel Resolve(VectorLoopMethod method, CliTypeIdentity lane) =>
+            throw new InvalidOperationException("No vector loop method is resolved.");
     }
 
     private sealed class OperandMethods : ICalledMethodResolver

@@ -16,6 +16,13 @@ internal sealed class StackTraceMethodIdProvider : IStackTraceMethodIdProvider
         ArgumentNullException.ThrowIfNull(lookups);
         ArgumentNullException.ThrowIfNull(method);
 
+        // A loop twin records its locations in its method's frame, under its method's id.
+        if (method.LoopTwinOf is { } original)
+        {
+            method = method with { Key = original, LoopTwinOf = null };
+            methodInstance = methodInstance is null ? null : methodInstance with { Definition = method };
+        }
+
         if (methodInstance is { IsConstructed: true })
         {
             return lookups.ConstructedMethodIds.TryGetValue(

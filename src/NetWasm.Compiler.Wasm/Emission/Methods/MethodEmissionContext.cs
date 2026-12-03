@@ -49,6 +49,10 @@ internal sealed record MethodEmissionContext(
 
     public bool RecordOriginalBlockOwnership { get; init; } = true;
 
+    // A loop twin runs in the frame of the method that calls it (LoopTwins), whose stack trace id it records its
+    // locations under: it enters and leaves no frame of its own.
+    public bool JoinsCallerStackTraceFrame { get; init; }
+
     // Which loops test their condition before entry and at the bottom of each iteration.
     public LoopRotationPolicy LoopRotation { get; init; }
 

@@ -1,35 +1,15 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/IFloatingPoint.cs
 
 namespace System.Numerics
 {
     /// <summary>Defines a floating-point type.</summary>
     /// <typeparam name="TSelf">The type that implements the interface.</typeparam>
     public interface IFloatingPoint<TSelf>
-        : IComparable,
-          IComparable<TSelf>,
-          IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
-          IAdditiveIdentity<TSelf, TSelf>,
-          IComparisonOperators<TSelf, TSelf, bool>,
-          IDecrementOperators<TSelf>,
-          IDivisionOperators<TSelf, TSelf, TSelf>,
-          IEqualityOperators<TSelf, TSelf, bool>,
-          IFloatingPointConstants<TSelf>,
-          IIncrementOperators<TSelf>,
-          IModulusOperators<TSelf, TSelf, TSelf>,
-          IMultiplicativeIdentity<TSelf, TSelf>,
-          IMultiplyOperators<TSelf, TSelf, TSelf>,
+        : IFloatingPointConstants<TSelf>,
           INumber<TSelf>,
-          INumberBase<TSelf>,
-          ISignedNumber<TSelf>,
-          ISubtractionOperators<TSelf, TSelf, TSelf>,
-          IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+          ISignedNumber<TSelf>
         where TSelf : IFloatingPoint<TSelf>?
     {
         /// <summary>Computes the ceiling of a value.</summary>
@@ -138,7 +118,7 @@ namespace System.Numerics
         {
             if (!TryWriteExponentBigEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -151,7 +131,7 @@ namespace System.Numerics
         {
             if (!TryWriteExponentBigEndian(destination.AsSpan(startIndex), out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -163,7 +143,7 @@ namespace System.Numerics
         {
             if (!TryWriteExponentBigEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -175,7 +155,7 @@ namespace System.Numerics
         {
             if (!TryWriteExponentLittleEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -188,7 +168,7 @@ namespace System.Numerics
         {
             if (!TryWriteExponentLittleEndian(destination.AsSpan(startIndex), out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -200,7 +180,7 @@ namespace System.Numerics
         {
             if (!TryWriteExponentLittleEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -212,7 +192,7 @@ namespace System.Numerics
         {
             if (!TryWriteSignificandBigEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -225,7 +205,7 @@ namespace System.Numerics
         {
             if (!TryWriteSignificandBigEndian(destination.AsSpan(startIndex), out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -237,7 +217,7 @@ namespace System.Numerics
         {
             if (!TryWriteSignificandBigEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -249,7 +229,7 @@ namespace System.Numerics
         {
             if (!TryWriteSignificandLittleEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -262,7 +242,7 @@ namespace System.Numerics
         {
             if (!TryWriteSignificandLittleEndian(destination.AsSpan(startIndex), out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -274,7 +254,7 @@ namespace System.Numerics
         {
             if (!TryWriteSignificandLittleEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }

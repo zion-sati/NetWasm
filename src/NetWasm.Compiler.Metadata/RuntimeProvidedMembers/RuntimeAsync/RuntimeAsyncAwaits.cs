@@ -202,7 +202,7 @@ internal static class RuntimeAsyncAwaits
         return index > 0 && instructions[index - 1].Operation == CilOperation.Constrained ? null : previous.Offset;
     }
 
-    // Every offset a branch or a switch can reach, and every protected region's boundaries: control can arrive there
+    // Every offset a branch can reach, and every protected region's boundaries: control can arrive there
     // other than by falling through.
     internal static HashSet<int> BranchTargets(CilMethodBody body)
     {
@@ -210,7 +210,6 @@ internal static class RuntimeAsyncAwaits
         foreach (var instruction in body.Instructions)
         {
             if (instruction.Operand is CilOperand.BranchTarget branch) targets.Add(branch.Offset);
-            else if (instruction.Operand is CilOperand.SwitchTargets table) targets.UnionWith(table.Offsets);
         }
         foreach (var region in body.ExceptionRegions)
         {

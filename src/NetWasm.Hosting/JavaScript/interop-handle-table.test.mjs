@@ -25,6 +25,17 @@ test("owns, reuses, and deterministically closes ordinary handles", () => {
   table.releaseSubscription(second);
 });
 
+test("counts the errors exceptions hold apart from the handles values own", () => {
+  const table = createInteropHandleTable();
+  const value = table.acquire("value");
+  const error = table.acquireHeldError(new Error("held"));
+  assert.deepEqual([table.count, table.heldErrorCount], [2, 1]);
+  table.release(error);
+  assert.deepEqual([table.count, table.heldErrorCount], [1, 0]);
+  table.release(value);
+  assert.deepEqual([table.count, table.heldErrorCount], [0, 0]);
+});
+
 test("releases subscriptions and managed callbacks exactly once", () => {
   const calls = [];
   const table = createInteropHandleTable({ maximumHandle: 3 });

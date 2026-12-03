@@ -1,9 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/ThrowHelper.cs
-// Adaptations: GetAmbiguousMatchException(CustomAttributeData), ThrowSerializationException and
-// ThrowApplicationException (Marshal.GetExceptionForHR) are omitted; NetWasm has none of these yet.
-
 
 // This file defines an internal static class used to throw exceptions in BCL code.
 // The main purpose is to reduce code size.
@@ -408,6 +405,12 @@ namespace System
         }
 
         [DoesNotReturn]
+        internal static void ThrowSerializationException(ExceptionResource resource)
+        {
+            throw new SerializationException(GetResourceString(resource));
+        }
+
+        [DoesNotReturn]
         internal static void ThrowRankException(ExceptionResource resource)
         {
             throw new RankException(GetResourceString(resource));
@@ -642,6 +645,24 @@ namespace System
         }
 
         [DoesNotReturn]
+        internal static void ThrowApplicationException(int hr)
+        {
+            // Get a message for this HR
+            Exception? ex = Marshal.GetExceptionForHR(hr);
+            if (ex != null && !string.IsNullOrEmpty(ex.Message))
+            {
+                ex = new ApplicationException(ex.Message);
+            }
+            else
+            {
+                ex = new ApplicationException();
+            }
+
+            ex.HResult = hr;
+            throw ex;
+        }
+
+        [DoesNotReturn]
         internal static void ThrowFormatInvalidString()
         {
             throw new FormatException(SR.Format_InvalidString);
@@ -674,6 +695,11 @@ namespace System
         internal static AmbiguousMatchException GetAmbiguousMatchException(Attribute attribute)
         {
             return new AmbiguousMatchException(SR.Format(SR.Arg_AmbiguousMatchException_Attribute, attribute));
+        }
+
+        internal static AmbiguousMatchException GetAmbiguousMatchException(CustomAttributeData customAttributeData)
+        {
+            return new AmbiguousMatchException(SR.Format(SR.Arg_AmbiguousMatchException_CustomAttributeData, customAttributeData));
         }
 
         private static Exception GetArraySegmentCtorValidationFailedException(Array? array, int offset, int count)

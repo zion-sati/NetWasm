@@ -69,4 +69,5 @@ public sealed record WasmOptimizationSettings(
     // How many instructions a finally's copies may take (its handler's instructions times its targets) for its normal
     // exits to run them in place of the handler (FinallyCloner); 0 copies none.
     int FinallyCloningBudget = 0,
-    ReceiverFlowDispatchPolicy ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.GenericVirtualCalls);
+    ReceiverFlowDispatchPolicy ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.GenericVirtualCalls,
+    LoopVersionPlacementPolicy LoopVersionPlacement = LoopVersionPlacementPolicy.InFunction);

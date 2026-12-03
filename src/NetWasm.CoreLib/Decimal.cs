@@ -1003,7 +1003,7 @@ namespace System
 
         object IConvertible.ToType(Type type, IFormatProvider? provider)
         {
-            return Convert.DefaultToType(this, type, provider); // NetWasm: decimal's own members, not IConvertible's.
+            return Convert.DefaultToType((IConvertible)this, type, provider);
         }
 
         /// <inheritdoc cref="INumberBase{TSelf}.Abs(TSelf)" />

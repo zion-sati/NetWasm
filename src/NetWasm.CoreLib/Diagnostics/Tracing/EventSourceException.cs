@@ -1,10 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Diagnostics/Tracing/EventSourceException.cs
+// NetWasm: formatter deserialization is not supported; the serialization constructor throws
+// PlatformNotSupportedException, as the other exception types' do.
 
 using System;
+using System.ComponentModel;
+using System.Runtime.Serialization;
 
-// Adapted from the pinned runtime: legacy formatter serialization is outside
-// this ordinary exception contract slice. Messages use invariant resources.
 namespace System.Diagnostics.Tracing
 {
     /// <summary>
@@ -13,32 +16,39 @@ namespace System.Diagnostics.Tracing
     [Serializable]
     public class EventSourceException : Exception
     {
-        // Retain the standard constructor for derived-library compatibility.
-        [System.Obsolete(System.Obsoletions.LegacyFormatterImplMessage, DiagnosticId = System.Obsoletions.LegacyFormatterImplDiagId, UrlFormat = System.Obsoletions.SharedUrlFormat)]
-        protected EventSourceException(System.Runtime.Serialization.SerializationInfo info, System.Runtime.Serialization.StreamingContext context) =>
-            throw new System.PlatformNotSupportedException("EventSourceException formatter deserialization is not available on this NetWasm platform.");
-
         /// <summary>
         /// Initializes a new instance of the EventSourceException class.
         /// </summary>
         public EventSourceException() :
-            base("An error occurred when writing to a listener.")
+            base(SR.EventSource_ListenerWriteFailure)
         { }
 
         /// <summary>
         /// Initializes a new instance of the EventSourceException class with a specified error message.
         /// </summary>
-        public EventSourceException(string? message) : base(message ?? "An error occurred when writing to a listener.") { }
+        public EventSourceException(string? message) : base(message ?? SR.EventSource_ListenerWriteFailure) { }
 
         /// <summary>
         /// Initializes a new instance of the EventSourceException class with a specified error message
         /// and a reference to the inner exception that is the cause of this exception.
         /// </summary>
-        public EventSourceException(string? message, Exception? innerException) : base(message ?? "An error occurred when writing to a listener.", innerException) { }
+        public EventSourceException(string? message, Exception? innerException) : base(message ?? SR.EventSource_ListenerWriteFailure, innerException) { }
 
+        /// <summary>
+        /// Initializes a new instance of the EventSourceException class with serialized data.
+        /// </summary>
+        [Obsolete(Obsoletions.LegacyFormatterImplMessage, DiagnosticId = Obsoletions.LegacyFormatterImplDiagId, UrlFormat = Obsoletions.SharedUrlFormat)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+#if NETWASM
+        // NetWasm: formatter deserialization is not supported; each exception type's constructor names its type.
+        protected EventSourceException(SerializationInfo info, StreamingContext context) =>
+            throw new PlatformNotSupportedException("EventSourceException formatter deserialization is not available on this NetWasm platform.");
+#else
+        protected EventSourceException(SerializationInfo info, StreamingContext context) : base(info, context) { }
+#endif
 
         internal EventSourceException(Exception? innerException) :
-            base("An error occurred when writing to a listener.", innerException)
+            base(SR.EventSource_ListenerWriteFailure, innerException)
         { }
     }
 }

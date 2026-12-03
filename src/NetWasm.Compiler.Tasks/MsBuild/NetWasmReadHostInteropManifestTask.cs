@@ -36,10 +36,16 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
     [Output]
     public ITaskItem[] Exports { get; private set; } = [];
 
+    // The modules the program's JSHost.ImportAsync calls name: a host binds each whole, as the import hands the
+    // program the module itself.
+    [Output]
+    public ITaskItem[] ModuleImports { get; private set; } = [];
+
     public override bool Execute()
     {
         Imports = [];
         Exports = [];
+        ModuleImports = [];
         try
         {
             var manifest = _manifests.Read(ManifestPath, Target);
@@ -50,6 +56,15 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
                     .Select(CreateImport),
             ];
             Exports = [.. manifest.Exports.Select(CreateExport)];
+            ModuleImports =
+            [
+                .. manifest.ModuleImports
+                    .Select(import => import.Module)
+                    .OfType<string>()
+                    .Distinct(StringComparer.Ordinal)
+                    .Order(StringComparer.Ordinal)
+                    .Select(module => (ITaskItem)new TaskItem(module)),
+            ];
             return true;
         }
         catch (Exception exception)
@@ -63,6 +78,7 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
     {
         var item = CreateFunction(import.Name, import.Parameters, import.Result, import.AsyncReturn);
         item.SetMetadata("Module", import.Module);
+        item.SetMetadata("DeclaringAssembly", import.DeclaringAssembly ?? string.Empty);
         return item;
     }
 

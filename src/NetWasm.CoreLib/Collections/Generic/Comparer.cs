@@ -1,53 +1,35 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Adapted from dotnet/runtime System.Private.CoreLib Comparer.cs at commit
-// deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Collections/Generic/Comparer.cs
 
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 
 namespace System.Collections.Generic
 {
     [Serializable]
-    [System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-    public abstract class Comparer<T> : IComparer<T>, System.Collections.IComparer
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    public abstract partial class Comparer<T> : IComparer, IComparer<T>
     {
-        private static readonly Comparer<T> s_default = CreateDefaultComparer();
-
-        public static Comparer<T> Default
-        {
-            [Intrinsic]
-            get => s_default;
-        }
-
-        // The AOT compiler replaces this call for closed types. Reflection-free
-        // open generic code retains the object-comparer fallback.
-        [Intrinsic]
-        private static Comparer<T> CreateDefaultComparer() => new ObjectComparer<T>();
+        // public static Comparer<T> Default is runtime-specific
 
         public static Comparer<T> Create(Comparison<T> comparison)
         {
             ArgumentNullException.ThrowIfNull(comparison);
+
             return new ComparisonComparer<T>(comparison);
         }
 
         public abstract int Compare(T? x, T? y);
 
-        int System.Collections.IComparer.Compare(object? x, object? y)
+        int IComparer.Compare(object? x, object? y)
         {
-            if (x == null)
-            {
-                return y == null ? 0 : -1;
-            }
-            if (y == null)
-            {
-                return 1;
-            }
-            if (x is T typedX && y is T typedY)
-            {
-                return Compare(typedX, typedY);
-            }
-            throw new ArgumentException();
+            if (x == null) return y == null ? 0 : -1;
+            if (y == null) return 1;
+            if (x is T && y is T) return Compare((T)x, (T)y);
+            ThrowHelper.ThrowArgumentException(ExceptionResource.Argument_InvalidArgumentForComparison);
+            return 0;
         }
     }
 
@@ -55,96 +37,121 @@ namespace System.Collections.Generic
     {
         private readonly Comparison<T> _comparison;
 
-        public ComparisonComparer(Comparison<T> comparison) => _comparison = comparison;
+        public ComparisonComparer(Comparison<T> comparison)
+        {
+            _comparison = comparison;
+        }
 
         public override int Compare(T? x, T? y) => _comparison(x!, y!);
     }
 
+    // Note: although there is a lot of shared code in the following
+    // comparers, we do not incorporate it into a base class for perf
+    // reasons. Adding another base class (even one with no fields)
+    // means another generic instantiation, which can be costly esp.
+    // for value types.
     [Serializable]
-    [System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-    public sealed class GenericComparer<T> : Comparer<T> where T : IComparable<T>
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    // Needs to be public to support binary serialization compatibility
+    public sealed partial class GenericComparer<T> : Comparer<T> where T : IComparable<T>?
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public override int Compare(T? x, T? y)
         {
             if (x != null)
             {
-                if (y != null)
-                {
-                    return x.CompareTo(y);
-                }
+                if (y != null) return x.CompareTo(y);
                 return 1;
             }
-            return y != null ? -1 : 0;
+            if (y != null) return -1;
+            return 0;
         }
 
+        // Equals method for the comparer itself.
         public override bool Equals([NotNullWhen(true)] object? obj) =>
-            obj is GenericComparer<T>;
+            obj != null && GetType() == obj.GetType();
 
-        public override int GetHashCode() => 0;
+        public override int GetHashCode() =>
+            GetType().GetHashCode();
     }
 
     [Serializable]
-    [System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-    public sealed class NullableComparer<T> : Comparer<T?> where T : struct
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    // Needs to be public to support binary serialization compatibility
+    public sealed class NullableComparer<T> : Comparer<T?>, ISerializable where T : struct
     {
+        public NullableComparer() { }
+        private NullableComparer(SerializationInfo info, StreamingContext context) { }
+        public void GetObjectData(SerializationInfo info, StreamingContext context)
+        {
+            if (!typeof(T).IsAssignableTo(typeof(IComparable<T>)))
+            {
+                // We used to use NullableComparer only for types implementing IComparable<T>
+                info.SetType(typeof(ObjectComparer<T?>));
+            }
+        }
+
         public override int Compare(T? x, T? y)
         {
             if (x.HasValue)
             {
-                if (y.HasValue)
-                {
-                    return Comparer<T>.Default.Compare(x.value, y.value);
-                }
+                if (y.HasValue) return Comparer<T>.Default.Compare(x.value, y.value);
                 return 1;
             }
-            return y.HasValue ? -1 : 0;
+            if (y.HasValue) return -1;
+            return 0;
         }
 
+        // Equals method for the comparer itself.
         public override bool Equals([NotNullWhen(true)] object? obj) =>
-            obj is NullableComparer<T>;
+            obj != null && GetType() == obj.GetType();
 
-        public override int GetHashCode() => 0;
+        public override int GetHashCode() =>
+            GetType().GetHashCode();
     }
 
     [Serializable]
-    [System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-    public sealed class ObjectComparer<T> : Comparer<T>
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    // Needs to be public to support binary serialization compatibility
+    public sealed partial class ObjectComparer<T> : Comparer<T>
     {
         public override int Compare(T? x, T? y)
         {
-            if (x == null)
-            {
-                return y == null ? 0 : -1;
-            }
-            if (y == null)
-            {
-                return 1;
-            }
-            if (x is IComparable<T> genericComparable)
-            {
-                return genericComparable.CompareTo(y);
-            }
-            if (x is IComparable comparable)
-            {
-                return comparable.CompareTo(y);
-            }
-            throw new ArgumentException();
+            return Comparer.Default.Compare(x, y);
         }
 
+        // Equals method for the comparer itself.
         public override bool Equals([NotNullWhen(true)] object? obj) =>
-            obj is ObjectComparer<T>;
+            obj != null && GetType() == obj.GetType();
 
-        public override int GetHashCode() => 0;
+        public override int GetHashCode() =>
+            GetType().GetHashCode();
     }
 
-    internal sealed class EnumComparer<T> : Comparer<T> where T : struct, Enum
+    [Serializable]
+    internal sealed partial class EnumComparer<T> : Comparer<T>, ISerializable where T : struct, Enum
     {
-        public override int Compare(T x, T y) => x.CompareTo(y);
+        public EnumComparer() { }
 
+        // Used by the serialization engine.
+        private EnumComparer(SerializationInfo info, StreamingContext context) { }
+
+        // public override int Compare(T x, T y) is runtime-specific
+
+        // Equals method for the comparer itself.
         public override bool Equals([NotNullWhen(true)] object? obj) =>
-            obj is EnumComparer<T>;
+            obj != null && GetType() == obj.GetType();
 
-        public override int GetHashCode() => 0;
+        public override int GetHashCode() =>
+            GetType().GetHashCode();
+
+        public void GetObjectData(SerializationInfo info, StreamingContext context)
+        {
+            // Previously Comparer<T> was not specialized for enums,
+            // and instead fell back to ObjectComparer which uses boxing.
+            // Set the type as ObjectComparer here so code that serializes
+            // Comparer for enums will not break.
+            info.SetType(typeof(ObjectComparer<T>));
+        }
     }
 }

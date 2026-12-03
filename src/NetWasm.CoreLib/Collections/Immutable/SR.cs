@@ -10,10 +10,9 @@ namespace System.Collections.Immutable
 {
     internal static class SR
     {
-        internal const string CapacityMustBeGreaterThanOrEqualToCount =
-            "Capacity was less than the current Count of elements.";
+        internal static string CapacityMustBeGreaterThanOrEqualToCount => global::System.SR.UsingResourceKeys() ? "CapacityMustBeGreaterThanOrEqualToCount" : "Capacity was less than the current Count of elements.";
 
         internal static string Format(string resourceFormat, object? p1) =>
-            string.Format(resourceFormat, p1);
+            global::System.SR.Format(resourceFormat, p1);
     }
 }

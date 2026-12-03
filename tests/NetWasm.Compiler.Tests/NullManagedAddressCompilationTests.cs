@@ -353,6 +353,88 @@ public sealed class NullManagedAddressCompilationTests
                 return total;
             }
 
+            // Upstream's generic two-value search: the condition counts what is left, the reads run four ahead of the
+            // counter, which the tail reads after the loop; specialized for int, `default(T) != null` leaves two jumps
+            // into the condition.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Remaining<T>(ref T first, T value0, T value1, int length) where T : IEquatable<T>
+            {
+                T lookUp;
+                var index = 0;
+                if (default(T) != null || ((object?)value0 != null && (object?)value1 != null))
+                {
+                    while ((length - index) >= 4)
+                    {
+                        lookUp = Unsafe.Add(ref first, index);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index;
+                        lookUp = Unsafe.Add(ref first, index + 1);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index + 1;
+                        lookUp = Unsafe.Add(ref first, index + 2);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index + 2;
+                        lookUp = Unsafe.Add(ref first, index + 3);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index + 3;
+                        index += 4;
+                    }
+                    while (index < length)
+                    {
+                        lookUp = Unsafe.Add(ref first, index);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index;
+                        index++;
+                    }
+                }
+                return -1;
+            }
+
+            // Leaves the loop by goto to code that reads the counter, as upstream's IndexOf<T> does.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Found(ref int first, int value, int length)
+            {
+                var index = 0;
+                while ((length - index) > 1)
+                {
+                    if (value == Unsafe.Add(ref first, index)) goto Found;
+                    if (value == Unsafe.Add(ref first, index + 1)) goto FoundNext;
+                    index += 2;
+                }
+                while (index < length)
+                {
+                    if (value == Unsafe.Add(ref first, index)) goto Found;
+                    index++;
+                }
+                return -1;
+            FoundNext:
+                index++;
+            Found:
+                return index;
+            }
+
+            // Upstream's LastIndexOfAny over two values, unrolled by four: the counter is the length argument, counted down as
+            // the body's first statement, and the reads run from it upward, so a null reference's element 0 is the last read.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Last(ref int first, int value0, int value1, int length)
+            {
+                int lookUp;
+                while (length >= 4)
+                {
+                    length -= 4;
+                    lookUp = Unsafe.Add(ref first, length + 3);
+                    if (lookUp == value0 || lookUp == value1) return length + 3;
+                    lookUp = Unsafe.Add(ref first, length + 2);
+                    if (lookUp == value0 || lookUp == value1) return length + 2;
+                    lookUp = Unsafe.Add(ref first, length + 1);
+                    if (lookUp == value0 || lookUp == value1) return length + 1;
+                    lookUp = Unsafe.Add(ref first, length);
+                    if (lookUp == value0 || lookUp == value1) return length;
+                }
+                while (length > 0)
+                {
+                    length--;
+                    lookUp = Unsafe.Add(ref first, length);
+                    if (lookUp == value0 || lookUp == value1) return length;
+                }
+                return -1;
+            }
+
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static int SumAll(ReadOnlySpan<int> values)
             {
@@ -453,11 +535,24 @@ public sealed class NullManagedAddressCompilationTests
                     case 48: return Accesses.Stencil(Accesses.BelowZero(64), 3, 8);
                     case 49: return Accesses.Above(Accesses.BelowZero(64), 4, 8, 2);
                     case 50: return Accesses.Lookup(new[] { 3, 2, 5, 6 }, Accesses.BelowZero(16), 4);
-                    default: return Accesses.Lookup(new[] { 3, 4, 5, 6 }, Accesses.BelowZero(16), 4);
+                    case 51: return Accesses.Lookup(new[] { 3, 4, 5, 6 }, Accesses.BelowZero(16), 4);
+                    case 52: return Accesses.Remaining(ref Unsafe.NullRef<int>(), -1, -2, 5);
+                    // Too short for the unrolled loop: the tail reads element 0.
+                    case 53: return Accesses.Remaining(ref Unsafe.NullRef<int>(), -1, -2, 3);
+                    case 54: return Accesses.Remaining(ref Unsafe.Add(ref Unsafe.NullRef<int>(), 1), -1, -2, 9);
+                    // A negative length reads nothing, so its test fails and the loop as written runs no iteration.
+                    case 55: return Accesses.Remaining(ref Unsafe.NullRef<int>(), -1, -2, -3);
+                    case 56: return Accesses.Found(ref Unsafe.NullRef<int>(), 7, 3);
+                    case 57: return Accesses.Found(ref Unsafe.NullRef<int>(), 7, 1);
+                    // Reads elements 3, 2 and 1 (addresses 12, 8, 4), then element 0 at address 0.
+                    case 58: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, 4);
+                    case 59: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, 3);
+                    case 60: return Accesses.Last(ref Unsafe.Add(ref Unsafe.NullRef<int>(), 1), -1, -2, 9);
+                    default: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, -5);
                 }
             }
 
-            public const int Count = 52;
+            public const int Count = 62;
 
             // Runs one group of 30 scenarios: input is the group times 1,000 plus the value they use.
             public static int Run(int input)
@@ -511,6 +606,20 @@ public sealed class NullManagedAddressCompilationTests
                 for (var index = 0; index < 4; index++) lookup ^= table[keys[index] & 15] + index;
                 if (Accesses.Stencil(row, 1, 4) != stencil || Accesses.Above(row, 2, 4, 2) != above ||
                     Accesses.Lookup(keys, table, 4) != lookup) return -103;
+                // Every length around the unrolled steps, every position found or not.
+                var many = new int[19];
+                for (var index = 0; index < many.Length; index++) many[index] = index * 3 + input;
+                for (var length = 0; length <= many.Length; length++)
+                {
+                    for (var at = 0; at < many.Length; at++)
+                    {
+                        var expected = at < length ? at : -1;
+                        if (Accesses.Remaining(ref many[0], many[at], -1, length) != expected) return -104;
+                        if (Accesses.Remaining(ref many[0], -1, many[at], length) != expected) return -105;
+                        if (Accesses.Found(ref many[0], many[at], length) != expected) return -106;
+                        if (Accesses.Last(ref many[0], many[at], -1, length) != expected) return -107;
+                    }
+                }
                 var sums = new[] { 1, 2, 3, input };
                 if (Accesses.Prefix(sums) != 6 + input || sums[2] != 6 || sums[3] != 6 + input) return -101;
                 // The cursor's reads before it threw.
@@ -534,9 +643,14 @@ public sealed class NullManagedAddressCompilationTests
     // first access is one element in, the stencil from index 4, the lookup whose keys skip element 2), an explicit vector load
     // does not (the vectorized search), nor do Unsafe.ReadUnaligned and WriteUnaligned at address 0 or what reads
     // through them (SequenceCompareTo over null spans), and the cursor makes three reads (addresses 12, 8 and 4) before
-    // the fourth throws at 0.
-    private const int Count = 52;
-    private static readonly int[] Reads = [1, 2, 5, 6, 19, 23, 24, 25, 47, 51];
+    // the fourth throws at 0. The remaining-count searches throw from a null reference, in the unrolled loop and in the
+    // tail, but not from one past 0 or with a negative length; the search that leaves by goto throws from a null reference
+    // in either loop. (A loop that reads upward from element 0 meets address 0 only at its first read: below 0, an
+    // element is at the top of the address space, and reading it traps.) The search that counts its length down throws
+    // from a null reference at its last read, element 0, in the unrolled loop and in the tail, but not past 0 or with a
+    // negative length.
+    private const int Count = 62;
+    private static readonly int[] Reads = [1, 2, 5, 6, 19, 23, 24, 25, 47, 51, 54, 55, 60, 61];
 
     // Bit n of a group's result: scenario 30 * group + n threw NullReferenceException.
     private static int ExpectedThrown(int group) => Enumerable.Range(30 * group, Math.Min(30, Count - 30 * group))

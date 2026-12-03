@@ -36,6 +36,28 @@ public sealed class DelegateInvocationTargetSelectorTests
             selected.Select(binding => binding.TargetIdentity.CanonicalName));
     }
 
+    // Each invoke's selection is a lookup in the bindings grouped once; other bindings are grouped afresh, not answered
+    // from the first grouping.
+    [Fact]
+    public void SelectorAnswersEachBindingsArrayFromItsOwnGrouping()
+    {
+        var invoke = Method("Invoke", "Callback", 1);
+        var otherInvoke = Method("Invoke", "OtherCallback", 2);
+        var targetA = Method("TargetA", "Owner", 4);
+        var targetC = Method("TargetC", "Owner", 5);
+        var selector = new DelegateInvocationTargetSelector();
+        ImmutableArray<ManagedDelegateBinding> first = [Binding(invoke, targetA), Binding(otherInvoke, targetC)];
+        ImmutableArray<ManagedDelegateBinding> second = [Binding(invoke, targetC)];
+
+        Assert.Equal([targetA.CanonicalName], selector.Select(invoke, first).Select(Target));
+        Assert.Equal([targetC.CanonicalName], selector.Select(otherInvoke, first).Select(Target));
+        Assert.Equal([targetC.CanonicalName], selector.Select(invoke, second).Select(Target));
+        Assert.Empty(selector.Select(otherInvoke, second));
+        Assert.Equal([targetA.CanonicalName], selector.Select(invoke, first).Select(Target));
+
+        static string Target(ManagedDelegateBinding binding) => binding.TargetIdentity.CanonicalName;
+    }
+
     [Fact]
     public void SelectorNormalizesDefaultBindingsAndRejectsMissingInvoke()
     {

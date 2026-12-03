@@ -64,17 +64,9 @@ public sealed class StateMachineShapesTests
         Assert.Null(Branched(rewrite));
     }
 
-    // -1 is past any switch table, so the switch falls through; less a constant (`ldc.i4 k; sub`) it can land inside.
+    // A state popped unread decides nothing, whichever state it is.
     [Fact]
-    public void ASwitchOnTheStateTakesTheCaseItsShiftedValueNames()
-    {
-        Assert.Null(Branched(Fold(Read((CilOperation.Switch, new CilOperand.SwitchTargets([5, 6])))).Rewrite));
-        // -1 - (-2) = 1: the second case.
-        var (folded, rewrite) = Fold(Read((CilOperation.LoadInt32, Constant(-2)), (CilOperation.Subtract, None),
-            (CilOperation.Switch, new CilOperand.SwitchTargets([6, 7]))));
-        Assert.True(folded);
-        Assert.Equal(To(7), Branched(rewrite));
-    }
+    public void APoppedStateFolds() => Assert.Equal(StateFold.Folded, FoldIn(Read((CilOperation.Pop, None)), 0, 1).Fold);
 
     // Each comparison with a constant, signed and unsigned, on -1 (0xFFFFFFFF unsigned).
     [Theory]
@@ -178,19 +170,6 @@ public sealed class StateMachineShapesTests
         Assert.Equal(To(5), Branched(rewrite));
         Assert.Equal(StateFold.Kept, FoldIn(Read((CilOperation.BranchIfTrue, To(5))), 0, 1).Fold);
         Assert.Equal(StateFold.Folded, FoldIn(Read((CilOperation.Pop, None)), 0, 1).Fold);
-    }
-
-    [Fact]
-    public void ASwitchOnAStateSetFoldsWhenEveryStateTakesOneCaseOrNone()
-    {
-        var table = new CilOperand.SwitchTargets([5, 6, 5]);
-        Assert.Equal(StateFold.Folded, FoldIn(Read((CilOperation.Switch, table)), 7, 8).Fold);
-        var (fold, rewrite) = FoldIn(Read((CilOperation.Switch, table)), 0, 2);
-        Assert.Equal(StateFold.Folded, fold);
-        Assert.Equal(To(5), Branched(rewrite));
-        Assert.Equal(StateFold.Kept, FoldIn(Read((CilOperation.Switch, table)), 0, 1).Fold);
-        // One state in the table, one past it: some take a case and some fall through.
-        Assert.Equal(StateFold.Kept, FoldIn(Read((CilOperation.Switch, table)), 0, 9).Fold);
     }
 
     // An ordered comparison decides by the set's least and greatest states (in the comparison's order).
@@ -344,11 +323,6 @@ public sealed class StateMachineShapesTests
             (CilOperation.Pop, None), (CilOperation.Return, None)))!;
         Assert.Equal(-1, differing[5]);
 
-        // A switch sends its stack to each case.
-        var switched = Producers(MethodBody((CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.LoadInt32, Constant(0)),
-            (CilOperation.Switch, new CilOperand.SwitchTargets([4, 5])), (CilOperation.Nop, None), (CilOperation.Nop, None),
-            (CilOperation.Pop, None), (CilOperation.Return, None)))!;
-        Assert.Equal(0, switched[5]);
     }
 
     // A filter and its handler start with the exception, which no instruction pushed; a finally with nothing.
@@ -439,28 +413,4 @@ public sealed class StateMachineShapesTests
         Assert.Same(pop, Labeled(pop, [local], labels));
     }
 
-    // What a switch reaches is reached, each case's target and the instruction after it.
-    [Fact]
-    public void ASwitchReachesEachOfItsTargets()
-    {
-        var (first, second, never) = (new CilBodyLabel(), new CilBodyLabel(), new CilBodyLabel());
-        var returns = Enumerable.Range(0, 4).Select(_ => new CilBodyElement.Instruction(CilOperation.Return, None)).ToArray();
-        List<CilBodyElement> elements =
-        [
-            new CilBodyElement.Switch([first, second]),
-            returns[0],
-            new CilBodyElement.Mark(first),
-            returns[1],
-            new CilBodyElement.Mark(second),
-            returns[2],
-            new CilBodyElement.Mark(never),
-            returns[3],
-        ];
-
-        var reached = Reachable(elements, []).ToArray();
-
-        // The returns are equal records, so each is found by reference.
-        Assert.Equal([true, true, true, false], returns.Select(element => reached.Any(item => ReferenceEquals(item, element))));
-        Assert.Equal(3, reached.OfType<CilBodyElement.Mark>().Count());
-    }
 }

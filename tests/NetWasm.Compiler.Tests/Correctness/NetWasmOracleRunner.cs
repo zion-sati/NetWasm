@@ -268,7 +268,9 @@ internal sealed class NetWasmOracleRunner(
                 var timeout = new OracleObservation(
                     OracleObservationKind.TimedOut, null, null, 0)
                 {
-                    Detail = $"NetWasm oracle batch exceeded {environment.ProcessTimeout}",
+                    Detail = $"NetWasm oracle batch exceeded {environment.ProcessTimeout} running {modulePath} " +
+                        $"({(target == WasmTarget.Wasm64 ? "wasm64" : "wasm32")}) with input {batch[0]}; " +
+                        $"{ProcessExits.LimitVariable} sets the limit in seconds",
                     TraceRecords = [],
                 };
                 observations.Add(batch[0], timeout);
@@ -349,7 +351,9 @@ internal sealed class NetWasmOracleRunner(
         {
             return new(OracleObservationKind.TimedOut, null, null, 0)
             {
-                Detail = $"NetWasm oracle exceeded {environment.ProcessTimeout}",
+                Detail = $"NetWasm oracle exceeded {environment.ProcessTimeout} running {modulePath} " +
+                    $"({(target == WasmTarget.Wasm64 ? "wasm64" : "wasm32")}) with input {input}; " +
+                    $"{ProcessExits.LimitVariable} sets the limit in seconds",
                 TraceRecords = [],
             };
         }

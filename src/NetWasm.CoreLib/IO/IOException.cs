@@ -1,31 +1,27 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/IO/IOException.cs
+
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 
 namespace System.IO
 {
-    // HResults used by the desktop implementation. The exception base types
-    // are supplied by NetWasm.CoreLib; keeping these values here avoids a
-    // dependency on the platform exception/resource tables.
     [Serializable]
-    [System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
     public class IOException : SystemException
     {
-        // Retain the standard constructor for derived-library compatibility.
-        [System.Obsolete(System.Obsoletions.LegacyFormatterImplMessage, DiagnosticId = System.Obsoletions.LegacyFormatterImplDiagId, UrlFormat = System.Obsoletions.SharedUrlFormat)]
-        protected IOException(System.Runtime.Serialization.SerializationInfo info, System.Runtime.Serialization.StreamingContext context) =>
-            throw new System.PlatformNotSupportedException("IOException formatter deserialization is not available on this NetWasm platform.");
-
-        private const int CorEIo = unchecked((int)0x80131620);
-
         public IOException()
+            : base(SR.Arg_IOException)
         {
-            HResult = CorEIo;
+            HResult = HResults.COR_E_IO;
         }
 
         public IOException(string? message)
             : base(message)
         {
-            HResult = CorEIo;
+            HResult = HResults.COR_E_IO;
         }
 
         public IOException(string? message, int hresult)
@@ -37,37 +33,19 @@ namespace System.IO
         public IOException(string? message, Exception? innerException)
             : base(message, innerException)
         {
-            HResult = CorEIo;
+            HResult = HResults.COR_E_IO;
         }
-    }
 
-    [Serializable]
-    [System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-    public class EndOfStreamException : IOException
-    {
-        // Retain the standard constructor for derived-library compatibility.
-        [System.Obsolete(System.Obsoletions.LegacyFormatterImplMessage, DiagnosticId = System.Obsoletions.LegacyFormatterImplDiagId, UrlFormat = System.Obsoletions.SharedUrlFormat)]
-        protected EndOfStreamException(System.Runtime.Serialization.SerializationInfo info, System.Runtime.Serialization.StreamingContext context) =>
-            throw new System.PlatformNotSupportedException("EndOfStreamException formatter deserialization is not available on this NetWasm platform.");
-
-        private const int CorEEndOfStream = unchecked((int)0x80070026);
-
-        public EndOfStreamException()
-            : base("Unable to read beyond the end of the stream.")
+        [Obsolete(Obsoletions.LegacyFormatterImplMessage, DiagnosticId = Obsoletions.LegacyFormatterImplDiagId, UrlFormat = Obsoletions.SharedUrlFormat)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+#if NETWASM
+        // NetWasm: formatter deserialization is not supported; each exception type's constructor names its type.
+        protected IOException(SerializationInfo info, StreamingContext context) =>
+            throw new PlatformNotSupportedException("IOException formatter deserialization is not available on this NetWasm platform.");
+#else
+        protected IOException(SerializationInfo info, StreamingContext context) : base(info, context)
         {
-            HResult = CorEEndOfStream;
         }
-
-        public EndOfStreamException(string? message)
-            : base(message ?? "Unable to read beyond the end of the stream.")
-        {
-            HResult = CorEEndOfStream;
-        }
-
-        public EndOfStreamException(string? message, Exception? innerException)
-            : base(message ?? "Unable to read beyond the end of the stream.", innerException)
-        {
-            HResult = CorEEndOfStream;
-        }
+#endif
     }
 }

@@ -335,11 +335,14 @@ public sealed class AddressInductionCorpusTests(CorrectnessTestRunner runner)
     }
 
     // The EntryPoint methods that move a reference local by a constant, `p = ref Unsafe.Add(ref p, c)`.
+    // A method whose loop is versioned has a twin holding its original loop (LoopTwins), the same source loop, so each
+    // method's name counts once; twins still count where nothing else advances (the run without the reduction).
     private static string[] Advanced(CompilationResult result) =>
         [.. result.Program.Methods.Values
             .Where(static method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.AddressInduction.EntryPoint" &&
                 Advances(method.Body.Instructions))
             .Select(static method => method.Method.Definition.Name)
+            .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)];
 
     private static bool Advances(System.Collections.Immutable.ImmutableArray<CilInstruction> instructions)

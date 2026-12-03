@@ -46,8 +46,36 @@ public sealed class ArrayCopyBoxingCompatibilityCorpusTests(CorrectnessTestRunne
                     6 => RejectIncompatibleArrayTypes(),
                     7 => CopyStructWithReference(),
                     8 => PreserveReferenceOverlap(),
-                    _ => PreserveValueOverlap(),
+                    9 => PreserveValueOverlap(),
+                    10 => CopyThroughReferencedEnumArrays(),
+                    _ => CastReferencedEnumArrays(),
                 };
+
+                // Arrays of an enum from another assembly (CoreLib's DayOfWeek), made in a generic method so their
+                // element type comes from a type argument: they convert to and from arrays of the enum's underlying
+                // type, as on desktop.
+                private static T[] Make<T>(int length) => new T[length];
+
+                private static int CopyThroughReferencedEnumArrays()
+                {
+                    var days = Make<DayOfWeek>(3);
+                    Array.Copy(new[] { 1, 2, 3 }, days, 3);
+                    var back = new int[3];
+                    Array.Copy(days, back, 3);
+                    var modes = Make<StringComparison>(3);
+                    Array.Copy(days, modes, 3);
+                    return (int)days[2] * 1000 + Checksum(back) * 10 + (int)modes[1];
+                }
+
+                private static int CastReferencedEnumArrays()
+                {
+                    object days = Make<DayOfWeek>(2);
+                    object modes = Make<StringComparison>(2);
+                    object integers = new int[2];
+                    return (days is int[] ? 1000 : 0) + (days is StringComparison[] ? 100 : 0)
+                        + (modes is DayOfWeek[] ? 10 : 0) + (integers is DayOfWeek[] ? 1 : 0)
+                        + (days is long[] ? 10000 : 0);
+                }
 
                 private static int BoxIntegers()
                 {
@@ -163,7 +191,7 @@ public sealed class ArrayCopyBoxingCompatibilityCorpusTests(CorrectnessTestRunne
                 public static int Trace() => 0;
             }
             """,
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])
         {
             CaptureCompilerDiagnostics = true,
             ExecuteWasm64 = true,

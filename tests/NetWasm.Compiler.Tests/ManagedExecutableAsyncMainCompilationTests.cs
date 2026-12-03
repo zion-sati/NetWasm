@@ -2921,7 +2921,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var error = process.StandardError.ReadToEndAsync();
         await process.StandardInput.BaseStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(input));
         process.StandardInput.Close();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         return (process.ExitCode, await output, await error);
     }
 
@@ -2941,7 +2941,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Wasmtime did not start.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         return (process.ExitCode, await output, await error);
     }
 
@@ -2962,7 +2962,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         using var output = new MemoryStream();
         var copy = process.StandardOutput.BaseStream.CopyToAsync(output);
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         await copy;
         return (process.ExitCode, output.ToArray(), await error);
     }
@@ -2981,7 +2981,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Wasmtime did not start.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         await output;
         return (process.ExitCode, await error);
     }

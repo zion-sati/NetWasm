@@ -1,6 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Adapted from System.Private.CoreLib TaskFactory configuration contracts.
+// NetWasm's own, as the rest of the Task family: it is built around NetWasm's single-threaded scheduler and
+// compiler-lowered runtime async, where upstream's is built around CoreCLR's threads and thread pool. Behavior that
+// differs from desktop is a bug to fix here, not a reason to re-port.
 
 namespace System.Threading.Tasks;
 

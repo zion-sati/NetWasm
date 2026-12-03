@@ -790,9 +790,9 @@ public sealed class ComponentCompilationTests
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException($"{fileName} did not start");
         var error = process.StandardError.ReadToEndAsync();
-        var output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output + error.Result);
+        var output = process.StandardOutput.ReadToEndAsync();
+        ProcessExits.Wait(process, fileName + " " + string.Join(' ', arguments));
+        return (process.ExitCode, output.Result + error.Result);
     }
 
     private static string CompileFixture(TestAssets assets, string importType) =>

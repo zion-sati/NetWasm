@@ -13,7 +13,7 @@ public sealed class ReadOnlySpanDataResolverTests
     {
         var fixture = new Fixture();
 
-        var resolved = new ReadOnlySpanDataResolver().Resolve(
+        var resolved = new ReadOnlySpanDataResolver(Definitions).Resolve(
             fixture.Target,
             fixture.Field);
 
@@ -47,7 +47,7 @@ public sealed class ReadOnlySpanDataResolverTests
             elementStackKind: stackKind,
             elementSize: elementSize);
 
-        var resolved = new ReadOnlySpanDataResolver().Resolve(
+        var resolved = new ReadOnlySpanDataResolver(Definitions).Resolve(
             fixture.Target,
             fixture.Field);
 
@@ -69,13 +69,29 @@ public sealed class ReadOnlySpanDataResolverTests
             .WithStackStorageType(CliTypeIdentity.Primitive(underlying, stackKind));
         var fixture = new Fixture(elementSize: elementSize, element: element);
 
-        var resolved = new ReadOnlySpanDataResolver().Resolve(fixture.Target, fixture.Field);
+        var resolved = new ReadOnlySpanDataResolver(Definitions).Resolve(fixture.Target, fixture.Field);
 
         Assert.NotNull(resolved);
         Assert.Equal(element, resolved.ElementType);
         Assert.Equal(2, resolved.ElementCount);
-        Assert.True(ReadOnlySpanDataResolver.TryGetElementSize(element, out var size));
+        Assert.True(ReadOnlySpanDataResolver.TryGetElementSize(element, Definitions, out var size));
         Assert.Equal(elementSize, size);
+    }
+
+    // An enum from another assembly is a type argument decoded from a reference, with no underlying type of its own:
+    // its definition's gives the size.
+    [Fact]
+    public void AReferencedEnumElementTakesItsDefinitionsUnderlyingSize()
+    {
+        var element = CliTypeIdentity.Named(new AssemblyIdentity("App"), "App", "Referenced", isValueType: true);
+        var fixture = new Fixture(elementSize: 2, element: element);
+
+        var resolved = new ReadOnlySpanDataResolver(Definitions).Resolve(fixture.Target, fixture.Field);
+
+        Assert.NotNull(resolved);
+        Assert.Equal(2, resolved.ElementCount);
+        Assert.True(ReadOnlySpanDataResolver.TryGetElementSize(element, Definitions, out var size));
+        Assert.Equal(2, size);
     }
 
     [Fact]
@@ -85,8 +101,8 @@ public sealed class ReadOnlySpanDataResolverTests
 
         var fixture = new Fixture(element: element);
 
-        Assert.False(ReadOnlySpanDataResolver.TryGetElementSize(element, out _));
-        Assert.Null(new ReadOnlySpanDataResolver().Resolve(fixture.Target, fixture.Field));
+        Assert.False(ReadOnlySpanDataResolver.TryGetElementSize(element, Definitions, out _));
+        Assert.Null(new ReadOnlySpanDataResolver(Definitions).Resolve(fixture.Target, fixture.Field));
     }
 
     [Theory]
@@ -119,7 +135,7 @@ public sealed class ReadOnlySpanDataResolverTests
     {
         var fixture = new Fixture(fault);
 
-        var resolved = new ReadOnlySpanDataResolver().Resolve(
+        var resolved = new ReadOnlySpanDataResolver(Definitions).Resolve(
             fault == ResolverFault.NullTarget ? null : fixture.Target,
             fixture.Field);
 
@@ -154,6 +170,19 @@ public sealed class ReadOnlySpanDataResolverTests
         DefaultData,
         EmptyData,
         PartialElement,
+    }
+
+    private static readonly ITypeDefinitionResolver Definitions = new AppDefinitions();
+
+    private sealed class AppDefinitions : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => identity.FullName switch
+        {
+            "App.Referenced" => new(new(new AssemblyIdentity("App"), 0x02000002), "App", "Referenced", true, [], [])
+            { IsEnum = true, EnumUnderlyingType = CliTypeIdentity.Primitive("i2", CliValueKind.I4) },
+            "App.Pair" => new(new(new AssemblyIdentity("App"), 0x02000003), "App", "Pair", true, [], []),
+            _ => throw new KeyNotFoundException(identity.CanonicalName),
+        };
     }
 
     private sealed class Fixture

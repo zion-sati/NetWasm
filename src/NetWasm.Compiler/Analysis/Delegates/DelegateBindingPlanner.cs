@@ -35,12 +35,39 @@ internal sealed class DelegateBindingPlanner(
             .DistinctBy(target => target.CanonicalName)
             .OrderBy(target => target.CanonicalName, StringComparer.Ordinal)
             .ToArray();
+        // A target can bind an Invoke only when they have the same shape: the same number of values (after a closed
+        // static target's first), the same type at every value that is not a reference (Bind adapts nothing else),
+        // and a reference wherever the other has one. Targets are filed by shape once, open and closed apart, so
+        // each Invoke is tried against the targets of its shape alone, not against every callable method; each keeps
+        // its place in the ordered list, so the bindings come out in the same order as trying every pair would.
+        var open = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        var closed = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (var index = 0; index < orderedTargets.Length; index++)
+        {
+            var target = orderedTargets[index];
+            var parameters = target.Signature.ParameterSignatureTypes;
+            File(open, Shape(parameters.AsSpan(), target.Signature.ReturnSignatureType), index);
+            if (target.Definition.IsStatic && parameters.Length > 0 &&
+                parameters[0].StackKind == CliValueKind.ManagedReference)
+            {
+                File(closed, Shape(parameters.AsSpan()[1..], target.Signature.ReturnSignatureType), index);
+            }
+        }
         var bindings = ImmutableArray.CreateBuilder<ManagedDelegateBinding>();
         foreach (var invoke in orderedInvokes)
         {
-            foreach (var target in orderedTargets)
+            var shape = Shape(invoke.Signature.ParameterSignatureTypes.AsSpan(), invoke.Signature.ReturnSignatureType);
+            var openTargets = open.GetValueOrDefault(shape);
+            var closedTargets = closed.GetValueOrDefault(shape);
+            var nextOpen = 0;
+            var nextClosed = 0;
+            while (nextOpen < (openTargets?.Count ?? 0) || nextClosed < (closedTargets?.Count ?? 0))
             {
-                var binding = Bind(invoke, target);
+                var index = nextClosed >= (closedTargets?.Count ?? 0) ||
+                    nextOpen < (openTargets?.Count ?? 0) && openTargets![nextOpen] < closedTargets![nextClosed]
+                        ? openTargets![nextOpen++]
+                        : closedTargets![nextClosed++];
+                var binding = Bind(invoke, orderedTargets[index]);
                 if (binding is not null)
                 {
                     bindings.Add(binding);
@@ -49,6 +76,33 @@ internal sealed class DelegateBindingPlanner(
         }
 
         return bindings.ToImmutable();
+
+        static void File(Dictionary<string, List<int>> shapes, string shape, int index)
+        {
+            if (!shapes.TryGetValue(shape, out var targets))
+            {
+                shapes.Add(shape, targets = []);
+            }
+            targets.Add(index);
+        }
+    }
+
+    // The values a binding adapts, in order, then the return: a reference stands for any reference (Bind checks that
+    // it converts), every other type for itself.
+    private static string Shape(ReadOnlySpan<CliTypeIdentity> parameters, CliTypeIdentity returnType)
+    {
+        var shape = new System.Text.StringBuilder();
+        foreach (var parameter in parameters)
+        {
+            Append(shape, parameter);
+            shape.Append(';');
+        }
+        shape.Append("->");
+        Append(shape, returnType);
+        return shape.ToString();
+
+        static void Append(System.Text.StringBuilder shape, CliTypeIdentity type) =>
+            shape.Append(type.StackKind == CliValueKind.ManagedReference ? "&ref" : type.CanonicalName);
     }
 
     private ManagedDelegateBinding? Bind(

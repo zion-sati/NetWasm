@@ -27,8 +27,13 @@ internal interface IConstructedReceiverPlanner
 // the method never stores to it or exposes its address. A handler or filter
 // begins where control arrives from wherever its protected block throws, and
 // the dominance roots each of their first blocks, so no store in a protected
-// block proves a read in its handler; a block's stack starts unknown, as a
-// handler's does.
+// block proves a read in its handler, and their stacks start unknown. Any other
+// block starts with what all its predecessors left on the stack, as a receiver
+// pushed before an argument with branches in it (an inlined range check) reaches
+// the call after them, when each predecessor came first in reverse postorder; a
+// loop's back edge leaves the block's stack unknown. A value carried from another
+// block keeps the block that loaded it, and a store to its slot on the way makes
+// it unknown, so only the block that loaded it decides what it held.
 internal sealed class ConstructedReceiverPlanner(
     IControlFlowDominanceAnalyzer dominance,
     IStackEffectResolver stackEffects,
@@ -58,10 +63,12 @@ internal sealed class ConstructedReceiverPlanner(
         var proven = ImmutableHashSet.CreateBuilder<int>();
         // Slots stored once, with a constructed object, by block.
         var constructedStores = new Dictionary<Slot, int>();
-        var unproven = new List<(int Block, int Offset, Slot Slot)>();
-        foreach (var block in graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index)))
+        var unproven = new List<(int LoadedIn, int Offset, Slot Slot)>();
+        // What each visited block leaves on the stack for the blocks it falls or branches into.
+        var exits = new Dictionary<int, List<Origin>>();
+        foreach (var block in VisitOrder(graph).Select(graph.GetBlock))
         {
-            var origins = new List<Origin>();
+            var origins = EntryOrigins(controlFlow, block, exits);
             // What this block last stored to each slot.
             var stored = new Dictionary<Slot, Origin>();
             foreach (var instruction in block.Instructions)
@@ -84,19 +91,25 @@ internal sealed class ConstructedReceiverPlanner(
                         case { Kind: OriginKind.This } when thisHolds:
                             proven.Add(instruction.Offset);
                             break;
-                        case { Kind: OriginKind.Loaded, Slot: var slot }:
-                            unproven.Add((block.Index, instruction.Offset, slot));
+                        case { Kind: OriginKind.Loaded, Slot: var slot, Block: var loadedIn }:
+                            unproven.Add((loadedIn, instruction.Offset, slot));
                             break;
                     }
                 }
+                // A branch takes its operands off the top; what lies beneath them is what its targets start with.
+                if (instruction.Offset == block.Terminator.Offset && BranchPops(instruction) is { } taken && origins.Count >= taken)
+                {
+                    exits[block.Index] = origins.GetRange(0, origins.Count - taken);
+                }
                 Track(instruction, origins, stored, block.Index, stores, exposed, constructedStores, thisHolds);
             }
+            exits.TryAdd(block.Index, origins);
         }
         if (unproven.Count != 0 && constructedStores.Count != 0)
         {
-            // A value loaded before the block stored its slot is the one the block
-            // entered with: proven when the slot's one store is in a block that
-            // dominates this one.
+            // A value loaded before its block stored the slot is the one that block
+            // entered with: proven when the slot's one store is in another block that
+            // dominates the one that loaded it.
             var dominators = _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
             foreach (var (block, offset, slot) in unproven)
             {
@@ -109,6 +122,85 @@ internal sealed class ConstructedReceiverPlanner(
         }
         return proven.ToImmutable();
     }
+
+    // Reverse postorder over normal edges from the entry, so every predecessor a block
+    // has outside a loop comes before it; then the reachable blocks only exceptional
+    // edges reach (handlers and filters), in order.
+    private static List<int> VisitOrder(ControlFlowGraph graph)
+    {
+        var order = new List<int>(graph.Blocks.Length);
+        var seen = new HashSet<int> { graph.Entry.Index };
+        var pending = new Stack<(int Block, int Next)>();
+        pending.Push((graph.Entry.Index, 0));
+        while (pending.TryPop(out var frame))
+        {
+            var successors = graph.Successors[frame.Block];
+            if (frame.Next < successors.Length)
+            {
+                pending.Push((frame.Block, frame.Next + 1));
+                var successor = successors[frame.Next];
+                if (graph.ReachableBlocks.Contains(successor) && seen.Add(successor)) pending.Push((successor, 0));
+                continue;
+            }
+            order.Add(frame.Block);
+        }
+        order.Reverse();
+        order.AddRange(graph.Blocks.Select(static block => block.Index)
+            .Where(index => graph.ReachableBlocks.Contains(index) && !seen.Contains(index)));
+        return order;
+    }
+
+    // What a block starts with on its stack: where its reachable predecessors all left
+    // as many values as it holds, each position's origin when they agree on it. A
+    // predecessor not yet visited, a handler or filter's first block and a block
+    // without an entry stack start unknown.
+    private static List<Origin> EntryOrigins(
+        ValidatedControlFlowGraph controlFlow,
+        BasicBlock block,
+        Dictionary<int, List<Origin>> exits)
+    {
+        var graph = controlFlow.Graph;
+        if (!controlFlow.InstructionEntryStacks.TryGetValue(block.Instructions[0].Offset, out var stack) || stack.IsEmpty)
+        {
+            return [];
+        }
+        List<Origin>? meet = null;
+        if (graph.ExceptionalPredecessors[block.Index].IsEmpty)
+        {
+            foreach (var predecessor in graph.Predecessors[block.Index].Where(graph.ReachableBlocks.Contains))
+            {
+                if (!exits.TryGetValue(predecessor, out var exit) || exit.Count != stack.Length)
+                {
+                    meet = null;
+                    break;
+                }
+                if (meet is null)
+                {
+                    meet = [.. exit];
+                    continue;
+                }
+                for (var index = 0; index < meet.Count; index++)
+                {
+                    if (meet[index] != exit[index]) meet[index] = Origin.Unknown;
+                }
+            }
+        }
+        return meet ?? [.. Enumerable.Repeat(Origin.Unknown, stack.Length)];
+    }
+
+    // How many values a branch pops; the stack-effect table follows only the one-operand
+    // conditional branches, as a branch ends what a straight run of instructions can say.
+    private static int? BranchPops(CilInstruction instruction) => instruction.Operation switch
+    {
+        CilOperation.Branch => 0,
+        CilOperation.BranchIfTrue or CilOperation.BranchIfFalse => 1,
+        CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or CilOperation.BranchIfGreaterThanSigned or
+            CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualSigned or
+            CilOperation.BranchIfGreaterThanOrEqualUnsigned or CilOperation.BranchIfLessThanSigned or
+            CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualSigned or
+            CilOperation.BranchIfLessThanOrEqualUnsigned => 2,
+        _ => null,
+    };
 
     // How deep beneath the top of the stack an access's object reference lies. A
     // method called directly, as a chained constructor or `this.Ensure(4)` is, takes
@@ -146,7 +238,7 @@ internal sealed class ConstructedReceiverPlanner(
                 var loaded = Loaded(instruction);
                 origins.Add(stored.TryGetValue(loaded, out var held)
                     ? held
-                    : loaded == new Slot(true, 0) ? Origin.This : new Origin(OriginKind.Loaded, loaded));
+                    : loaded == new Slot(true, 0) ? Origin.This : new Origin(OriginKind.Loaded, loaded, block));
                 return;
             case CilOperation.StoreLocal or CilOperation.StoreArgument:
                 var slot = Stored(instruction)!.Value;
@@ -200,14 +292,15 @@ internal sealed class ConstructedReceiverPlanner(
         Constructed,
         // The method's argument 0.
         This,
-        // A local or argument the block has not stored.
+        // A local or argument read before the block that read it stored it.
         Loaded,
     }
 
-    private readonly record struct Origin(OriginKind Kind, Slot Slot)
+    // For a loaded value, the block that loaded it.
+    private readonly record struct Origin(OriginKind Kind, Slot Slot, int Block)
     {
         public static Origin Unknown => default;
-        public static Origin Constructed => new(OriginKind.Constructed, default);
-        public static Origin This => new(OriginKind.This, new Slot(true, 0));
+        public static Origin Constructed => new(OriginKind.Constructed, default, 0);
+        public static Origin This => new(OriginKind.This, new Slot(true, 0), 0);
     }
 }

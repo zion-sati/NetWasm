@@ -398,7 +398,8 @@ public sealed class GenericMethodDispatchCompilationTests
             typeDefinitions,
             identities,
             interfaces,
-            baseTypes);
+            baseTypes,
+            new TypeNumbering());
         var enumeratorDefinition = identities.GetTypeIdentity(typeFinder.FindType(
             "System.Collections.Generic.List`1+Enumerator").Key);
         var interfaceDefinition = identities.GetTypeIdentity(typeFinder.FindType(
@@ -448,7 +449,8 @@ public sealed class GenericMethodDispatchCompilationTests
             typeDefinitions,
             identities,
             interfaces,
-            baseTypes);
+            baseTypes,
+            new TypeNumbering());
         var both = identities.GetTypeIdentity(typeFinder.FindType(
             "VariantAssignabilityFixture.Both").Key);
         var derived = identities.GetTypeIdentity(typeFinder.FindType(

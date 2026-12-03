@@ -13,6 +13,8 @@ internal static class InteropServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         services.AddSingleton<IInteropDeclarationValidator,
             InteropDeclarationValidator>();
+        services.AddSingleton<IJSHostModuleImportFinder,
+            JSHostModuleImportFinder>();
         services.AddSingleton<IHostInteropManifestBuilder,
             HostInteropManifestBuilder>();
         services.AddSingleton<IComponentContractResolver,

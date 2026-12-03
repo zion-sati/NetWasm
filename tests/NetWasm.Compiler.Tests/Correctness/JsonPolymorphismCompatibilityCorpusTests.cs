@@ -21,9 +21,18 @@ public sealed class JsonPolymorphismCompatibilityCorpusTests(CorrectnessTestRunn
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
             ExpectedReturnValue = 100,
+            FeatureSwitches = SdkJsonSwitches,
+            // A value read into object becomes a JsonElement, whose JsonDocument checks property names with a hash set
+            // seeded from the platform's random source.
+            RequiresReactor = true,
         });
 
-    private const string Source = """
+    // The SDK's System.Text.Json default: metadata from source-generated contexts only, no reflection resolver.
+    internal static readonly System.Collections.Immutable.ImmutableDictionary<string, bool> SdkJsonSwitches =
+        System.Collections.Immutable.ImmutableDictionary<string, bool>.Empty
+            .Add("System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault", false);
+
+    internal const string Source = """
         using System;
         using System.Collections;
         using System.Collections.Generic;

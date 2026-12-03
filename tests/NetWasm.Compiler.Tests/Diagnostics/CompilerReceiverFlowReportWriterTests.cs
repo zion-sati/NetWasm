@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Tests.Diagnostics;
 // that asks for neither writes no file.
 public sealed class CompilerReceiverFlowReportWriterTests
 {
-    private static readonly ReceiverFlowReport Report = new(0, 0, [], 0, 0, 0, 0, null!, null!, [], []);
+    private static readonly ReceiverFlowReport Report = new(0, 0, [], 0, 0, 0, 0, null!, null!, [], [], []);
 
     [Theory]
     [InlineData("trace", null, "trace")]

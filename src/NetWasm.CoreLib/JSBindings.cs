@@ -22,7 +22,10 @@ namespace System.Runtime.InteropServices.JavaScript
 
         // NetWasm binds a program's JavaScript modules, the build's NetWasmJavaScriptModule items and those its host
         // supplies, before the program starts. Importing one completes with it, as .NET's import of a module name it
-        // already imported does, whatever the URL; a module the host does not have fails the task.
+        // already imported does, whatever the URL; a module the host does not have fails the task. The compiler reads
+        // each call's module name and URL from its arguments, so the build can supply a static web asset module; it is
+        // never inlined, so every call stays a call.
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
         public static System.Threading.Tasks.Task<JSObject> ImportAsync(string moduleName, string moduleUrl, System.Threading.CancellationToken cancellationToken = default)
         {
             if (cancellationToken.IsCancellationRequested)

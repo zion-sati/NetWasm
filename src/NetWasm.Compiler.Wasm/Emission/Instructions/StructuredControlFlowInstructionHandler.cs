@@ -34,6 +34,7 @@ internal sealed class StructuredControlFlowInstructionHandler : InstructionComma
         CilOperation.BranchIfLessThanUnsigned,
         CilOperation.BranchIfLessThanOrEqualSigned,
         CilOperation.BranchIfLessThanOrEqualUnsigned,
+        // Decoded IL holds no switch; one reaching emission fails here as any control flow does.
         CilOperation.Switch,
         CilOperation.Leave,
     ];

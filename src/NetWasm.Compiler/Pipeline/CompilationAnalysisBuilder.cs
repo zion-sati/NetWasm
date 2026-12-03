@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.Generations;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Validation;
@@ -37,9 +38,19 @@ internal sealed class CompilationAnalysisBuilder(
     IUnlinkedNativeImportReporter unlinkedNativeImports,
     IMissingMemberReporter missingMembers,
     IUnplannedAttributeQueryReporter unplannedAttributeQueries,
+    IGenericRecursionReporter genericRecursion,
     IMissingMemberBodyReaderFactory missingMemberBodies,
-    IYoungConstructorProverFactory youngConstructors) : ICompilationAnalysisBuilder
+    IYoungConstructorProverFactory youngConstructors,
+    ICompilerReceiverFlowReportWriter receiverFlowReports,
+    IJsonEnumMemberNameValidator jsonEnumMemberNames,
+    IFieldAttributeDescriptorReaderFactory fieldAttributes) : ICompilationAnalysisBuilder
 {
+    private readonly ICompilerReceiverFlowReportWriter _receiverFlowReports =
+        receiverFlowReports ?? throw new ArgumentNullException(nameof(receiverFlowReports));
+    private readonly IJsonEnumMemberNameValidator _jsonEnumMemberNames =
+        jsonEnumMemberNames ?? throw new ArgumentNullException(nameof(jsonEnumMemberNames));
+    private readonly IFieldAttributeDescriptorReaderFactory _fieldAttributes =
+        fieldAttributes ?? throw new ArgumentNullException(nameof(fieldAttributes));
     private readonly IWholeProgramAnalyzerFactory _analyzers = analyzers ??
         throw new ArgumentNullException(nameof(analyzers));
     private readonly IRuntimeIntrinsicRegistryFactory _intrinsics = intrinsics ??
@@ -88,6 +99,8 @@ internal sealed class CompilationAnalysisBuilder(
         throw new ArgumentNullException(nameof(missingMembers));
     private readonly IUnplannedAttributeQueryReporter _unplannedAttributeQueries = unplannedAttributeQueries ??
         throw new ArgumentNullException(nameof(unplannedAttributeQueries));
+    private readonly IGenericRecursionReporter _genericRecursion = genericRecursion ??
+        throw new ArgumentNullException(nameof(genericRecursion));
     private readonly IMissingMemberBodyReaderFactory _missingMemberBodies = missingMemberBodies ??
         throw new ArgumentNullException(nameof(missingMemberBodies));
 
@@ -144,10 +157,18 @@ internal sealed class CompilationAnalysisBuilder(
             world,
             preparation.InliningExcludedMethods,
             preparation.ReportsReceiverFlow,
-            preparation.ReceiverFlowAuditFailure).Analyze(
+            preparation.ReceiverFlowAuditFailure,
+            preparation.VerifiesRoundReuse,
+            preparation.ClosureOrderSeed).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,
             preparation.ReachabilityRoots);
+        // Written before the program is validated, so a compile that fails validation (NW1009 for an import the
+        // world lacks) still leaves the report that shows how its calls were bound.
+        if (preparation.Options is { } options)
+        {
+            _receiverFlowReports.Write(options, program.ReceiverFlow);
+        }
         _reachabilityInvariants.Validate(
             methodInstances,
             typeClassifier,
@@ -161,9 +182,12 @@ internal sealed class CompilationAnalysisBuilder(
             preparation.ComponentContract,
             methods,
             symbols);
+        _jsonEnumMemberNames.Validate(program, typeDefinitions, fields,
+            _fieldAttributes.Create(metadata, typeDefinitions, identities));
         _unlinkedNativeImports.Report(program, symbols);
         _missingMembers.Report(program);
         _unplannedAttributeQueries.Report(program);
+        _genericRecursion.Report(program);
         // Whether a method's this can be null depends on every call of it, so its
         // proof waits for the whole program.
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,

@@ -6,7 +6,7 @@
 // toString(), read when the import fails, and the exception keeps the value itself, which it gives back when it crosses
 // to JavaScript again. Managed code takes the error at once, before anything else can fail.
 export function createJavaScriptErrorChannel(handles) {
-  if (handles === null || typeof handles !== "object" || typeof handles.acquire !== "function") {
+  if (handles === null || typeof handles !== "object" || typeof handles.acquireHeldError !== "function") {
     throw new TypeError("JavaScript error channel handles are invalid");
   }
   let pending = null;
@@ -44,7 +44,7 @@ export function createJavaScriptErrorChannel(handles) {
         if (pending === null) return 0;
         const { value } = pending;
         pending = null;
-        return handles.acquire(value);
+        return handles.acquireHeldError(value);
       },
       // The JavaScript stack of an error a JSException kept, or null where the value has none, which .NET's
       // JSException.StackTrace reads from the error's stack property.

@@ -15,6 +15,7 @@ using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Validation;
+using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -46,8 +47,11 @@ internal sealed class CompilationEmissionBuilder(
     ITypeIdentityResolverFactory typeIdentities,
     IRuntimeTypeSymbolTableBuilder typeSymbols,
     IAssemblyIdentityFormatterFactory assemblyNames,
-    IRuntimeTypeAssemblyResolverFactory assemblyResolvers) : ICompilationEmissionBuilder
+    IRuntimeTypeAssemblyResolverFactory assemblyResolvers,
+    IAnalysisStepRecorder? steps = null) : ICompilationEmissionBuilder
 {
+    // The diagnostic log's account of emission's parts, as the analysis gives its steps.
+    private readonly IAnalysisStepRecorder _steps = steps ?? UnrecordedAnalysisStepRecorder.Instance;
     private readonly IManagedWasmEmitterFactory _emitters = emitters ??
         throw new ArgumentNullException(nameof(emitters));
     private readonly IWasmMethodProgramBuilder _methodProgram = methodProgram ??
@@ -139,17 +143,17 @@ internal sealed class CompilationEmissionBuilder(
         // method's structure.
         var outlines = units is null || options.DiagnosticTracePath is not null
             ? null
-            : _outlines.Create(units, analysis.Program.Methods, analysis.Program.RootMaps,
-                analysis.Program.ConstructedRootMaps,
+            : _steps.Record("emission outlines", () => _outlines.Create(units, analysis.Program.Methods,
+                analysis.Program.RootMaps, analysis.Program.ConstructedRootMaps,
                 preparation.OptimizationSettings.BranchPrefixDuplication,
-                preparation.OptimizationSettings.DispatcherElimination);
-        var lowering = _methodProgram.Build(
+                preparation.OptimizationSettings.DispatcherElimination));
+        var lowering = _steps.Record("emission lowering", () => _methodProgram.Build(
             analysis.Program.Methods,
             analysis.Program.ConstructedMethods,
             preparation.OptimizationSettings.BranchPrefixDuplication,
             preparation.OptimizationSettings.DispatcherElimination,
-            outlines);
-        _structuredInvariants.Validate(symbols, lowering);
+            outlines));
+        _steps.Record("emission structured invariants", () => _structuredInvariants.Validate(symbols, lowering));
 
         var emitter = _emitters.Create(
             types,
@@ -280,10 +284,10 @@ internal sealed class CompilationEmissionBuilder(
                 typeSymbols.Digest,
                 SidecarDescriptorSlot(analysis.Program, types, fields, staticFieldLayouts)),
         };
-        var emission = emitter.Emit(request);
-        _invariants.Validate(emission.Module, options.Target);
+        var emission = _steps.Record("emission module", () => emitter.Emit(request));
+        _steps.Record("emission invariants", () => _invariants.Validate(emission.Module, options.Target));
         if (units is { Directory: { } directory, Change: { } change })
-            _unitCommitter.Commit(directory, change);
+            _steps.Record("emission unit commit", () => _unitCommitter.Commit(directory, change));
         if (units is { FunctionIndices: { } functions, Target: { } target })
         {
             units.Kept = new UnitKeptCompile(emission.Module, functions,
@@ -338,5 +342,5 @@ internal sealed class CompilationEmissionBuilder(
                 !pair.Value.ReturnedArgumentAliases.IsEmpty)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         program.ManagedByRefEffects.Callees,
-        program.WrittenStaticFields);
+        program.WrittenFields);
 }

@@ -1,0 +1,133 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using NetWasm.Compiler.Core;
+
+namespace NetWasm.Compiler.Analysis.Constants;
+
+// C# assigns an out or ref parameter and then tests it as `p = value; if (p is null)`, which reads back through the
+// parameter what it has just stored there: the address (ldarg), the value, stobj, then ldarg and ldobj again. With
+// nothing between the store and the load, nothing can have written the location in between, so a constant stored is
+// the constant loaded: the load becomes the constant, the store stays, and the folds after it decide the test. An
+// attribute query answered as null (System.Text.Json's polymorphism options, read from a type that carries no
+// [JsonPolymorphic]) then cuts the branch that would build the options. Only a parameter whose own value never changes
+// in the method (no starg, no ldarga) qualifies, so both ldargs push the same address.
+internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEffects) : IMethodRewriteRule
+{
+    private readonly IStackEffectResolver _stackEffects = stackEffects ?? throw new ArgumentNullException(nameof(stackEffects));
+
+    public CilMethodBody Rewrite(CilMethodBody body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var instructions = body.Instructions;
+        HashSet<int>? entries = null;
+        CilInstruction[]? rewritten = null;
+        for (var index = 0; index + 2 < instructions.Length; index++)
+        {
+            if (instructions[index] is not { Operation: CilOperation.StoreObject, Operand: CilOperand.TypeIdentity { Value: var type } } ||
+                instructions[index + 1] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } } ||
+                instructions[index + 2] is not { Operation: CilOperation.LoadObject, Operand: CilOperand.TypeIdentity { Value: var loaded } } ||
+                !loaded.Equals(type))
+            {
+                continue;
+            }
+            entries ??= InstructionEntries.Of(body);
+            if (entries.Contains(instructions[index + 1].Offset) || entries.Contains(instructions[index + 2].Offset) ||
+                Producer(body, entries, index, depth: 1) is not { } value ||
+                instructions[value].Operation is not (CilOperation.LoadNull or CilOperation.LoadInt32) ||
+                Producer(body, entries, index, depth: 2) is not { } address ||
+                instructions[address] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var stored } } ||
+                stored != argument || Changes(instructions, argument))
+            {
+                continue;
+            }
+            rewritten ??= [.. instructions];
+            rewritten[index + 1] = instructions[value] with
+            {
+                Offset = instructions[index + 1].Offset,
+                NextOffset = instructions[index + 1].NextOffset,
+            };
+            rewritten[index + 2] = instructions[index + 2] with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
+        }
+        return rewritten is null ? body : body with { Instructions = [.. rewritten] };
+    }
+
+    // The instruction that pushed the value at `depth` from the top of the consumer's entry stack (1 is the top), walking
+    // back through its block and on past the one branch that alone enters it with nothing falling in (the branch around a
+    // guard's throw, as an argument check leaves the address it checked under the stack). Null where another path could
+    // reach the consumer with another value, or the walk meets an instruction whose stack effect it does not follow, or
+    // one that pushes more than the one value.
+    private int? Producer(CilMethodBody body, HashSet<int> entries, int consumer, int depth)
+    {
+        var instructions = body.Instructions;
+        var need = depth;
+        for (var index = consumer - 1; index >= 0; index--)
+        {
+            if (entries.Contains(instructions[index + 1].Offset))
+            {
+                if (ControlTargets.FallsThrough(instructions[index]) || SoleBranch(body, instructions[index + 1].Offset) is not { } branch ||
+                    _stackEffects.Resolve(instructions[branch]) is not var (branchPops, branchPushes))
+                {
+                    return null;
+                }
+                need += branchPops - branchPushes;
+                index = branch;
+                continue;
+            }
+            if (EndsBlock(instructions[index]) || _stackEffects.Resolve(instructions[index]) is not var (pops, pushes))
+            {
+                return null;
+            }
+            if (need <= pushes)
+            {
+                return pushes == 1 ? index : null;
+            }
+            need += pops - pushes;
+        }
+        return null;
+    }
+
+    // The one instruction that branches to the offset, if no other branch, switch or protected region boundary enters it.
+    private static int? SoleBranch(CilMethodBody body, int offset)
+    {
+        foreach (var region in body.ExceptionRegions)
+        {
+            if (offset == region.TryOffset || offset == region.TryOffset + region.TryLength || offset == region.HandlerOffset ||
+                offset == region.HandlerOffset + region.HandlerLength || region.FilterOffset == offset)
+            {
+                return null;
+            }
+        }
+        int? sole = null;
+        for (var index = 0; index < body.Instructions.Length; index++)
+        {
+            if (body.Instructions[index].Operand is CilOperand.BranchTarget { Offset: var target } && target == offset)
+            {
+                if (sole is not null) return null;
+                sole = index;
+            }
+        }
+        return sole;
+    }
+
+    private static bool EndsBlock(CilInstruction instruction) =>
+        instruction.Operand is CilOperand.BranchTarget ||
+        instruction.Operation is CilOperation.Return or CilOperation.Throw or CilOperation.Rethrow or
+            CilOperation.Leave or CilOperation.EndFinally or CilOperation.EndFilter;
+
+    private static bool Changes(IReadOnlyList<CilInstruction> instructions, int argument)
+    {
+        foreach (var instruction in instructions)
+        {
+            if (instruction is { Operation: CilOperation.StoreArgument or CilOperation.LoadArgumentAddress, Operand: CilOperand.Index { Value: var changed } } &&
+                changed == argument)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+}

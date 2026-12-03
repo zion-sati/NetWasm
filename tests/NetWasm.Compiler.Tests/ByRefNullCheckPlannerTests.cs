@@ -25,6 +25,7 @@ public sealed class ByRefNullCheckPlannerTests
     private static readonly MethodInstanceModel Read = Method(0x06000004, "Read", Address, Address);
     private static readonly CilOperand Field = new CilOperand.Entity(new EntityKey(Assembly, 0x04000001));
     private static readonly CilOperand Value = new CilOperand.TypeIdentity(Int32);
+    private static readonly CilOperand Rank2 = new CilOperand.TypeIdentity(CliTypeIdentity.Array(Int32, 2));
     private static readonly CilOperand None = new CilOperand.None();
 
     // The address of a local, argument, static, array element or field, or of a box's value, is never null.
@@ -43,6 +44,11 @@ public sealed class ByRefNullCheckPlannerTests
         { [(CilOperation.LoadArgument, Index(0)), (CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
             (CilOperation.LoadArrayElementAddress, Value), (CilOperation.LoadObject, Value), (CilOperation.Pop, None), (CilOperation.Return, None)],
             [[], [Reference], [Reference, Integer], [Address], [Integer], []], 3 },
+        // ldarg.0; ldc.i4 0; ldc.i4 1; call int32[,]::Address; ldobj; pop; ret (a rank-two element's address)
+        { [(CilOperation.LoadArgument, Index(0)), (CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            (CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), (CilOperation.LoadRectangularArrayElementAddress, Rank2),
+            (CilOperation.LoadObject, Value), (CilOperation.Pop, None), (CilOperation.Return, None)],
+            [[], [Reference], [Reference, Integer], [Reference, Integer, Integer], [Address], [Integer], []], 4 },
         // ldarg.0; ldflda; ldobj; pop; ret
         { [(CilOperation.LoadArgument, Index(0)), (CilOperation.LoadFieldAddress, Field), (CilOperation.LoadObject, Value), (CilOperation.Pop, None),
             (CilOperation.Return, None)], [[], [Reference], [Address], [Integer], []], 2 },

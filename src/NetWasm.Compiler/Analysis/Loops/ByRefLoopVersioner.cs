@@ -18,21 +18,26 @@ internal interface IByRefLoopVersioner
 
 // An access through a managed address throws NullReferenceException where its address is 0, so a span loop checks
 // each element's address, two instructions per access (a string hash over a span 35% more than without them, an in-place
-// prefix sum 87%). A loop entered at its condition `i < bound`, whose counter i (an int or native int local nothing
-// takes the address of) it writes once as `i = i + c` with c > 0, and whose bound reads only constants and locals and
-// arguments it does not write, runs its body only while i < bound: before the update, every read of Unsafe.Add(ref r,
-// i + k), with r a reference the loop does not write, lies between r's elements i0 + kmin and bound - 1 + kmax, where i0
-// is the counter on entry and kmin and kmax the reads' least and greatest k. Ahead of the loop a test of that run for
-// each reference and element type (NonZeroAddressRange: the first not 0, the last not past the top of the address space,
-// i0 + kmin not negative and, where the index is sign-extended, bound - 1 + kmax not past int.MaxValue) picks a copy of
-// the loop whose reads NonZeroAddress marks, so their accesses need no check; where a test fails the loop runs as it
-// was and throws where O0 does. The copy is the loop instruction for instruction but for the marks, so every level
-// matches O0. It runs before address induction, which then moves both loops' reads onto references of their own and
-// keeps the marks. Innermost loops only, entered nowhere else and within the array versioner's copy budget; methods with
-// protected regions are left alone, as the null-check proof leaves them.
+// prefix sum 87%). A loop entered at its condition, whose counter i (an int or native int local nothing takes the address
+// of) it writes once, and whose condition and update a condition reader proves keep the reads' counter values in a range
+// (`i < bound` with `i += c` before it, `bound - i >= m` as upstream's unrolled searches count what is left, or
+// `i >= m` with `i -= c` as the body's first statement as they count it down, with bounds of constants and locals and
+// arguments the loop does not write), reads Unsafe.Add(ref r, i + k), with r a reference the loop does not write, only
+// between r's elements lowest + kmin and highest + kmax, where kmin and kmax are the reads' least and greatest k. Ahead
+// of the loop a test of that run for each reference and element type (NonZeroAddressRange: the first not 0, the last not
+// past the top of the address space, lowest + kmin not negative and, where the index is sign-extended, highest + kmax
+// not past int.MaxValue), with the condition's own test (a rising counter's wrap, what is left computed without
+// wrapping), picks a copy of the loop whose reads NonZeroAddress marks, so their accesses need no check; where a test
+// fails the loop runs as it was and throws where O0 does. The copy is the loop instruction for instruction but for the
+// marks, so every level matches O0. It runs before address induction, which then moves both loops' reads onto references
+// of their own and keeps the marks. Innermost loops only, entered only at their condition and within the array
+// versioner's copy budget, nops aside; methods with protected regions are left alone, as the null-check proof leaves
+// them.
 internal sealed class ByRefLoopVersioner(
     IRuntimeIntrinsicRegistry intrinsics,
     IVectorLoopMethodResolver methods,
+    IByRefLoopConditionReader conditions,
+    ILoopVersionFallback fallback,
     bool enabled) : IByRefLoopVersioner
 {
     // The deepest the tests stack values, past what the bound needs.
@@ -40,17 +45,23 @@ internal sealed class ByRefLoopVersioner(
 
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
     private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IByRefLoopConditionReader _conditions = conditions ?? throw new ArgumentNullException(nameof(conditions));
+    private readonly ILoopVersionFallback _fallback = fallback ?? throw new ArgumentNullException(nameof(fallback));
 
-    // A read of base plus the counter and Offset: Base loads the reference, Add is the call and Conversion, if any, the
-    // conversion of the index just before it.
-    private sealed record Read(int Base, int Add, int? Conversion, int Offset);
+    // A read of base plus the counter and Offset, or, where Constant, of base plus Offset alone (data[50] in a loop over
+    // data): Base loads the reference, Add is the call and Conversion, if any, the conversion of the index just before
+    // it.
+    private sealed record Read(int Base, int Add, int? Conversion, int Offset, bool Constant = false);
+
+    // A loop to version: what its condition and update prove about its counter, and Entries, the branches from outside
+    // that reach its condition other than the jump just before its head.
+    private sealed record Candidate(int Head, int Condition, int Back, ByRefLoopCondition Counter, List<int> Entries, List<Read> Reads);
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions;
         if (!enabled || !body.ExceptionRegions.IsEmpty ||
-            instructions.Any(static instruction => instruction.Operand is CilOperand.SwitchTargets) ||
             !instructions.Any(instruction => Intrinsic(instruction) == RuntimeIntrinsic.UnsafeAdd))
         {
             return body;
@@ -71,16 +82,17 @@ internal sealed class ByRefLoopVersioner(
             .Select(index => (Target: indices[((CilOperand.BranchTarget)instructions[index].Operand).Offset], Source: index))
             .OrderBy(static branch => branch.Target)
             .ToArray();
-        var candidates = new List<(int Head, int Condition, int Back, int Counter, CilInstruction[] Bound, List<Read> Reads)>();
+        var emitted = LoopCopyCost.EmittedBefore(instructions);
+        var candidates = new List<Candidate>();
         for (var back = 2; back < instructions.Length; back++)
         {
-            if (instructions[back] is not { Operation: CilOperation.BranchIfLessThanSigned, Operand: CilOperand.BranchTarget { Offset: var headOffset } } ||
+            if (instructions[back] is not { Operand: CilOperand.BranchTarget { Offset: var headOffset } } ||
                 indices[headOffset] is not (> 0 and var head) || head >= back ||
                 instructions[head - 1] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var conditionOffset } } ||
                 !indices.TryGetValue(conditionOffset, out var condition) || condition <= head || condition >= back ||
-                back - head + 1 > ArrayLoopVersioner.LoopInstructionBudget ||
-                !Enclosed(branches, head, back) ||
-                instructions[condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
+                emitted[back + 1] - emitted[head] > ArrayLoopVersioner.LoopInstructionBudget ||
+                Entries(branches, head, condition, back) is not { } entries ||
+                _conditions.Read(new ByRefLoop(body, head, condition, back, targets)) is not { Counter: var counter } loopCondition ||
                 body.Locals[counter] is not (CliValueKind.I4 or CliValueKind.NativeInt) ||
                 addressed.Contains((false, counter)))
             {
@@ -91,50 +103,56 @@ internal sealed class ByRefLoopVersioner(
                 .Select(index => (Argument: instructions[index].Operation == CilOperation.StoreArgument,
                     Index: ((CilOperand.Index)instructions[index].Operand).Value))
                 .ToList();
-            var bound = instructions.AsSpan(condition + 1, back - condition - 1).ToArray();
-            if (!Invariant(bound, written.ToHashSet(), addressed) ||
-                Update(body, head, condition, counter, written, targets) is not { } update)
+            // The update the reader found is the counter's only store in the loop.
+            if (written.Count(store => store == (false, counter)) != 1 || !Invariant(loopCondition.Bound, written.ToHashSet(), addressed))
             {
                 continue;
             }
-            var reads = Reads(body, head, update, counter, written, addressed, targets, branches);
-            if (reads.Count != 0) candidates.Add((head, condition, back, counter, bound, reads));
+            var reads = Reads(body, loopCondition, written, addressed, targets, branches);
+            if (reads.Count != 0) candidates.Add(new(head, condition, back, loopCondition, entries, reads));
         }
         if (candidates.Count == 0) return body;
 
-        // A copy leaves the loop's own counter where it started, so no path from the loop's exits may read it first.
-        var liveness = CilLocalLiveness.Compute(instructions, indices, candidates.Select(static candidate => candidate.Counter));
-        List<CilInstruction>[]? replacements = null;
+        // A copy counts with a counter of its own, which it hands back to the loop's on the way to an exit that reads it.
+        var liveness = CilLocalLiveness.Compute(instructions, indices, candidates.Select(static candidate => candidate.Counter.Counter));
+        var replacements = instructions.Select(static instruction => new List<CilInstruction> { instruction }).ToArray();
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
-        foreach (var (head, condition, back, counter, bound, reads) in candidates)
+        foreach (var candidate in candidates)
         {
-            if (Exits(instructions, indices, head, back).Any(exit => liveness.IsLive(counter, exit))) continue;
-            replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
             var copyCounter = locals.Count;
-            locals.Add(body.Locals[counter]);
-            localTypes.Add(body.LocalSignatureTypes[counter]);
-            replacements[head - 1] = Versioned(body, head, condition, back, counter, copyCounter, bound, reads, indices, targets);
+            locals.Add(body.Locals[candidate.Counter.Counter]);
+            localTypes.Add(body.LocalSignatureTypes[candidate.Counter.Counter]);
+            var live = Exits(instructions, indices, candidate.Head, candidate.Back)
+                .Where(exit => liveness.IsLive(candidate.Counter.Counter, exit))
+                .ToHashSet();
+            replacements[candidate.Head - 1] = Versioned(body, candidate, copyCounter, live, indices, targets);
+            // Other ways into the condition reach the tests too, where the jump before the head did.
+            var entry = new CilOperand.BranchTarget(instructions[candidate.Head - 1].Offset);
+            foreach (var source in candidate.Entries) replacements[source] = [instructions[source] with { Operand = entry }];
         }
-        return replacements is null
-            ? body
-            : RenumberedInstructions.Splice(body, replacements) with
-            {
-                MaxStack = body.MaxStack + TestStack,
-                Locals = locals.ToImmutable(),
-                LocalSignatureTypes = localTypes.ToImmutable(),
-            };
+        return RenumberedInstructions.Splice(body, replacements) with
+        {
+            // A fallback to the twin pushes every argument.
+            MaxStack = Math.Max(body.MaxStack + TestStack, body.Method.WasmParameterTypes.Length),
+            Locals = locals.ToImmutable(),
+            LocalSignatureTypes = localTypes.ToImmutable(),
+        };
     }
 
     // In place of the jump into the loop: the tests, the copy's counter set to the loop's, a jump to the copy's
-    // condition, the copy, a jump past the loop, and the original jump, where a failed test lands. The copy counts with a
-    // counter of its own, so each loop keeps one initialization and one update of its counter, as the array passes after
-    // this one require of a counted loop; a counter the loop initializes to a constant just before its jump starts the
-    // copy's at that constant too.
+    // condition, the copy, a jump past the loop, the copy's ways out to exits that read the counter, and the original
+    // jump, where a failed test lands. The copy counts with a counter of its own, so each loop keeps one initialization
+    // and one update of its counter, as the array passes after this one require of a counted loop, and hands it back to
+    // the loop's counter on its way to an exit in live, where the counter is read before it is written; a counter the
+    // loop initializes to a constant just before its jump, when nothing else enters the loop, starts the copy's at that
+    // constant too.
     private List<CilInstruction> Versioned(
-        CilMethodBody body, int head, int condition, int back, int counter, int copyCounter, CilInstruction[] bound,
-        List<Read> reads, Dictionary<int, int> indices, HashSet<int> targets)
+        CilMethodBody body, Candidate candidate, int copyCounter, HashSet<int> live, Dictionary<int, int> indices,
+        HashSet<int> targets)
     {
+        var (head, condition, back, loopCondition, entries, reads) = candidate;
+        var counter = loopCondition.Counter;
         var instructions = body.Instructions;
         var native = body.Locals[counter] == CliValueKind.NativeInt;
         var list = new List<CilInstruction>();
@@ -145,16 +163,23 @@ internal sealed class ByRefLoopVersioner(
             Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
             if (native) Add(CilOperation.ConvertNativeInt, null);
         }
-        void Index(int offset)
+        void Push(ImmutableArray<CilInstruction> pushed)
         {
-            Add(CilOperation.LoadLocal, new CilOperand.Index(counter));
-            if (offset == 0) return;
-            Constant(offset);
+            foreach (var instruction in pushed) list.Add(Copy(instruction));
+        }
+        // The least counter value a read sees, plus k: the first read's index for k = kmin.
+        void Lowest(int k)
+        {
+            Push(loopCondition.LowestBase);
+            if (loopCondition.LowestOffset + k == 0) return;
+            Constant(loopCondition.LowestOffset + k);
             Add(CilOperation.Add, null);
         }
 
-        var firstTest = true;
-        foreach (var group in reads.GroupBy(read => (
+        // Where the condition's own proof does not hold on entry.
+        var firstTest = loopCondition.Failure.IsEmpty;
+        Push(loopCondition.Failure);
+        foreach (var group in reads.Where(static read => !read.Constant).GroupBy(read => (
             Key(instructions[read.Base]),
             Method(instructions[read.Add]).MethodArguments[0].CanonicalName,
             read.Conversion is { } conversion ? instructions[conversion].Operation : CilOperation.Nop,
@@ -165,19 +190,19 @@ internal sealed class ByRefLoopVersioner(
             var element = Method(add).MethodArguments[0];
             var low = group.Min(static read => read.Offset);
             var high = group.Max(static read => read.Offset);
-            // i0 + kmin < 0 fails: below it the reads would not be a run from the reference.
-            Index(low);
+            // lowest + kmin < 0 fails: below it the reads would not be a run from the reference.
+            Lowest(low);
             Constant(0);
             Add(CilOperation.CompareLessThanSigned, null);
             if (!firstTest) Add(CilOperation.BitwiseOr, null);
             firstTest = false;
-            // An int index the read sign-extends must stay within int: bound - 1 + kmax > int.MaxValue fails, which an int
-            // bound passes for kmax up to 1.
+            // An int index the read sign-extends must stay within int: highest + kmax > int.MaxValue fails, which the
+            // highest value always passes while its offset plus kmax is at most 0.
             var zeroExtends = first.Conversion is { } widening && instructions[widening].Operation == CilOperation.ConvertNativeUInt;
-            if (!native && high > 1 && !zeroExtends)
+            if (!native && loopCondition.HighestOffset + high > 0 && !zeroExtends)
             {
-                foreach (var instruction in bound) list.Add(Copy(instruction));
-                Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(int.MaxValue - high + 1));
+                Push(loopCondition.HighestBase);
+                Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(int.MaxValue - high - loopCondition.HighestOffset));
                 Add(CilOperation.CompareGreaterThanSigned, null);
                 Add(CilOperation.BitwiseOr, null);
             }
@@ -186,26 +211,48 @@ internal sealed class ByRefLoopVersioner(
                 () =>
                 {
                     list.Add(Copy(instructions[first.Base]));
-                    Index(low);
+                    Lowest(low);
                     if (first.Conversion is { } conversion) list.Add(Copy(instructions[conversion]));
                     list.Add(Copy(add));
                 },
                 () =>
                 {
-                    // (bound - 1 + kmax) - (i0 + kmin), which an int computes exactly modulo 2^32.
-                    foreach (var instruction in bound) list.Add(Copy(instruction));
-                    Add(CilOperation.LoadLocal, new CilOperand.Index(counter));
+                    // (highest + kmax) - (lowest + kmin), which an int computes exactly modulo 2^32.
+                    Push(loopCondition.HighestBase);
+                    Push(loopCondition.LowestBase);
                     Add(CilOperation.Subtract, null);
-                    Constant(high - low - 1);
+                    Constant(loopCondition.HighestOffset + high - loopCondition.LowestOffset - low);
                     Add(CilOperation.Add, null);
                 },
                 element);
             Add(CilOperation.BitwiseOr, null);
         }
+        // A constant read's element is one address wherever the counter is: the copy reads it unchecked where it is not 0
+        // (nor in the element's last bytes below the top of the address space, which a run of one element tests).
+        foreach (var group in reads.Where(static read => read.Constant).GroupBy(read => (
+            Key(instructions[read.Base]),
+            Method(instructions[read.Add]).MethodArguments[0].CanonicalName,
+            read.Conversion is { } conversion ? instructions[conversion].Operation : CilOperation.Nop,
+            read.Offset)))
+        {
+            var first = group.First();
+            NonZeroAddressRange.PushMayHoldZero(
+                Add,
+                () =>
+                {
+                    list.Add(Copy(instructions[first.Base]));
+                    Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(first.Offset));
+                    if (first.Conversion is { } conversion) list.Add(Copy(instructions[conversion]));
+                    list.Add(Copy(instructions[first.Add]));
+                },
+                () => Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                Method(instructions[first.Add]).MethodArguments[0]);
+            Add(CilOperation.BitwiseOr, null);
+        }
         // Every test's failure taken together, so the tests branch once.
         Add(CilOperation.BranchIfTrue, failure);
 
-        if (Initial(instructions, head - 1, counter, targets) is { } initial)
+        if (entries.Count == 0 && Initial(instructions, head - 1, counter, targets) is { } initial)
         {
             Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(initial));
         }
@@ -215,7 +262,8 @@ internal sealed class ByRefLoopVersioner(
         }
         Add(CilOperation.StoreLocal, new CilOperand.Index(copyCounter));
 
-        // The copy, each read marked; branches within the loop go to the copy, others where they went.
+        // The copy, each read marked; branches within the loop go to the copy, others where they went, through a way out
+        // that hands the counter back where the exit reads it.
         var marked = reads.Select(static read => read.Add).ToHashSet();
         var positions = new Dictionary<int, int>();
         var copyStart = list.Count + 1;
@@ -225,6 +273,22 @@ internal sealed class ByRefLoopVersioner(
             positions[index] = position;
             position += marked.Contains(index) ? 2 : 1;
         }
+        var past = back + 1;
+        position += live.Contains(past) ? 3 : 1;
+        var ways = new Dictionary<int, int>();
+        for (var index = head; index <= back; index++)
+        {
+            if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var target } &&
+                indices[target] is var exit && (exit < head || exit > back) && live.Contains(exit) && ways.TryAdd(exit, position))
+            {
+                position += 3;
+            }
+        }
+        void HandBack()
+        {
+            Add(CilOperation.LoadLocal, new CilOperand.Index(copyCounter));
+            Add(CilOperation.StoreLocal, new CilOperand.Index(counter));
+        }
         Add(CilOperation.Branch, RenumberedInstructions.Local(positions[condition]));
         for (var index = head; index <= back; index++)
         {
@@ -233,6 +297,8 @@ internal sealed class ByRefLoopVersioner(
             {
                 CilOperand.BranchTarget { Offset: var target } when indices[target] is var destination && destination >= head && destination <= back =>
                     RenumberedInstructions.Local(positions[destination]),
+                CilOperand.BranchTarget { Offset: var target } when ways.TryGetValue(indices[target], out var way) =>
+                    RenumberedInstructions.Local(way),
                 CilOperand.Index { Value: var local } when local == counter &&
                     instruction.Operation is CilOperation.LoadLocal or CilOperation.StoreLocal => new CilOperand.Index(copyCounter),
                 var unchanged => unchanged,
@@ -244,9 +310,18 @@ internal sealed class ByRefLoopVersioner(
                 Add(CilOperation.Call, new CilOperand.MethodInstance(_methods.Resolve(VectorLoopMethod.NonZeroAddress, element)));
             }
         }
+        if (live.Contains(past)) HandBack();
         Add(CilOperation.Branch, new CilOperand.BranchTarget(instructions[back].NextOffset));
+        foreach (var (exit, _) in ways.OrderBy(static way => way.Value))
+        {
+            HandBack();
+            Add(CilOperation.Branch, new CilOperand.BranchTarget(instructions[exit].Offset));
+        }
+        // A failed test runs the original loop, or what the fallback runs in its place (the method's twin).
         var original = list.Count;
-        list.Add(instructions[head - 1]);
+        var fallback = _fallback.Fallback(body, head - 1, entries);
+        if (fallback.IsEmpty) list.Add(instructions[head - 1]);
+        else list.AddRange(fallback);
         for (var index = 0; index < copyStart; index++)
         {
             if (list[index].Operand == failure) list[index] = list[index] with { Operand = RenumberedInstructions.Local(original) };
@@ -293,10 +368,12 @@ internal sealed class ByRefLoopVersioner(
         return exits;
     }
 
-    // Nothing outside [head, back] branches into it but the jump before its head, and nothing inside branches back short
-    // of the head but the loop's own back edge, so the loop is innermost and entered only by the jump to its condition.
-    // Only the branches into the range are looked at, found by their target.
-    private static bool Enclosed((int Target, int Source)[] branches, int head, int back)
+    // The branches from outside [head, back] into it, other than the jump before its head, when each reaches the
+    // condition and nothing inside branches back short of the head but the loop's own back edge, so the loop is innermost
+    // and entered only at its condition (specialization can leave two jumps there: upstream's `if (default(T) != null ||
+    // ...)` before its search loops); null otherwise. Only the branches into the range are looked at, found by their
+    // target.
+    private static List<int>? Entries((int Target, int Source)[] branches, int head, int condition, int back)
     {
         int low = 0, high = branches.Length;
         while (low < high)
@@ -305,19 +382,27 @@ internal sealed class ByRefLoopVersioner(
             if (branches[middle].Target < head) low = middle + 1;
             else high = middle;
         }
+        var entries = new List<int>();
         for (var index = low; index < branches.Length && branches[index].Target <= back; index++)
         {
             var (target, source) = branches[index];
-            var inside = source >= head && source <= back;
-            if (inside ? target < source && source != back : source != head - 1) return false;
+            if (source >= head && source <= back)
+            {
+                if (target < source && source != back) return null;
+            }
+            else if (source != head - 1)
+            {
+                if (target != condition) return null;
+                entries.Add(source);
+            }
         }
-        return true;
+        return entries;
     }
 
     // Constants, and locals and arguments the loop does not write and nothing takes the address of (a write through a
     // reference to one would move the bound past what the test covered), combined by add, subtract and conversions.
     private static bool Invariant(
-        CilInstruction[] bound, HashSet<(bool Argument, int Index)> written, HashSet<(bool Argument, int Index)> addressed)
+        ImmutableArray<CilInstruction> bound, HashSet<(bool Argument, int Index)> written, HashSet<(bool Argument, int Index)> addressed)
     {
         var depth = 0;
         foreach (var instruction in bound)
@@ -346,55 +431,27 @@ internal sealed class ByRefLoopVersioner(
         return depth == 1;
     }
 
-    // The index of the load that starts the counter's one update, `i = i + c` with c > 0 just before the condition,
-    // which no branch enters part way through; null otherwise.
-    private static int? Update(
-        CilMethodBody body, int head, int condition, int counter, List<(bool Argument, int Index)> written, HashSet<int> targets)
-    {
-        var instructions = body.Instructions;
-        if (written.Count(store => store == (false, counter)) != 1) return null;
-        var store = Previous(instructions, condition, head);
-        if (store < head || instructions[store] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } ||
-            local != counter)
-        {
-            return null;
-        }
-        var operation = Previous(instructions, store, head);
-        var constant = Previous(instructions, operation, head);
-        if (constant >= head && instructions[constant].Operation == CilOperation.ConvertNativeInt &&
-            body.Locals[counter] == CliValueKind.NativeInt)
-        {
-            constant = Previous(instructions, constant, head);
-        }
-        var load = Previous(instructions, constant, head);
-        return load >= head &&
-            instructions[operation].Operation == CilOperation.Add &&
-            instructions[constant] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: > 0 } } &&
-            instructions[load] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } } && read == counter &&
-            !Enumerable.Range(load + 1, store - load).Any(next => targets.Contains(instructions[next].Offset))
-                ? load
-                : null;
-    }
-
-    // Unsafe.Add of the counter plus a constant to a reference the loop does not write, before the counter's update,
-    // which no branch enters part way through or between the call and what reads its result. The index may also be a
-    // copy of the counter plus a constant, as an inlined indexer keeps `values[i + 1]`'s index in its parameter's local:
-    // one the loop stores once, before the read on every path to it.
+    // Unsafe.Add of the counter plus a constant to a reference the loop does not write, in the region where the reads see
+    // the range the condition proves (before a rising counter's update, after a falling one's), which no branch enters
+    // part way through or between the call and what reads its result. The index may also be a copy of the counter plus a
+    // constant, as an inlined indexer keeps `values[i + 1]`'s index in its parameter's local: one the loop stores once,
+    // in that region, before the read on every path to it.
     private List<Read> Reads(
         CilMethodBody body,
-        int head,
-        int update,
-        int counter,
+        ByRefLoopCondition range,
         List<(bool Argument, int Index)> stores,
         HashSet<(bool Argument, int Index)> addressed,
         HashSet<int> targets,
         (int Target, int Source)[] branches)
     {
         var instructions = body.Instructions;
+        var (counter, head, update) = (range.Counter, range.ReadsFrom, range.ReadsTo);
         var written = stores.ToHashSet();
         var kind = body.Locals[counter];
-        // Locals stored once in the loop, before the update, as the counter plus a constant: where and what offset.
+        // Locals stored once in the loop, in the reads' region, as the counter plus a constant: where and what offset.
         var copies = new Dictionary<int, (int Store, int Offset)>();
+        // Locals stored once in the loop, in the reads' region, from an int32 constant: where and what constant.
+        var constants = new Dictionary<int, (int Store, int Value)>();
         foreach (var group in stores.Where(static store => !store.Argument).GroupBy(static store => store.Index))
         {
             if (group.Count() != 1 || group.Key == counter || addressed.Contains((false, group.Key)) || body.Locals[group.Key] != kind) continue;
@@ -404,6 +461,12 @@ internal sealed class ByRefLoopVersioner(
                     local != group.Key)
                 {
                     continue;
+                }
+                var value = Previous(instructions, store, head);
+                if (body.Locals[local] == CliValueKind.I4 && value >= head && !targets.Contains(instructions[store].Offset) &&
+                    instructions[value] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var fixedValue } })
+                {
+                    constants[local] = (store, fixedValue);
                 }
                 if (Index(instructions, Previous(instructions, store, head), head, counter, kind) is var (start, copied) &&
                     !Enumerable.Range(start + 1, store - start).Any(next => targets.Contains(instructions[next].Offset)))
@@ -440,8 +503,18 @@ internal sealed class ByRefLoopVersioner(
             {
                 parsed = (end, source.Offset);
             }
+            // An index that is an int32 constant reads one element wherever the counter is.
+            var constant = parsed is not null || end < head ? null : instructions[end] switch
+            {
+                { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var k } } => k,
+                { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } }
+                    when constants.TryGetValue(local, out var stored) && stored.Store < end && !Bypassed(branches, stored.Store, end) =>
+                    stored.Value,
+                _ => (int?)null,
+            };
+            if (constant is { } fixedIndex) parsed = (end, fixedIndex);
             if (parsed is not var (index, step) ||
-                (kind, conversion is null, offset) is not ((CliValueKind.I4, true, CliValueKind.I4) or
+                (constant is null ? kind : CliValueKind.I4, conversion is null, offset) is not ((CliValueKind.I4, true, CliValueKind.I4) or
                     (CliValueKind.I4, false, CliValueKind.NativeInt) or (CliValueKind.NativeInt, true, CliValueKind.NativeInt)))
             {
                 continue;
@@ -455,9 +528,10 @@ internal sealed class ByRefLoopVersioner(
             {
                 continue;
             }
-            reads.Add(new(reference, add, conversion, step));
+            reads.Add(new(reference, add, conversion, step, constant is not null));
         }
-        return reads;
+        // Constant reads ride along with the counter's: a loop that reads only fixed elements keeps its checks.
+        return reads.Any(static read => !read.Constant) ? reads : [];
     }
 
     // Whether a branch from before a copy's store, or the store itself, reaches the code after it up to a read, so the read

@@ -53,13 +53,7 @@ internal static class CilStackDepths
                     CilOperation.EndFilter:
                     continue;
             }
-            switch (instruction.Operand)
-            {
-                case CilOperand.BranchTarget target when !Reach(target.Offset, after):
-                    return null;
-                case CilOperand.SwitchTargets targets when targets.Offsets.Any(target => !Reach(target, after)):
-                    return null;
-            }
+            if (instruction.Operand is CilOperand.BranchTarget target && !Reach(target.Offset, after)) return null;
             if (!Reach(instruction.NextOffset, after)) return null;
         }
         return depths;
@@ -77,7 +71,7 @@ internal static class CilStackDepths
             CilOperation.LoadStaticFieldAddress or CilOperation.SizeOf or CilOperation.LoadTypeToken or
             CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or CilOperation.LoadFunction => (0, 1),
         CilOperation.StoreArgument or CilOperation.StoreLocal or CilOperation.Pop or CilOperation.StoreStaticField or
-            CilOperation.InitializeObject or CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or CilOperation.Switch or
+            CilOperation.InitializeObject or CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or
             CilOperation.Throw or CilOperation.EndFilter => (1, 0),
         CilOperation.Duplicate => (1, 2),
         CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.LoadObject or CilOperation.Box or

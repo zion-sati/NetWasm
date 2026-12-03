@@ -743,14 +743,12 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
     // `try { try { } finally { } await ...; } finally { }` at one offset, while the enclosing block holds an await
     // outside them: the enclosing block's dispatch runs before they start, so no branch but a leave crosses into or out
     // of a protected block. "none": the nested block holds no await; "await": it holds one of the two; "catch": nested
-    // catches; "loop": a loop at the nested block's start, whose back edge stays inside it; "switch": the same back edge
-    // as a switch, beside a target that falls through.
+    // catches; "loop": a loop at the nested block's start, whose back edge stays inside it.
     [Theory]
     [InlineData("none")]
     [InlineData("await")]
     [InlineData("catch")]
     [InlineData("loop")]
-    [InlineData("switch")]
     public void NestedProtectedBlocksAtOneStartAreEnteredAtTheirStarts(string shape)
     {
         var task = Identity("System.Threading.Tasks.Task");
@@ -778,10 +776,6 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                 "loop" => [
                     new(1, 2, CilOperation.LoadNull, new CilOperand.None()),
                     new(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
-                ],
-                "switch" => [
-                    new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-                    new(2, 3, CilOperation.Switch, new CilOperand.SwitchTargets([1, 3])),
                 ],
                 _ => [new(1, 2, CilOperation.Nop, new CilOperand.None()), new(2, 3, CilOperation.Nop, new CilOperand.None())],
             },
@@ -871,12 +865,8 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         Assert.Contains(expected, lowered.LocalSignatureTypes);
     }
 
-    private static ImmutableArray<int> Targets(CilInstruction instruction) => instruction.Operand switch
-    {
-        CilOperand.BranchTarget target => [target.Offset],
-        CilOperand.SwitchTargets targets => targets.Offsets,
-        _ => [],
-    };
+    private static ImmutableArray<int> Targets(CilInstruction instruction) =>
+        instruction.Operand is CilOperand.BranchTarget target ? [target.Offset] : [];
 
     // The protected blocks and handlers that hold the offset, outermost first.
     private static IEnumerable<(int Start, int End)> Zones(CilMethodBody body, int offset) =>

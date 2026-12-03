@@ -583,9 +583,11 @@ internal static class CompilerTestSupport
         start.ArgumentList.Add(path);
         using var process = Process.Start(start)
                             ?? throw new InvalidOperationException("failed to start Node.js");
-        var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        var outputRead = process.StandardOutput.ReadToEndAsync();
+        var errorRead = process.StandardError.ReadToEndAsync();
+        ProcessExits.Wait(process, $"node running {path} with input {inputText} ({target})");
+        var output = outputRead.GetAwaiter().GetResult();
+        var error = errorRead.GetAwaiter().GetResult();
         Assert.True(process.ExitCode == 0, error);
         return int.Parse(output, System.Globalization.CultureInfo.InvariantCulture);
     }
@@ -754,9 +756,11 @@ internal static class CompilerTestSupport
         start.ArgumentList.Add(configurationPath);
         using var process = Process.Start(start)
                             ?? throw new InvalidOperationException("failed to start Node.js");
-        var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        var outputRead = process.StandardOutput.ReadToEndAsync();
+        var errorRead = process.StandardError.ReadToEndAsync();
+        ProcessExits.Wait(process, $"node running {modulePath} with input {inputText} ({target})");
+        var output = outputRead.GetAwaiter().GetResult();
+        var error = errorRead.GetAwaiter().GetResult();
         Assert.True(process.ExitCode == 0, error);
         using var observation = System.Text.Json.JsonDocument.Parse(output);
         var batched = inputText.StartsWith('@');
@@ -796,9 +800,11 @@ internal static class CompilerTestSupport
         start.ArgumentList.Add(path);
         using var process = Process.Start(start)
                             ?? throw new InvalidOperationException("failed to start Node.js");
-        var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        var outputRead = process.StandardOutput.ReadToEndAsync();
+        var errorRead = process.StandardError.ReadToEndAsync();
+        ProcessExits.Wait(process, $"node validating {path}");
+        var output = outputRead.GetAwaiter().GetResult();
+        var error = errorRead.GetAwaiter().GetResult();
         Assert.True(process.ExitCode == 0, $"{output}{error}");
     }
 }

@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Reflection;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -59,7 +60,6 @@ namespace System.Text.Json
         {
             ArgumentNullException.ThrowIfNull(typeToConvert);
 
-#if !NETWASM
             if (JsonSerializer.IsReflectionEnabledByDefault)
             {
                 // Backward compatibility -- root & query the default reflection converters
@@ -69,7 +69,6 @@ namespace System.Text.Json
                     return DefaultJsonTypeInfoResolver.GetConverterForType(typeToConvert, this);
                 }
             }
-#endif
 
             return GetConverterInternal(typeToConvert);
         }
@@ -81,6 +80,22 @@ namespace System.Text.Json
         {
             JsonTypeInfo jsonTypeInfo = GetTypeInfoInternal(typeToConvert, ensureConfigured: false, resolveIfMutable: true);
             return jsonTypeInfo.Converter;
+        }
+
+        internal JsonConverter? GetConverterFromList(Type typeToConvert)
+        {
+            if (_converters is { } converterList)
+            {
+                foreach (JsonConverter item in converterList)
+                {
+                    if (item.CanConvert(typeToConvert))
+                    {
+                        return item;
+                    }
+                }
+            }
+
+            return null;
         }
 
         internal JsonTypeClassifierFactory? GetTypeClassifierFromList(JsonTypeClassifierContext context)
@@ -120,12 +135,8 @@ namespace System.Text.Json
             //
             // We also throw to avoid passing an invalid argument to setters for nullable struct properties,
             // which would cause an InvalidProgramException when the generated IL is invoked.
-#if NETWASM
-            if (converter.IsValueType && propertyType != converter.Type)
-#else
             if (propertyType.IsValueType && converter.IsValueType &&
                 (propertyType.IsNullableOfT() ^ converter.Type!.IsNullableOfT()))
-#endif
             {
                 ThrowHelper.ThrowInvalidOperationException_ConverterCanConvertMultipleTypes(propertyType, converter);
             }

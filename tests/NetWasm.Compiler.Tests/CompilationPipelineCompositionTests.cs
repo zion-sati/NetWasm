@@ -401,7 +401,9 @@ public sealed class CompilationPipelineCompositionTests
             PlatformWorldCapabilities world,
             ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
             bool reportsReceiverFlow = false,
-            EntityKey? receiverFlowAuditFailure = null)
+            EntityKey? receiverFlowAuditFailure = null,
+            bool verifiesRoundReuse = false,
+            int? closureOrderSeed = null)
         {
             calls.Add("analysis-create");
             return new RecordingAnalyzer(inner.Create(
@@ -422,7 +424,9 @@ public sealed class CompilationPipelineCompositionTests
                 intrinsics,
                 optimizationSettings,
                 world,
-                inliningExcludedCallers), calls);
+                inliningExcludedCallers,
+                verifiesRoundReuse: verifiesRoundReuse,
+                closureOrderSeed: closureOrderSeed), calls);
         }
     }
 

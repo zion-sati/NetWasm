@@ -103,7 +103,7 @@ internal sealed class CilAddressUses
                 var operand = pops - above;
                 return Uses(instruction, operand, isByRefLike) is { } full ? (next, full) : null;
             }
-            if (instruction.Operand is CilOperand.BranchTarget or CilOperand.SwitchTargets ||
+            if (instruction.Operand is CilOperand.BranchTarget ||
                 instruction.Operation is CilOperation.Return or CilOperation.Throw or CilOperation.Rethrow or
                     CilOperation.EndFinally or CilOperation.EndFilter)
             {
@@ -170,7 +170,6 @@ internal sealed class CilAddressUses
         foreach (var instruction in body.Instructions)
         {
             if (instruction.Operand is CilOperand.BranchTarget branch) entries.Add(branch.Offset);
-            else if (instruction.Operand is CilOperand.SwitchTargets table) entries.UnionWith(table.Offsets);
         }
         foreach (var region in body.ExceptionRegions)
         {

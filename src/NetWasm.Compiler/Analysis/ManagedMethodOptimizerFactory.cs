@@ -154,7 +154,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new ExceptionalFlowFinder(),
                 settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
             new QuotientReuser(graphBuilder, stackValidator, settings.QuotientReuse == QuotientReusePolicy.AvailableQuotients),
-            _integerChecks.Create(graphBuilder, stackValidator, calledMethods, settings),
+            _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings),
             new BeforeFieldInitEntryInitializer(graphBuilder, dominance, types, methods, fields,
                 settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry),
             new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers),
@@ -166,12 +166,20 @@ internal sealed class ManagedMethodOptimizerFactory(
                 finalizers, new MethodInitializationTriggerClassifier(types),
                 new StackValueConsumerFinder(new StackEffectResolver(calledMethods)),
                 settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects),
-            new WalkLoopUnroller(calledMethods, settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
+            new WalkLoopUnroller(calledMethods, vectorLoopMethods, settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new ConstantTripLoopUnroller(settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new LoopInvariantExpressionHoister(calledMethods, intrinsics,
                 settings.LoopInvariantExpressionHoisting == LoopInvariantExpressionHoistingPolicy.BranchingExpressions),
-            new ByRefLoopVersioner(intrinsics, vectorLoopMethods,
-                settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
+            new ByRefLoopVersioners(
+                new ByRefLoopVersioner(intrinsics, vectorLoopMethods,
+                    new ByRefLoopConditionReaders(
+                        new BoundedCounterConditionReader(), new RemainingCountConditionReader(), new FallingCounterConditionReader()),
+                    settings.LoopVersionPlacement == LoopVersionPlacementPolicy.MethodTwin
+                        ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(graphBuilder, intrinsics))
+                        : InFunctionLoopVersionFallback.Instance,
+                    settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
+                new PointerWalkVersioner(intrinsics, vectorLoopMethods,
+                    settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops)),
             new AddressInductionRewriter(calledMethods, intrinsics,
                 settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),
             new WholeLocalBlockCopyFolder(graphBuilder, stackValidator, calledMethods, typeDefinitions, fields,
@@ -182,8 +190,9 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new IntegerRangeAnalysis(new StackEffectResolver(calledMethods)),
                 Constants.ConstantBranchFoldingFactory.Create(graphBuilder),
                 settings.RangeBranchFolding == RangeBranchFoldingPolicy.ProvenRanges),
-            // The loops whose bounds the array passes prove are the ones that gain from it.
-            new LoopArgumentLocalizer(settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative),
+            // The loops whose bounds the array passes prove, and whose counters the by-reference versioners read, gain from it.
+            new LoopArgumentLocalizer(settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
+                settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
             new BlockLocalSlotSharer(graphBuilder, settings.LocalSlotSharing == LocalSlotSharingPolicy.BlockLocals));
     }
 

@@ -1,31 +1,13 @@
-﻿// Licensed to the .NET Foundation under one or more agreements.
+// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/ILogarithmicFunctions.cs
 
 namespace System.Numerics
 {
     /// <summary>Defines support for logarithmic functions.</summary>
     /// <typeparam name="TSelf">The type that implements this interface.</typeparam>
     public interface ILogarithmicFunctions<TSelf>
-        : IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IUtf8SpanFormattable,
-          IUtf8SpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
-          IAdditiveIdentity<TSelf, TSelf>,
-          IDecrementOperators<TSelf>,
-          IDivisionOperators<TSelf, TSelf, TSelf>,
-          IEqualityOperators<TSelf, TSelf, bool>,
-          IFloatingPointConstants<TSelf>,
-          IIncrementOperators<TSelf>,
-          IMultiplicativeIdentity<TSelf, TSelf>,
-          IMultiplyOperators<TSelf, TSelf, TSelf>,
-          INumberBase<TSelf>,
-          ISubtractionOperators<TSelf, TSelf, TSelf>,
-          IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+        : IFloatingPointConstants<TSelf>
         where TSelf : ILogarithmicFunctions<TSelf>?
     {
         /// <summary>Computes the natural (<c>base-E</c>) logarithm of a value.</summary>

@@ -10,4 +10,11 @@ internal interface IBlockRangeStructurer
         ControlFlowStructuringState state,
         int offset,
         int length);
+
+    // The blocks starting from start to end, entered at entry, which need not be the first of them.
+    StructuredSequenceDraft Structure(
+        ControlFlowStructuringState state,
+        int entry,
+        int start,
+        int end);
 }

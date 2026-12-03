@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -20,11 +21,12 @@ public sealed class ArrayLoopVersionerTests
     {
         var (graphs, stacks) = Collaborators();
         var planner = Planner();
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(null!, stacks, planner, 256));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(graphs, null!, planner, 256));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(graphs, stacks, null!, 256));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(null!, stacks, planner, InFunctionLoopVersionFallback.Instance, 256));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(graphs, null!, planner, InFunctionLoopVersionFallback.Instance, 256));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(graphs, stacks, null!, InFunctionLoopVersionFallback.Instance, 256));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersioner(graphs, stacks, planner, null!, 256));
         Assert.Throws<ArgumentNullException>(() => Versioner().Version(null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ArrayLoopVersioner(graphs, stacks, planner, -1).Version(Body(new())));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ArrayLoopVersioner(graphs, stacks, planner, InFunctionLoopVersionFallback.Instance, -1).Version(Body(new())));
         Assert.Throws<ArgumentNullException>(() => new ArrayLoopVersionPlanner(null!));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!));
     }
@@ -56,6 +58,36 @@ public sealed class ArrayLoopVersionerTests
         Assert.Equal((Start, Length), Assert.Single(version.Ranges));
         Assert.Equal(shape.Check, Assert.Single(version.Checks));
         Assert.Equal(shape.Entry, Assert.Single(version.Entries));
+    }
+
+    // Where the fallback names one, a failed test runs it (a call of the method's loop twin) in place of the loop as
+    // written: the test's branch goes to it, appended after the copy, and the fallback is asked about the loop's entry.
+    [Fact]
+    public void AFailedTestRunsTheFallbackInPlaceOfTheLoopAsWritten()
+    {
+        var shape = new Shape();
+        var body = Body(shape);
+        var fallback = new FixedFallback();
+        var (graphs, stacks) = Collaborators();
+
+        var (result, _) = new ArrayLoopVersioner(graphs, stacks, Planner(), fallback, ArrayLoopVersioner.LoopInstructionBudget).Version(body);
+
+        Assert.Equal(body.Instructions.Select(static instruction => instruction.Offset).ToList().IndexOf(shape.Entry), fallback.Jump);
+        var tail = result.Instructions[^2..];
+        Assert.Equal([CilOperation.LoadInt32, CilOperation.Return], tail.Select(static instruction => instruction.Operation));
+        var failure = Assert.Single(result.Instructions, static instruction => instruction.Operation == CilOperation.BranchIfTrue);
+        Assert.Equal(new CilOperand.BranchTarget(tail[0].Offset), failure.Operand);
+    }
+
+    private sealed class FixedFallback : ILoopVersionFallback
+    {
+        public int Jump { get; private set; } = -1;
+
+        public ImmutableArray<CilInstruction> Fallback(CilMethodBody body, int jump, IReadOnlyList<int> entries)
+        {
+            Jump = jump;
+            return [new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)), new(0, 1, CilOperation.Return, new CilOperand.None())];
+        }
     }
 
     // The precheck widens start and length signed and the bound unsigned, enters the copy when both hold and the
@@ -364,7 +396,7 @@ public sealed class ArrayLoopVersionerTests
     public void ALoopOverTheBudgetIsKept()
     {
         var body = Body(new());
-        var (result, proven) = new ArrayLoopVersioner(Collaborators().Graphs, Collaborators().Stacks, Planner(), 4).Version(body);
+        var (result, proven) = new ArrayLoopVersioner(Collaborators().Graphs, Collaborators().Stacks, Planner(), InFunctionLoopVersionFallback.Instance, 4).Version(body);
         Assert.Same(body, result);
         Assert.Empty(proven);
     }
@@ -742,7 +774,7 @@ public sealed class ArrayLoopVersionerTests
     private static ArrayLoopVersioner Versioner()
     {
         var (graphs, stacks) = Collaborators();
-        return new(graphs, stacks, Planner(), ArrayLoopVersioner.LoopInstructionBudget);
+        return new(graphs, stacks, Planner(), InFunctionLoopVersionFallback.Instance, ArrayLoopVersioner.LoopInstructionBudget);
     }
 
     private static ArrayLoopVersionPlanner Planner() => new(Induction());

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
@@ -48,12 +49,77 @@ public sealed class SoleAllocatedTypeProgramReducerTests
         if (!entered) Assert.Equal(new CilOperand.ConstantI4(1), instructions[4].Operand);
     }
 
+    // More static types than OrderedParallel answers in turn, so they are answered side by side: each method's GetType
+    // names its own type's sole allocated type, and a type two allocated types are assignable to keeps its lookup.
+    [Fact]
+    public void ManyStaticTypesAreEachAnsweredForTheirOwnSites()
+    {
+        const int Count = 80;
+        var methods = ImmutableDictionary.CreateBuilder<EntityKey, ManagedMethodBody>();
+        var allocated = new List<CliTypeIdentity>();
+        var assignable = new HashSet<(CliTypeIdentity, CliTypeIdentity)>();
+        for (var index = 0; index < Count; index++)
+        {
+            var method = Method(index + 1);
+            var body = new CilMethodBody(method.Definition, 4, [],
+            [
+                Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
+                Instruction(1, CilOperation.GetObjectType),
+                Instruction(2, CilOperation.Pop),
+                Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                Instruction(4, CilOperation.Return),
+            ])
+            {
+                MethodInstance = method,
+                LocalSignatureTypes = [Named($"Static{index}")],
+            };
+            methods.Add(method.Definition.Key, new ManagedMethodBody(method, new(
+                new ControlFlowGraphBuilderFactory().Create().Build(body),
+                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty)));
+            allocated.Add(Named($"Derived{index}"));
+            assignable.Add((Named($"Derived{index}"), Named($"Static{index}")));
+            if (index % 5 != 0) continue;
+            allocated.Add(Named($"Other{index}"));
+            assignable.Add((Named($"Other{index}"), Named($"Static{index}")));
+        }
+        var program = ConstantArgumentProgramReducerTests.Program(methods.Values.First()) with
+        {
+            Methods = methods.ToImmutable(),
+            AllocatedTypes = [.. allocated],
+        };
+
+        var result = new SoleAllocatedTypeProgramReducer(new Assignable(assignable), new Unchanged()).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal(Count - Count / 5, result.Count);
+        for (var index = 0; index < Count; index++)
+        {
+            var name = methods.Values.Single(body => body.Method.Definition.Key.MetadataToken == 0x06000000 + index + 1)
+                .Method.CanonicalName;
+            if (index % 5 == 0)
+            {
+                Assert.False(result.ContainsKey(name));
+                continue;
+            }
+            Assert.Equal(new CilOperand.ExactType(Named($"Derived{index}")), result[name].Instructions[1].Operand);
+        }
+    }
+
+    private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Assembly, "Fixture", name, false);
+
     private static IReachableProgramReducer AsReducer(IReachableProgramReducer reducer) => reducer;
 
     private sealed class Compatible : ITypeRelationshipClassifier
     {
         public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target) =>
             new(TypeRelationshipCharacteristics.Hierarchy);
+    }
+
+    // The named candidates are assignable to their targets, and nothing else is.
+    private sealed class Assignable(HashSet<(CliTypeIdentity Candidate, CliTypeIdentity Target)> pairs) : ITypeRelationshipClassifier
+    {
+        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target) =>
+            new(pairs.Contains((candidate, target)) ? TypeRelationshipCharacteristics.Hierarchy : TypeRelationshipCharacteristics.None);
     }
 
     private sealed class Unchanged : IMethodSpecializer

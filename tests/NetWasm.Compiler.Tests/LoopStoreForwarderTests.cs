@@ -21,11 +21,15 @@ public sealed class LoopStoreForwarderTests
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);
     private static readonly CliTypeIdentity Char = CliTypeIdentity.Primitive("char", CliValueKind.I4);
 
+    // NonZeroAddress<int>(ref int), the mark a versioned loop's copy puts on an address it reads unchecked.
+    private static readonly MethodInstanceModel NonZero = NonZeroMark();
+
     // Two counters and an index.
     private static readonly ImmutableArray<CliTypeIdentity> Locals = [Int32, Int32, Int32];
 
     public static TheoryData<string> ForwardedShapes() =>
-        ["element updated in a loop", "char element updated in a loop", "nested loops over one element"];
+        ["element updated in a loop", "char element updated in a loop", "nested loops over one element",
+            "element updated through a marked address"];
 
     [Theory]
     [MemberData(nameof(ForwardedShapes))]
@@ -60,6 +64,10 @@ public sealed class LoopStoreForwarderTests
         "element updated in a loop" => Body(code => code
             .SetElement(0, Int32, Zero)
             .Loop(0, inner => inner.BumpElement(0, Int32, Zero))),
+        // A copy's NonZeroAddress mark returns the address it marks: the update still reaches a[0].
+        "element updated through a marked address" => Body(code => code
+            .SetElement(0, Int32, Zero)
+            .Loop(0, inner => inner.Address().Op(CilOperation.Call, new CilOperand.MethodInstance(NonZero)).Bump(Int32))),
         "char element updated in a loop" => Body(code => code
             .SetElement(2, Char, Zero)
             .Loop(0, inner => inner.BumpElement(2, Char, Zero))),
@@ -88,6 +96,15 @@ public sealed class LoopStoreForwarderTests
     };
 
     private static CilBuilder Zero(CilBuilder code) => code.Op(CilOperation.LoadInt32, 0);
+
+    private static MethodInstanceModel NonZeroMark()
+    {
+        var reference = CliTypeIdentity.ManagedByReference(Int32);
+        var signature = new MethodSignatureModel(reference, [reference]);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000099), new(Assembly, 0x02000002), "NonZeroAddress", true,
+            signature, 1);
+        return new(definition, CliTypeIdentity.Named(Assembly, "Test", "Marks", false), [Int32], signature);
+    }
 
     private static CilBuilder Index(CilBuilder code) => code.Local(CilOperation.LoadLocal, 2);
 
@@ -128,8 +145,8 @@ public sealed class LoopStoreForwarderTests
 
         public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
         {
-            intrinsic = default;
-            return false;
+            intrinsic = RuntimeIntrinsic.NonZeroAddress;
+            return method == NonZero.Definition.Key;
         }
     }
 }

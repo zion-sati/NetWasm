@@ -47,23 +47,7 @@ internal sealed class TypeTestPlanner(
             relationshipKeys.Resolve(target) is { Unbounded: false } keys
                 ? (byKey.GetValueOrDefault(keys.Own) ?? []).Concat(unbounded)
                 : allocated;
-        // The allocated types a target admits depend on the target alone, and a program tests the same targets at
-        // many sites (every cast to object or to a common interface), so each target's are classified once and its
-        // sites share them.
-        var matching = new Dictionary<CliTypeIdentity, ImmutableArray<CliTypeIdentity>>();
-        ImmutableArray<CliTypeIdentity> Matching(CliTypeIdentity target)
-        {
-            if (!matching.TryGetValue(target, out var types))
-            {
-                matching.Add(target, types = [.. Candidates(target)
-                    .Where(allocatedType => relationships
-                        .Classify(allocatedType, target)
-                        .IsAssignmentCompatible)
-                    .OrderBy(allocatedType => allocatedType.CanonicalName, StringComparer.Ordinal)]);
-            }
-            return types;
-        }
-        return methods
+        var sites = methods
             .SelectMany(method => method.Body.Instructions
                 .Where(instruction => instruction.Operation is
                     CilOperation.CastClass or
@@ -82,11 +66,33 @@ internal sealed class TypeTestPlanner(
             .Where(candidate =>
                 candidate.Instruction.Operation != CilOperation.UnboxAny ||
                 !candidate.Target.IsValueType)
-            .Select(candidate => new TypeTestSiteModel(
-                candidate.Method.CanonicalName,
-                candidate.Instruction.Offset,
-                candidate.Target,
-                Matching(candidate.MembershipTarget)))
+            .ToList();
+        // The allocated types a target admits depend on the target alone, and a program tests the same targets at
+        // many sites (every cast to object or to a common interface), so each target's are classified once and its
+        // sites share them. The targets are classified side by side: one at a time they took 30 s of the issue-253
+        // three-app's O0 analysis.
+        var targets = new Dictionary<CliTypeIdentity, int>();
+        var distinct = new List<CliTypeIdentity>();
+        foreach (var site in sites)
+        {
+            if (targets.TryAdd(site.MembershipTarget, distinct.Count)) distinct.Add(site.MembershipTarget);
+        }
+        var matching = OrderedParallel.Map(distinct.Count, index =>
+        {
+            var target = distinct[index];
+            ImmutableArray<CliTypeIdentity> types = [.. Candidates(target)
+                .Where(allocatedType => relationships
+                    .Classify(allocatedType, target)
+                    .IsAssignmentCompatible)
+                .OrderBy(allocatedType => allocatedType.CanonicalName, StringComparer.Ordinal)];
+            return types;
+        });
+        return sites
+            .Select(site => new TypeTestSiteModel(
+                site.Method.CanonicalName,
+                site.Instruction.Offset,
+                site.Target,
+                matching[targets[site.MembershipTarget]]))
             .ToImmutableDictionary(site => site.Key, StringComparer.Ordinal);
     }
 }

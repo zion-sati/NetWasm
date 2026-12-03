@@ -30,6 +30,7 @@ public sealed class NetWasmReadHostInteropManifestTaskTests
         Assert.Equal("[\"i32\"]", import.GetMetadata("Parameters"));
         Assert.Equal("i32", import.GetMetadata("Result"));
         Assert.Equal(string.Empty, import.GetMetadata("AsyncReturn"));
+        Assert.Equal("Consumer", import.GetMetadata("DeclaringAssembly"));
         Assert.Collection(
             task.Exports,
             export =>
@@ -52,6 +53,8 @@ public sealed class NetWasmReadHostInteropManifestTaskTests
                 Assert.Equal("i64", export.GetMetadata("Result"));
                 Assert.Equal("task", export.GetMetadata("AsyncReturn"));
             });
+        // Each module a JSHost.ImportAsync call names, once; a computed name names none.
+        Assert.Equal(["extra", "gauges"], task.ModuleImports.Select(item => item.ItemSpec).ToArray());
     }
 
     [Fact]
@@ -91,7 +94,7 @@ public sealed class NetWasmReadHostInteropManifestTaskTests
             return new(1, target, new(0, 1, 0), new(8, 8, 16, 8, 16, 0, 8),
             [
                 new(RuntimeAbi.HostModule, "interop_string_length", ["i32"], "i32"),
-                new("consumer.worker", "increment", ["i32"], "i32"),
+                new("consumer.worker", "increment", ["i32"], "i32") { DeclaringAssembly = "Consumer" },
             ],
             [
                 new("add", ["i32", "i32"], "i32")
@@ -102,6 +105,13 @@ public sealed class NetWasmReadHostInteropManifestTaskTests
             ])
             {
                 ImportModules = ["host_ui"],
+                ModuleImports =
+                [
+                    new("gauges", "../_content/Gauges/gauges.js", "Gauge::Read (IL_0000)"),
+                    new("extra", null, "Gauge::Label (IL_0004)"),
+                    new("gauges", "./gauges.js", "Gauge::Again (IL_0002)"),
+                    new(null, "./named.js", "App::Named (IL_0006)"),
+                ],
             };
         }
     }

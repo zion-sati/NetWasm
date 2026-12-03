@@ -3,6 +3,9 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Nodes;
+using System.Text.Json.Reflection;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
@@ -21,7 +24,7 @@ namespace System.Text.Json.Serialization.Converters
 
         internal CastingConverter(JsonConverter sourceConverter)
         {
-            Debug.Assert(sourceConverter.Type is null || sourceConverter.Type == typeof(T));
+            Debug.Assert(typeof(T).IsInSubtypeRelationshipWith(sourceConverter.Type!));
             Debug.Assert(sourceConverter.SourceConverterForCastingConverter is null, "casting converters should not be layered.");
 
             _sourceConverter = sourceConverter;
@@ -126,6 +129,10 @@ namespace System.Text.Json.Serialization.Converters
         internal override void WriteNumberWithCustomHandling(Utf8JsonWriter writer, T? value, JsonNumberHandling handling)
             => _sourceConverter.WriteNumberWithCustomHandlingAsObject(writer, value, handling);
 
+        internal override JsonSchema? GetSchema(JsonNumberHandling numberHandling)
+            => _sourceConverter.GetSchema(numberHandling);
 
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling numberHandling)
+            => _sourceConverter.GetSupportedJsonValueTypes(numberHandling);
     }
 }

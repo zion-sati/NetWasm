@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
@@ -11,6 +12,7 @@ internal static class ArrayMetadataServiceCollectionExtensions
     {
         services.AddSingleton<IArrayMetadataCachingPlanner, ArrayMetadataCachingPlanner>();
         services.AddSingleton<IArrayLengthRunPlanner, ArrayLengthRunPlanner>();
+        services.AddSingleton<IExactArrayStoreAnalysis, ExactArrayStoreAnalysis>();
         services.AddSingleton<IArrayStoreCheckPlanner, ArrayStoreCheckPlanner>();
         services.AddSingleton<IArrayMetadataSnapshotEmitter, ArrayMetadataSnapshotEmitter>();
         services.AddSingleton<IArrayElementAddressEmitter, ArrayElementAddressEmitter>();

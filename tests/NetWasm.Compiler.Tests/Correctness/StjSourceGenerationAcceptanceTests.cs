@@ -83,7 +83,11 @@ public sealed class StjSourceGenerationAcceptanceTests
             "NetWasm.Tests.StjSourceGeneration.Fixture.EntryPoint",
             "Run",
             [],
-            ReferenceAssemblyAliases: fixture.ReferenceAssemblyAliases));
+            ReferenceAssemblyAliases: fixture.ReferenceAssemblyAliases,
+            // The platform world, as the fixture's execution compiles (System.Text.Json's integer regular expression
+            // reads the monotonic clock).
+            WitPath: Path.Combine(environment.RepositoryRoot, "wit", "netwasm-platform-1.0.0"),
+            WitWorld: "netwasm:platform/platform@1.0.0"));
         var converterListCountSites = result.Program.DispatchCallSites.Values
             .Where(candidate =>
                 candidate.Declaration.Definition.Name == "get_Count" &&
@@ -232,7 +236,11 @@ public sealed class StjSourceGenerationAcceptanceTests
             fixture.EntryType,
             fixture.WasmEntryMethod,
             [],
-            ReferenceAssemblyAliases: fixture.ReferenceAssemblyAliases));
+            ReferenceAssemblyAliases: fixture.ReferenceAssemblyAliases,
+            // The platform world, as the fixture's execution compiles (System.Text.Json's integer regular expression
+            // reads the monotonic clock).
+            WitPath: Path.Combine(environment.RepositoryRoot, "wit", "netwasm-platform-1.0.0"),
+            WitWorld: "netwasm:platform/platform@1.0.0"));
         return [.. result.Program.Methods.Values.Select(body =>
             body.Method.CanonicalName.Split("::")[0][(body.Method.CanonicalName.IndexOf(']', StringComparison.Ordinal) + 1)..] +
             "::" + body.Method.Definition.Name)];
@@ -661,6 +669,9 @@ internal sealed class SourceGenerationFixtureBuild : IDisposable
                 usesStjDependencies,
                 usesRegexDependencies),
             RequiresReactor = requiresReactor,
+            // System.Text.Json reads an enum's integer form through a regular expression with a match timeout, which
+            // reads the monotonic clock, as an application's would.
+            PlatformWorld = true,
             // The desktop oracle runs the synchronous form of a callback-lifted entry.
             DesktopEntryMethod = callbackEntry ? wasmEntryMethod![..^"Async".Length] : "Run",
             WasmEntryMethod = wasmEntryMethod ?? "Run",

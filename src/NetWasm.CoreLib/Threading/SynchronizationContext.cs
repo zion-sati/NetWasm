@@ -2,6 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Portions adapted from dotnet/runtime System.Private.CoreLib at commit
 // deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Adapted, not ported: upstream's base Post queues the callback to the thread pool and Send runs it on the calling
+// thread. NetWasm has no thread pool and one managed reactor, so Post schedules the callback on that reactor's queue
+// (PostedCallback) and Send runs it in place; the public contract is upstream's.
 
 using System.Runtime.InteropServices;
 

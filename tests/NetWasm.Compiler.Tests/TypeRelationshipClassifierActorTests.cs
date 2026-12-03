@@ -392,6 +392,33 @@ public sealed class TypeRelationshipClassifierActorTests
             i4));
     }
 
+    // An enum decoded from another assembly's reference carries no underlying type yet equals the one decoded from
+    // its definition, so the classifier reads the enum's from its definition: its arrays convert to the arrays of
+    // the other enums and integers of the same reduced type whichever of the two identities is classified first.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEnumArrayConvertsThroughItsDefinitionsUnderlyingType(bool referencedFirst)
+    {
+        var i4 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
+        var referenced = Named("State", true);
+        var defined = referenced.WithStackStorageType(i4);
+        var other = Named("Kind", true).WithStackStorageType(i4);
+        var classifier = Create(new DefinitionResolver(
+            Definition(ObjectType, 1),
+            Definition(referenced, 2) with { IsEnum = true, EnumUnderlyingType = i4 },
+            Definition(other, 3) with { IsEnum = true, EnumUnderlyingType = i4 },
+            Definition(ValueType, 4)));
+        var (first, second) = referencedFirst ? (referenced, defined) : (defined, referenced);
+
+        Assert.True(IsArrayAssignable(classifier, first, other));
+        Assert.True(IsArrayAssignable(classifier, second, other));
+        Assert.True(IsArrayAssignable(classifier, other, referenced));
+        Assert.True(IsArrayAssignable(classifier, referenced, i4));
+        Assert.False(IsArrayAssignable(classifier, referenced, CliTypeIdentity.Primitive("i8", CliValueKind.I8)));
+        Assert.False(IsArrayAssignable(classifier, ValueType, referenced));
+    }
+
     private static bool IsArrayAssignable(
         TypeRelationshipClassifier classifier,
         CliTypeIdentity candidate,

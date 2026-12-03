@@ -1,36 +1,14 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/IBinaryInteger.cs
 
 namespace System.Numerics
 {
     /// <summary>Defines an integer type that is represented in a base-2 format.</summary>
     /// <typeparam name="TSelf">The type that implements the interface.</typeparam>
     public interface IBinaryInteger<TSelf>
-        : IComparable,
-          IComparable<TSelf>,
-          IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
-          IAdditiveIdentity<TSelf, TSelf>,
-          IBinaryNumber<TSelf>,
-          IBitwiseOperators<TSelf, TSelf, TSelf>,
-          IComparisonOperators<TSelf, TSelf, bool>,
-          IDecrementOperators<TSelf>,
-          IDivisionOperators<TSelf, TSelf, TSelf>,
-          IEqualityOperators<TSelf, TSelf, bool>,
-          IIncrementOperators<TSelf>,
-          IModulusOperators<TSelf, TSelf, TSelf>,
-          IMultiplicativeIdentity<TSelf, TSelf>,
-          IMultiplyOperators<TSelf, TSelf, TSelf>,
-          INumber<TSelf>,
-          INumberBase<TSelf>,
-          IShiftOperators<TSelf, int, TSelf>,
-          ISubtractionOperators<TSelf, TSelf, TSelf>,
-          IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+        : IBinaryNumber<TSelf>,
+          IShiftOperators<TSelf, int, TSelf>
         where TSelf : IBinaryInteger<TSelf>?
     {
         /// <summary>Computes the quotient and remainder of two values.</summary>
@@ -119,7 +97,8 @@ namespace System.Numerics
 
                 default:
                     {
-                        throw new ArgumentException("Invalid division rounding mode.", nameof(mode));
+                        ThrowHelper.ThrowArgumentException_InvalidEnumValue(mode);
+                        break;
                     }
             }
 
@@ -196,7 +175,8 @@ namespace System.Numerics
 
                 default:
                     {
-                        throw new ArgumentException("Invalid division rounding mode.", nameof(mode));
+                        ThrowHelper.ThrowArgumentException_InvalidEnumValue(mode);
+                        break;
                     }
             }
 
@@ -273,7 +253,8 @@ namespace System.Numerics
 
                 default:
                     {
-                        throw new ArgumentException("Invalid division rounding mode.", nameof(mode));
+                        ThrowHelper.ThrowArgumentException_InvalidEnumValue(mode);
+                        break;
                     }
             }
 
@@ -287,14 +268,14 @@ namespace System.Numerics
         /// <remarks>The result of computing the integer logarithm base 10 of zero is zero.</remarks>
         static virtual TSelf Log10(TSelf value)
         {
-            if (value is null)
+            if (!typeof(TSelf).IsValueType)
             {
-                throw new ArgumentNullException(nameof(value));
+                ArgumentNullException.ThrowIfNull(value);
             }
 
             if (TSelf.IsNegative(value))
             {
-                throw new ArgumentOutOfRangeException(nameof(value), value, "The value must be non-negative.");
+                ThrowHelper.ThrowValueArgumentOutOfRange_NeedNonNegNumException();
             }
 
             TSelf ten = TSelf.CreateChecked(10);
@@ -314,9 +295,9 @@ namespace System.Numerics
         /// <returns>The number of leading zero bits in <paramref name="value" />.</returns>
         static virtual TSelf LeadingZeroCount(TSelf value)
         {
-            if (value is null)
+            if (!typeof(TSelf).IsValueType)
             {
-                throw new ArgumentNullException(nameof(value));
+                ArgumentNullException.ThrowIfNull(value);
             }
 
             TSelf bitCount = TSelf.CreateChecked(value!.GetByteCount() * 8L);
@@ -343,7 +324,7 @@ namespace System.Numerics
         {
             if (!TSelf.TryReadBigEndian(source, isUnsigned, out TSelf value))
             {
-                throw new OverflowException();
+                ThrowHelper.ThrowOverflowException();
             }
             return value;
         }
@@ -358,7 +339,7 @@ namespace System.Numerics
         {
             if (!TSelf.TryReadBigEndian(source.AsSpan(startIndex), isUnsigned, out TSelf value))
             {
-                throw new OverflowException();
+                ThrowHelper.ThrowOverflowException();
             }
             return value;
         }
@@ -372,7 +353,7 @@ namespace System.Numerics
         {
             if (!TSelf.TryReadBigEndian(source, isUnsigned, out TSelf value))
             {
-                throw new OverflowException();
+                ThrowHelper.ThrowOverflowException();
             }
             return value;
         }
@@ -386,7 +367,7 @@ namespace System.Numerics
         {
             if (!TSelf.TryReadLittleEndian(source, isUnsigned, out TSelf value))
             {
-                throw new OverflowException();
+                ThrowHelper.ThrowOverflowException();
             }
             return value;
         }
@@ -401,7 +382,7 @@ namespace System.Numerics
         {
             if (!TSelf.TryReadLittleEndian(source.AsSpan(startIndex), isUnsigned, out TSelf value))
             {
-                throw new OverflowException();
+                ThrowHelper.ThrowOverflowException();
             }
             return value;
         }
@@ -415,7 +396,7 @@ namespace System.Numerics
         {
             if (!TSelf.TryReadLittleEndian(source, isUnsigned, out TSelf value))
             {
-                throw new OverflowException();
+                ThrowHelper.ThrowOverflowException();
             }
             return value;
         }
@@ -426,9 +407,9 @@ namespace System.Numerics
         /// <returns>The result of rotating <paramref name="value" /> left by <paramref name="rotateAmount" />.</returns>
         static virtual TSelf RotateLeft(TSelf value, int rotateAmount)
         {
-            if (value is null)
+            if (!typeof(TSelf).IsValueType)
             {
-                throw new ArgumentNullException(nameof(value));
+                ArgumentNullException.ThrowIfNull(value);
             }
 
             int bitCount = checked(value!.GetByteCount() * 8);
@@ -441,9 +422,9 @@ namespace System.Numerics
         /// <returns>The result of rotating <paramref name="value" /> right by <paramref name="rotateAmount" />.</returns>
         static virtual TSelf RotateRight(TSelf value, int rotateAmount)
         {
-            if (value is null)
+            if (!typeof(TSelf).IsValueType)
             {
-                throw new ArgumentNullException(nameof(value));
+                ArgumentNullException.ThrowIfNull(value);
             }
 
             int bitCount = checked(value!.GetByteCount() * 8);
@@ -496,7 +477,7 @@ namespace System.Numerics
         {
             if (!TryWriteBigEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -509,7 +490,7 @@ namespace System.Numerics
         {
             if (!TryWriteBigEndian(destination.AsSpan(startIndex), out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -521,7 +502,7 @@ namespace System.Numerics
         {
             if (!TryWriteBigEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -533,7 +514,7 @@ namespace System.Numerics
         {
             if (!TryWriteLittleEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -546,7 +527,7 @@ namespace System.Numerics
         {
             if (!TryWriteLittleEndian(destination.AsSpan(startIndex), out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }
@@ -558,7 +539,7 @@ namespace System.Numerics
         {
             if (!TryWriteLittleEndian(destination, out int bytesWritten))
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                ThrowHelper.ThrowArgumentException_DestinationTooShort();
             }
             return bytesWritten;
         }

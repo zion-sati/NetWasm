@@ -221,8 +221,9 @@ function snapshotConsumerModules(value) {
     assertPlainDataObject(moduleValue, `worker JS import module '${moduleName}'`);
     const members = Object.create(null);
     for (const [name, member] of Object.entries(moduleValue)) {
-      // A function, or an object a dotted import reaches into, as "Format.wrap" reaches Format.
-      if (name.length === 0 || typeof member !== "function" && (member === null || typeof member !== "object")) {
+      // A function, an object a dotted import reaches into (as "Format.wrap" reaches Format), or any other export a
+      // program reads through the module JSHost.ImportAsync hands it.
+      if (name.length === 0) {
         throw new TypeError(`worker JS import module '${moduleName}' is invalid`);
       }
       members[name] = member;
@@ -232,11 +233,22 @@ function snapshotConsumerModules(value) {
   return Object.freeze(modules);
 }
 
+// The bundled modules and those passed to open() must be exactly the modules the program imports. The message names
+// both differences, so a module that never reached the bundle is found by name.
 function validateConsumerModules(manifest, consumerModules) {
   const required = requiredImportModules(manifest);
   const supplied = Object.keys(consumerModules);
-  if (required.size !== supplied.length || supplied.some(moduleName => !required.has(moduleName))) {
-    throw new TypeError("worker JS import modules do not match the interop manifest");
+  const missing = [...required].filter(moduleName => !Object.hasOwn(consumerModules, moduleName)).sort();
+  const unexpected = supplied.filter(moduleName => !required.has(moduleName)).sort();
+  if (missing.length !== 0 || unexpected.length !== 0) {
+    const parts = [];
+    if (missing.length !== 0) {
+      parts.push(`missing ${missing.map(name => `'${name}'`).join(", ")} (bundle it with a NetWasmJavaScriptModule item, or pass it to open() and declare it HostSupplied)`);
+    }
+    if (unexpected.length !== 0) {
+      parts.push(`not imported by the program ${unexpected.map(name => `'${name}'`).join(", ")}`);
+    }
+    throw new TypeError(`JavaScript import modules do not match the program's imports: ${parts.join("; ")}`);
   }
 }
 

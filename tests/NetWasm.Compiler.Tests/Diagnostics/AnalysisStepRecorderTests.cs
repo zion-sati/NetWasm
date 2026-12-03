@@ -26,6 +26,7 @@ public sealed partial class AnalysisStepRecorderTests
         var match = StepEntry().Match(entry);
         Assert.True(match.Success, entry);
         Assert.Equal("closure 1", match.Groups["step"].Value);
+        Assert.True(match.Groups["cpu"].Success && match.Groups["wall"].Success, entry);
         // Every thread's allocations count, so at least the step's own array.
         Assert.True(double.Parse(match.Groups["allocated"].Value, CultureInfo.InvariantCulture) >= 4, entry);
         Assert.EndsWith(
@@ -92,7 +93,8 @@ public sealed partial class AnalysisStepRecorderTests
         Assert.Throws<ArgumentNullException>(() => UnrecordedAnalysisStepRecorder.Instance.Record<int>("step", null!));
     }
 
-    [GeneratedRegex(@"^Analysis step (?<step>[a-z0-9 -]+): \d+ ms, (?<allocated>\d+) MB allocated; ")]
+    [GeneratedRegex(
+        @"^Analysis step (?<step>[a-z0-9 -]+): (?<wall>\d+) ms, (?<cpu>\d+) ms CPU, \d+ ms GC pause, (?<allocated>\d+) MB allocated; ")]
     private static partial Regex StepEntry();
 
     private sealed class FixedMemory : ICompilerMemoryReader

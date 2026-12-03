@@ -8,20 +8,19 @@ namespace NetWasm.Compiler.Tests.Analysis;
 
 public sealed class CilBranchTargetsTests
 {
-    // A branch's target and each of a switch's are where control arrives other than by falling through; no other
-    // operand names one.
+    // A branch's target is where control arrives other than by falling through; no other operand names one.
     [Fact]
-    public void BranchesAndSwitchesNameTheirTargets()
+    public void BranchesNameTheirTargets()
     {
         CilInstruction[] instructions =
         [
             new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
-            new(1, 2, CilOperation.Switch, new CilOperand.SwitchTargets([4, 5])),
+            new(1, 2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
             new(2, 3, CilOperation.Branch, new CilOperand.BranchTarget(6)),
             new(3, 4, CilOperation.LoadLocal, new CilOperand.Index(2)),
             new(4, 5, CilOperation.Return, new CilOperand.None()),
         ];
 
-        Assert.Equal([4, 5, 6], CilBranchTargets.Of([.. instructions]).Order());
+        Assert.Equal([4, 6], CilBranchTargets.Of([.. instructions]).Order());
     }
 }

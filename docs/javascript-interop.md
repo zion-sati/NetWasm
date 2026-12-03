@@ -63,7 +63,7 @@ Every option is optional:
 | --- | --- |
 | `stdout`, `stderr` | Receive guest output one line at a time, asynchronously: a line an export writes arrives after the export returns. `stderr` also receives a report of each managed exception that leaves an export. Default: the console. |
 | `environment` | Adds or replaces environment variables over the project's `NetWasmEnvironmentVariable` items. |
-| `modules` | Supplies import modules at runtime, keyed by module name, beside the bundled `NetWasmJavaScriptModule` items, the program's and its packages'. A module may not be both. |
+| `modules` | Supplies import modules at runtime, keyed by module name, beside the bundled `NetWasmJavaScriptModule` items (the program's, its project references' and its packages'). The project declares each module passed here with `HostSupplied="true"`. A module may not be both. |
 | `onNotification` | Receives notifications an import module sends, after the import returns. |
 | `platform` | Test hooks: `now()` returns epoch milliseconds for the wall clock, and `random(bytes)` fills random bytes. |
 
@@ -80,7 +80,7 @@ in a worker.
 | `page` (default) | Synchronous exports return values; `Task` exports return Promises. Import modules may use the DOM. | C# drives page UI, or calls are short. |
 | `worker` | Every export returns a Promise. Import modules run in the worker and reach the page through notifications. | Work is long enough to block the page. |
 | `page;worker` | Publishes both, sharing one runtime. | The page needs some calls of each kind. |
-| `node` | As `page`, from Node.js code. Bundled modules, a package's included, are bound as on the page; other modules are passed to `open()`. | A server, CLI or serverless function calls C#. |
+| `node` | As `page`, from Node.js code. Bundled modules, a project reference's or package's included, are bound as on the page; host-supplied modules are passed to `open()`. | A server, CLI or serverless function calls C#. |
 
 The worker host publishes `browser/<AssemblyName>.worker-client.mjs`; see
 [C# Web Workers](web-workers.md). The node host publishes
@@ -94,6 +94,9 @@ const app = await open({ modules: { probe: { report: console.log } } });
 console.log(await app.FetchTitle("https://example.com/"));
 await app.close();
 ```
+
+The project declares `probe` as a module its host supplies:
+`<NetWasmJavaScriptModule Include="probe" HostSupplied="true" />`.
 
 A Node.js host loads the deployment from its files and makes HTTP requests
 with Node.js's `fetch`, so a serverless handler imports the module like any
@@ -178,36 +181,41 @@ path, and a missing file that a module imports stops the bundle with the path
 it could not resolve. A file written by an earlier build step, such as a
 JavaScript bundler, must exist by then.
 
-A library whose imports call its own module ships the module in its package.
-The library registers the module with a `NetWasmJavaScriptModule` item in a
-`build/<PackageId>.targets` file, and packs that file and the module into both
-`build/` and `buildTransitive/`. A program that references the package,
-directly or through other packages, then bundles the module like its own:
+Every module a reachable `[JSImport]` names must be supplied. After the
+program compiles, the build stops with `NWSDK108` for each module nothing
+supplies, naming the module and the assemblies whose imports need it. A module
+is supplied by a `NetWasmJavaScriptModule` item of the program, of a project it
+references, directly or through other projects, or of a package it references,
+directly or through other packages. A module the page or Node.js code passes to
+`open()` instead is declared by the program, so the build knows it is coming:
 
 ```xml
-<!-- build/Contoso.Charts.targets -->
-<Project>
-  <ItemGroup>
-    <NetWasmJavaScriptModule Include="$(MSBuildThisFileDirectory)charts.mjs"
-                             Module="contoso.charts" />
-  </ItemGroup>
-</Project>
+<ItemGroup>
+  <NetWasmJavaScriptModule Include="analytics" HostSupplied="true" />
+</ItemGroup>
 ```
+
+A library whose imports call its own module declares it with an ordinary item,
+and the module reaches every program that references the library, through a
+project reference or a package, with nothing else to write:
 
 ```xml
 <!-- Contoso.Charts.csproj -->
 <ItemGroup>
-  <None Include="build/Contoso.Charts.targets;build/charts.mjs" Pack="true"
-        PackagePath="build/;buildTransitive/" />
+  <NetWasmJavaScriptModule Include="charts.mjs" Module="contoso.charts" />
 </ItemGroup>
 ```
 
-The page, worker and node hosts bind a package's module with nothing passed to
-`open()`, and `open()` rejects the module if it is passed as well. NuGet
-imports these targets only from a package, so a program that references the
-library's project imports them itself, for example
-`<Import Project="../Contoso.Charts/build/Contoso.Charts.targets" />`. Without
-that import the program builds without the module, and `open()` fails.
+Packing the library adds the module and a generated
+`buildTransitive/<PackageId>.targets` that declares it, so packages that depend
+on it carry it on to their consumers. Only a program decides what its host
+supplies: a library's `HostSupplied` item stops the build with `NWSDK110`. Two
+sources for one module name with different contents stop the build with
+`NWSDK109`, which names both owners and files; identical copies are one module.
+The page, worker and node hosts bind a bundled module with nothing passed to
+`open()`, and `open()` rejects a module passed as well. If the modules passed
+to `open()` and those bundled still differ from what the program imports,
+`open()` names each missing and unexpected module.
 
 For an ordinary browser application rather than a worker, reachable
 `[JSImport]` declarations require `<NetWasmRawWasm>true</NetWasmRawWasm>`.
@@ -499,7 +507,9 @@ its `NetWasmJavaScriptModule` items and those the host supplies, before the
 program starts, so `JSHost.ImportAsync(moduleName, moduleUrl)` completes with
 the module already bound under that name, whatever the URL, as .NET's second
 import of a module name does. A module the host does not have fails the task
-with `JSException`. `JSHost.DotnetInstance` and .NET's generated binding types
+with `JSException`; the build binds a library's static web asset modules for
+its `ImportAsync` calls, as [libraries built for the browser](#libraries-built-for-the-browser)
+describes. `JSHost.DotnetInstance` and .NET's generated binding types
 (`JSFunctionBinding`, `JSMarshalerType`, `JSMarshalerArgument`) throw
 `PlatformNotSupportedException`.
 
@@ -519,6 +529,23 @@ the generator's bodies, whose binding throws `PlatformNotSupportedException`
 as on .NET's platforms without a browser, and its exports are ordinary
 methods. Page code reaches a browser library's exports through `open()`, not
 .NET's `getAssemblyExports`.
+
+Such a library usually ships its JavaScript as static web assets, files in
+its package's `wwwroot` that a site serves at `_content/<PackageId>/<path>`,
+and imports them with `JSHost.ImportAsync(moduleName, moduleUrl)` before it
+calls them. NetWasm binds a program's modules before it starts, so after the
+program compiles the build reads each reachable `ImportAsync` call's module
+name and URL and bundles the file the URL names under that name: a package's
+static web asset for `_content/<PackageId>/...`, a referenced project's
+`wwwroot` for its own `_content` path, and the app's own `wwwroot` for any
+other path. A module the program already supplies, as a
+`NetWasmJavaScriptModule` item or `HostSupplied`, needs no file. The build must
+know each name: a call whose module name is not a constant (a literal, a
+`const`, or a parameter every caller passes one for) stops the build with
+`NWSDK111`, and a module nothing supplies whose URL is not a constant, is
+absolute, or names no file stops it with `NWSDK112`. Both name the calling
+method. Two calls that bind one name to different files stop the build with
+`NWSDK109`, as a browser would keep whichever import ran first.
 
 An export that takes a `JSObject` receives its own handle to the caller's
 object; dispose it when the export no longer needs it. An export that returns

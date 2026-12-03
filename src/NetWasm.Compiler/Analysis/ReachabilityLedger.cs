@@ -33,6 +33,8 @@ internal sealed class ReachabilityLedger
         ImmutableDictionary.CreateBuilder<string, ManagedMethodBody>(StringComparer.Ordinal);
     internal ImmutableDictionary<string, MethodInstanceModel>.Builder MethodInstances { get; } =
         ImmutableDictionary.CreateBuilder<string, MethodInstanceModel>(StringComparer.Ordinal);
+    // MethodInstances' values in the order they were reached.
+    internal List<MethodInstanceModel> MethodInstanceOrder { get; } = [];
     internal ImmutableHashSet<CliTypeIdentity>.Builder ConstructedTypes { get; } =
         ImmutableHashSet.CreateBuilder<CliTypeIdentity>();
     internal ImmutableHashSet<EntityKey>.Builder RuntimeTypeDefinitions { get; } =

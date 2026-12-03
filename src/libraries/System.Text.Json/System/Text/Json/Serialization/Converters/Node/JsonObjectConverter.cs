@@ -3,20 +3,13 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 using System.Text.Json.Serialization.Metadata;
 
 namespace System.Text.Json.Serialization.Converters
 {
     internal sealed class JsonObjectConverter : JsonConverter<JsonObject?>
     {
-        public JsonObjectConverter()
-        {
-            // NetWasm intentionally does not identify framework converters by reflection.
-            // This converter is part of this assembly's built-in converter set.
-            IsInternalConverter = true;
-            CanUseDirectReadOrWrite = true;
-        }
-
         internal override void ConfigureJsonTypeInfo(JsonTypeInfo jsonTypeInfo, JsonSerializerOptions options)
         {
             jsonTypeInfo.CreateObjectForExtensionDataProperty = () => new JsonObject(options.GetNodeOptions());
@@ -120,5 +113,8 @@ namespace System.Text.Json.Serialization.Converters
             return null;
         }
 
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling _) => JsonValueType.Object;
+
+        internal override JsonSchema? GetSchema(JsonNumberHandling _) => new() { Type = JsonSchemaType.Object };
     }
 }

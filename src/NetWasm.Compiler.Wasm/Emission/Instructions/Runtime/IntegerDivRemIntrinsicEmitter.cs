@@ -62,11 +62,7 @@ internal sealed class IntegerDivRemIntrinsicEmitter(
                 request.Instruction.Instruction.Offset]);
         Set(code, result);
 
-        EmitZeroGuard(code, right, usesI64, request.Instruction.Context.ManagedThrowFunction);
-        if (!unsigned && RequiresOverflowGuard(element))
-        {
-            EmitOverflowGuard(code, savedLeft, right, usesI64, request.Instruction.Context.ManagedThrowFunction);
-        }
+        EmitGuards(request, code, element, usesI64, unsigned, savedLeft, right);
 
         Get(code, result);
         Get(code, savedLeft);
@@ -115,11 +111,7 @@ internal sealed class IntegerDivRemIntrinsicEmitter(
         Get(code, left);
         Set(code, savedLeft);
 
-        EmitZeroGuard(code, right, usesI64, request.Instruction.Context.ManagedThrowFunction);
-        if (!unsigned && RequiresOverflowGuard(element))
-        {
-            EmitOverflowGuard(code, savedLeft, right, usesI64, request.Instruction.Context.ManagedThrowFunction);
-        }
+        EmitGuards(request, code, element, usesI64, unsigned, savedLeft, right);
 
         Get(code, savedLeft);
         Get(code, right);
@@ -159,6 +151,30 @@ internal sealed class IntegerDivRemIntrinsicEmitter(
         }
 
         return left;
+    }
+
+    // The checks the operands could fail, but those the body's integer check proof rules out, as a division's.
+    private void EmitGuards(
+        RuntimeIntrinsicEmissionRequest request,
+        IWasmInstructionWriter code,
+        CliTypeIdentity element,
+        bool usesI64,
+        bool unsigned,
+        int left,
+        int right)
+    {
+        var header = request.Instruction.Header;
+        var call = request.Instruction.Instruction;
+        var throwFunction = request.Instruction.Context.ManagedThrowFunction;
+        if (header.IntegerCheckProof?.ProvesNonZeroDivisor(header.Instructions, call) != true)
+        {
+            EmitZeroGuard(code, right, usesI64, throwFunction);
+        }
+        if (!unsigned && RequiresOverflowGuard(element) &&
+            header.IntegerCheckProof?.ProvesNoOverflow(header.Instructions, call) != true)
+        {
+            EmitOverflowGuard(code, left, right, usesI64, throwFunction);
+        }
     }
 
     private void EmitZeroGuard(

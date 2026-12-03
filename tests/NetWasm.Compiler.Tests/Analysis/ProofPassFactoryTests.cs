@@ -40,12 +40,12 @@ public sealed class ProofPassFactoryTests
         Assert.IsType<RepeatedArrayAccessEliminator>(new RepeatedArrayAccessEliminatorFactory().Create(graphs, stacks, dominance, calls, Enabled));
         Assert.IsType<ConstructedObjectNullCheckEliminator>(
             new ConstructedObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, Enabled));
-        Assert.IsType<IntegerCheckEliminator>(new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, Enabled));
+        Assert.IsType<IntegerCheckEliminator>(new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, calls, Enabled));
 
         Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, null!));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminatorFactory().Create(graphs, stacks, dominance, calls, null!));
         Assert.Throws<ArgumentNullException>(() => new ConstructedObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, null!));
-        Assert.Throws<ArgumentNullException>(() => new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, null!));
+        Assert.Throws<ArgumentNullException>(() => new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, calls, null!));
     }
 
     // A pass its setting disables plans nothing: the bounds pass drops the proof a body carried.

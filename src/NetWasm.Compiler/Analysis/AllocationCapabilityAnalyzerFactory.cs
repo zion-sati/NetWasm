@@ -9,11 +9,14 @@ using NetWasm.Compiler.GarbageCollection;
 namespace NetWasm.Compiler.Analysis;
 
 internal sealed class AllocationCapabilityAnalyzerFactory(
-    IRuntimeAllocationSafepointClassifier runtimeSafepoints) :
+    IRuntimeAllocationSafepointClassifier runtimeSafepoints,
+    ICollectionReturnPathAnalyzer returnPaths) :
     IAllocationCapabilityAnalyzerFactory
 {
     private readonly IRuntimeAllocationSafepointClassifier _runtimeSafepoints =
         runtimeSafepoints ?? throw new ArgumentNullException(nameof(runtimeSafepoints));
+    private readonly ICollectionReturnPathAnalyzer _returnPaths =
+        returnPaths ?? throw new ArgumentNullException(nameof(returnPaths));
 
     public IAllocationCapabilityAnalyzer Create(
         ITypeRepository types,
@@ -29,5 +32,6 @@ internal sealed class AllocationCapabilityAnalyzerFactory(
             intrinsics,
             typeClassifier,
             new MethodInitializationTriggerClassifier(types),
-            new StaticFieldInitializationClassifier(types, fields));
+            new StaticFieldInitializationClassifier(types, fields),
+            _returnPaths);
 }

@@ -696,11 +696,16 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
                 FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 48,
                 _ => 256,
             },
-            // Which receivers reach a call is a whole-program fact, and the presets whose managed analysis is local to
-            // each method (those the early cutoff serves edits at) take only generic virtual calls' (whose type-based
-            // targets multiply); the others dispatch every virtual call by it.
-            preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
-                ? ReceiverFlowDispatchPolicy.GenericVirtualCalls
-                : ReceiverFlowDispatchPolicy.EveryVirtualCall);
+            // Every preset dispatches every virtual call by which receivers reach it, so an optimization level reaches the
+            // host imports every other level reaches (a call dispatched by type reaches overrides no receiver brings it).
+            // The early cutoff still serves an edit at None and O0 when every edited method gives the flow what it gave
+            // before (MethodFlowContributionRecorder).
+            ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            // A loop version's original runs in the method's twin at the speed presets, which take its function for
+            // the copy's registers; the size presets keep one function.
+            byRefNullChecks == ByRefNullCheckEliminationPolicy.VersionedLoops &&
+                preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+                ? LoopVersionPlacementPolicy.MethodTwin
+                : LoopVersionPlacementPolicy.InFunction);
     }
 }

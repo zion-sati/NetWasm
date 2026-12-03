@@ -28,7 +28,13 @@ internal interface IEditedMethodAnalyzer
 internal sealed record EditedMethods(
     ImmutableArray<ReachableMethodAnalysis> Methods,
     AnalyzedSites Sites,
-    ImmutableArray<EntityKey> Unanalyzed);
+    ImmutableArray<EntityKey> Unanalyzed)
+{
+    // Where every virtual call is dispatched by receiver flow: each edited method's flow fingerprint against the calls
+    // planned for it, by name, as the full compile folds it into the method's contribution.
+    public ImmutableDictionary<string, Metadata.Inputs.InputFingerprint> FlowFingerprints { get; init; } =
+        ImmutableDictionary<string, Metadata.Inputs.InputFingerprint>.Empty;
+}
 
 internal sealed class EditedMethodAnalyzer(
     IStandaloneMethodAnalyzerFactory analyzers,
@@ -92,6 +98,16 @@ internal sealed class EditedMethodAnalyzer(
             analyses.Add(analyzer.Analyzer.Analyze(new ReachableMethodRequest(instance)));
         }
         var analyzed = analyses.ToImmutable();
-        return new(analyzed, analyzer.Sites.Plan(analyzed, allocatedTypes), unanalyzed.ToImmutable());
+        var sites = analyzer.Sites.Plan(analyzed, allocatedTypes);
+        if (preparation.OptimizationSettings.ReceiverFlowDispatch != ReceiverFlowDispatchPolicy.EveryVirtualCall)
+            return new(analyzed, sites, unanalyzed.ToImmutable());
+        bool IsDispatchSite(string key) => sites.DispatchCallSites.ContainsKey(key);
+        return new(analyzed, sites, unanalyzed.ToImmutable())
+        {
+            FlowFingerprints = analyzed.ToImmutableDictionary(
+                static method => method.Method.CanonicalName,
+                method => analyzer.FlowFingerprints.Fingerprint(method.Body, IsDispatchSite),
+                StringComparer.Ordinal),
+        };
     }
 }

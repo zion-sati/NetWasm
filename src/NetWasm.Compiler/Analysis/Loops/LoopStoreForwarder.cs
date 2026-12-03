@@ -385,6 +385,14 @@ internal sealed class LoopStoreForwarder(
                 if (_producers.FindTop(producer, acrossBranches: true) is not { } duplicated) return null;
                 producer = duplicated;
             }
+            // A NonZeroAddress mark returns the address it marks (a versioned loop's copy marks its reads, constant
+            // indexes included): the access reaches the element that address does.
+            while (_instructions[producer] is { Operation: CilOperation.Call, Operand: CilOperand.MethodInstance } &&
+                Intrinsic(_instructions[producer]) == RuntimeIntrinsic.NonZeroAddress)
+            {
+                if (_producers.FindTop(producer, acrossBranches: true) is not { } marked) return null;
+                producer = marked;
+            }
             // A producer has a known entry stack, as every instruction its walk passes does.
             var instruction = _instructions[producer];
             var stack = _stacks[instruction.Offset];

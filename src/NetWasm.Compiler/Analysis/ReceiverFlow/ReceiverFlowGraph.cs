@@ -18,7 +18,7 @@ internal sealed record FlowValue(ImmutableArray<FlowObject> Objects, ImmutableAr
 // The receiver flow graph (RECEIVER_TYPE_FLOW_DESIGN.md, 4.5): nodes hold sets of objects and top bounds, edges carry
 // them through casts, and only what a node newly gains travels on. Sets only grow and are capped, so propagation
 // ends; each value crosses each edge once.
-internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationships)
+internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationships, TypeNumbering typeNumbering)
 {
     // More objects than this make a node top, bounded by its declared type.
     internal const int MaximumObjects = 64;
@@ -32,15 +32,17 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
     private readonly List<Node> _nodes = [];
     private readonly Dictionary<FlowObject, int> _objectIds = [];
     private readonly List<FlowObject> _objects = [];
-    // Edges without casts by their two ends; the few with casts by their ends and casts.
-    private readonly HashSet<long> _plainEdges = [];
-    private readonly HashSet<(int From, int To, string Casts)> _castEdges = [];
     private readonly Queue<int> _pending = new();
-    private readonly Dictionary<(CliTypeIdentity Type, CliTypeIdentity Target), bool> _passes = [];
+    // Whether an object of one type passes a cast to another (Passes), one byte a pair in rows by the target type, with
+    // the numbers of the compile's classifier: as one dictionary keyed by both identities, its lookups missed the cache
+    // and took 17 of the 40 s Within spent on the issue-253 three-app at O0.
+    private readonly TypePairMemo _passes =
+        new(typeNumbering ?? throw new ArgumentNullException(nameof(typeNumbering)));
+    private int _edgeCount;
 
     public int NodeCount => _nodes.Count;
 
-    public int EdgeCount => _plainEdges.Count + _castEdges.Count;
+    public int EdgeCount => _edgeCount;
 
     // Most nodes hold few values and have few edges: each list is made when first needed, and a node's objects are
     // searched in order until there are enough of them for a set.
@@ -48,6 +50,7 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
     {
         private const int SetThreshold = 16;
         private HashSet<int>? _set;
+        private HashSet<(int To, ImmutableArray<CliTypeIdentity> Casts)>? _edges;
 
         public FlowNodeKey Key { get; } = key;
         public CliTypeIdentity? Declared { get; set; }
@@ -59,10 +62,36 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
         public int DeliveredTops { get; set; }
         public bool Queued { get; set; }
         public bool Capped { get; set; }
+        // Past the cap, whether the node stopped listing an object that is not a delegate with a known target.
+        public bool Unlisted { get; set; }
         public int ObjectCount => Objects?.Count ?? 0;
         public int TopCount => Tops?.Count ?? 0;
         public int OutCount => Out?.Count ?? 0;
         public int WatcherCount => Watchers?.Count ?? 0;
+
+        internal bool Lists(int id) => _set?.Contains(id) ?? Objects?.Contains(id) ?? false;
+
+        // Adds an edge the node does not have yet: a target and casts, compared type by type. A node's edges are searched
+        // in order until there are enough of them for a set; one set of every edge in the graph missed the cache on
+        // nearly every edge it added (15 of the 60 s the issue-253 three-app's receiver flow took at O0).
+        internal bool AddEdge(int to, ImmutableArray<CliTypeIdentity> casts)
+        {
+            Out ??= new List<(int To, ImmutableArray<CliTypeIdentity> Casts)>(4);
+            if (_edges is not null)
+            {
+                if (!_edges.Add((to, casts))) return false;
+            }
+            else
+            {
+                foreach (var edge in Out)
+                {
+                    if (edge.To == to && SameCasts(edge.Casts, casts)) return false;
+                }
+            }
+            Out.Add((to, casts));
+            if (_edges is null && Out.Count == SetThreshold) _edges = new(Out, EdgeComparer.Instance);
+            return true;
+        }
 
         internal bool AddObject(int id)
         {
@@ -109,12 +138,9 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
     {
         casts = casts.IsDefault ? [] : casts;
         if (from == to && casts.IsEmpty) return;
-        var added = casts.IsEmpty
-            ? _plainEdges.Add(((long)from << 32) | (uint)to)
-            : _castEdges.Add((from, to, string.Join('|', casts.Select(static cast => cast.CanonicalName))));
-        if (!added) return;
         var source = _nodes[from];
-        (source.Out ??= []).Add((to, casts));
+        if (!source.AddEdge(to, casts)) return;
+        _edgeCount++;
         // What the source already holds crosses the new edge now; later gains cross with the rest.
         for (var index = 0; index < source.DeliveredObjects; index++) Send(source.Objects![index], to, casts);
         for (var index = 0; index < source.DeliveredTops; index++) SendTop(source.Tops![index], to, casts);
@@ -132,17 +158,50 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
         AddObjectId(node, id);
     }
 
+    // A node keeps only bounds none of its others admits all of: a bound another one includes adds no receiver, and
+    // kept, it would count toward the cap (a field of type object that a string reaches through casts to eight
+    // unrelated types holds [string] alone, not nine conjunctions that each admit a part of it).
     internal void AddTop(int node, FlowBound bound)
     {
         var target = _nodes[node];
         var tops = target.Tops ??= [];
         foreach (var existing in tops)
         {
-            if (existing.Types.IsEmpty || SameTypes(existing, bound)) return;
+            if (Includes(existing, bound)) return;
         }
-        if (tops.Count >= MaximumBounds) bound = new FlowBound([], "more than eight bounds");
+        if (tops.Count >= MaximumBounds && !tops.Any(existing => Includes(bound, existing)))
+        {
+            // Past the cap the node keeps one bound that admits everything each of its bounds admits: the types every
+            // one of them requires (a value assignable to all of one bound's types is assignable to the types they
+            // share). It includes each of them, which go.
+            bound = new FlowBound([.. bound.Types.Where(type => tops.All(existing => existing.Types.Contains(type)))],
+                "more than eight bounds")
+            {
+                Followed = bound.Followed && tops.All(static existing => existing.Followed),
+            };
+        }
+        // What the new bound includes goes. Its successors keep what it already sent them, and the new bound, which
+        // admits all of it, reaches every edge and watcher the node has or gains.
+        for (var index = tops.Count - 1; index >= 0; index--)
+        {
+            if (!Includes(bound, tops[index])) continue;
+            tops.RemoveAt(index);
+            if (index < target.DeliveredTops) target.DeliveredTops--;
+        }
         tops.Add(bound);
         Enqueue(target, node);
+    }
+
+    // Whether the first bound admits everything the second does: each type it requires, the second requires too, and
+    // a followed bound includes only followed ones.
+    private static bool Includes(FlowBound wider, FlowBound narrower)
+    {
+        if (wider.Followed && !narrower.Followed) return false;
+        foreach (var type in wider.Types)
+        {
+            if (!narrower.Types.Contains(type)) return false;
+        }
+        return true;
     }
 
     // Calls back with every object and bound the node holds and gains, during propagation.
@@ -190,18 +249,43 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
         return new FlowValue([.. (node.Objects ?? []).Select(index => _objects[index])], [.. node.Tops ?? []]);
     }
 
-    // Whether an object of the type can pass a cast to the target: it can unless they are unrelated.
+    // Whether an object of the type can pass a cast to the target: it can unless they are unrelated. The first answer for
+    // a pair is the graph's.
     internal bool Passes(CliTypeIdentity type, CliTypeIdentity target)
     {
         if (type.Equals(target)) return true;
-        var key = (type, target);
-        if (!_passes.TryGetValue(key, out var passes))
-        {
-            passes = MayRelateArguments(type, target) &&
-                _relationships.Classify(type, target).Characteristics is not TypeRelationshipCharacteristics.None;
-            _passes.Add(key, passes);
-        }
+        if (_passes.TryGet(type, target, out var known)) return known != 0;
+        var passes = MayRelateArguments(type, target) &&
+            _relationships.Classify(type, target).Characteristics is not TypeRelationshipCharacteristics.None;
+        _passes.Add(type, target, passes ? (byte)1 : (byte)0);
         return passes;
+    }
+
+    private static bool SameCasts(ImmutableArray<CliTypeIdentity> first, ImmutableArray<CliTypeIdentity> second)
+    {
+        if (first.Length != second.Length) return false;
+        for (var index = 0; index < first.Length; index++)
+        {
+            if (!first[index].Equals(second[index])) return false;
+        }
+        return true;
+    }
+
+    // Edges equal when their targets are and their casts are the same types in the same order.
+    private sealed class EdgeComparer : IEqualityComparer<(int To, ImmutableArray<CliTypeIdentity> Casts)>
+    {
+        public static EdgeComparer Instance { get; } = new();
+
+        public bool Equals((int To, ImmutableArray<CliTypeIdentity> Casts) x, (int To, ImmutableArray<CliTypeIdentity> Casts) y) =>
+            x.To == y.To && SameCasts(x.Casts, y.Casts);
+
+        public int GetHashCode((int To, ImmutableArray<CliTypeIdentity> Casts) edge)
+        {
+            var hash = new HashCode();
+            hash.Add(edge.To);
+            foreach (var cast in edge.Casts) hash.Add(cast);
+            return hash.ToHashCode();
+        }
     }
 
     // Two instantiations of one generic definition are related only where each pair of arguments is the same type or
@@ -248,11 +332,23 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
     private void AddObjectId(int node, int id)
     {
         var target = _nodes[node];
-        if (target.Capped || !target.AddObject(id)) return;
+        if (target.Capped)
+        {
+            // Past the cap the node lists nothing more: its bound stands for what it no longer lists. While that is only
+            // delegates the analysis saw made, the bound is followed; the first other object (a delegate made where the
+            // analysis does not see its target) gives the node a bound like any other.
+            if (!target.Unlisted && _objects[id] is not FlowObject.Delegate && !target.Lists(id))
+            {
+                target.Unlisted = true;
+                AddTop(node, FlowBound.Of(target.Declared, $"more than {MaximumObjects} types"));
+            }
+            return;
+        }
+        if (!target.AddObject(id)) return;
         if (target.ObjectCount > MaximumObjects)
         {
             target.Capped = true;
-            AddTop(node, FlowBound.Of(target.Declared, $"more than {MaximumObjects} types"));
+            AddTop(node, FlowBound.Of(target.Declared, $"more than {MaximumObjects} types") with { Followed = true });
         }
         Enqueue(target, node);
     }
@@ -268,15 +364,5 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
         if (node.Queued) return;
         node.Queued = true;
         _pending.Enqueue(id);
-    }
-
-    private static bool SameTypes(FlowBound left, FlowBound right)
-    {
-        if (left.Types.Length != right.Types.Length) return false;
-        foreach (var type in left.Types)
-        {
-            if (!right.Types.Contains(type)) return false;
-        }
-        return true;
     }
 }

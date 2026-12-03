@@ -31,7 +31,8 @@ internal sealed record ArgumentLanePlan(
 internal static class ArgumentLanes
 {
     public static ArgumentLanePlan Find(StructuredMethod method, Func<CliTypeIdentity, StructResultShape?> classify,
-        Func<CilInstruction, int?> fieldOffset, Func<MethodInstanceModel, bool> callsBody, Func<int, bool> captured)
+        Func<CilInstruction, (int Offset, CliTypeIdentity Type)?> field, Func<MethodInstanceModel, bool> callsBody,
+        Func<int, bool> captured)
     {
         var locals = ImmutableDictionary.CreateBuilder<int, StructResultShape>();
         var addresses = ImmutableHashSet.CreateBuilder<int>();
@@ -79,7 +80,7 @@ internal static class ArgumentLanes
                         method.Header.LocalSignatureTypes[local].CanonicalName == parameters[argument - receiver].CanonicalName &&
                         !locals.ContainsKey(local) && !captured(local) &&
                         referenceBlocks.TryGetValue(local, out var blocks) && blocks.Count == 1 && blocks.Contains(block.Id) &&
-                        Plan(instructions, local, at, call, shape, fieldOffset) is { } planned)
+                        Plan(instructions, local, at, call, shape, field) is { } planned)
                     {
                         locals[local] = shape;
                         addresses.UnionWith(planned.Addresses);
@@ -123,7 +124,7 @@ internal static class ArgumentLanes
         CilOperation.LoadNull;
 
     private static (List<int> Addresses, List<(int, int)> Stores, int Clear)? Plan(ImmutableArray<CilInstruction> instructions,
-        int local, int load, int call, StructResultShape shape, Func<CilInstruction, int?> fieldOffset)
+        int local, int load, int call, StructResultShape shape, Func<CilInstruction, (int Offset, CliTypeIdentity Type)?> field)
     {
         var first = -1;
         for (var index = 0; index < load; index++)
@@ -150,12 +151,11 @@ internal static class ArgumentLanes
             // The address's store, as the scalar replacer writes it: one push of the value, then the stfld.
             var store = index + 2;
             if (store >= load || !IsSinglePush(instructions[index + 1].Operation) || Refers(instructions[index + 1], local) ||
-                instructions[store].Operation != CilOperation.StoreField || fieldOffset(instructions[store]) is not { } offset)
+                instructions[store].Operation != CilOperation.StoreField || field(instructions[store]) is not { } stored)
             {
                 return null;
             }
-            // fieldOffset gives an offset only for a field instance.
-            var lane = shape.LaneOf(offset, ((CilOperand.FieldInstance)instructions[store].Operand).Value.FieldType);
+            var lane = shape.LaneOf(stored.Offset, stored.Type);
             if (lane < 0) return null;
             addresses.Add(instruction.Offset);
             stores.Add((instructions[store].Offset, lane));

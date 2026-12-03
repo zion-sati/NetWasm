@@ -7,6 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.GarbageCollection;
 
+// AllocatingMethods are the callees that may collect and then return; see RootMapAnalysisRequest.
 public sealed record RootDecisionRequest(
     ManagedMethodBody Method,
     int Block,

@@ -2,6 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Text.Json.Schema;
 using System.Text.Json.Serialization.Converters;
 using System.Text.Json.Serialization.Metadata;
 
@@ -14,9 +17,7 @@ namespace System.Text.Json.Serialization
     {
         internal JsonConverter()
         {
-            // Built-in converter hierarchies explicitly opt in from their internal base
-            // constructors. Custom JsonConverter<T> implementations remain external.
-            IsInternalConverter = false;
+            IsInternalConverter = GetType().Assembly == typeof(JsonConverter).Assembly;
             ConverterStrategy = GetDefaultConverterStrategy();
         }
 
@@ -80,21 +81,6 @@ namespace System.Text.Json.Serialization
         /// The converter supports polymorphic writes; only reserved for System.Object types.
         /// </summary>
         internal bool CanBePolymorphic { get; init; }
-
-        // NetWasm: set only where polymorphism options are configured (derived types, discriminators, unknown-type
-        // handling), by generated or user code. Reading by discriminator and writing derived types test it, so a
-        // program that never declares a polymorphic type carries neither. Writing an object-typed value by its
-        // runtime type needs no marker: only object converters (JsonConverter<object>) do it, and the tests for
-        // typeof(T) == typeof(object) fold in every other instantiation.
-        internal static object? s_polymorphicTypesReachable;
-
-        // NetWasm: set where an object-typed value can reach an object converter's TryWrite, which then writes it by
-        // its runtime type: generated object metadata, object-typed property metadata, and collections and
-        // dictionaries of object. Each site is in an instantiation for object, or in a type only generated object
-        // metadata creates, so a program without object-typed values never sets it. The converter that object
-        // lookups fall back to (SlimObjectConverter) does not set it: every program has one, and a root object value
-        // is written by its runtime type before it reaches TryWrite.
-        internal static object? s_objectValuesReachable;
 
         /// <summary>
         /// The converter can read/write multiple JSON value shapes (e.g. both strings and objects).
@@ -241,12 +227,12 @@ namespace System.Text.Json.Serialization
         /// <summary>
         /// Gets a schema from the type being converted
         /// </summary>
+        internal virtual JsonSchema? GetSchema(JsonNumberHandling numberHandling) => null;
 
         /// <summary>
         /// Gets the set of leading JSON value shapes that this converter can read
-        /// for the given <paramref name="numberHandling"/>. Returning <see cref="JsonValueType.None"/> means
-        /// the converter does not advertise its supported values; internal converter callers may
-        /// fall back to a default based on <see cref="ConverterStrategy"/>. Used by union-type dispatch to build a
+        /// for the given <paramref name="numberHandling"/>. The base implementation returns
+        /// <see cref="JsonValueType.Any"/>. Used by union-type dispatch to build a
         /// value-shape-to-case map without re-walking type metadata. Mirrors <see cref="GetSchema"/>.
         /// </summary>
         /// <remarks>
@@ -256,14 +242,23 @@ namespace System.Text.Json.Serialization
         /// generator's union ambiguity diagnostic (SYSLIB1227) agrees with the runtime
         /// union value-shape map.
         /// </remarks>
+        internal virtual JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling numberHandling) => JsonValueType.Any;
 
         // Whether a type (ConverterStrategy.Object) is deserialized using a parameterized constructor.
         internal virtual bool ConstructorIsParameterized { get; }
+
+        internal ConstructorInfo? ConstructorInfo { get; set; }
 
         /// <summary>
         /// Used for hooking custom configuration to a newly created associated JsonTypeInfo instance.
         /// </summary>
         internal virtual void ConfigureJsonTypeInfo(JsonTypeInfo jsonTypeInfo, JsonSerializerOptions options) { }
 
+        /// <summary>
+        /// Additional reflection-specific configuration required by certain collection converters.
+        /// </summary>
+        [RequiresUnreferencedCode(JsonSerializer.SerializationUnreferencedCodeMessage)]
+        [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
+        internal virtual void ConfigureJsonTypeInfoUsingReflection(JsonTypeInfo jsonTypeInfo, JsonSerializerOptions options) { }
     }
 }

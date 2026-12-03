@@ -5,6 +5,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+source "$repo_root/tests/end-to-end/binaryen-features.sh"
 artifact_root="${NETWASM_COMPONENT_TRIMMING_ARTIFACT_DIR:-$repo_root/tests/end-to-end/component-model/artifacts/trimming}"
 toolchain="$repo_root/eng/toolchain.json"
 sdk_version="$(node -p 'require(process.argv[1]).dotnetSdk' "$toolchain")"
@@ -27,10 +28,7 @@ for cil_profile in debug release; do
 done
 
 for target in wasm32 wasm64; do
-    optimize_features=(
-        --enable-exception-handling --enable-bulk-memory --enable-multimemory
-        --enable-nontrapping-float-to-int --enable-simd)
-    [[ "$target" = wasm64 ]] && optimize_features+=(--enable-memory64)
+    mapfile -t optimize_features < <(netwasm_binaryen_features "$target")
     merge_features=("${optimize_features[@]}" -g)
 
     for profile in pure clock; do
@@ -80,10 +78,8 @@ for target in wasm32 wasm64; do
 done
 
 for target in wasm32 wasm64; do
-    merge_features=(
-        --enable-exception-handling --enable-bulk-memory --enable-multimemory
-        --enable-nontrapping-float-to-int --enable-simd -g)
-    [[ "$target" = wasm64 ]] && merge_features+=(--enable-memory64)
+    mapfile -t merge_features < <(netwasm_binaryen_features "$target")
+    merge_features+=(-g)
     for profile in pure clock; do
         entry="NetWasm.Fixtures.ComponentModel.PureTrimmingComponent::Run"
         wit_arguments=()

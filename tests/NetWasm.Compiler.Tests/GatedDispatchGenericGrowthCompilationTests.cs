@@ -12,7 +12,8 @@ namespace NetWasm.Compiler.Tests;
 // discovery running level by level so the shallow instances a program reaches take it. Calls that dispatch by the
 // receiver flow hold their candidates until the flow admits them; released by name rather than in the order the closure
 // filed them, deep instantiations took that breadth, ran their code and multiplied PLINQ's binary operators' partition
-// keys: about 387,000 instances of one method here, and an out-of-memory compile, where filing order keeps 6,889. Every
+// keys: about 387,000 instances of one method here, and an out-of-memory compile, where filing order keeps 11,025 (6,889
+// before instances four levels deep compiled, as Native AOT compiles them). Every
 // binary operator below works on int, so the analysis cannot tell their recipients apart, as in any program using them.
 public sealed class GatedDispatchGenericGrowthCompilationTests
 {
@@ -35,8 +36,8 @@ public sealed class GatedDispatchGenericGrowthCompilationTests
         }
         """;
 
-    // No method definition has more instances than this; the largest has 6,889.
-    private const int MostInstancesOfOneDefinition = 10_000;
+    // No method definition has more instances than this; the largest has 11,025.
+    private const int MostInstancesOfOneDefinition = 15_000;
 
     [Fact]
     public void BinaryOperatorsOverOneTypeKeepTheirGenericGrowthWithinTheCutoff()

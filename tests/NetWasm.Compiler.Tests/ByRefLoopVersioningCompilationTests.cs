@@ -127,6 +127,89 @@ public sealed class ByRefLoopVersioningCompilationTests
             }
         }
 
+        public static class Searches
+        {
+            // Upstream's generic two-value search, specialized for int: what is left as the condition, two jumps into it,
+            // and the counter read after the loop by its tail.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Remaining<T>(ref T first, T value0, T value1, int length) where T : IEquatable<T>
+            {
+                T lookUp;
+                var index = 0;
+                if (default(T) != null || ((object?)value0 != null && (object?)value1 != null))
+                {
+                    while ((length - index) >= 4)
+                    {
+                        lookUp = Unsafe.Add(ref first, index);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index;
+                        lookUp = Unsafe.Add(ref first, index + 1);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index + 1;
+                        lookUp = Unsafe.Add(ref first, index + 2);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index + 2;
+                        lookUp = Unsafe.Add(ref first, index + 3);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index + 3;
+                        index += 4;
+                    }
+                    while (index < length)
+                    {
+                        lookUp = Unsafe.Add(ref first, index);
+                        if (value0.Equals(lookUp) || value1.Equals(lookUp)) return index;
+                        index++;
+                    }
+                }
+                return -1;
+            }
+
+            // Leaves by goto to code that reads the counter, as upstream's IndexOf<T> does.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Found(ref int first, int value, int length)
+            {
+                var index = 0;
+                while ((length - index) > 1)
+                {
+                    if (value == Unsafe.Add(ref first, index)) goto Found;
+                    if (value == Unsafe.Add(ref first, index + 1)) goto FoundNext;
+                    index += 2;
+                }
+                while (index < length)
+                {
+                    if (value == Unsafe.Add(ref first, index)) goto Found;
+                    index++;
+                }
+                return -1;
+            FoundNext:
+                index++;
+            Found:
+                return index;
+            }
+
+            // Upstream's LastIndexOfAny, unrolled by four: the length argument counted down as the body's first statement.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Last(ref int first, int value0, int value1, int length)
+            {
+                int lookUp;
+                while (length >= 4)
+                {
+                    length -= 4;
+                    lookUp = Unsafe.Add(ref first, length + 3);
+                    if (lookUp == value0 || lookUp == value1) return length + 3;
+                    lookUp = Unsafe.Add(ref first, length + 2);
+                    if (lookUp == value0 || lookUp == value1) return length + 2;
+                    lookUp = Unsafe.Add(ref first, length + 1);
+                    if (lookUp == value0 || lookUp == value1) return length + 1;
+                    lookUp = Unsafe.Add(ref first, length);
+                    if (lookUp == value0 || lookUp == value1) return length;
+                }
+                while (length > 0)
+                {
+                    length--;
+                    lookUp = Unsafe.Add(ref first, length);
+                    if (lookUp == value0 || lookUp == value1) return length;
+                }
+                return -1;
+            }
+        }
+
         public static class EntryPoint
         {
             public static int Run(int input)
@@ -180,6 +263,20 @@ public sealed class ByRefLoopVersioningCompilationTests
                 var lookup = 0;
                 for (var index = 0; index < input; index++) lookup ^= table[values[index] & 15] + index;
                 if (Loops.Lookup(values, table, input) != lookup) return 10;
+                // Every length around the unrolled steps, every position found or not, counted from the input (the values
+                // are distinct, and none is -1).
+                var ramp = new int[20];
+                for (var index = 0; index < ramp.Length; index++) ramp[index] = index * 5 + 1;
+                for (var length = 0; length <= input - 22; length++)
+                {
+                    for (var at = 0; at < 20; at++)
+                    {
+                        var position = at < length ? at : -1;
+                        if (Searches.Remaining(ref values[0], values[at], -1, length) != position) return 11;
+                        if (Searches.Found(ref ramp[0], ramp[at], length) != position) return 12;
+                        if (Searches.Last(ref ramp[0], -1, ramp[at], length) != position) return 13;
+                    }
+                }
                 return input;
             }
         }
@@ -187,6 +284,16 @@ public sealed class ByRefLoopVersioningCompilationTests
 
     // Versioned at O3 only, where bounds versioning runs, by its test of each span's run.
     private static readonly string[] BoundsVersioned = ["$Loops::Stencil", "$Loops::AddAbove", "$Loops::Lookup"];
+
+    // Both loops of each search are versioned: the remaining-count or counted-down loop as well as its tail. The printer names a generic
+    // method's instance by its token, so Remaining<int> is the Searches method over int.
+    private static readonly (string Name, Func<string, bool> Matches)[] Searches =
+    [
+        ("Remaining<int>", static name => name.Contains("Searches::0x06", StringComparison.Ordinal) &&
+            name.EndsWith("<primitive:i4>\"", StringComparison.Ordinal)),
+        ("Found", static name => name == "$Searches::Found"),
+        ("Last", static name => name == "$Searches::Last"),
+    ];
 
     private static readonly string[] Versioned =
         ["$Loops::Hash", "$Loops::Prefix", "$Loops::Find", "$Loops::Fields", "$Loops::Cursor", "$Loops::AheadSigned", "$Loops::AheadOne"];
@@ -203,9 +310,39 @@ public sealed class ByRefLoopVersioningCompilationTests
         {
             foreach (var name in Versioned)
             {
+                // The original runs beside the copy, or, at the speed presets, in the method's loop twin, which a failed
+                // test calls.
                 var loops = Loops(functions[name]);
-                Assert.True(loops.Count >= 2, $"{name} has {loops.Count} loops");
+                Assert.True(loops.Count >= 2 || CallsItsTwin(functions[name], name), $"{name} has {loops.Count} loops");
                 Assert.True(loops.Any(static loop => !NullCheck().IsMatch(loop)), $"every loop of {name} checks an address");
+            }
+            Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
+        }
+    }
+
+    // A call of the loop twin of the method a function's name names: the twin's function has the method's name, which
+    // the printer tells apart by its index.
+    private static bool CallsItsTwin(string function, string name) =>
+        function.Contains($"call $\"#func", StringComparison.Ordinal) &&
+        Regex.IsMatch(function, $@"call \$""#func\d+ {Regex.Escape(name[1..])}""");
+
+    // A loop whose condition counts what is left, entered by two jumps or reading its counter after it, has a copy without
+    // checks too: each search ends with two loops that check no address, its main loop's and its tail's.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32)]
+    public void RemainingCountLoopsAreCopiedWithoutTheirChecks(FinalWasmOptimization optimization, WasmTarget target)
+    {
+        var functions = Compile(optimization, target, out var result, out var assets);
+        using (assets)
+        {
+            foreach (var (name, matches) in Searches)
+            {
+                var function = Assert.Single(functions, function => matches(function.Key)).Value;
+                var copies = Loops(function).Count(static loop => !NullCheck().IsMatch(loop));
+                Assert.True(copies >= 2, $"{name} has {copies} loops without checks");
             }
             Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
         }
@@ -224,7 +361,7 @@ public sealed class ByRefLoopVersioningCompilationTests
             foreach (var name in BoundsVersioned)
             {
                 var loops = Loops(functions[name]);
-                Assert.True(loops.Count >= 2, $"{name} has {loops.Count} loops");
+                Assert.True(loops.Count >= 2 || CallsItsTwin(functions[name], name), $"{name} has {loops.Count} loops");
                 Assert.True(loops.Any(static loop => !NullCheck().IsMatch(loop)), $"every loop of {name} checks an address");
             }
             Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
@@ -242,13 +379,15 @@ public sealed class ByRefLoopVersioningCompilationTests
         {
             Assert.True(BoundTests(result, "AheadSigned", int.MaxValue - 1) == 1, Listing(result, "AheadSigned"));
             Assert.True(BoundTests(result, "AheadOne", int.MaxValue) == 0, Listing(result, "AheadOne"));
-            Assert.True(Loops(functions["$Loops::AheadOne"]).Count >= 2, "AheadOne is not versioned");
+            Assert.True(Loops(functions["$Loops::AheadOne"]).Count >= 2 || CallsItsTwin(functions["$Loops::AheadOne"], "$Loops::AheadOne"),
+                "AheadOne is not versioned");
             Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, WasmTarget.Wasm32,
                 result.StaticDataEnd));
         }
 
         static ImmutableArray<CilInstruction> Instructions(CompilationResult result, string name) =>
-            result.Program.Methods.Values.Single(method => method.Method.Definition.Name == name).Body.Instructions;
+            result.Program.Methods.Values.Single(method => method.Method.Definition.Name == name &&
+                method.Method.Definition.LoopTwinOf is null).Body.Instructions;
 
         static string Listing(CompilationResult result, string name) =>
             string.Join('\n', Instructions(result, name).Select(static instruction => $"{instruction.Operation} {instruction.Operand}"));

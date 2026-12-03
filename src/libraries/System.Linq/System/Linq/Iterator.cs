@@ -30,6 +30,8 @@ namespace System.Linq
         /// </remarks>
         private abstract partial class Iterator<TSource> : IEnumerable<TSource>, IEnumerator<TSource>
         {
+            private readonly int _threadId = Environment.CurrentManagedThreadId;
+
             private protected int _state;
             private protected TSource _current = default!;
 
@@ -69,7 +71,7 @@ namespace System.Linq
             /// </remarks>
             public Iterator<TSource> GetEnumerator()
             {
-                Iterator<TSource> enumerator = _state == 0 ? this : Clone();
+                Iterator<TSource> enumerator = _state == 0 && _threadId == Environment.CurrentManagedThreadId ? this : Clone();
                 enumerator._state = 1;
                 return enumerator;
             }

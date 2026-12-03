@@ -369,8 +369,14 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
         if (construct) demands.Add(fixture.Method(RuntimeIntrinsic.StructMarshallingConstruct));
 
         var plan = fixture.CreatePlanner().Plan(demands, [], [value], []);
+        // A plan grown by a new seed under the same demands says the same.
+        var planner = ThroughContract(fixture.CreatePlanner());
+        var known = new RuntimeIntrinsicTypeRoots();
+        _ = planner.Plan(demands, [], [value], [], known);
+        var grown = planner.Plan([], [], [value, fixture.Type("Other", isValue: true)], [], known);
 
         Assert.Equal(rooted, plan.StructMarshallingConstructors);
+        Assert.Equal(rooted, grown.StructMarshallingConstructors);
     }
 
     [Fact]
@@ -552,6 +558,47 @@ public sealed class RuntimeIntrinsicTypeRootPlannerTests
 
         Assert.Equal(DiagnosticCode.RuntimeContract, exception.Diagnostic.Code);
         Assert.Contains(method.CanonicalName, exception.Message, StringComparison.Ordinal);
+    }
+
+    // A plan grown across a closure's expansions adds only what its new types reach while the demands stay the same,
+    // plans everything again when a new method adds a demand, and equals the plan made afresh each time.
+    [Fact]
+    public void AGrowingPlanAddsWhatItsNewTypesReachAndReplansOnANewDemand()
+    {
+        var fixture = new Fixture();
+        var first = fixture.Enum("First");
+        var second = fixture.Enum("Second");
+        var underlying = fixture.Definitions[first].EnumUnderlyingType;
+        var values = fixture.Method(RuntimeIntrinsic.EnumGetValues);
+        var reads = fixture.Method(RuntimeIntrinsic.ArrayGetValue);
+        var planner = ThroughContract(fixture.CreatePlanner());
+        var known = new RuntimeIntrinsicTypeRoots();
+
+        var initial = planner.Plan([values], [first], [], [], known);
+        AssertSame(planner.Plan([values], [first]), initial);
+        AssertSame(initial, known.Plan);
+
+        var grown = planner.Plan([], [first, second], [], [], known);
+        AssertTypes([second, CliTypeIdentity.SzArray(second)], grown.RuntimeTypes);
+        AssertTypes([CliTypeIdentity.SzArray(second)], grown.AllocatedTypes);
+        AssertSame(planner.Plan([values], [first, second]), known.Plan);
+
+        var demanded = planner.Plan([reads], [second], [], [], known);
+        var fresh = planner.Plan([values, reads], [first, second]);
+        AssertSame(fresh, demanded);
+        AssertSame(fresh, known.Plan);
+        Assert.Contains(underlying, demanded.AllocatedTypes);
+    }
+
+    private static void AssertSame(RuntimeIntrinsicTypeRootPlan expected, RuntimeIntrinsicTypeRootPlan actual)
+    {
+        Assert.Equal(expected.RuntimeTypes, actual.RuntimeTypes);
+        Assert.Equal(expected.AllocatedTypes, actual.AllocatedTypes);
+        Assert.Equal(expected.InitializedTypes, actual.InitializedTypes);
+        Assert.Equal(expected.UninitializedObjectTypes, actual.UninitializedObjectTypes);
+        Assert.Equal(expected.StructMarshallingTypes, actual.StructMarshallingTypes);
+        Assert.Equal(expected.StructMarshallingFieldNames, actual.StructMarshallingFieldNames);
+        Assert.Equal(expected.StructMarshallingConstructors, actual.StructMarshallingConstructors);
     }
 
     private sealed class Closure(StructureMarshallingReach reach) : IStructureMarshallingClosure

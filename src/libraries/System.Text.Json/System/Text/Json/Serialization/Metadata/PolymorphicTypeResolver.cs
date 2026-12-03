@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -14,9 +15,7 @@ namespace System.Text.Json.Serialization.Metadata
     /// </summary>
     internal sealed class PolymorphicTypeResolver
     {
-        // NetWasm: a Dictionary, as the port had it: a NetWasm program runs one thread, and ConcurrentDictionary's code
-        // would ship with every serializer whether or not it is polymorphic.
-        private readonly Dictionary<Type, DerivedJsonTypeInfo?> _typeToDiscriminatorId = new();
+        private readonly ConcurrentDictionary<Type, DerivedJsonTypeInfo?> _typeToDiscriminatorId = new();
         private readonly Dictionary<object, DerivedJsonTypeInfo>? _discriminatorIdtoType;
         private readonly JsonSerializerOptions _options;
 

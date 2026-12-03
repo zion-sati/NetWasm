@@ -50,17 +50,32 @@ export function parseInteropManifest(manifest) {
   validateExports(manifest.exports);
   validateCallbacks(manifest.imports, manifest.callbacks ?? []);
   validateImportModules(manifest.importModules ?? []);
+  validateModuleImports(manifest.moduleImports ?? []);
   return manifest;
 }
 
-// The modules a host supplies: those [JSImport]s name, and those whose
-// functions the final module imports unchanged ([WasmImportLinkage] imports
-// and the imports of the project's native archives).
+// The modules a host supplies: those [JSImport]s name, those whose functions
+// the final module imports unchanged ([WasmImportLinkage] imports and the
+// imports of the project's native archives), and those the program's
+// JSHost.ImportAsync calls name.
 export function requiredImportModules(manifest) {
   return new Set([
     ...manifest.imports.map(descriptor => descriptor.module).filter(module => module !== hostModule),
     ...(manifest.importModules ?? []),
+    ...(manifest.moduleImports ?? []).map(entry => entry.module).filter(module => typeof module === "string"),
   ]);
+}
+
+// Each reachable JSHost.ImportAsync call: its module name and URL where they
+// are constants (absent or null where the program computes them) and its caller.
+function validateModuleImports(entries) {
+  const optionalText = value => value === undefined || value === null || typeof value === "string" && value.length !== 0;
+  if (!Array.isArray(entries) || entries.some(entry => entry == null
+      || !optionalText(entry.module) || !optionalText(entry.url)
+      || typeof entry.caller !== "string" || entry.caller.length === 0
+      || typeof entry.module === "string" && isReservedModule(entry.module))) {
+    throw new NetWasmHostError("interop manifest contains an invalid module import");
+  }
 }
 
 function validateImportModules(modules) {

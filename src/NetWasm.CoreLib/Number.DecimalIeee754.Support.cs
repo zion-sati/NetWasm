@@ -24,7 +24,6 @@ namespace System.Globalization
         internal const string InvariantNegativeInfinitySymbol = "-Infinity";
         internal const string InvariantNegativeSign = "-";
 
-        internal static void ValidateParseStyleDecimal(NumberStyles style) => Validate(style, allowExponent: true, allowDecimalPoint: true);
 
         // As upstream (dotnet/runtime deae2e32): floating point accepts NumberStyles.HexFloat (.NET 11).
         private const NumberStyles InvalidNumberStyles = ~(NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite
@@ -56,44 +55,35 @@ namespace System.Globalization
             }
         }
 
+        // As upstream (dotnet/runtime deae2e32 src/libraries/System.Private.CoreLib/src/System/Globalization/NumberFormatInfo.cs).
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static void ValidateParseStyleInteger(NumberStyles style)
         {
-            const NumberStyles allowed = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite |
-                NumberStyles.AllowLeadingSign | NumberStyles.AllowTrailingSign | NumberStyles.AllowParentheses |
-                NumberStyles.AllowDecimalPoint | NumberStyles.AllowThousands | NumberStyles.AllowExponent |
-                NumberStyles.AllowCurrencySymbol | NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier;
-
-            if ((style & ~allowed) != 0 ||
-                ((style & (NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier)) != 0 &&
-                 (style & ~NumberStyles.HexNumber) != 0 &&
-                 (style & ~NumberStyles.BinaryNumber) != 0))
+            // Check for undefined flags or using AllowHexSpecifier/AllowBinarySpecifier each with anything other than AllowLeadingWhite/AllowTrailingWhite.
+            if ((style & (InvalidNumberStyles | NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier)) != 0 &&
+                (style & ~NumberStyles.HexNumber) != 0 &&
+                (style & ~NumberStyles.BinaryNumber) != 0)
             {
-                throw new ArgumentException("The number style is not supported.", nameof(style));
+                ThrowInvalid(style);
+
+                static void ThrowInvalid(NumberStyles value)
+                {
+                    throw new ArgumentException(
+                        (value & InvalidNumberStyles) != 0 ? SR.Argument_InvalidNumberStyles : SR.Arg_InvalidHexBinaryStyle,
+                        nameof(style));
+                }
             }
         }
 
-        private static void Validate(NumberStyles style, bool allowExponent, bool allowDecimalPoint)
+        internal static void ValidateParseStyleDecimal(NumberStyles style)
         {
-            var allowed = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite |
-                NumberStyles.AllowLeadingSign | NumberStyles.AllowTrailingSign |
-                NumberStyles.AllowParentheses | NumberStyles.AllowThousands |
-                NumberStyles.AllowCurrencySymbol | NumberStyles.AllowHexSpecifier |
-                NumberStyles.AllowBinarySpecifier;
-
-            if (allowExponent) allowed |= NumberStyles.AllowExponent;
-            if (allowDecimalPoint) allowed |= NumberStyles.AllowDecimalPoint;
-            if ((style & ~allowed) != 0 || (style & (NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier)) != 0 &&
-                (allowExponent || allowDecimalPoint))
+            // Check for undefined flags or hex/binary specifiers.
+            if ((style & (InvalidNumberStyles | NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier)) != 0)
             {
-                throw new ArgumentException("The number style is not supported.", nameof(style));
-            }
+                ThrowInvalid(style);
 
-            if ((style & (NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier)) != 0 &&
-                (style & (NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier)) ==
-                (NumberStyles.AllowHexSpecifier | NumberStyles.AllowBinarySpecifier))
-            {
-                throw new ArgumentException("The number style is not supported.", nameof(style));
+                static void ThrowInvalid(NumberStyles value) =>
+                    throw new ArgumentException((value & InvalidNumberStyles) != 0 ? SR.Argument_InvalidNumberStyles : SR.Arg_HexBinaryStylesNotSupported, nameof(style));
             }
         }
     }
@@ -103,79 +93,70 @@ namespace System
 {
     internal static partial class SR
     {
-        internal const string Arg_InvalidBase = "Invalid Base.";
-        internal const string Arg_MustBeNullTerminatedString = "The string must be null-terminated.";
-        internal const string Arg_TypeNotSupported = "Specified type is not supported";
-        internal const string Argument_DestinationTooShort = "Destination is too short.";
-        internal const string ArgumentOutOfRange_IndexMustBeLess = "Index was out of range. Must be non-negative and less than the size of the collection.";
-        internal const string NotSupported_Type = "Type is not supported.";
-        internal const string PlatformNotSupported_TypedReference = "NetWasm cannot create or read through a TypedReference; typed references need a runtime field layout and boxing representation it does not have.";
-        internal const string Argument_BadFormatSpecifier = "Format specifier was invalid.";
-        internal const string Argument_CannotParsePrecision = "Characters following the format symbol must be a number of {0} or less.";
-        internal const string Argument_GWithPrecisionNotSupported = "The 'G' format combined with a precision is not supported.";
-        internal const string Argument_PrecisionTooLarge = "Precision cannot be larger than {0}.";
-        internal const string Arithmetic_NaN = "Function does not accept floating point Not-a-Number values.";
-        internal const string Overflow_Decimal = "Value was either too large or too small for a Decimal.";
-        internal const string Arg_DecBitCtor = "Decimal constructor requires an array or span of four valid decimal bytes.";
-        internal const string Arg_MustBeDecimal = "Object must be of type Decimal.";
-        internal const string ArgumentOutOfRange_DecimalRound = "Decimal can only round to between 0 and 28 digits of precision.";
-        internal const string Overflow_Char = "Value was either too large or too small for a character.";
-        internal const string Overflow_Currency = "Value was either too large or too small for a Currency.";
-        internal const string Overflow_Int32 = "Value was either too large or too small for an Int32.";
-        internal const string Overflow_Int64 = "Value was either too large or too small for an Int64.";
-        internal const string Overflow_UInt32 = "Value was either too large or too small for a UInt32.";
-        internal const string Overflow_UInt64 = "Value was either too large or too small for a UInt64.";
-        internal const string Overflow_Byte = "Value was either too large or too small for an unsigned byte.";
-        internal const string Overflow_SByte = "Value was either too large or too small for a signed byte.";
-        internal const string Overflow_Int16 = "Value was either too large or too small for an Int16.";
-        internal const string Overflow_UInt16 = "Value was either too large or too small for a UInt16.";
-        internal const string Arg_MustBeDecimal32 = "Object must be of type Decimal32.";
-        internal const string Arg_MustBeDecimal64 = "Object must be of type Decimal64.";
-        internal const string Arg_MustBeDecimal128 = "Object must be of type Decimal128.";
-        internal const string Arg_MustBeBFloat16 = "Object must be of type BFloat16.";
-        internal const string Arg_MustBeHalf = "Object must be of type Half.";
-        internal const string Arg_MustBeInt128 = "Object must be of type Int128.";
-        internal const string Arg_MustBeUInt128 = "Object must be of type UInt128.";
-        internal const string Overflow_Int128 = "Value was either too large or too small for an Int128.";
-        internal const string Overflow_UInt128 = "Value was either too large or too small for a UInt128.";
-        internal const string ArgumentException_TupleIncorrectType = "Argument must be of type {0}.";
-        internal const string ArgumentException_TupleLastArgumentNotATuple =
-            "The last element of an eight element tuple must be a Tuple.";
-        internal const string ArgumentException_ValueTupleIncorrectType =
-            "Argument must be of type {0}.";
-        internal const string ArgumentException_ValueTupleLastArgumentNotAValueTuple =
-            "The last element of an eight element ValueTuple must be a ValueTuple.";
-        internal const string ArgumentOutOfRange_IndexCountBuffer = "Index and count must refer to a location within the buffer.";
-        internal const string ArgumentOutOfRange_IndexMustBeLessOrEqual = "Index was out of range. Must be non-negative and less than or equal to the size of the collection.";
-        internal const string Argument_ExtraNotValid = "Extra portion of URI not valid.";
-        internal const string Argument_InvalidUriSubcomponent = "The subcomponent, {0}, of this uri is not valid.";
-        internal const string net_uri_AlreadyRegistered = "A URI scheme name '{0}' already has a registered custom parser.";
-        internal const string net_uri_BadAuthority = "Invalid URI: The Authority/Host could not be parsed.";
-        internal const string net_uri_BadAuthorityTerminator = "Invalid URI: The Authority/Host cannot end with a backslash character ('\\').";
-        internal const string net_uri_BadFormat = "Invalid URI: The format of the URI could not be determined.";
-        internal const string net_uri_BadHostName = "Invalid URI: The hostname could not be parsed.";
-        internal const string net_uri_BadPort = "Invalid URI: Invalid port specified.";
-        internal const string net_uri_BadScheme = "Invalid URI: The URI scheme is not valid.";
-        internal const string net_uri_BadUnicodeHostForIdn = "An invalid Unicode character by IDN standards was specified in the host.";
-        internal const string net_uri_BadUserPassword = "Invalid URI: The username:password construct is badly formed.";
-        internal const string net_uri_CannotCreateRelative = "A relative URI cannot be created because the 'uriString' parameter represents an absolute URI.";
-        internal const string net_uri_EmptyUri = "Invalid URI: The URI is empty.";
-        internal const string net_uri_GetComponentsCalledWhenCanonicalizationDisabled = "GetComponents() may not be used for Path/Query on a Uri instance created with UriCreationOptions.DangerousDisablePathAndQueryCanonicalization.";
-        internal const string net_uri_InitializeCalledAlreadyOrTooLate = "UriParser's base InitializeAndValidate may only be called once on a single Uri instance and only from an override of InitializeAndValidate.";
-        internal const string net_uri_InvalidUriKind = "The value '{0}' passed for the UriKind parameter is invalid.";
-        internal const string net_uri_MustRootedPath = "Invalid URI: A Dos path must be rooted, for example, 'c:\\'.";
-        internal const string net_uri_NeedFreshParser = "The URI parser instance passed into 'uriParser' parameter is already registered with the scheme name '{0}'.";
-        internal const string net_uri_NotAbsolute = "This operation is not supported for a relative URI.";
-        internal const string net_uri_NotJustSerialization = "UriComponents.SerializationInfoString must not be combined with other UriComponents.";
-        internal const string net_uri_PortOutOfRange = "A derived type '{0}' has reported an invalid value for the Uri port '{1}'.";
-        internal const string net_uri_SchemeLimit = "Invalid URI: The Uri scheme is too long.";
-        internal const string net_uri_UserDrivenParsing = "A derived type '{0}' is responsible for parsing this Uri instance. The base implementation must not be used.";
-
-        internal static string Format(string format, object? arg) =>
-            string.Format(format, arg);
-
-        internal static string Format(string format, object? first, object? second) =>
-            string.Format(format, first, second);
+        internal static string Arg_InvalidBase => UsingResourceKeys() ? "Arg_InvalidBase" : "Invalid Base.";
+        internal static string Arg_MustBeNullTerminatedString => UsingResourceKeys() ? "Arg_MustBeNullTerminatedString" : "The string must be null-terminated.";
+        internal static string Arg_TypeNotSupported => UsingResourceKeys() ? "Arg_TypeNotSupported" : "Specified type is not supported";
+        internal static string Argument_DestinationTooShort => UsingResourceKeys() ? "Argument_DestinationTooShort" : "Destination is too short.";
+        internal static string ArgumentOutOfRange_IndexMustBeLess => UsingResourceKeys() ? "ArgumentOutOfRange_IndexMustBeLess" : "Index was out of range. Must be non-negative and less than the size of the collection.";
+        internal static string NotSupported_Type => UsingResourceKeys() ? "NotSupported_Type" : "Type is not supported.";
+        internal static string PlatformNotSupported_TypedReference => UsingResourceKeys() ? "PlatformNotSupported_TypedReference" : "NetWasm cannot create or read through a TypedReference; typed references need a runtime field layout and boxing representation it does not have.";
+        internal static string Argument_BadFormatSpecifier => UsingResourceKeys() ? "Argument_BadFormatSpecifier" : "Format specifier was invalid.";
+        internal static string Argument_CannotParsePrecision => UsingResourceKeys() ? "Argument_CannotParsePrecision" : "Characters following the format symbol must be a number of {0} or less.";
+        internal static string Argument_GWithPrecisionNotSupported => UsingResourceKeys() ? "Argument_GWithPrecisionNotSupported" : "The 'G' format combined with a precision is not supported.";
+        internal static string Argument_PrecisionTooLarge => UsingResourceKeys() ? "Argument_PrecisionTooLarge" : "Precision cannot be larger than {0}.";
+        internal static string Arithmetic_NaN => UsingResourceKeys() ? "Arithmetic_NaN" : "Function does not accept floating point Not-a-Number values.";
+        internal static string Overflow_Decimal => UsingResourceKeys() ? "Overflow_Decimal" : "Value was either too large or too small for a Decimal.";
+        internal static string Arg_DecBitCtor => UsingResourceKeys() ? "Arg_DecBitCtor" : "Decimal constructor requires an array or span of four valid decimal bytes.";
+        internal static string Arg_MustBeDecimal => UsingResourceKeys() ? "Arg_MustBeDecimal" : "Object must be of type Decimal.";
+        internal static string ArgumentOutOfRange_DecimalRound => UsingResourceKeys() ? "ArgumentOutOfRange_DecimalRound" : "Decimal can only round to between 0 and 28 digits of precision.";
+        internal static string Overflow_Char => UsingResourceKeys() ? "Overflow_Char" : "Value was either too large or too small for a character.";
+        internal static string Overflow_Currency => UsingResourceKeys() ? "Overflow_Currency" : "Value was either too large or too small for a Currency.";
+        internal static string Overflow_Int32 => UsingResourceKeys() ? "Overflow_Int32" : "Value was either too large or too small for an Int32.";
+        internal static string Overflow_Int64 => UsingResourceKeys() ? "Overflow_Int64" : "Value was either too large or too small for an Int64.";
+        internal static string Overflow_UInt32 => UsingResourceKeys() ? "Overflow_UInt32" : "Value was either too large or too small for a UInt32.";
+        internal static string Overflow_UInt64 => UsingResourceKeys() ? "Overflow_UInt64" : "Value was either too large or too small for a UInt64.";
+        internal static string Overflow_Byte => UsingResourceKeys() ? "Overflow_Byte" : "Value was either too large or too small for an unsigned byte.";
+        internal static string Overflow_SByte => UsingResourceKeys() ? "Overflow_SByte" : "Value was either too large or too small for a signed byte.";
+        internal static string Overflow_Int16 => UsingResourceKeys() ? "Overflow_Int16" : "Value was either too large or too small for an Int16.";
+        internal static string Overflow_UInt16 => UsingResourceKeys() ? "Overflow_UInt16" : "Value was either too large or too small for a UInt16.";
+        internal static string Arg_MustBeDecimal32 => UsingResourceKeys() ? "Arg_MustBeDecimal32" : "Object must be of type Decimal32.";
+        internal static string Arg_MustBeDecimal64 => UsingResourceKeys() ? "Arg_MustBeDecimal64" : "Object must be of type Decimal64.";
+        internal static string Arg_MustBeDecimal128 => UsingResourceKeys() ? "Arg_MustBeDecimal128" : "Object must be of type Decimal128.";
+        internal static string Arg_MustBeBFloat16 => UsingResourceKeys() ? "Arg_MustBeBFloat16" : "Object must be of type BFloat16.";
+        internal static string Arg_MustBeHalf => UsingResourceKeys() ? "Arg_MustBeHalf" : "Object must be of type Half.";
+        internal static string Arg_MustBeInt128 => UsingResourceKeys() ? "Arg_MustBeInt128" : "Object must be of type Int128.";
+        internal static string Arg_MustBeUInt128 => UsingResourceKeys() ? "Arg_MustBeUInt128" : "Object must be of type UInt128.";
+        internal static string Overflow_Int128 => UsingResourceKeys() ? "Overflow_Int128" : "Value was either too large or too small for an Int128.";
+        internal static string Overflow_UInt128 => UsingResourceKeys() ? "Overflow_UInt128" : "Value was either too large or too small for a UInt128.";
+        internal static string ArgumentException_TupleIncorrectType => UsingResourceKeys() ? "ArgumentException_TupleIncorrectType" : "Argument must be of type {0}.";
+        internal static string ArgumentException_TupleLastArgumentNotATuple => UsingResourceKeys() ? "ArgumentException_TupleLastArgumentNotATuple" : "The last element of an eight element tuple must be a Tuple.";
+        internal static string ArgumentException_ValueTupleIncorrectType => UsingResourceKeys() ? "ArgumentException_ValueTupleIncorrectType" : "Argument must be of type {0}.";
+        internal static string ArgumentException_ValueTupleLastArgumentNotAValueTuple => UsingResourceKeys() ? "ArgumentException_ValueTupleLastArgumentNotAValueTuple" : "The last element of an eight element ValueTuple must be a ValueTuple.";
+        internal static string ArgumentOutOfRange_IndexCountBuffer => UsingResourceKeys() ? "ArgumentOutOfRange_IndexCountBuffer" : "Index and count must refer to a location within the buffer.";
+        internal static string ArgumentOutOfRange_IndexMustBeLessOrEqual => UsingResourceKeys() ? "ArgumentOutOfRange_IndexMustBeLessOrEqual" : "Index was out of range. Must be non-negative and less than or equal to the size of the collection.";
+        internal static string Argument_ExtraNotValid => UsingResourceKeys() ? "Argument_ExtraNotValid" : "Extra portion of URI not valid.";
+        internal static string Argument_InvalidUriSubcomponent => UsingResourceKeys() ? "Argument_InvalidUriSubcomponent" : "The subcomponent, {0}, of this uri is not valid.";
+        internal static string net_uri_AlreadyRegistered => UsingResourceKeys() ? "net_uri_AlreadyRegistered" : "A URI scheme name '{0}' already has a registered custom parser.";
+        internal static string net_uri_BadAuthority => UsingResourceKeys() ? "net_uri_BadAuthority" : "Invalid URI: The Authority/Host could not be parsed.";
+        internal static string net_uri_BadAuthorityTerminator => UsingResourceKeys() ? "net_uri_BadAuthorityTerminator" : "Invalid URI: The Authority/Host cannot end with a backslash character ('\\').";
+        internal static string net_uri_BadFormat => UsingResourceKeys() ? "net_uri_BadFormat" : "Invalid URI: The format of the URI could not be determined.";
+        internal static string net_uri_BadHostName => UsingResourceKeys() ? "net_uri_BadHostName" : "Invalid URI: The hostname could not be parsed.";
+        internal static string net_uri_BadPort => UsingResourceKeys() ? "net_uri_BadPort" : "Invalid URI: Invalid port specified.";
+        internal static string net_uri_BadScheme => UsingResourceKeys() ? "net_uri_BadScheme" : "Invalid URI: The URI scheme is not valid.";
+        internal static string net_uri_BadUnicodeHostForIdn => UsingResourceKeys() ? "net_uri_BadUnicodeHostForIdn" : "An invalid Unicode character by IDN standards was specified in the host.";
+        internal static string net_uri_BadUserPassword => UsingResourceKeys() ? "net_uri_BadUserPassword" : "Invalid URI: The username:password construct is badly formed.";
+        internal static string net_uri_CannotCreateRelative => UsingResourceKeys() ? "net_uri_CannotCreateRelative" : "A relative URI cannot be created because the 'uriString' parameter represents an absolute URI.";
+        internal static string net_uri_EmptyUri => UsingResourceKeys() ? "net_uri_EmptyUri" : "Invalid URI: The URI is empty.";
+        internal static string net_uri_GetComponentsCalledWhenCanonicalizationDisabled => UsingResourceKeys() ? "net_uri_GetComponentsCalledWhenCanonicalizationDisabled" : "GetComponents() may not be used for Path/Query on a Uri instance created with UriCreationOptions.DangerousDisablePathAndQueryCanonicalization.";
+        internal static string net_uri_InitializeCalledAlreadyOrTooLate => UsingResourceKeys() ? "net_uri_InitializeCalledAlreadyOrTooLate" : "UriParser's base InitializeAndValidate may only be called once on a single Uri instance and only from an override of InitializeAndValidate.";
+        internal static string net_uri_InvalidUriKind => UsingResourceKeys() ? "net_uri_InvalidUriKind" : "The value '{0}' passed for the UriKind parameter is invalid.";
+        internal static string net_uri_MustRootedPath => UsingResourceKeys() ? "net_uri_MustRootedPath" : "Invalid URI: A Dos path must be rooted, for example, 'c:\\'.";
+        internal static string net_uri_NeedFreshParser => UsingResourceKeys() ? "net_uri_NeedFreshParser" : "The URI parser instance passed into 'uriParser' parameter is already registered with the scheme name '{0}'.";
+        internal static string net_uri_NotAbsolute => UsingResourceKeys() ? "net_uri_NotAbsolute" : "This operation is not supported for a relative URI.";
+        internal static string net_uri_NotJustSerialization => UsingResourceKeys() ? "net_uri_NotJustSerialization" : "UriComponents.SerializationInfoString must not be combined with other UriComponents.";
+        internal static string net_uri_PortOutOfRange => UsingResourceKeys() ? "net_uri_PortOutOfRange" : "A derived type '{0}' has reported an invalid value for the Uri port '{1}'.";
+        internal static string net_uri_SchemeLimit => UsingResourceKeys() ? "net_uri_SchemeLimit" : "Invalid URI: The Uri scheme is too long.";
+        internal static string net_uri_UserDrivenParsing => UsingResourceKeys() ? "net_uri_UserDrivenParsing" : "A derived type '{0}' is responsible for parsing this Uri instance. The base implementation must not be used.";
     }
 
     internal static partial class Number
@@ -354,12 +335,17 @@ namespace System
             ReadOnlySpan<TChar> value,
             NumberStyles styles,
             NumberFormatInfo info)
-            where TChar : unmanaged
+            where TChar : unmanaged, IUtfChar<TChar>
             where TDecimal : unmanaged, IDecimalIeee754ParseAndFormatInfo<TDecimal, TValue>
             where TValue : unmanaged, IBinaryInteger<TValue>
         {
-            var status = TryParseDecimalIeee754<TChar, TDecimal, TValue>(value, styles, info, out TDecimal result, out _);
-            if (status == ParsingStatus.Failed) throw new FormatException();
+            ParsingStatus status = TryParseDecimalIeee754<TChar, TDecimal, TValue>(value, styles, info, out TDecimal result, out _);
+
+            if (status == ParsingStatus.Failed)
+            {
+                ThrowFormatException(value);
+            }
+
             return result;
         }
 

@@ -68,6 +68,65 @@ public sealed class ReadOnlySpanRvaCompilationTests
         Assert.Equal(42, observed);
     }
 
+    // Constant spans of enums: Roslyn reads them from data with RuntimeHelpers.CreateSpan<TEnum>, and an enum from
+    // another assembly (CoreLib's DayOfWeek and StringComparison) comes as a type argument decoded from a reference.
+    private const string EnumSource = """
+        using System;
+
+        public enum Local : short { First = -2, Second = 7 }
+
+        public static class EntryPoint
+        {
+            private static ReadOnlySpan<DayOfWeek> Days => [DayOfWeek.Monday, DayOfWeek.Sunday, DayOfWeek.Friday];
+            private static ReadOnlySpan<StringComparison> Modes => [StringComparison.Ordinal, StringComparison.CurrentCulture];
+            private static ReadOnlySpan<Local> Locals => [Local.Second, Local.First];
+
+            public static int Run(int input)
+            {
+                if (Days.Length != 3 || Days[2] != DayOfWeek.Friday || Days[1] != DayOfWeek.Sunday ||
+                    Modes[0] != StringComparison.Ordinal || Modes[1] != StringComparison.CurrentCulture ||
+                    Locals[0] != Local.Second || Locals[1] != Local.First)
+                {
+                    return 1;
+                }
+                return input + 1;
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void EnumSpansFromAnyAssemblyReadTheirData(bool optimize)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+
+        var observed = executor.Execute(new CompilationScenario(
+            $"ReadOnlySpanRvaEnums_{optimize}",
+            EnumSource,
+            "EntryPoint",
+            Optimize: optimize,
+            WasmTarget.Wasm32,
+            41,
+            []));
+
+        Assert.Equal(42, observed);
+        var assembly = assets.CompileOptimizedSource("ReadOnlySpanRvaEnumStructure", EnumSource);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly,
+            [assets.CoreLib],
+            "EntryPoint",
+            "Run",
+            [],
+            OptimizationOverrides: new(StaticDataViewElimination: ManagedStaticDataViewElimination.Disabled)));
+        Assert.DoesNotContain(compilation.Program.Methods.Values
+            .SelectMany(method => method.Body.Instructions), instruction =>
+            instruction.Operation == CilOperation.Call &&
+            instruction.Operand is CilOperand.MethodInstance method &&
+            method.Value.Definition.Name == "CreateSpan");
+    }
+
     [Fact]
     public void EveryPrimitiveGetterRetainsRvaDataWithoutCreateSpanCalls()
     {

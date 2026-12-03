@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Runtime.Pack.Materialization;
+using NetWasm.Runtime.Pack.Planning;
 
 namespace NetWasm.Runtime.Pack.Tests.Integration;
 
@@ -32,6 +33,32 @@ public sealed class SystemLibraryMathIntegrationTests
         Assert.Contains("pow", library);
         Assert.Contains("log", library);
         Assert.Contains("log2", library);
+    }
+
+    // O1 to O3 link the speed runtime archive ahead of libc.a: it carries musl's math routines compiled for speed from the
+    // same sources (src/NetWasm.Runtime/speed-libm-sources.txt), which then serve every call; Os and Oz leave them to
+    // libc.a's size build.
+    [Theory]
+    [InlineData("wasm32")]
+    [InlineData("wasm64")]
+    [Trait("Category", "NativeInteropIntegration")]
+    public void OnlyTheSpeedRuntimeArchiveCarriesLibm(string targetName)
+    {
+        var assetRoot = Path.Combine(RepositoryRoot(), "src", "NetWasm.Runtime.Pack", "runtime");
+        var manifest = new RuntimePackManifestReader(new RuntimePackManifestParser())
+            .Read(Path.Combine(assetRoot, "runtime-pack.json"));
+        var selector = new RuntimePackTargetSelector(new RuntimeOptimizationPolicyResolver());
+
+        var speed = RuntimeArchiveSymbolTable.Parse(File.ReadAllBytes(Path.Combine(assetRoot,
+            selector.Select(manifest, targetName, null, RuntimeWasmOptimization.O3).RuntimeArchive.Path)));
+        var size = RuntimeArchiveSymbolTable.Parse(File.ReadAllBytes(Path.Combine(assetRoot,
+            selector.Select(manifest, targetName, null, RuntimeWasmOptimization.Oz).RuntimeArchive.Path)));
+
+        foreach (var function in new[] { "fma", "tanf", "sin", "log", "pow", "__rem_pio2f" })
+        {
+            Assert.Contains(function, speed);
+            Assert.DoesNotContain(function, size);
+        }
     }
 
     private static ImmutableHashSet<string> Symbols(string assetRoot, RuntimePackTarget target, string name)

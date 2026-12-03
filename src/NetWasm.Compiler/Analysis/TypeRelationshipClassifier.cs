@@ -16,9 +16,10 @@ internal sealed class TypeRelationshipClassifier(
     ITypeIdentityResolver identities,
     IImplementedInterfaceResolver interfaces,
     IBaseTypeResolver baseTypes,
-    bool remembersClassifiedPairs = true) : ITypeRelationshipClassifier
+    bool remembersClassifiedPairs = true,
+    TypeNumbering? numbering = null) : ITypeRelationshipClassifier
 {
-    private readonly TypePairMemo _relationships = new();
+    private readonly TypePairMemo _relationships = new(numbering);
     private readonly ConcurrentDictionary<CliTypeIdentity, IReadOnlySet<CliTypeIdentity>> _interfaceClosures = [];
 
     public TypeRelationship Classify(
@@ -156,16 +157,18 @@ internal sealed class TypeRelationshipClassifier(
             return true;
         }
 
-        var candidateReducedType = GetReducedArrayElementType(candidate);
+        var candidateReducedType = GetReducedArrayElementType(candidate, typeDefinitions);
         return candidateReducedType is not null &&
-               candidateReducedType == GetReducedArrayElementType(target);
+               candidateReducedType == GetReducedArrayElementType(target, typeDefinitions);
     }
 
     // The reduced type an array of the value type converts through: arrays whose elements reduce to the same one
     // convert to each other (an enum through its underlying type); a value type with none converts only to itself.
-    internal static string? GetReducedArrayElementType(CliTypeIdentity type)
+    // The enum's underlying type comes from its definition where the identity lacks it (StackStorageTypes): read
+    // from the identity, Avalonia's WindowState[] lost its casts to the other int enum arrays in some builds.
+    internal static string? GetReducedArrayElementType(CliTypeIdentity type, ITypeDefinitionResolver typeDefinitions)
     {
-        var storage = type.StackStorageType ?? type;
+        var storage = StackStorageTypes.Of(type, typeDefinitions) ?? type;
         return storage.CanonicalName switch
         {
             "primitive:i1" or "primitive:u1" => "i1/u1",

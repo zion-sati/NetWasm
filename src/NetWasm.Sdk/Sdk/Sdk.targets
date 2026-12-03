@@ -107,6 +107,12 @@
     <UseSizeOptimizedLinq Condition="'$(UseSizeOptimizedLinq)' == ''">true</UseSizeOptimizedLinq>
     <Http3Support Condition="'$(Http3Support)' == ''">false</Http3Support>
     <EnableUnsafeUTF7Encoding Condition="'$(EnableUnsafeUTF7Encoding)' == ''">false</EnableUnsafeUTF7Encoding>
+    <!-- System.Text.Json resolves metadata from source-generated contexts only, as in a trimmed or Native AOT app:
+         NetWasm has no member reflection for a program's types, so the switch folds and the reflection resolver,
+         its member accessors and Reflection.Emit are never compiled. Blazor WebAssembly leaves it on; a project
+         that sets it to true gets the reflection resolver and the compiler's warnings for the members it cannot
+         reach. -->
+    <JsonSerializerIsReflectionEnabledByDefault Condition="'$(JsonSerializerIsReflectionEnabledByDefault)' == ''">false</JsonSerializerIsReflectionEnabledByDefault>
     <DebuggerSupport Condition="'$(DebuggerSupport)' == '' AND '$(Configuration)' != 'Debug'">false</DebuggerSupport>
     <!-- Diagnostics stay off, as the low-level WebAssembly runtime keeps them (.NET 11's Blazor turns them on):
          a project that wants HttpClient's activity propagation or metrics sets these to true. NetWasm's EventSource

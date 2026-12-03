@@ -80,7 +80,7 @@ internal sealed class DispatcherSequenceStepExecutor(
             // A loop structured a second time (a replica, where enclosing branches reach it twice) clips by the active
             // path, keeping its own blocks as a loop inside the caller's blocks does: the boundary-claimed bodies hold
             // every block the first emitted, which would leave it without a body.
-            var activeBlocks = clipsLoopBoundary && conditionIsOriginal
+            IReadOnlySet<int> activeBlocks = clipsLoopBoundary && conditionIsOriginal
                 ? state.BoundaryClaimedBlockBodies
                 : path;
             if (clipsLoopBoundary && !conditionIsOriginal)

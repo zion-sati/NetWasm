@@ -24,7 +24,13 @@ public sealed record ReceiverFlowReport(
     ReceiverFlowPrecision ReachedOnly,
     ReceiverFlowPrecision Everything,
     ImmutableArray<ReceiverFlowSite> GenericVirtualSites,
+    // Every dispatch site that receives values the flow could not follow, with each bound they arrived under: its
+    // types (the call admits receivers within them) or "any type" (it dispatches over every type that implements the
+    // method), and the cause.
+    ImmutableArray<ReceiverFlowBoundedSite> BoundedSites,
     ImmutableArray<string> ReinterpretationWarnings);
+
+public sealed record ReceiverFlowBoundedSite(string Site, string Declaration, ImmutableArray<string> Bounds);
 
 public sealed record ReceiverFlowPrecision(
     ReceiverFlowSiteTotals GenericVirtual,

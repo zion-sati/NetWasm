@@ -5,6 +5,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+source "$repo_root/tests/end-to-end/binaryen-features.sh"
 artifact_root="${NETWASM_COMPONENT_MIXED_ARTIFACT_DIR:-$repo_root/tests/end-to-end/component-model/artifacts/mixed-boundary}"
 toolchain="$repo_root/eng/toolchain.json"
 sdk_version="$(node -p 'require(process.argv[1]).dotnetSdk' "$toolchain")"
@@ -46,11 +47,8 @@ for target in wasm32 wasm64; do
         --runtime-layout "$artifact_root/runtime-layout.$target.first.json" \
         --target "$target" --configuration release \
         --output "$artifact_root/runtime.$target.wasm"
-    merge_features=(
-        # An async export's catch_all_ref cleanup carries an exnref, as the SDK's merge allows.
-        --enable-exception-handling --enable-reference-types
-        --enable-bulk-memory --enable-multimemory --enable-nontrapping-float-to-int --enable-simd -g)
-    [[ "$target" = wasm64 ]] && merge_features+=(--enable-memory64)
+    mapfile -t merge_features < <(netwasm_binaryen_features "$target")
+    merge_features+=(-g)
     wasm-merge \
         "$artifact_root/application.$target.first.wasm" netwasm.application.v1 \
         "$artifact_root/runtime.$target.wasm" netwasm.runtime.v1 \

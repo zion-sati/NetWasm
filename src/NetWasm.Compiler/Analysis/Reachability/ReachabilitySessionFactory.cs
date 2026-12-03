@@ -36,10 +36,10 @@ internal sealed class ReachabilitySessionFactory(
     ITypeFinder typeFinder,
     ITypeIdentityResolver typeIdentities,
     ITypeRepository typeRepository,
-    IEffectFreeTypeInitializerClassifier effectFreeInitializers) : IReachabilitySessionFactory
+    ITypeInitializerResolver typeInitializers) : IReachabilitySessionFactory
 {
-    private readonly IEffectFreeTypeInitializerClassifier _effectFreeInitializers = effectFreeInitializers ??
-        throw new ArgumentNullException(nameof(effectFreeInitializers));
+    private readonly ITypeInitializerResolver _typeInitializers = typeInitializers ??
+        throw new ArgumentNullException(nameof(typeInitializers));
     private readonly IReachabilityLedgerFactory _ledgers = ledgers ??
         throw new ArgumentNullException(nameof(ledgers));
     private readonly IGenericCycleSessionFactory _genericCycles = genericCycles ??
@@ -111,6 +111,6 @@ internal sealed class ReachabilitySessionFactory(
             _typeFinder,
             _typeIdentities,
             _typeRepository,
-            _effectFreeInitializers);
+            _typeInitializers);
     }
 }

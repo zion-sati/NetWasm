@@ -86,6 +86,7 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddSingleton<IReachableMethodBatchObserver, LoggingReachableMethodBatchObserver>();
         services.AddSingleton<IReachabilityClosureObserver, LoggingReachabilityClosureObserver>();
         services.AddSingleton<IReachabilityProgressObserver, ReachabilityProgressReporter>();
+        services.AddSingleton<Constants.IReachabilityRoundObserver, Constants.ReachabilityRoundReporter>();
         services.AddSingleton<IAnalysisStepRecorder, LoggingAnalysisStepRecorder>();
         services.AddSingleton<IWholeProgramAnalyzerFactory, WholeProgramAnalyzerFactory>();
         services.AddSingleton<IStandaloneMethodAnalyzerFactory, StandaloneMethodAnalyzerFactory>();

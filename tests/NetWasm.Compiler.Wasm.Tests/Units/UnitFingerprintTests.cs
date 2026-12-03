@@ -58,13 +58,15 @@ public sealed class UnitFingerprintTests
         [
             new CilOperand.None(), new CilOperand.ConstantI4(1), new CilOperand.ConstantI8(1), new CilOperand.ConstantF4(1),
             new CilOperand.ConstantF8(1), new CilOperand.Index(1), new CilOperand.BranchTarget(1),
-            new CilOperand.SwitchTargets([1, 2]), new CilOperand.Entity(method.Key), new CilOperand.MethodInstance(instance),
+            new CilOperand.Entity(method.Key), new CilOperand.MethodInstance(instance),
             new CilOperand.FieldInstance(field), new CilOperand.TypeIdentity(type), new CilOperand.ExactType(type),
             new CilOperand.CallSite(method.Signature), new CilOperand.NumericConversion(32, false, true, false, false),
             new CilOperand.UserString("text"), new CilOperand.ArrayInitializerData(field),
             new CilOperand.ReadOnlySpanData(field, type, type, 4), new CilOperand.NeverRuns(),
         ];
-        var kinds = typeof(CilOperand).GetNestedTypes().Where(nested => nested.IsSubclassOf(typeof(CilOperand)));
+        // A body holds no switch, so its table is no operand a unit fingerprints.
+        var kinds = typeof(CilOperand).GetNestedTypes()
+            .Where(nested => nested.IsSubclassOf(typeof(CilOperand)) && nested != typeof(CilOperand.SwitchTargets));
 
         Assert.Equal(kinds.Order(Comparer<Type>.Create((a, b) => string.CompareOrdinal(a.Name, b.Name))),
             operands.Select(operand => operand.GetType()).Order(Comparer<Type>.Create((a, b) => string.CompareOrdinal(a.Name, b.Name))));
@@ -72,7 +74,7 @@ public sealed class UnitFingerprintTests
         Assert.Equal(fingerprints.Length, fingerprints.Distinct().Count());
         Assert.Equal(fingerprints[3], Of(new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.ConstantF4(1))));
         // An unmanaged calli lowers to a different call than a managed one (issue 226).
-        Assert.NotEqual(fingerprints[13], Of(new CilInstruction(0, 1, CilOperation.Nop,
+        Assert.NotEqual(fingerprints[12], Of(new CilInstruction(0, 1, CilOperation.Nop,
             new CilOperand.CallSite(method.Signature, Unmanaged: true))));
     }
 

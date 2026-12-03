@@ -1,188 +1,355 @@
-// Portions derived from dotnet/runtime System.Private.CoreLib CompositeFormat.
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Text/CompositeFormat.cs
 
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 
 namespace System.Text
 {
     /// <summary>Represents a parsed composite format string.</summary>
+    [DebuggerDisplay("{Format}")]
     public sealed class CompositeFormat
     {
-        // _segments, _literalLength and _formattedCount are the members
-        // upstream's MemoryExtensions.TryWrite reads.
+        /// <summary>The parsed segments that make up the composite format string.</summary>
+        /// <remarks>
+        /// Every segment represents either a literal or a format hole, based on whether Literal
+        /// is non-null or ArgIndex is non-negative.
+        /// </remarks>
         internal readonly (string? Literal, int ArgIndex, int Alignment, string? Format)[] _segments;
+        /// <summary>The sum of the lengths of all of the literals in <see cref="_segments"/>.</summary>
         internal readonly int _literalLength;
+        /// <summary>The number of segments in <see cref="_segments"/> that represent format holes.</summary>
         internal readonly int _formattedCount;
-        private readonly int _minimumArgumentCount;
+        /// <summary>The number of args required to satisfy the format holes.</summary>
+        /// <remarks>This is equal to one more than the largest index required by any format hole.</remarks>
+        internal readonly int _argsRequired;
 
-        private CompositeFormat(
-            string format,
-            (string? Literal, int ArgIndex, int Alignment, string? Format)[] segments)
+        /// <summary>Initializes the instance.</summary>
+        /// <param name="format">The composite format string that was parsed.</param>
+        /// <param name="segments">The parsed segments.</param>
+        private CompositeFormat(string format, (string? Literal, int ArgIndex, int Alignment, string? Format)[] segments)
         {
+            // Store the format.
+            Debug.Assert(format is not null);
             Format = format;
+
+            // Store the segments.
+            Debug.Assert(segments is not null);
             _segments = segments;
-            var minimumArgumentCount = 0;
-            foreach (var segment in segments)
+
+            // Compute derivative information from the segments.
+            int literalLength = 0, formattedCount = 0, argsRequired = 0;
+            foreach ((string? Literal, int ArgIndex, int Alignment, string? Format) segment in segments)
             {
-                if (segment.ArgIndex >= 0)
+                Debug.Assert((segment.Literal is not null) ^ (segment.ArgIndex >= 0), "The segment should represent a literal or a format hole, but not both.");
+
+                if (segment.Literal is string literal)
                 {
-                    minimumArgumentCount = Math.Max(minimumArgumentCount, segment.ArgIndex + 1);
-                    _formattedCount++;
+                    literalLength += literal.Length; // no concern about overflow as these were parsed out of a single string
                 }
-                else
+                else if (segment.ArgIndex >= 0)
                 {
-                    _literalLength += segment.Literal?.Length ?? 0;
+                    formattedCount++;
+                    argsRequired = Math.Max(argsRequired, segment.ArgIndex + 1);
                 }
             }
-            _minimumArgumentCount = minimumArgumentCount;
+
+            // Store the derivative information.
+            Debug.Assert(literalLength >= 0);
+            Debug.Assert(formattedCount >= 0);
+            Debug.Assert(formattedCount == 0 || argsRequired > 0);
+            _literalLength = literalLength;
+            _formattedCount = formattedCount;
+            _argsRequired = argsRequired;
         }
 
-        public string Format { get; }
-        public int MinimumArgumentCount
+        /// <summary>Parse the composite format string <paramref name="format"/>.</summary>
+        /// <param name="format">The string to parse.</param>
+        /// <returns>The parsed <see cref="CompositeFormat"/>.</returns>
+        /// <exception cref="ArgumentNullException"><paramref name="format"/> is null.</exception>
+        /// <exception cref="FormatException">A format item in <paramref name="format"/> is invalid.</exception>
+        public static CompositeFormat Parse([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format)
         {
-            get { return _minimumArgumentCount; }
-        }
-
-        internal (string? Literal, int ArgIndex, int Alignment, string? Format)[] Segments => _segments;
-
-        public static CompositeFormat Parse(
-            [StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format)
-        {
-            if (format is null)
-            {
-                throw new ArgumentNullException(nameof(format));
-            }
+            ArgumentNullException.ThrowIfNull(format);
 
             var segments = new List<(string? Literal, int ArgIndex, int Alignment, string? Format)>();
-            var literal = new StringBuilder();
-            var position = 0;
-            while (position < format.Length)
+            int failureOffset = default;
+            ExceptionResource failureReason = default;
+            if (!TryParseLiterals(format, segments, ref failureOffset, ref failureReason))
             {
-                var current = format[position];
-                if (current == '{')
-                {
-                    if (position + 1 < format.Length && format[position + 1] == '{')
-                    {
-                        literal.Append('{');
-                        position += 2;
-                        continue;
-                    }
-
-                    segments.Add((literal.ToString(), -1, 0, null));
-                    literal.Clear();
-                    position++;
-                    var argumentIndex = ParseIndex(format, ref position);
-                    SkipSpaces(format, ref position);
-
-                    var alignment = 0;
-                    if (position < format.Length && format[position] == ',')
-                    {
-                        position++;
-                        SkipSpaces(format, ref position);
-                        var negative = false;
-                        if (position < format.Length && format[position] == '-')
-                        {
-                            negative = true;
-                            position++;
-                        }
-                        alignment = ParseDigits(format, ref position);
-                        alignment = negative ? -alignment : alignment;
-                        SkipSpaces(format, ref position);
-                    }
-
-                    string? itemFormat = null;
-                    if (position < format.Length && format[position] == ':')
-                    {
-                        position++;
-                        var start = position;
-                        while (position < format.Length && format[position] != '}')
-                        {
-                            if (format[position] == '{')
-                            {
-                                throw new FormatException();
-                            }
-                            position++;
-                        }
-                        if (position >= format.Length)
-                        {
-                            throw new FormatException();
-                        }
-                        itemFormat = format.Substring(start, position - start);
-                    }
-
-                    if (position >= format.Length || format[position] != '}')
-                    {
-                        throw new FormatException();
-                    }
-                    position++;
-                    segments.Add((null, argumentIndex, alignment, itemFormat));
-                    continue;
-                }
-
-                if (current == '}')
-                {
-                    if (position + 1 < format.Length && format[position + 1] == '}')
-                    {
-                        literal.Append('}');
-                        position += 2;
-                        continue;
-                    }
-                    throw new FormatException();
-                }
-
-                literal.Append(current);
-                position++;
+                ThrowHelper.ThrowFormatInvalidString(failureOffset, failureReason);
             }
 
-            segments.Add((literal.ToString(), -1, 0, null));
             return new CompositeFormat(format, segments.ToArray());
         }
 
-        internal void ValidateNumberOfArgs(int argumentCount)
+        /// <summary>Gets the original composite format string used to create this <see cref="CompositeFormat"/> instance.</summary>
+        public string Format { get; }
+
+        /// <summary>Gets the minimum number of arguments that must be passed to a formatting operation using this <see cref="CompositeFormat"/>.</summary>
+        /// <remarks>It's permissible to supply more arguments than this value, but it's an error to pass fewer.</remarks>
+        public int MinimumArgumentCount => _argsRequired;
+
+        /// <summary>Throws an exception if the specified number of arguments is fewer than the number required.</summary>
+        /// <param name="numArgs">The number of arguments provided by the caller.</param>
+        /// <exception cref="FormatException">An insufficient number of arguments were provided.</exception>
+        internal void ValidateNumberOfArgs(int numArgs)
         {
-            if (argumentCount < _minimumArgumentCount)
+            if (numArgs < _argsRequired)
             {
-                throw new FormatException();
+                ThrowHelper.ThrowFormatIndexOutOfRange();
             }
         }
 
-        private static int ParseIndex(string format, ref int position)
+        /// <summary>Parse the composite format string into segments.</summary>
+        /// <param name="format">The format string.</param>
+        /// <param name="segments">The list into which to store the segments.</param>
+        /// <param name="failureOffset">The offset at which a parsing error occured if <see langword="false"/> is returned.</param>
+        /// <param name="failureReason">The reason for a parsing failure if <see langword="false"/> is returned.</param>
+        /// <returns>true if the format string can be parsed successfully; otherwise, false.</returns>
+        private static unsafe bool TryParseLiterals(ReadOnlySpan<char> format, List<(string? Literal, int ArgIndex, int Alignment, string? Format)> segments, ref int failureOffset, ref ExceptionResource failureReason)
         {
-            SkipSpaces(format, ref position);
-            var value = ParseDigits(format, ref position);
-            SkipSpaces(format, ref position);
-            return value;
-        }
+            // This parsing logic is copied from string.Format.  It's the same code modified to not format
+            // as part of parsing and instead store the parsed literals and argument specifiers (alignment
+            // and format) for later use.
 
-        private static int ParseDigits(string format, ref int position)
-        {
-            if (position >= format.Length || !IsAsciiDigit(format[position]))
+            // Rather than parsing directly into the segments list, literals are parsed into a reusable builder.
+            // Due to the nature of the parsing logic copied from string.Format, and our desire not to veer from
+            // it significantly in order to maintain compatibility and accidental regression, multiple literals
+            // next to each other might be parsed separately due to braces in between them.  This builder then
+            // allows us to merge those segments back together easily prior to their being appended to the list.
+            var vsb = new ValueStringBuilder(stackalloc char[string.StackallocCharBufferSizeLimit]);
+
+            // Repeatedly find the next hole and process it.
+            int pos = 0;
+            char ch;
+            while (true)
             {
-                throw new FormatException();
-            }
-            var value = 0;
-            while (position < format.Length && IsAsciiDigit(format[position]))
-            {
-                var digit = format[position++] - '0';
-                if (value > (int.MaxValue - digit) / 10)
+                // Skip until either the end of the input or the first unescaped opening brace, whichever comes first.
+                // Along the way we need to also unescape escaped closing braces.
+                while (true)
                 {
-                    throw new FormatException();
+                    // Find the next brace.  If there isn't one, the remainder of the input is text to be appended, and we're done.
+                    ReadOnlySpan<char> remainder = format.Slice(pos);
+                    int countUntilNextBrace = remainder.IndexOfAny('{', '}');
+                    if (countUntilNextBrace < 0)
+                    {
+                        vsb.Append(remainder);
+                        segments.Add((vsb.ToString(), -1, 0, null));
+                        return true;
+                    }
+
+                    // Append the text until the brace.
+                    vsb.Append(remainder.Slice(0, countUntilNextBrace));
+                    pos += countUntilNextBrace;
+
+                    // Get the brace.  It must be followed by another character, either a copy of itself in the case of being
+                    // escaped, or an arbitrary character that's part of the hole in the case of an opening brace.
+                    char brace = format[pos];
+                    if (!TryMoveNext(format, ref pos, out ch))
+                    {
+                        goto FailureUnclosedFormatItem;
+                    }
+                    if (brace == ch)
+                    {
+                        vsb.Append(ch);
+                        pos++;
+                        continue;
+                    }
+
+                    // This wasn't an escape, so it must be an opening brace.
+                    if (brace != '{')
+                    {
+                        goto FailureUnexpectedClosingBrace;
+                    }
+
+                    // Proceed to parse the hole.
+                    segments.Add((vsb.ToString(), -1, 0, null));
+                    vsb.Length = 0;
+                    break;
                 }
-                value = value * 10 + digit;
-            }
-            return value;
-        }
 
-        private static void SkipSpaces(string format, ref int position)
-        {
-            while (position < format.Length && format[position] == ' ')
+                // We're now positioned just after the opening brace of an argument hole, which consists of
+                // an opening brace, an index, an optional width preceded by a comma, and an optional format
+                // preceded by a colon, with arbitrary amounts of spaces throughout.
+                int width = 0;
+                string? itemFormat = null; // used if itemFormat is null
+
+                // First up is the index parameter, which is of the form:
+                //     at least on digit
+                //     optional any number of spaces
+                // We've already read the first digit into ch.
+                Debug.Assert(format[pos - 1] == '{');
+                Debug.Assert(ch != '{');
+                int index = ch - '0';
+                if ((uint)index >= 10u)
+                {
+                    goto FailureExpectedAsciiDigit;
+                }
+
+                // Common case is a single digit index followed by a closing brace.  If it's not a closing brace,
+                // proceed to finish parsing the full hole format.
+                if (!TryMoveNext(format, ref pos, out ch))
+                {
+                    goto FailureUnclosedFormatItem;
+                }
+                if (ch != '}')
+                {
+                    // Continue consuming optional additional digits.
+                    while (char.IsAsciiDigit(ch))
+                    {
+                        index = index * 10 + ch - '0';
+                        if (!TryMoveNext(format, ref pos, out ch))
+                        {
+                            goto FailureUnclosedFormatItem;
+                        }
+                    }
+
+                    // Consume optional whitespace.
+                    while (ch == ' ')
+                    {
+                        if (!TryMoveNext(format, ref pos, out ch))
+                        {
+                            goto FailureUnclosedFormatItem;
+                        }
+                    }
+
+                    // Parse the optional alignment, which is of the form:
+                    //     comma
+                    //     optional any number of spaces
+                    //     optional -
+                    //     at least one digit
+                    //     optional any number of spaces
+                    if (ch == ',')
+                    {
+                        // Consume optional whitespace.
+                        do
+                        {
+                            if (!TryMoveNext(format, ref pos, out ch))
+                            {
+                                goto FailureUnclosedFormatItem;
+                            }
+                        }
+                        while (ch == ' ');
+
+                        // Consume an optional minus sign indicating left alignment.
+                        int leftJustify = 1;
+                        if (ch == '-')
+                        {
+                            leftJustify = -1;
+                            if (!TryMoveNext(format, ref pos, out ch))
+                            {
+                                goto FailureUnclosedFormatItem;
+                            }
+                        }
+
+                        // Parse alignment digits. The read character must be a digit.
+                        width = ch - '0';
+                        if ((uint)width >= 10u)
+                        {
+                            goto FailureExpectedAsciiDigit;
+                        }
+                        if (!TryMoveNext(format, ref pos, out ch))
+                        {
+                            goto FailureUnclosedFormatItem;
+                        }
+                        while (char.IsAsciiDigit(ch))
+                        {
+                            width = width * 10 + ch - '0';
+                            if (!TryMoveNext(format, ref pos, out ch))
+                            {
+                                goto FailureUnclosedFormatItem;
+                            }
+                        }
+                        width *= leftJustify;
+
+                        // Consume optional whitespace
+                        while (ch == ' ')
+                        {
+                            if (!TryMoveNext(format, ref pos, out ch))
+                            {
+                                goto FailureUnclosedFormatItem;
+                            }
+                        }
+                    }
+
+                    // The next character needs to either be a closing brace for the end of the hole,
+                    // or a colon indicating the start of the format.
+                    if (ch != '}')
+                    {
+                        if (ch != ':')
+                        {
+                            // Unexpected character
+                            goto FailureUnclosedFormatItem;
+                        }
+
+                        // Search for the closing brace; everything in between is the format,
+                        // but opening braces aren't allowed.
+                        int startingPos = pos;
+                        while (true)
+                        {
+                            if (!TryMoveNext(format, ref pos, out ch))
+                            {
+                                goto FailureUnclosedFormatItem;
+                            }
+
+                            if (ch == '}')
+                            {
+                                // Argument hole closed
+                                break;
+                            }
+
+                            if (ch == '{')
+                            {
+                                // Braces inside the argument hole are not supported
+                                goto FailureUnclosedFormatItem;
+                            }
+                        }
+
+                        startingPos++;
+                        itemFormat = format.Slice(startingPos, pos - startingPos).ToString();
+                    }
+                }
+
+                Debug.Assert(format[pos] == '}');
+                pos++;
+
+                segments.Add((null, index, width, itemFormat));
+
+                // Continue parsing the rest of the format string.
+            }
+
+        FailureUnexpectedClosingBrace:
+            failureReason = ExceptionResource.Format_UnexpectedClosingBrace;
+            failureOffset = pos;
+            return false;
+
+        FailureUnclosedFormatItem:
+            failureReason = ExceptionResource.Format_UnclosedFormatItem;
+            failureOffset = pos;
+            return false;
+
+        FailureExpectedAsciiDigit:
+            failureReason = ExceptionResource.Format_ExpectedAsciiDigit;
+            failureOffset = pos;
+            return false;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            static bool TryMoveNext(ReadOnlySpan<char> format, ref int pos, out char nextChar)
             {
-                position++;
+                pos++;
+                if ((uint)pos >= (uint)format.Length)
+                {
+                    nextChar = '\0';
+                    return false;
+                }
+
+                nextChar = format[pos];
+                return true;
             }
         }
-
-        private static bool IsAsciiDigit(char value) => value >= '0' && value <= '9';
     }
 }

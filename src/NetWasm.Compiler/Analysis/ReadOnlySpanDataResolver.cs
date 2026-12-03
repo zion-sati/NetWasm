@@ -5,7 +5,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-internal sealed class ReadOnlySpanDataResolver : IReadOnlySpanDataResolver
+internal sealed class ReadOnlySpanDataResolver(ITypeDefinitionResolver typeDefinitions) : IReadOnlySpanDataResolver
 {
     public CilOperand.ReadOnlySpanData? Resolve(
         MethodInstanceModel? target,
@@ -77,7 +77,7 @@ internal sealed class ReadOnlySpanDataResolver : IReadOnlySpanDataResolver
         {
             return null;
         }
-        if (!TryGetElementSize(elementType, out var elementSize))
+        if (!TryGetElementSize(elementType, typeDefinitions, out var elementSize))
         {
             return null;
         }
@@ -118,10 +118,13 @@ internal sealed class ReadOnlySpanDataResolver : IReadOnlySpanDataResolver
     }
 
     // The size of a constant span's element: a primitive's, or an enum's underlying primitive's. Roslyn reads an enum's
-    // constant elements from data as it does its underlying type's (RuntimeHelpers.CreateSpan<TEnum>).
-    internal static bool TryGetElementSize(CliTypeIdentity type, out int size) =>
+    // constant elements from data as it does its underlying type's (RuntimeHelpers.CreateSpan<TEnum>). The enum is a
+    // type argument, decoded from a reference when it is another assembly's (CoreLib's DayOfWeek), so its underlying
+    // type comes from its definition (StackStorageTypes); read from the identity, such a span threw
+    // PlatformNotSupportedException from CreateSpan.
+    internal static bool TryGetElementSize(CliTypeIdentity type, ITypeDefinitionResolver typeDefinitions, out int size) =>
         TryGetPrimitiveSize(type, out size) ||
-        type.StackStorageType is { Shape: CliTypeShape.Primitive } storage && type.IsValueType &&
+        type.IsValueType && StackStorageTypes.Of(type, typeDefinitions) is { Shape: CliTypeShape.Primitive } storage &&
         TryGetPrimitiveSize(storage, out size);
 
     internal static bool TryGetPrimitiveSize(CliTypeIdentity type, out int size)

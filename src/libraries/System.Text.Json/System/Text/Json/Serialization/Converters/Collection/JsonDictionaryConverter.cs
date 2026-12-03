@@ -14,6 +14,7 @@ namespace System.Text.Json.Serialization
     {
         internal override bool SupportsCreateObjectDelegate => true;
         private protected sealed override ConverterStrategy GetDefaultConverterStrategy() => ConverterStrategy.Dictionary;
+        internal sealed override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling _) => JsonValueType.Object;
 
         protected internal abstract bool OnWriteResume(Utf8JsonWriter writer, TDictionary dictionary, JsonSerializerOptions options, ref WriteStack state);
     }
@@ -24,16 +25,6 @@ namespace System.Text.Json.Serialization
     internal abstract class JsonDictionaryConverter<TDictionary, TKey, TValue> : JsonDictionaryConverter<TDictionary>
         where TKey : notnull
     {
-#if NETWASM
-        protected JsonDictionaryConverter()
-        {
-            if (typeof(TValue) == typeof(object))
-            {
-                s_objectValuesReachable = nameof(JsonDictionaryConverter<TDictionary, TKey, TValue>);
-            }
-        }
-#endif
-
         /// <summary>
         /// When overridden, adds the value to the collection.
         /// </summary>

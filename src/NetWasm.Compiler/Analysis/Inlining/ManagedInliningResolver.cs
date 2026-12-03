@@ -180,6 +180,7 @@ internal sealed class ManagedInliningResolver(
                                      candidate.Leaf || candidate.LoopBody)
                 : small && !(request.Nested && candidate.Allocates) ||
                   (candidate.Leaf || candidate.LoopBody) && request.InLoop ||
+                  candidate.CallsInlineNextRound && request.InLoop && !request.Nested ||
                   (request.Nested
                       // A by-reference callee passed a local's address keeps the local in memory for the
                       // whole method, however deep the round that exposed the call.
@@ -243,9 +244,10 @@ internal sealed class ManagedInliningResolver(
         var always = !allocates && ilBytes <= AlwaysInlineILBytes &&
             !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.Throw or CilOperation.Rethrow);
         var forwardsTo = requested || _policy != ManagedMethodInliningPolicy.Speed ? null : ForwardTarget(method, body);
-        return priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null
+        var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
+        return priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null || callsInlineNextRound
             ? new(new(method, body) { InstructionEntryStacks = stacks.Value }, requested, forwardsTo, priority,
-                accessor, small, composesSmall, leaf, loopBody, allocates, always,
+                accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
                 TakesAnArgumentByReference(method) || !method.Definition.IsStatic && method.DeclaringType.IsValueType,
                 takesAnAddress, takesAnAddress ? LoopLoadedParameters(body) : [])
             {
@@ -277,6 +279,8 @@ internal sealed class ManagedInliningResolver(
     // ForwardTarget).
     // Always: the callee is within the JIT's always-inline size (ALWAYS_INLINE_SIZE, 16 IL bytes) and neither
     // allocates nor throws.
+    // CallsInlineNextRound: under the speed policy, Always, and each call it makes is one the compiler replaces with
+    // instructions or one the next round inlines (see CallsInlineNextRound).
     // ReceivesAnAddress: the callee takes an argument by reference, or is a value type's instance method, which
     // receives its instance by address. A call that passes the address of one of the caller's locals keeps that
     // local in memory for the whole method, and every read and write of it a load and a store; once the callee is
@@ -287,7 +291,7 @@ internal sealed class ManagedInliningResolver(
     // one in one of its LoopLoadedParameters (see ByReferenceBodyILBytes).
     private sealed record Candidate(
         ManagedInliningPlan Plan, bool Requested, MethodInstanceModel? ForwardsTo, bool Priority, bool Accessor, bool Small, bool ComposesSmall, bool Leaf,
-        bool LoopBody, bool Allocates, bool Always, bool ReceivesAnAddress, bool TakesAnAddress,
+        bool LoopBody, bool Allocates, bool Always, bool CallsInlineNextRound, bool ReceivesAnAddress, bool TakesAnAddress,
         ImmutableHashSet<int> LoopLoadedParameters)
     {
         // Within the JIT's 100 bytes, so a later round may take it where a call passes a local's address.
@@ -362,6 +366,20 @@ internal sealed class ManagedInliningResolver(
             (instruction.Operand is not CilOperand.BranchTarget target || target.Offset > instruction.Offset) &&
             (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
                 InlinedInTheNextRound(instruction)));
+
+    // Under the speed policy a call inside a loop, in the caller's own body, takes a callee within the JIT's
+    // always-inline size, as the size policies take one anywhere, when every call it makes is one the compiler replaces
+    // with instructions or one the next round inlines, so inlined it leaves no call in the loop. A call an earlier
+    // round exposed does not: the rounds after it take only small callees, so the wrapper's callee would stay a call. Such a wrapper is not small when its callee is a
+    // large priority one (see IsSmall), and too short for the loop-body tier: Guid.Equals(Guid) =>
+    // EqualsCore(this, g), kept a call, entered a value frame for g at every iteration of a loop comparing Guids and
+    // ran three times as long as at Oz, which inlines it. One whose callee stays a call is left a call: inlined, it
+    // would leave that call in the loop, and the value whose address it passes in the caller's memory.
+    private bool CallsInlineNextRound(CilMethodBody body) =>
+        body.Instructions.All(instruction =>
+            instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
+            _calledMethods.Resolve(instruction) is { } target && _intrinsics.TryGetIntrinsic(target.Definition.Key, out _) ||
+            InlinedInTheNextRound(instruction));
 
     // A value type's constructor counts as such a call: newobj runs it on
     // storage the caller provides.

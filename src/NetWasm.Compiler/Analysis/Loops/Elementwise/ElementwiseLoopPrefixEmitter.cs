@@ -120,6 +120,11 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
         foreach (var fold in loop.Folds) code.Hoist(fold.Value);
         var folded = code.Identities(loop.Folds);
 
+        // The counter where the vector loop starts, so the copies after it know whether it ran.
+        var start = code.NewLocal(localTypes[loop.Counter]);
+        code.Counter(0);
+        code.Add(CilOperation.StoreLocal, new CilOperand.Index(start));
+
         // The vector loop, while `lanes` iterations remain.
         var loopStart = prefix.Count;
         code.Emit(loop.End);
@@ -138,45 +143,57 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
             code.Call(_methods.Resolve(VectorLoopMethod.Store, code.Lane));
         }
         code.Fold(folded);
-        // An element copy keeps the last iteration's element, as the loop leaves it.
-        foreach (var (local, copy) in loop.Copies)
-        {
-            prefix.Add(Copy(copy.Array));
-            code.Counter(copy.Offset + lanes - 1);
-            if (copy.Span is { } indexer)
-            {
-                if (indexer.Conversion is { } conversion) prefix.Add(Copy(conversion));
-                prefix.Add(Copy(indexer.Add));
-                code.Add(CilOperation.LoadObject, new CilOperand.TypeIdentity(copy.Type));
-            }
-            else
-            {
-                code.Add(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(copy.Type));
-            }
-            code.Add(CilOperation.StoreLocal, new CilOperand.Index(local));
-        }
-        // A counter copy keeps the last iteration's value, as the loop leaves it.
-        foreach (var (local, alias) in loop.Aliases)
-        {
-            code.Counter(lanes - 1);
-            if (alias.Scale != 1)
-            {
-                code.Constant(alias.Scale);
-                code.Add(CilOperation.Multiply);
-            }
-            if (alias.Offset != 0)
-            {
-                code.Constant(alias.Offset);
-                code.Add(CilOperation.Add);
-            }
-            code.Add(CilOperation.StoreLocal, new CilOperand.Index(local));
-        }
         code.Counter(lanes);
         code.Add(CilOperation.StoreLocal, new CilOperand.Index(loop.Counter));
         code.Add(CilOperation.Branch, RenumberedInstructions.Local(loopStart));
         // The vector loop leaves to the folds of each vector's lanes into its
         // local, then to the loop's entry jump, which follows the prefix.
         prefix[exit] = prefix[exit] with { Operand = RenumberedInstructions.Local(prefix.Count) };
+        // Copies keep the last iteration's values, as the loop leaves them: once the vector loop ends, and only if
+        // it ran (otherwise the scalar loop that follows sets them), from its last iteration, counter - 1. Each
+        // copy's element lies in a range the checks above proved within its array or span, and a span's holds no
+        // address 0, so the read is not checked.
+        if (loop.Copies.Count != 0 || loop.Aliases.Count != 0)
+        {
+            code.Counter(0);
+            code.Add(CilOperation.LoadLocal, new CilOperand.Index(start));
+            var skip = prefix.Count;
+            code.Add(CilOperation.BranchIfEqual, RenumberedInstructions.Local(0));
+            foreach (var (local, copy) in loop.Copies)
+            {
+                prefix.Add(Copy(copy.Array));
+                code.Counter(copy.Offset - 1);
+                if (copy.Span is { } indexer)
+                {
+                    if (indexer.Conversion is { } conversion) prefix.Add(Copy(conversion));
+                    prefix.Add(Copy(indexer.Add));
+                    code.Call(_methods.Resolve(VectorLoopMethod.NonZeroAddress,
+                        ((CilOperand.MethodInstance)indexer.Add.Operand).Value.MethodArguments[0]));
+                    code.Add(CilOperation.LoadObject, new CilOperand.TypeIdentity(copy.Type));
+                }
+                else
+                {
+                    code.Add(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(copy.Type));
+                }
+                code.Add(CilOperation.StoreLocal, new CilOperand.Index(local));
+            }
+            foreach (var (local, alias) in loop.Aliases)
+            {
+                code.Counter(-1);
+                if (alias.Scale != 1)
+                {
+                    code.Constant(alias.Scale);
+                    code.Add(CilOperation.Multiply);
+                }
+                if (alias.Offset != 0)
+                {
+                    code.Constant(alias.Offset);
+                    code.Add(CilOperation.Add);
+                }
+                code.Add(CilOperation.StoreLocal, new CilOperand.Index(local));
+            }
+            prefix[skip] = prefix[skip] with { Operand = RenumberedInstructions.Local(prefix.Count) };
+        }
         code.Reduce(folded);
 
         depth = Depth(loop.Stores, loop.Folds);

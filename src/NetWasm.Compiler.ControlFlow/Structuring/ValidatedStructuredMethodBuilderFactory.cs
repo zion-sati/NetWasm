@@ -155,7 +155,8 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             new Final.StructuredBlockOwnershipValidator(),
             new Final.StructuredTargetValidator(),
             new Final.StructuredExceptionValidator(),
-            new Final.StructuredStackContractValidator());
+            new Final.StructuredStackContractValidator(),
+            new Final.StructuredEdgeValidator());
         return new ValidatedStructuredMethodBuilder(
             stateBuilder,
             exceptionGroups,

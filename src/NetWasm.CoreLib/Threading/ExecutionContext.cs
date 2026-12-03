@@ -2,6 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Portions adapted from dotnet/runtime System.Private.CoreLib at commit
 // deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Adapted, not ported: upstream's ExecutionContext flows ambient state across threads and the thread pool. NetWasm
+// runs managed code on one reactor with its own single-threaded Task scheduler (the Task family stays NetWasm's own
+// for the same reason), so this keeps the public contract and the flow of AsyncLocal values for that one flow.
 
 using System.Runtime.ExceptionServices;
 

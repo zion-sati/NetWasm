@@ -47,9 +47,34 @@ public sealed class FeatureSwitchSubstitutionReaderTests
         var (stubs, method) = Read(xml);
 
         // The first method, Other, has another name; the nested type has no methods of its own.
-        Assert.Equal([new FeatureSwitchStub([("Kept", false)], true), new FeatureSwitchStub([("Second", true)], false)],
+        Assert.Equal([new FeatureSwitchStub([new("Kept", false)], true), new FeatureSwitchStub([new("Second", true)], false)],
             Assert.Single(stubs, entry => entry.Key == method).Value);
         Assert.Single(stubs);
+    }
+
+    // featuredefault="true" marks an element's value as its switch's default, at any level; any other text, or none,
+    // leaves the value applying only where the project sets it.
+    [Fact]
+    public void AFeatureDefaultAppliesWhereTheSwitchIsUnset()
+    {
+        const string xml = """
+            <linker>
+              <assembly fullname="Switches" feature="Outer" featurevalue="false" featuredefault="true">
+                <type fullname="Example.Switches">
+                  <method signature="System.Boolean Enabled()" body="stub" value="true" feature="Inner" featurevalue="true" featuredefault="maybe" />
+                  <method signature="System.Boolean Enabled()" body="stub" value="false" feature="Plain" featurevalue="true" />
+                </type>
+              </assembly>
+            </linker>
+            """;
+        var (stubs, method) = Read(xml);
+
+        Assert.Equal(
+            [
+                new FeatureSwitchStub([new("Outer", false, IsDefault: true), new("Inner", true)], true),
+                new FeatureSwitchStub([new("Outer", false, IsDefault: true), new("Plain", true)], false),
+            ],
+            Assert.Single(stubs, entry => entry.Key == method).Value);
     }
 
     [Fact]

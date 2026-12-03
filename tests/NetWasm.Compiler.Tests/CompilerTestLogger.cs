@@ -13,6 +13,8 @@ internal sealed class CompilerTestLogger<T> : ILogger<T>
 
     public string Message { get; private set; } = string.Empty;
 
+    public List<string> Messages { get; } = [];
+
     public IDisposable? BeginScope<TState>(TState state)
         where TState : notnull => null;
 
@@ -28,5 +30,6 @@ internal sealed class CompilerTestLogger<T> : ILogger<T>
         EntryCount++;
         Level = logLevel;
         Message = formatter(state, exception);
+        Messages.Add(Message);
     }
 }

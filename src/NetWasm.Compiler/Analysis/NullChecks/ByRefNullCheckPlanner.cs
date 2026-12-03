@@ -220,8 +220,9 @@ internal sealed class ByRefNullCheckPlanner(
         for (var push = 0; push < pushes; push++) origins.Add(result);
     }
 
-    // What an instruction's result is: the address of a local, argument, static, array element or field, or of the
-    // value a box holds, is never null; Unsafe's retyping keeps its address's; an array's data reference is never null,
+    // What an instruction's result is: the address of a local, argument, static, array element (of any rank: the
+    // element address checks its array and indices) or field, or of the value a box holds, is never null; Unsafe's
+    // retyping keeps its address's; an array's data reference is never null,
     // the call having checked the array, nor is an address NonZeroAddress marks, which loop versioning's test covered.
     // Offsetting does not keep it: an access throws where the address it computes is 0, which an offset from a non-null
     // address can reach.
@@ -231,7 +232,7 @@ internal sealed class ByRefNullCheckPlanner(
         {
             case CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress or
                 CilOperation.LoadStaticFieldAddress or CilOperation.LoadArrayElementAddress or
-                CilOperation.LoadFieldAddress or CilOperation.Unbox:
+                CilOperation.LoadRectangularArrayElementAddress or CilOperation.LoadFieldAddress or CilOperation.Unbox:
                 return Origin.NonNull;
             case CilOperation.Call when _calledMethods.Resolve(instruction) is { } callee &&
                 _intrinsics.TryGetIntrinsic(callee.Definition.Key, out var intrinsic):
@@ -251,7 +252,7 @@ internal sealed class ByRefNullCheckPlanner(
     private static int? BranchOperands(CilOperation operation) => operation switch
     {
         CilOperation.Branch => 0,
-        CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or CilOperation.Switch => 1,
+        CilOperation.BranchIfTrue or CilOperation.BranchIfFalse => 1,
         >= CilOperation.BranchIfEqual and <= CilOperation.BranchIfLessThanOrEqualUnsigned => 2,
         _ => null,
     };

@@ -139,6 +139,64 @@ public sealed class FeatureSwitchCompilationTests
             result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
+    // CoreLib's messages answer with their resource keys under System.Resources.UseSystemResourceKeys, as upstream's SR
+    // does, SR.Format writing the key and its arguments; the switch folds, and a project that leaves it unset gets its
+    // default, false, so the program carries only the strings it reads and no run-time lookup of the switch.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void CoreLibMessagesFollowTheResourceKeysSwitch(bool? usingKeys)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ResourceKeysFixture", """
+            using System;
+            namespace ResourceKeysFixture;
+
+            public static class EntryPoint
+            {
+                public static string? Missing;
+
+                public static int Run(int input)
+                {
+                    var keys = input == 0;
+                    try
+                    {
+                        _ = Missing!.Length;
+                        return 1;
+                    }
+                    catch (NullReferenceException e)
+                    {
+                        // The key, Arg_NullReferenceException, or the text, Object reference not set to an instance of
+                        // an object., told apart by length and first letter so the program holds neither string.
+                        if (e.Message.Length != (keys ? 26 : 53) || e.Message[0] != (keys ? 'A' : 'O'))
+                            return 2;
+                    }
+                    // ArgumentNull_Generic Arg_ParamName_Name, p or Value cannot be null. (Parameter 'p')
+                    var argument = new ArgumentNullException("p").Message;
+                    if (argument.Length != (keys ? 42 : 37) || argument[0] != (keys ? 'A' : 'V') || argument[^1] != (keys ? 'p' : ')'))
+                        return 3;
+                    return 42;
+                }
+            }
+            """);
+        var options = new CompilerOptions(assembly, [assets.CoreLib], "ResourceKeysFixture.EntryPoint", "Run", []);
+        if (usingKeys is { } value)
+            options = options with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", value) };
+
+        var result = NetWasmCompiler.Compile(options);
+
+        var keys = usingKeys == true;
+        Assert.Equal(42, ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, keys ? 0 : 1, WasmTarget.Wasm32, result.StaticDataEnd));
+        Assert.Equal(keys, Contains(result, "Arg_NullReferenceException"));
+        Assert.Equal(!keys, Contains(result, "Object reference not set to an instance of an object."));
+        Assert.False(Reaches(result, "GetUsingResourceKeysSwitchValue"));
+    }
+
+    private static bool Contains(CompilationResult result, string text) =>
+        result.ApplicationModule.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes(text)) >= 0;
+
     private const string Switch = "FeatureSwitchFixture.Feature.IsSupported";
 
     private static bool Reaches(CompilationResult result, string name) =>

@@ -331,8 +331,9 @@ public sealed class TestAssets : IDisposable
             .Order(StringComparer.Ordinal)
             .ToArray();
         // As the CoreLib project, so the upstream intrinsics sources keep
-        // their public surface, with the symbols the SDK defines for it, which
-        // upstream sources test (#if NET), its preview language version
+        // their public surface, with the symbols the SDK and the project define
+        // for it, which upstream sources test (#if NET) and the ports' marked
+        // NetWasm deviations select (#if NETWASM), its preview language version
         // (upstream files port verbatim, Padding.cs's safe modifier among them)
         // and its LibraryImport generator, which implements the C library's
         // math functions.
@@ -345,7 +346,7 @@ public sealed class TestAssets : IDisposable
             optimize: false,
             references: [],
             languageVersion: "preview",
-            defines: ["SYSTEM_PRIVATE_CORELIB", "NET", "NETCOREAPP"],
+            defines: ["SYSTEM_PRIVATE_CORELIB", "NETWASM", "NET", "NETCOREAPP"],
             analyzers: LibraryImportGenerator(Root));
         return output;
     }

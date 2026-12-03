@@ -71,6 +71,7 @@ internal sealed class MethodAnalysisParts
 
     public IBaseTypeResolver BaseTypes { get; private init; } = null!;
     public ITypeRelationshipClassifier Relationships { get; private init; } = null!;
+    public TypeNumbering TypeNumbering { get; private init; } = null!;
     public ITypeRelationshipKeyResolver RelationshipKeys { get; private init; } = null!;
     public IDelegateTypeRecognizer DelegateTypeRecognizer { get; private init; } = null!;
     public ICalledMethodResolver Calls { get; private init; } = null!;
@@ -83,7 +84,10 @@ internal sealed class MethodAnalysisParts
     public IMethodSpecializer Specializer { get; private init; } = null!;
     public IMethodRewriteRule? ConstantCallFolding { get; private set; }
     public IManagedMethodOptimizer Optimizer { get; private set; } = null!;
+    public Loops.IVectorLoopMethodResolver VectorLoopMethods { get; private set; } = null!;
     public IDispatchTargetResolver DispatchTargets { get; private set; } = null!;
+    // What a body gives the receiver flow, summarized over the services the flow uses.
+    public ReceiverFlow.IReceiverFlowFingerprinter FlowFingerprints { get; private init; } = null!;
 
     internal static MethodAnalysisParts Build(
         MethodAnalysisFactories factories,
@@ -110,12 +114,15 @@ internal sealed class MethodAnalysisParts
             typeFinder,
             typeIdentities,
             baseTypeIdentities);
+        // One numbering for the memos over this compile's type pairs (TypeNumbering).
+        var typeNumbering = new TypeNumbering();
         var relationships = factories.TypeRelationships.Create(
             typeFinder,
             typeDefinitions,
             typeIdentities,
             implementedInterfaces,
-            baseTypes);
+            baseTypes,
+            typeNumbering);
         var relationshipKeys = factories.TypeRelationshipKeys.Create(
             typeFinder,
             typeDefinitions,
@@ -174,12 +181,16 @@ internal sealed class MethodAnalysisParts
                 new PreciseStaticConstructorClassifier(methodRepository)),
             BaseTypes = baseTypes,
             Relationships = relationships,
+            TypeNumbering = typeNumbering,
             RelationshipKeys = relationshipKeys,
             DelegateTypeRecognizer = delegateTypeRecognizer,
             Calls = calls,
             Types = types,
             InstructionAnalyzer = instructionAnalyzer,
             Specializer = specializer,
+            FlowFingerprints = new ReceiverFlow.ReceiverFlowFingerprinter(new ReceiverFlow.ReceiverFlowSummarizerFactory(calls,
+                types, fieldRepository, delegateTypeRecognizer, factories.DispatchSiteKeys,
+                new ReceiverFlow.RuntimeWrittenFields(typeRepository), new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities))),
         };
         parts.ConstantCallFolding = optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative
             ? new ConstantCallFoldingRule(parts.ConstantCalls(), new MethodSpecializer(
@@ -198,6 +209,7 @@ internal sealed class MethodAnalysisParts
             symbols,
             relationships,
             baseTypes);
+        parts.VectorLoopMethods = new Loops.VectorLoopMethodResolver(typeFinder, methodRepository, methodInstances, symbols);
         parts.Optimizer = factories.Optimizers.Create(
             methodBodies,
             typeRepository,
@@ -213,7 +225,7 @@ internal sealed class MethodAnalysisParts
             typeDefinitions,
             new Loops.ArrayLoopMethodResolver(typeFinder, methodRepository, methodInstances, symbols),
             new Loops.SpanLengthResolver(typeFinder, methodRepository, methodInstances, symbols),
-            new Loops.VectorLoopMethodResolver(typeFinder, methodRepository, methodInstances, symbols),
+            parts.VectorLoopMethods,
             optimizationSettings,
             inliningExcludedCallers);
         return parts;
@@ -230,22 +242,26 @@ internal sealed class MethodAnalysisParts
     internal IReachableMethodAnalyzer CreateAnalyzer() => _factories.MethodAnalyzers.Create(
         _methodBodies,
         _typeRepository,
+        _typeDefinitions,
         _fieldRepository,
         _methodRepository,
         Specializer,
         Optimizer,
         Calls,
         _intrinsics,
+        VectorLoopMethods,
         _settings,
         _factories.ExceptionDiscoveries.Create(_methodRepository, _symbols, _intrinsics),
         InstructionAnalyzer);
 }
 
 /// <summary>A method analyzer, and a planner of the sites of what it analyzed.</summary>
-internal sealed class StandaloneMethodAnalysis(IReachableMethodAnalyzer analyzer, IAnalyzedSitePlanner sites)
+internal sealed class StandaloneMethodAnalysis(IReachableMethodAnalyzer analyzer, IAnalyzedSitePlanner sites,
+    ReceiverFlow.IReceiverFlowFingerprinter flowFingerprints)
 {
     public IReachableMethodAnalyzer Analyzer { get; } = analyzer;
     public IAnalyzedSitePlanner Sites { get; } = sites;
+    public ReceiverFlow.IReceiverFlowFingerprinter FlowFingerprints { get; } = flowFingerprints;
 }
 
 internal interface IStandaloneMethodAnalyzerFactory
@@ -321,6 +337,6 @@ internal sealed class StandaloneMethodAnalyzerFactory(
         return new(parts.CreateAnalyzer(), new AnalyzedSitePlanner(
             new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys), parts.DispatchTargets,
             new DispatchSiteTargetSelector(parts.Relationships, parts.RelationshipKeys),
-            typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys)));
+            typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys)), parts.FlowFingerprints);
     }
 }

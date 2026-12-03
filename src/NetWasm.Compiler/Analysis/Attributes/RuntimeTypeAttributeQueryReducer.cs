@@ -21,7 +21,12 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 // no type, and only the queried attribute type is constructed, only for the types that carry it.
 //
 // The closure grows as the switch's attribute constructors reach new code, so each round lowers a query again from the
-// method's own body; a body whose cases are unchanged is left as it is, which ends the reduction.
+// method's own body; a body whose cases are unchanged is left as it is, which ends the reduction. The rewritten body's
+// constant branches then fold, as the specializer folds after the compile-time lowering: a body a reduction rewrote is
+// not specialized again, so an attribute no reached type carries would answer null and leave the branch on it, and what
+// only that branch reaches (System.Text.Json's polymorphism options, built only from a [JsonPolymorphic] that no type
+// carries), in place. The body is also optimized again (OptimizesAgain): an answer of no attributes is an empty array,
+// and only the optimizer's inlining of its enumerator lets a foreach over it go.
 internal sealed class RuntimeTypeAttributeQueryReducer(
     ICalledMethodResolver calls,
     IAttributeQueryClassifier classifier,
@@ -34,7 +39,8 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
     IAttributeQueryBodyRewriter bodies,
     MethodInstanceModel ambiguityConstructor,
     MethodInstanceModel nullReferenceConstructor,
-    MethodInstanceModel argumentNullConstructor) : IReachableProgramReducer
+    MethodInstanceModel argumentNullConstructor,
+    IMethodRewriteRule folding) : IReachableProgramReducer
 {
     // What each round lowered, by method, for the next round. An entry holds only while the program carries its
     // rewrite: a later closure build (a second analysis of the same program) starts from the bodies as read, and its
@@ -118,7 +124,8 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         }
         return replacements.Count == 0
             ? null
-            : new(body, bodies.Rewrite(body, replacements.ToImmutable()), cases.ToImmutable(), answeredOffsets.ToImmutable());
+            : new(body, folding.Rewrite(bodies.Rewrite(body, replacements.ToImmutable())) with { OptimizesAgain = true },
+                cases.ToImmutable(), answeredOffsets.ToImmutable());
     }
 
     // The call's arguments as its signature types them: the receiver first for an instance method.

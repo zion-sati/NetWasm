@@ -89,13 +89,15 @@ public sealed class UnitExactTypeTests
 // to the closed set fails here until the fingerprint names it.
 public sealed class UnitFingerprintOperandTests
 {
+    // Every operand a method body can hold; a switch's table is the decoder's alone, since bodies hold no switch.
     [Fact]
     public void TheFingerprintNamesEveryOperandKind() =>
         Assert.Equal(
             ["ArrayInitializerData", "BranchTarget", "CallSite", "ConstantF4", "ConstantF8", "ConstantI4", "ConstantI8", "Entity",
                 "ExactType", "FieldInstance", "Index", "MethodInstance", "NeverRuns", "None", "NumericConversion", "ReadOnlySpanData",
-                "SwitchTargets", "TypeIdentity", "UserString"],
-            typeof(CilOperand).GetNestedTypes().Where(type => type.IsSubclassOf(typeof(CilOperand)) && !type.IsAbstract)
+                "TypeIdentity", "UserString"],
+            typeof(CilOperand).GetNestedTypes().Where(type => type.IsSubclassOf(typeof(CilOperand)) && !type.IsAbstract &&
+                    type != typeof(CilOperand.SwitchTargets))
                 .Select(type => type.Name).Order(StringComparer.Ordinal));
 }
 

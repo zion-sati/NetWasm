@@ -300,7 +300,16 @@ test("keeps ordinary JS imports separate from WIT providers", async () => {
   const missing = fixture({ interopImports: [imported] });
   await assert.rejects(() => missing.open({ startup: {
     buildFingerprint, manifestSha256: missing.manifestSha256,
-  } }), /JS import modules/);
+  } }), /import modules do not match the program's imports: missing 'consumer\.worker' \(bundle it/);
+
+  // A module the program does not import is named too, beside a missing one.
+  const unexpected = fixture({
+    consumerModules: { "extra.module": { run: () => {} } },
+    interopImports: [imported],
+  });
+  await assert.rejects(() => unexpected.open({ startup: {
+    buildFingerprint, manifestSha256: unexpected.manifestSha256,
+  } }), /missing 'consumer\.worker' .*; not imported by the program 'extra\.module'$/);
 
   const supplied = fixture({
     consumerModules: { "consumer.worker": { increment: value => value + 1 } },
@@ -316,10 +325,8 @@ test("keeps ordinary JS imports separate from WIT providers", async () => {
   assert.throws(() => fixture({ consumerModules: { "netwasm.host.v1": {} } }), /reserved/);
   assert.throws(() => fixture({ consumerModules: { "consumer.worker": { "": () => {} } } }),
     /invalid/);
-  assert.throws(() => fixture({ consumerModules: { "consumer.worker": { increment: 1 } } }),
-    /invalid/);
-  assert.throws(() => fixture({ consumerModules: { "consumer.worker": { Format: null } } }),
-    /invalid/);
+  // A constant member stays, for the module JSHost.ImportAsync hands the program.
+  assert.doesNotThrow(() => fixture({ consumerModules: { "consumer.worker": { increment: () => 1, version: 1, Format: null } } }));
   // An object member is what a dotted import such as "Format.wrap" reaches into.
   const dotted = fixture({
     consumerModules: { "consumer.worker": { increment: value => value + 1, Format: Object.freeze({ wrap: value => value }) } },
@@ -352,7 +359,7 @@ test("requires the import modules the final module calls", async () => {
   const missing = fixture({ applicationBytes: hostUiApplication, interopImportModules: ["host_ui"] });
   await assert.rejects(() => missing.open({ startup: {
     buildFingerprint, manifestSha256: missing.manifestSha256,
-  } }), /JS import modules/);
+  } }), /missing 'host_ui'/);
 
   const supplied = fixture({
     applicationBytes: hostUiApplication,

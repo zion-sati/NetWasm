@@ -19,6 +19,9 @@ internal static class NetWasmCompiler
             // imports O1 reaches, as the compiler host does for corpus programs.
             VerifyImportParity = options.VerifyImportParity ||
                 Environment.GetEnvironmentVariable("NETWASM_TEST_OPTIMIZATION") is "O0" or "None",
+            // Every test compile checks what a reduction round carries over against a fresh selection
+            // (NETWASM_TEST_VERIFY_ROUND_REUSE=0 times the reuse alone).
+            VerifyRoundReuse = Environment.GetEnvironmentVariable("NETWASM_TEST_VERIFY_ROUND_REUSE") != "0",
         };
         using var services = new ServiceCollection()
             .AddNetWasmCompiler()

@@ -344,7 +344,13 @@ namespace System.Linq
         }
     }
 
+    public interface IGrouping<out TKey, out TElement> : IEnumerable<TElement>
+    {
+        TKey Key { get; }
+    }
+
     [DebuggerDisplay("Key = {Key}")]
+    [DebuggerTypeProxy(typeof(SystemLinq_GroupingDebugView<,>))]
     internal sealed class Grouping<TKey, TElement> : IGrouping<TKey, TElement>, IList<TElement>
     {
         internal readonly TKey _key;

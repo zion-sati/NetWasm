@@ -29,7 +29,9 @@ internal sealed record CorpusCompilerRequest(
     FinalWasmOptimization Optimization = FinalWasmOptimization.Oz,
     CompilerEntryPointKind EntryPointKind = CompilerEntryPointKind.RawFunction,
     // The collector the fixture is compiled for, by the compiler's name for it; null for the default.
-    string? GarbageCollector = null);
+    string? GarbageCollector = null,
+    // The feature switches the compile folds; null for none.
+    ImmutableDictionary<string, bool>? FeatureSwitches = null);
 
 internal interface ICorpusCompilerRequestFactory
 {
@@ -85,10 +87,10 @@ internal sealed class CorpusCompilerRequestFactory(
             compilation.Fixture.EntryType,
             compilation.Fixture.WasmEntryMethod,
             exports, target, tracePath, sources, aliases,
-            compilation.Fixture.RequiresReactor
+            compilation.Fixture.RequiresReactor || compilation.Fixture.PlatformWorld
                 ? Path.Combine(environment.RepositoryRoot, "wit", "netwasm-platform-1.0.0")
                 : null,
-            compilation.Fixture.RequiresReactor
+            compilation.Fixture.RequiresReactor || compilation.Fixture.PlatformWorld
                 ? "netwasm:platform/platform@1.0.0"
                 : null,
             modulePath, compilation.EmitsStackTrace, methodSymbolsPath,
@@ -98,6 +100,7 @@ internal sealed class CorpusCompilerRequestFactory(
             EntryPointKind: compilation.Fixture.CallbackEntry
                 ? CompilerEntryPointKind.ManagedExecutable
                 : CompilerEntryPointKind.RawFunction,
-            GarbageCollector: _garbageCollector);
+            GarbageCollector: _garbageCollector,
+            FeatureSwitches: compilation.Fixture.FeatureSwitches.IsEmpty ? null : compilation.Fixture.FeatureSwitches);
     }
 }

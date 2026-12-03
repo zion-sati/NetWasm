@@ -329,10 +329,169 @@
            Text="The NetWasmWit item '%(NetWasmWit.Identity)' names a WIT file or package directory that does not exist: %(NetWasmWit.FullPath)" />
   </Target>
 
+  <!-- Library JavaScript modules. A library declares the modules it ships with NetWasmJavaScriptModule items; an app
+       root bundles its own, its project references' (transitively) and its packages', and declares those its host
+       passes to open() with HostSupplied="true". Every NetWasm project answers GetNetWasmJavaScriptModules with the
+       modules it bundles, so a project reference needs nothing imported by hand. -->
+  <PropertyGroup>
+    <_NetWasmJavaScriptModuleOwner Condition="'$(PackageId)' != ''">$(PackageId)</_NetWasmJavaScriptModuleOwner>
+    <_NetWasmJavaScriptModuleOwner Condition="'$(_NetWasmJavaScriptModuleOwner)' == ''">$(MSBuildProjectName)</_NetWasmJavaScriptModuleOwner>
+  </PropertyGroup>
+
+  <Target Name="_NetWasmCollectReferencedJavaScriptModules"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '@(ProjectReference)' != ''"
+          DependsOnTargets="PrepareProjectReferences">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="GetNetWasmJavaScriptModules"
+             BuildInParallel="$(BuildInParallel)"
+             Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration); %(_MSBuildProjectReferenceExistent.SetPlatform); %(_MSBuildProjectReferenceExistent.SetTargetFramework)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove)"
+             SkipNonexistentTargets="true">
+      <Output TaskParameter="TargetOutputs" ItemName="_NetWasmReferencedJavaScriptModule" />
+    </MSBuild>
+    <ItemGroup>
+      <NetWasmJavaScriptModule Include="@(_NetWasmReferencedJavaScriptModule)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_NetWasmMergeJavaScriptModules"
+          Condition="'$(NetWasmGuestFramework)' == 'true'"
+          DependsOnTargets="_NetWasmCollectReferencedJavaScriptModules">
+    <Error Code="NWSDK110"
+           Condition="'$(OutputType)' == 'Library' AND '$(_NetWasmWorkerKind)' == '' AND '%(NetWasmJavaScriptModule.HostSupplied)' == 'true'"
+           Text="The NetWasmJavaScriptModule item '%(NetWasmJavaScriptModule.Identity)' is HostSupplied, but a library cannot declare what its host supplies. Declare it in the app that references this library." />
+    <!-- Only names that two bundled items share need merging, so most builds never read a module file here. -->
+    <ItemGroup>
+      <_NetWasmBundledJavaScriptModuleName Remove="@(_NetWasmBundledJavaScriptModuleName)" />
+      <_NetWasmBundledJavaScriptModuleName Include="@(NetWasmJavaScriptModule->'%(Module)')"
+                                           Condition="'%(NetWasmJavaScriptModule.HostSupplied)' != 'true' AND '%(NetWasmJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true'" />
+      <_NetWasmDistinctJavaScriptModuleName Remove="@(_NetWasmDistinctJavaScriptModuleName)" />
+      <_NetWasmDistinctJavaScriptModuleName Include="@(_NetWasmBundledJavaScriptModuleName->Distinct())" />
+    </ItemGroup>
+    <PropertyGroup>
+      <_NetWasmJavaScriptModulesShareNames>false</_NetWasmJavaScriptModulesShareNames>
+      <_NetWasmJavaScriptModulesShareNames Condition="'@(_NetWasmBundledJavaScriptModuleName->Count())' != '@(_NetWasmDistinctJavaScriptModuleName->Count())'">true</_NetWasmJavaScriptModulesShareNames>
+    </PropertyGroup>
+    <NetWasmMergeJavaScriptModulesTask Modules="@(NetWasmJavaScriptModule)"
+                                       ProjectOwner="$(_NetWasmJavaScriptModuleOwner)"
+                                       Condition="'$(_NetWasmJavaScriptModulesShareNames)' == 'true'">
+      <Output TaskParameter="MergedModules" ItemName="_NetWasmMergedJavaScriptModule" />
+    </NetWasmMergeJavaScriptModulesTask>
+    <ItemGroup Condition="'$(_NetWasmJavaScriptModulesShareNames)' == 'true'">
+      <NetWasmJavaScriptModule Remove="@(NetWasmJavaScriptModule)" />
+      <NetWasmJavaScriptModule Include="@(_NetWasmMergedJavaScriptModule)" />
+      <_NetWasmMergedJavaScriptModule Remove="@(_NetWasmMergedJavaScriptModule)" />
+    </ItemGroup>
+    <!-- The modules a host bundle carries: host-supplied declarations bundle no file. -->
+    <ItemGroup>
+      <_NetWasmBundledJavaScriptModule Remove="@(_NetWasmBundledJavaScriptModule)" />
+      <_NetWasmBundledJavaScriptModule Include="@(NetWasmJavaScriptModule)"
+                                       Condition="'%(NetWasmJavaScriptModule.HostSupplied)' != 'true'" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="GetNetWasmJavaScriptModules"
+          DependsOnTargets="_NetWasmMergeJavaScriptModules"
+          Returns="@(_NetWasmFlowedJavaScriptModule)">
+    <ItemGroup>
+      <_NetWasmFlowedJavaScriptModule Remove="@(_NetWasmFlowedJavaScriptModule)" />
+      <_NetWasmFlowedJavaScriptModule Include="@(NetWasmJavaScriptModule->'%(FullPath)')"
+                                      Condition="'$(NetWasmGuestFramework)' == 'true' AND '%(NetWasmJavaScriptModule.HostSupplied)' != 'true' AND '%(NetWasmJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true'" />
+      <_NetWasmFlowedJavaScriptModule Condition="'%(_NetWasmFlowedJavaScriptModule.NetWasmJavaScriptModuleOwner)' == ''">
+        <NetWasmJavaScriptModuleOwner>$(_NetWasmJavaScriptModuleOwner)</NetWasmJavaScriptModuleOwner>
+      </_NetWasmFlowedJavaScriptModule>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_NetWasmPrepareJavaScriptModules"
+          BeforeTargets="NetWasmWriteCompilationIdentity;_NetWasmValidateJavaScriptItems"
+          DependsOnTargets="_NetWasmMergeJavaScriptModules" />
+
+  <!-- After compilation, at the earliest point the reachable imports are known, every module a reachable [JSImport]
+       names must be supplied (NWSDK108 names each missing module and the assemblies importing it). -->
+  <Target Name="_NetWasmValidateJavaScriptModuleSupply"
+          AfterTargets="NetWasmCompileCoreModule"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND ('$(_NetWasmWorkerKind)' == 'jsexport' OR '$(NetWasmPublishTargetNormalized)' == 'browser') AND '$(NetWasmInteropManifestPath)' != '' AND Exists('$(NetWasmInteropManifestPath)')"
+          DependsOnTargets="_NetWasmMergeJavaScriptModules">
+    <NetWasmValidateJavaScriptModuleSupplyTask ManifestPath="$(NetWasmInteropManifestPath)"
+                                               Target="$(NetWasmTarget)"
+                                               Modules="@(NetWasmJavaScriptModule)"
+                                               DeclaredImportModules="@(NetWasmImportModule)" />
+  </Target>
+
+  <!-- Static web asset modules. A library built for .NET's browser ships its JavaScript as a static web asset, served
+       at _content/<PackageId>/<path>, and imports it with JSHost.ImportAsync(name, url). After compilation, each
+       reachable call's module, unless the project already supplies it, is bound from the file its URL names: a
+       package's StaticWebAsset item (its props declare them), a referenced project's wwwroot (a project that answers
+       GetStaticWebAssetsProjectConfiguration names its PackageId) or the app's own wwwroot. NWSDK111 and NWSDK112 name
+       a call whose module the build cannot know or find, NWSDK109 one name bound to two files. -->
+  <Target Name="_NetWasmCollectReferencedStaticWebAssetRoots"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '@(ProjectReference)' != ''"
+          DependsOnTargets="PrepareProjectReferences">
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)"
+             Targets="GetStaticWebAssetsProjectConfiguration"
+             BuildInParallel="$(BuildInParallel)"
+             Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration); %(_MSBuildProjectReferenceExistent.SetPlatform); %(_MSBuildProjectReferenceExistent.SetTargetFramework)"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove)"
+             SkipNonexistentTargets="true">
+      <Output TaskParameter="TargetOutputs" ItemName="_NetWasmReferencedStaticWebAssetProject" />
+    </MSBuild>
+    <ItemGroup>
+      <_NetWasmProjectWebRoot Include="@(_NetWasmReferencedStaticWebAssetProject->'%(RootDir)%(Directory)wwwroot')"
+                              Condition="'%(_NetWasmReferencedStaticWebAssetProject.Source)' != ''">
+        <BasePath>_content/%(_NetWasmReferencedStaticWebAssetProject.Source)</BasePath>
+        <Owner>%(_NetWasmReferencedStaticWebAssetProject.Source)</Owner>
+      </_NetWasmProjectWebRoot>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_NetWasmResolveStaticWebAssetModules"
+          AfterTargets="NetWasmCompileCoreModule"
+          BeforeTargets="_NetWasmValidateJavaScriptModuleSupply"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND ('$(_NetWasmWorkerKind)' == 'jsexport' OR '$(NetWasmPublishTargetNormalized)' == 'browser' OR '$(_NetWasmJavaScriptPageHost)' == 'true' OR '$(_NetWasmJavaScriptNodeHost)' == 'true') AND '$(NetWasmInteropManifestPath)' != '' AND Exists('$(NetWasmInteropManifestPath)')"
+          DependsOnTargets="_NetWasmMergeJavaScriptModules;_NetWasmCollectReferencedStaticWebAssetRoots">
+    <NetWasmResolveStaticWebAssetModulesTask ManifestPath="$(NetWasmInteropManifestPath)"
+                                             Target="$(NetWasmTarget)"
+                                             Modules="@(NetWasmJavaScriptModule)"
+                                             DeclaredImportModules="@(NetWasmImportModule)"
+                                             StaticWebAssets="@(StaticWebAsset)"
+                                             ProjectWebRoots="@(_NetWasmProjectWebRoot)"
+                                             AppWebRoot="$(MSBuildProjectDirectory)$([System.IO.Path]::DirectorySeparatorChar)wwwroot"
+                                             ProjectOwner="$(_NetWasmJavaScriptModuleOwner)">
+      <Output TaskParameter="ResolvedModules" ItemName="_NetWasmStaticWebAssetModule" />
+    </NetWasmResolveStaticWebAssetModulesTask>
+    <ItemGroup>
+      <NetWasmJavaScriptModule Include="@(_NetWasmStaticWebAssetModule)" />
+      <_NetWasmBundledJavaScriptModule Include="@(_NetWasmStaticWebAssetModule)" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Packing a library: its own bundled modules (not those from references or packages, which ship in their own
+       packages) go into the package with a generated buildTransitive targets file declaring them. -->
+  <PropertyGroup>
+    <TargetsForTfmSpecificContentInPackage>$(TargetsForTfmSpecificContentInPackage);_NetWasmPackJavaScriptModules</TargetsForTfmSpecificContentInPackage>
+  </PropertyGroup>
+
+  <Target Name="_NetWasmPackJavaScriptModules"
+          Condition="'$(NetWasmGuestFramework)' == 'true'"
+          DependsOnTargets="_NetWasmMergeJavaScriptModules">
+    <ItemGroup>
+      <_NetWasmOwnJavaScriptModule Remove="@(_NetWasmOwnJavaScriptModule)" />
+      <_NetWasmOwnJavaScriptModule Include="@(_NetWasmBundledJavaScriptModule)"
+                                   Condition="'%(_NetWasmBundledJavaScriptModule.NetWasmJavaScriptModuleOwner)' == '' AND '%(_NetWasmBundledJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true' AND ('$(NuGetPackageRoot)' == '' OR !$([System.String]::Copy('%(_NetWasmBundledJavaScriptModule.FullPath)').StartsWith('$(NuGetPackageRoot)')))" />
+    </ItemGroup>
+    <NetWasmWriteJavaScriptModulePackageTargetsTask Condition="'@(_NetWasmOwnJavaScriptModule)' != ''"
+                                                    Modules="@(_NetWasmOwnJavaScriptModule)"
+                                                    PackageId="$(PackageId)"
+                                                    TargetsPath="$(IntermediateOutputPath)netwasm-pack/$(PackageId).targets">
+      <Output TaskParameter="PackageFiles" ItemName="TfmSpecificPackageFile" />
+    </NetWasmWriteJavaScriptModulePackageTargetsTask>
+  </Target>
+
   <Target Name="_NetWasmValidateJavaScriptItems"
           Condition="'$(NetWasmGuestFramework)' == 'true'">
     <Error Code="NWSDK093"
-           Condition="'%(NetWasmJavaScriptModule.Identity)' != '' AND '%(NetWasmJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true' AND !Exists('%(NetWasmJavaScriptModule.FullPath)')"
+           Condition="'%(NetWasmJavaScriptModule.Identity)' != '' AND '%(NetWasmJavaScriptModule.NetWasmGeneratedWorkerClient)' != 'true' AND '%(NetWasmJavaScriptModule.HostSupplied)' != 'true' AND !Exists('%(NetWasmJavaScriptModule.FullPath)')"
            Text="The NetWasmJavaScriptModule item for module '%(NetWasmJavaScriptModule.Module)' names a file that does not exist: %(NetWasmJavaScriptModule.FullPath)" />
     <Error Code="NWSDK095"
            Condition="'%(NetWasmApplicationImport.Identity)' != '' AND !Exists('%(NetWasmApplicationImport.FullPath)')"
@@ -985,7 +1144,7 @@
     </PropertyGroup>
     <NetWasmWriteBrowserBootstrapEntryTask HostingBrowserModulePath="$(NetWasmHostingBrowserModulePath)"
                                            OutputPath="$(_NetWasmBrowserEntryPath)"
-                                           Modules="@(NetWasmJavaScriptModule)" />
+                                           Modules="@(_NetWasmBundledJavaScriptModule)" />
     <NetWasmBundleJavaScriptTask NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
                                 EntryPath="$(_NetWasmBrowserEntryPath)"
@@ -1153,6 +1312,7 @@
                                         Target="$(NetWasmTarget)">
       <Output TaskParameter="Imports" ItemName="_NetWasmWorkerJavaScriptImport" />
       <Output TaskParameter="Exports" ItemName="_NetWasmWorkerJavaScriptExport" />
+      <Output TaskParameter="ModuleImports" ItemName="_NetWasmJavaScriptModuleImport" />
     </NetWasmReadHostInteropManifestTask>
     <!-- Only the declared modules the final module imports from are bundled. -->
     <NetWasmReadRawBindingManifestTask ManifestPath="$(NetWasmRawBindingManifestPath)"
@@ -1174,7 +1334,8 @@
                                    OutputPath="$(_NetWasmPageHostEntryPath)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
-                                   Modules="@(NetWasmJavaScriptModule)"
+                                   ModuleImports="@(_NetWasmJavaScriptModuleImport)"
+                                   Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
                                    EnvironmentVariables="@(NetWasmEnvironmentVariable)"
                                    Clocks="@(NetWasmClockGrant)"
@@ -1202,7 +1363,8 @@
                                    OutputPath="$(_NetWasmNodeHostEntryPath)"
                                    Imports="@(_NetWasmWorkerJavaScriptImport)"
                                    ImportModules="@(_NetWasmJavaScriptImportModule)"
-                                   Modules="@(NetWasmJavaScriptModule)"
+                                   ModuleImports="@(_NetWasmJavaScriptModuleImport)"
+                                   Modules="@(_NetWasmBundledJavaScriptModule)"
                                    Arguments="@(_NetWasmExecutionArgument)"
                                    EnvironmentVariables="@(NetWasmEnvironmentVariable)"
                                    Clocks="@(NetWasmClockGrant)"
@@ -1222,7 +1384,8 @@
                                      OutputPath="$(_NetWasmWorkerHostEntryPath)"
                                      Imports="@(_NetWasmWorkerJavaScriptImport)"
                                      ImportModules="@(_NetWasmJavaScriptImportModule)"
-                                     Modules="@(NetWasmJavaScriptModule)"
+                                     ModuleImports="@(_NetWasmJavaScriptModuleImport)"
+                                     Modules="@(_NetWasmBundledJavaScriptModule)"
                                      Arguments="@(_NetWasmExecutionArgument)"
                                      EnvironmentVariables="@(NetWasmEnvironmentVariable)"
                                      Clocks="@(NetWasmClockGrant)"

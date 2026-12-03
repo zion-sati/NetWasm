@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Text;
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -44,6 +45,15 @@ public sealed class ConstantCompositeFormatCompilationTests
             public string Format(string? format, object? arg, IFormatProvider? formatProvider) => arg is int i ? "#" + i + format : null!;
         }
 
+        // A static virtual method shaped like a forwarder, whose default body forwards and whose override does not.
+        public interface IShows { static virtual string Show(string format, object? arg0) => string.Format(format, arg0); }
+        public struct OwnShow : IShows { public static string Show(string format, object? arg0) => "own"; }
+        public struct DefaultShow : IShows { }
+        public static class Shows
+        {
+            public static string Show<T>(object? arg0) where T : IShows => T.Show("<{0}>", arg0);
+        }
+
         public sealed class Formattable(int value) : IFormattable
         {
             public string ToString(string? format, IFormatProvider? formatProvider) => "F" + value + ":" + format;
@@ -63,6 +73,13 @@ public sealed class ConstantCompositeFormatCompilationTests
         public sealed class Plain
         {
             public override string ToString() => "pl";
+        }
+
+        // Counts the times string.Format reads it: once per hole that names it, never when no hole does.
+        public sealed class Counted
+        {
+            public static int Reads;
+            public override string ToString() => "c" + ++Reads;
         }
 
         public class Chain
@@ -159,6 +176,22 @@ public sealed class ConstantCompositeFormatCompilationTests
             ("\u00FC{0}\u20AC{0,3}\uD834\uDD1E{{", "input", [42]),
             ("[{0,2047}]|[{0,-2048}]", "input", [42]),
             ("[{0,2048}]|[{0,-2049}]", "input", [42]),
+            // Holes that are all strings, with no alignment or item format, which StringCompositeFormat writes:
+            // escaped braces around and between them, holes out of order and repeated, null, empty and long strings,
+            // an argument no hole names, and text beyond Latin-1.
+            ("{{{0}}}|}}{0}{{|{1}{0}{1}", "\"ab\", input > 0 ? \"c\" : null", ["ab", "c"]),
+            ("{2}-{1}-{0}", "\"x\", input > 50 ? \"y\" : null, new string('z', 300)", ["x", null, new string('z', 300)]),
+            ("[{0}]", "input > 0 ? string.Empty : \"n\"", [""]),
+            ("lead {1} tail", "\"unused\", \"used\"", ["unused", "used"]),
+            ("\u00FC{0}\uD834\uDD1E{0}", "input.ToString()", ["42"]),
+            ("{0}", "(string?)null", [null]),
+            // A string hole with an item format or an alignment stays TypedCompositeFormat's.
+            ("{0:X}|{0,4}|{0,-3}|", "\"s\"", ["s"]),
+            // Integer holes beside string and class holes, which StringCompositeFormat writes through ToString().
+            ("{0} at {1} of {2}", "-input, (byte)input, new Plain()", [-42, (byte)42, new Plain()]),
+            ("{0}|{1}|{2}", "long.MinValue + input, (ulong)input * 1000000000000UL, (nint)(-input)", [long.MinValue + 42, 42_000_000_000_000UL, (nint)(-42)]),
+            ("{1}<{0}>", "(short)-input, new Plain()", [(short)-42, new Plain()]),
+            ("{0}{0}|{1}", "(sbyte)-input, new Plain()", [(sbyte)-42, new Plain()]),
         ];
         var checks = new StringBuilder();
         var count = 0;
@@ -200,6 +233,10 @@ public sealed class ConstantCompositeFormatCompilationTests
             Check($"string.Format(System.Globalization.CultureInfo.InvariantCulture, {Quote(format)}, new object?[] {{ {arguments} }})", expected);
         }
         Check("((Func<object?[], string>)(parts => string.Format(\"{0}-{3}\", parts)))(new object?[] { 1, 2, 3, input })", "1-42");
+        // ToString() is read once for each hole that names its argument, and not for an argument no hole names.
+        Check("string.Format(\"{1}|{0}\", new Counted(), \"x\") + Counted.Reads", "x|c11");
+        Check("string.Format(\"{1}\", new Counted(), \"y\") + Counted.Reads", "y1");
+        Check("string.Format(\"{0}{0}\", new Counted()) + Counted.Reads", "c2c33");
         // A format the call does not alone read keeps its text for the other reader.
         checks.AppendLine("string f;");
         Check("string.Format(f = \"{0,5}|\", input) + f", "   42|{0,5}|");
@@ -310,6 +347,34 @@ public sealed class ConstantCompositeFormatCompilationTests
         }
     }
 
+    // A static virtual method answers by the type its call is constrained to, not by the interface's default body, even
+    // when that body forwards and the call passes a constant format. At O3 and Oz the constant-call evaluator reads
+    // Show<OwnShow>'s body, constrained. prefix and all, through the same rules.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void StaticVirtualFormatMethodsAnswerByTheirConstrainedType(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource(
+            "StaticVirtualFormats",
+            $$"""
+            using System;
+            {{Types}}
+            public static class EntryPoint
+            {
+                public static int Run(int input) =>
+                    (Shows.Show<OwnShow>(7) == "own" ? 1 : 0) + (Shows.Show<DefaultShow>(7) == "<7>" ? 2 : 0) +
+                    (Shows.Show<OwnShow>(input) == "own" ? 4 : 0) + (Shows.Show<DefaultShow>(input) == "<42>" ? 8 : 0);
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+
+        Assert.Equal(15, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
     // Each format here is a constant whose holes the rewrite types: none reaches string.Format's parser of composite
     // formats, and only a hole with an item format other than hexadecimal reaches its argument's format parser. A
     // format that is no constant, or one whose alignment its encoding cannot hold, keeps string.Format: the negative
@@ -341,6 +406,38 @@ public sealed class ConstantCompositeFormatCompilationTests
             method.StartsWith("System.Number::FormatFloat", StringComparison.Ordinal) || method.StartsWith("System.Decimal", StringComparison.Ordinal));
     }
 
+    // A format whose holes are strings, ToString-only classes (each named once) or primitive integers, with no alignment
+    // or item format, given no provider and at most three arguments, is written by StringCompositeFormat without
+    // CompositeFormatBuilder; an alignment, an item format, a provider (which may carry a custom formatter), a fourth
+    // argument, a class named twice, a char or a boxed object keeps TypedCompositeFormat.
+    [Theory]
+    [InlineData("string.Format(\"String '{0}' was not recognized.\", input > 0 ? \"t\" : null)", true)]
+    [InlineData("Messages.Format(\"{1}: {0} ({2})\", \"a\", input.ToString(), new string('c', input))", true)]
+    [InlineData("string.Format(\"{{{0}}}\", (string?)null)", true)]
+    [InlineData("string.Format(\"[{0,4}]\", \"s\")", false)]
+    [InlineData("string.Format(\"[{0:x}]\", \"s\")", false)]
+    [InlineData("string.Format(System.Globalization.CultureInfo.InvariantCulture, \"[{0}]\", \"s\")", false)]
+    [InlineData("Messages.FormatMany(\"{0}{1}{2}{3}\", \"a\", \"b\", \"c\", \"d\")", false)]
+    [InlineData("string.Format(\"{0} {1}\", \"s\", input)", true)]
+    [InlineData("Messages.Format(\"{0} of {1}\", input, typeof(int))", true)]
+    [InlineData("string.Format(\"{0}|{1}|{2}\", (long)input, (nuint)input, new Plain())", true)]
+    [InlineData("string.Format(\"{0}{0}\", new Plain())", false)]
+    [InlineData("string.Format(\"{0} {1}\", 'c', \"s\")", false)]
+    [InlineData("string.Format(\"{0:X2}\", input)", false)]
+    [InlineData("string.Format(\"{0}\", (object)input)", true)]
+    [InlineData("string.Format(\"{0}\", input > 0 ? (object)input : \"s\")", false)]
+    public void StringHolesNeedNoCompositeFormatBuilder(string expression, bool stringsOnly)
+    {
+        // Which helper the call became, read from Run's own calls at O0 (no inlining hides them): CoreLib's error
+        // messages reach both helpers in most programs.
+        var calls = RunCalls($"public static int Run(int input) => ({expression}).Length;");
+
+        Assert.Equal(stringsOnly, calls.Any(static method => method.StartsWith("System.Text.StringCompositeFormat::", StringComparison.Ordinal)));
+        Assert.Equal(!stringsOnly, calls.Any(static method => method.StartsWith("System.Text.TypedCompositeFormat::", StringComparison.Ordinal)));
+        Assert.DoesNotContain("System.Text.ValueStringBuilder::AppendFormatHelper",
+            ReachedMethods($"public static int Run(int input) => ({expression}).Length;"));
+    }
+
     // Every call in a body of thousands is rewritten, in one pass over it.
     [Fact]
     public void ABodyOfManyFormatsIsRewrittenThroughout()
@@ -356,6 +453,32 @@ public sealed class ConstantCompositeFormatCompilationTests
 
         Assert.DoesNotContain("System.Text.ValueStringBuilder::AppendFormatHelper", reached);
         Assert.DoesNotContain("Messages::Format", reached);
+    }
+
+    // The methods Run calls, compiled at O0.
+    private static List<string> RunCalls(string run)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource(
+            "ConstantCompositeFormatProbe",
+            $$"""
+            using System;
+            {{Types}}
+            public static class EntryPoint
+            {
+                {{run}}
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32,
+            Optimization: FinalWasmOptimization.O0));
+        var body = result.Program.Methods.Values.Single(static body =>
+            body.Method.DeclaringType.FullName == "EntryPoint" && body.Method.Definition.Name == "Run");
+        return
+        [
+            .. body.Body.Instructions.Select(static instruction => instruction.Operand).OfType<CilOperand.MethodInstance>()
+                .Select(static operand => $"{operand.Value.DeclaringType.FullName}::{operand.Value.Definition.Name}"),
+        ];
     }
 
     private static List<string> ReachedMethods(string run)

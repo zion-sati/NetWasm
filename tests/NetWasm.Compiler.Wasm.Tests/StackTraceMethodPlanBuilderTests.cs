@@ -92,6 +92,26 @@ public sealed class StackTraceMethodPlanBuilderTests
         Assert.Equal([1, 2], plan.Symbols.Select(static symbol => symbol.Id));
     }
 
+    // A loop twin records its locations in its method's frame, under the method's id: it is no frame of its own.
+    [Fact]
+    public void ALoopTwinRecordsNoFrameOfItsOwn()
+    {
+        var program = new FakeProgram();
+        var template = program.GetMethod(EmitterTestSupport.EntryKey);
+        var method = template with { Key = new EntityKey(template.Key.Assembly, 0x06000301), Name = "Scan" };
+        var twin = LoopTwins.Definition(method);
+        var methods = new MethodTable(new() { [method.Key] = method, [twin.Key] = twin });
+
+        var plan = Create(methods, program, new FixedExceptionFieldLayoutResolver(29), new RecordingLayoutProvider()).Build(
+            true,
+            [method.Key, twin.Key],
+            [new("Example.Generic<System.Int32>.Scan()", twin.Key)],
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty);
+
+        Assert.Equal([method.Key], plan.DirectMethodIds.Keys);
+        Assert.Empty(plan.ConstructedMethodIds);
+    }
+
     // A runtime-async method whose separate body the program compiles is its entry: the body's frame stands for the
     // method, so the entry records none. A program that compiles no body (no separation at its level) shows the method.
     [Theory]

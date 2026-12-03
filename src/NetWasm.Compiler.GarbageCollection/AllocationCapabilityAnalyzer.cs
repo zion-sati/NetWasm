@@ -19,7 +19,8 @@ public sealed class AllocationCapabilityAnalyzer(
     IRuntimeIntrinsicRegistry intrinsics,
     ITypeClassifier typeClassifier,
     IMethodInitializationTriggerClassifier initializationTriggers,
-    IStaticFieldInitializationClassifier initializedFields) : IAllocationCapabilityAnalyzer
+    IStaticFieldInitializationClassifier initializedFields,
+    ICollectionReturnPathAnalyzer returnPaths) : IAllocationCapabilityAnalyzer
 {
     private readonly ITypeRepository _types =
         types ?? throw new ArgumentNullException(nameof(types));
@@ -38,6 +39,8 @@ public sealed class AllocationCapabilityAnalyzer(
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IStaticFieldInitializationClassifier _initializedFields = initializedFields ??
         throw new ArgumentNullException(nameof(initializedFields));
+    private readonly ICollectionReturnPathAnalyzer _returnPaths = returnPaths ??
+        throw new ArgumentNullException(nameof(returnPaths));
 
     public AllocationCapabilities Analyze(AllocationCapabilityAnalysisRequest request)
     {
@@ -74,13 +77,26 @@ public sealed class AllocationCapabilityAnalyzer(
                 out _))
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
-        var allocating = bodies
-            // Cached-failure dispatch can run allocating exception filters even
-            // when the initializer's managed body is allocation-free.
-            .Where(pair => !intrinsicBodies.Contains(pair.Key) &&
-                (pair.Value.Method.Definition.Name == ".cctor" ||
+        var analyzed = bodies.Where(pair => !intrinsicBodies.Contains(pair.Key)).ToArray();
+        var paths = OrderedParallel.Map(analyzed.Length, index => _returnPaths.Analyze(analyzed[index].Value));
+        var pathsOf = new Dictionary<string, CollectionReturnPaths>(analyzed.Length, StringComparer.Ordinal);
+        for (var index = 0; index < analyzed.Length; index++) pathsOf.Add(analyzed[index].Key, paths[index]);
+        // A method returns after collecting when it can return after a point that collects: a type initializer (whose
+        // cached-failure dispatch can run allocating exception filters even when its managed body allocates nothing),
+        // an allocation that can be followed by a return, or a raise (whose exception the runtime allocates) caught by
+        // a handler that returns.
+        var returning = analyzed
+            .Where(pair => pair.Value.Method.Definition.Name == ".cctor" ||
+                pathsOf[pair.Key].ReturnsAfterRaising ||
                 Instructions(pair.Value).Any(instruction =>
-                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction))))
+                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction) &&
+                    pathsOf[pair.Key].ReturningOffsets.Contains(instruction.Offset)))
+            .Select(pair => pair.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var allocating = analyzed
+            .Where(pair => returning.Contains(pair.Key) ||
+                Instructions(pair.Value).Any(instruction =>
+                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction)))
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
 
@@ -114,6 +130,36 @@ public sealed class AllocationCapabilityAnalyzer(
             pending = [.. remaining];
         }
 
+        // A method also returns after collecting when it can return after a call that may: the least fixed point, as
+        // above, over the methods that may collect at all. A call whose callee collects only on its way to throwing is
+        // not such a point; where a handler here catches what it throws, the raise above already counts.
+        var undecided = analyzed
+            .Where(pair => allocating.Contains(pair.Key) && !returning.Contains(pair.Key))
+            .ToArray();
+        while (undecided.Length != 0)
+        {
+            var current = undecided;
+            var found = OrderedParallel.Map(current.Length, index => Instructions(current[index].Value).Any(instruction =>
+                pathsOf[current[index].Key].ReturningOffsets.Contains(instruction.Offset) &&
+                CallsAllocatingMethod(
+                    current[index].Key,
+                    current[index].Value,
+                    instruction,
+                    returning,
+                    directIdentities,
+                    directInitializers,
+                    constructedInitializers,
+                    request.DispatchCallSites)));
+            var remaining = new List<KeyValuePair<string, ManagedMethodBody>>(current.Length);
+            for (var index = 0; index < current.Length; index++)
+            {
+                if (found[index]) returning.Add(current[index].Key);
+                else remaining.Add(current[index]);
+            }
+            if (remaining.Count == current.Length) break;
+            undecided = [.. remaining];
+        }
+
         return new AllocationCapabilities(
             [..
                 request.Methods
@@ -121,7 +167,17 @@ public sealed class AllocationCapabilityAnalyzer(
                     .Select(pair => pair.Key)],
             request.ConstructedMethods.Keys
                 .Where(allocating.Contains)
-                .ToImmutableHashSet(StringComparer.Ordinal));
+                .ToImmutableHashSet(StringComparer.Ordinal))
+        {
+            ReturnsAfterCollecting =
+            [..
+                request.Methods
+                    .Where(pair => returning.Contains(directIdentities[pair.Key]))
+                    .Select(pair => pair.Key)],
+            ConstructedReturnsAfterCollecting = request.ConstructedMethods.Keys
+                .Where(returning.Contains)
+                .ToImmutableHashSet(StringComparer.Ordinal),
+        };
     }
 
     private static ImmutableArray<CilInstruction> Instructions(ManagedMethodBody method) =>

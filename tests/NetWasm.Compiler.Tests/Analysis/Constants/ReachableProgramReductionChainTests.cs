@@ -4,45 +4,164 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using static NetWasm.Compiler.Tests.Analysis.Constants.ConstantRewriteTestSupport;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
 
 public sealed class ReachableProgramReductionChainTests
 {
+    private static readonly ImmutableDictionary<string, CilMethodBody> Nothing = ImmutableDictionary<string, CilMethodBody>.Empty;
+
     [Fact]
     public void RejectsMissingInputsBeforeCallingAnyReducer()
     {
-        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain(null!));
-        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([null!]));
-        var reducer = new RecordingReducer(ImmutableDictionary<string, CilMethodBody>.Empty);
-        var chain = AsReducer(new ReachableProgramReductionChain([reducer]));
+        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain(null!, []));
+        Assert.Throws<ArgumentNullException>(() => new ReachableProgramReductionChain([], null!));
+        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([null!], []));
+        Assert.Throws<ArgumentException>(() => new ReachableProgramReductionChain([], [null!]));
+        var reducer = new RecordingReducer(Nothing);
+        var chain = AsReducer(new ReachableProgramReductionChain([reducer], [reducer]));
         var program = ConstantArgumentProgramReducerTests.Program(ConstantArgumentProgramReducerTests.Managed());
 
         Assert.Throws<ArgumentNullException>(() => chain.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => chain.Reduce(program, null!));
         Assert.Equal(0, reducer.Calls);
-        Assert.Empty(AsReducer(new ReachableProgramReductionChain([])).Reduce(program, ReachabilityRoots.Empty));
+        Assert.Empty(AsReducer(new ReachableProgramReductionChain([], [])).Reduce(program, ReachabilityRoots.Empty));
     }
 
+    // A reduction that reaches new code ends the round, before any optimization, so the caller can rebuild the facts
+    // the optimizations read.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void StopsAtTheFirstChangeSoTheCallerCanRebuildFacts(bool changes)
+    public void AGrowingReductionStopsTheRoundAtItsFirstChange(bool changes)
     {
         var method = ConstantArgumentProgramReducerTests.Managed();
         var program = ConstantArgumentProgramReducerTests.Program(method);
-        var result = changes ? ImmutableDictionary<string, CilMethodBody>.Empty.Add(method.Method.CanonicalName, method.Body)
-            : ImmutableDictionary<string, CilMethodBody>.Empty;
-        var first = new RecordingReducer(ImmutableDictionary<string, CilMethodBody>.Empty);
+        var result = changes ? Nothing.Add(method.Method.CanonicalName, method.Body) : Nothing;
+        var first = new RecordingReducer(Nothing);
         var second = new RecordingReducer(result);
-        var third = new RecordingReducer(ImmutableDictionary<string, CilMethodBody>.Empty);
-        var chain = AsReducer(new ReachableProgramReductionChain([first, second, third]));
+        var third = new RecordingReducer(Nothing);
+        var optimization = new RecordingReducer(Nothing);
+        var chain = AsReducer(new ReachableProgramReductionChain([first, second, third], [optimization]));
 
         Assert.Equal(result, chain.Reduce(program, ReachabilityRoots.Empty));
         Assert.Equal(1, first.Calls);
         Assert.Equal(1, second.Calls);
         Assert.Equal(changes ? 0 : 1, third.Calls);
+        Assert.Equal(changes ? 0 : 1, optimization.Calls);
+    }
+
+    // Optimizations that change different methods, reaching nothing new, share one round.
+    [Fact]
+    public void OptimizationsOfDifferentMethodsShareARound()
+    {
+        var (program, one, two) = TwoMethods();
+        var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
+        var second = new RecordingReducer(Nothing.Add(Name(two), Folded()));
+
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal([Name(one), Name(two)], merged.Keys.Order(StringComparer.Ordinal));
+    }
+
+    // A later optimization's change to a method an earlier one changed waits for the next round, which sees the
+    // earlier change.
+    [Fact]
+    public void AMethodTwoOptimizationsChangeTakesTheFirstChange()
+    {
+        var (program, one, _) = TwoMethods();
+        var earlier = Folded(1);
+        var first = new RecordingReducer(Nothing.Add(Name(one), earlier));
+        var second = new RecordingReducer(Nothing.Add(Name(one), Folded(2)));
+
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Same(earlier, Assert.Single(merged).Value);
+    }
+
+    // A later change that calls something its old body did not, or calls it more often, could reach code the round's
+    // facts did not see, so it waits for the rebuilt program.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ALaterChangeThatReachesSomethingNewWaits(bool callsTwice)
+    {
+        var (program, one, two) = TwoMethods(callInSecond: callsTwice);
+        var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
+        var second = new RecordingReducer(Nothing.Add(Name(two), callsTwice ? Calls(2) : Calls(1)));
+
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal(Name(one), Assert.Single(merged).Key);
+    }
+
+    // A later change that keeps the calls its old body made shares the round.
+    [Fact]
+    public void ALaterChangeThatKeepsItsCallsSharesTheRound()
+    {
+        var (program, one, two) = TwoMethods(callInSecond: true);
+        var first = new RecordingReducer(Nothing.Add(Name(one), Folded()));
+        var second = new RecordingReducer(Nothing.Add(Name(two), Calls(1)));
+
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal(2, merged.Count);
+    }
+
+    // The first optimization's changes are taken whole, as a round's always were; when one of them reaches something
+    // new, the round ends with them, and a change to a method the program does not hold never shares a round.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AFirstChangeThatReachesSomethingNewEndsTheRound(bool unknownMethod)
+    {
+        var (program, one, two) = TwoMethods();
+        var first = new RecordingReducer(Nothing.Add(unknownMethod ? "Unknown::Method" : Name(one), unknownMethod ? Folded() : Calls(1)));
+        var second = new RecordingReducer(Nothing.Add(Name(two), Folded()));
+
+        var merged = AsReducer(new ReachableProgramReductionChain([], [first, second])).Reduce(program, ReachabilityRoots.Empty);
+
+        Assert.Equal(unknownMethod ? "Unknown::Method" : Name(one), Assert.Single(merged).Key);
+        Assert.Equal(1, second.Calls);
+    }
+
+    private static (ReachableProgram Program, ManagedMethodBody One, ManagedMethodBody Two) TwoMethods(bool callInSecond = false)
+    {
+        var one = ConstantArgumentProgramReducerTests.Managed(1);
+        var two = ConstantArgumentProgramReducerTests.Managed(2);
+        if (callInSecond)
+        {
+            var graph = new ControlFlowGraphBuilderFactory().Create().Build(Calls(1, two.Method));
+            two = new(two.Method, new(graph, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+                ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        }
+        return (new(null,
+            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(one.Method.Definition.Key, one).Add(two.Method.Definition.Key, two),
+            [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
+            ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []), one, two);
+    }
+
+    private static string Name(ManagedMethodBody method) => method.Method.CanonicalName;
+
+    private static CilMethodBody Folded(int value = 1) =>
+        Body(Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(value)), Instruction(1, CilOperation.Return));
+
+    private static CilMethodBody Calls(int times, MethodInstanceModel? owner = null)
+    {
+        var instructions = new List<CilInstruction>();
+        for (var call = 0; call < times; call++)
+        {
+            instructions.Add(Instruction(instructions.Count, CilOperation.Call, new CilOperand.MethodInstance(Method(9))));
+            instructions.Add(Instruction(instructions.Count, CilOperation.Pop));
+        }
+        instructions.Add(Instruction(instructions.Count, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)));
+        instructions.Add(Instruction(instructions.Count, CilOperation.Return));
+        return owner is null
+            ? Body([.. instructions])
+            : new(owner.Definition, 4, [CliValueKind.I4], [.. instructions]) { MethodInstance = owner };
     }
 
     private static IReachableProgramReducer AsReducer(IReachableProgramReducer reducer) => reducer;

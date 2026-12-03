@@ -25,6 +25,19 @@ internal sealed class CustomAttributeDescriptorReader(
     }
 }
 
+internal sealed class FieldAttributeDescriptorReader(
+    ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> sources,
+    IMetadataSignatureTypeResolver signatures) : CustomAttributeDescriptions(signatures), IFieldAttributeDescriptorReader
+{
+    public ImmutableArray<CustomAttributeDescriptor> Read(EntityKey field, string attributeFullName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(attributeFullName);
+        var source = sources[field.Assembly];
+        var definition = source.Reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(field.MetadataToken));
+        return Describe(source, definition.GetCustomAttributes(), new CliGenericContext([], []), attributeFullName);
+    }
+}
+
 // The attributes an assembly's module declares on itself, read once per module.
 internal sealed class ModuleAttributeDescriptorReader(
     ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot> sources,

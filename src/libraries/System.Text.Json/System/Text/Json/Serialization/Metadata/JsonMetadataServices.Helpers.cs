@@ -121,16 +121,6 @@ namespace System.Text.Json.Serialization.Metadata
             JsonPolymorphismOptions? polymorphismOptions,
             JsonTypeClassifierFactory? typeClassifierFactory)
         {
-#if NETWASM
-            // The selected NetWasm profile is closed-world and source-generated: the generator states a type's
-            // polymorphism (an empty instance when it has none), so nothing is read from attributes at run time.
-            // Options are non-empty only once their mutators have set the marker, so a program that never configures
-            // polymorphism compiles the rest away.
-            if (JsonConverter.s_polymorphicTypesReachable is null || polymorphismOptions is null || polymorphismOptions.IsEmpty)
-            {
-                return;
-            }
-#else
             if (polymorphismOptions is null)
             {
                 // Older versions of the source generator do not populate polymorphism options,
@@ -144,7 +134,6 @@ namespace System.Text.Json.Serialization.Metadata
                 polymorphismOptions = null;
                 typeClassifierFactory = null;
             }
-#endif
 
             if (polymorphismOptions is not null)
             {
@@ -225,12 +214,6 @@ namespace System.Text.Json.Serialization.Metadata
 
         private static JsonPropertyInfo<T> CreatePropertyInfoCore<T>(JsonPropertyInfoValues<T> propertyInfoValues, JsonSerializerOptions options)
         {
-#if NETWASM
-            if (typeof(T) == typeof(object))
-            {
-                JsonConverter.s_objectValuesReachable = nameof(CreatePropertyInfoCore);
-            }
-#endif
             var propertyInfo = new JsonPropertyInfo<T>(propertyInfoValues.DeclaringType, declaringTypeInfo: null, options);
 
             DeterminePropertyName(propertyInfo,

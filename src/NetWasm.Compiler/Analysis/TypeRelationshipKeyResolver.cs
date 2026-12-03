@@ -67,7 +67,7 @@ internal sealed class TypeRelationshipKeyResolver(
             // T[] implements IList<U> where T[] converts to U[]: a reference element converts to its hierarchy's
             // types, an integral or enum element to the elements of the same reduced type (which share no key, so
             // they admit any argument), and any other value element only to its own type.
-            var reduced = element.IsValueType ? TypeRelationshipClassifier.GetReducedArrayElementType(element) : null;
+            var reduced = element.IsValueType ? TypeRelationshipClassifier.GetReducedArrayElementType(element, typeDefinitions) : null;
             var admitted = !element.IsValueType
                 ? HierarchyKeys(element)
                 : reduced is null ? OwnKey(element) : null;
@@ -194,7 +194,7 @@ internal sealed class TypeRelationshipKeyResolver(
     {
         if (type.Shape is CliTypeShape.SzArray or CliTypeShape.Array &&
             type.ElementType is { IsValueType: true } element &&
-            TypeRelationshipClassifier.GetReducedArrayElementType(element) is { } reduced)
+            TypeRelationshipClassifier.GetReducedArrayElementType(element, typeDefinitions) is { } reduced)
         {
             return ReducedKey(reduced);
         }

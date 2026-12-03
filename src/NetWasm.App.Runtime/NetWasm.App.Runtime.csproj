@@ -8,7 +8,7 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <PackageId>NetWasm.App.Runtime</PackageId>
     <Version>0.4.2</Version>
-    <Description>Implementations of NetWasm.App, the framework libraries of the NetWasm netwasm0.1 profile, for the NetWasm compiler.</Description>
+    <Description>Implementations of NetWasm.App, the framework libraries of the net10.0-netwasm target framework, for the NetWasm compiler.</Description>
     <PackageTags>netwasm;runtime;framework</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

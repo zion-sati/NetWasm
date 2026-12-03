@@ -16,7 +16,7 @@ public sealed class ReceiverFlowGraphTests
     [Fact]
     public void ALateWatcherHearsDeliveredBoundsAndAnEdgeWithoutCastsCarriesThem()
     {
-        var graph = new ReceiverFlowGraph(new Compatible());
+        var graph = new ReceiverFlowGraph(new Compatible(), new TypeNumbering());
         var first = new FlowNodeKey(FlowNodeKind.Parameter, "M", 0);
         var second = new FlowNodeKey(FlowNodeKind.Parameter, "M", 1);
         var node = graph.Id(first);

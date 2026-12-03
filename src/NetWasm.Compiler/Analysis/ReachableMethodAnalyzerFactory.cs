@@ -59,12 +59,14 @@ internal sealed class ReachableMethodAnalyzerFactory(
     public IReachableMethodAnalyzer Create(
         IMethodBodyReader methodBodies,
         ITypeRepository types,
+        ITypeDefinitionResolver typeDefinitions,
         IFieldRepository fields,
         IMethodRepository methods,
         IMethodSpecializer specializer,
         IManagedMethodOptimizer optimizer,
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
+        Loops.IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings,
         IImplicitExceptionDiscovery exceptionDiscovery,
         IReachabilityInstructionAnalyzer instructionAnalyzer) =>
@@ -77,30 +79,35 @@ internal sealed class ReachableMethodAnalyzerFactory(
             specializer,
             optimizer,
             // A body a whole-program reduction rewrote finds its proofs again.
-            CreateProofs(types, fields, methods, calledMethods, intrinsics, settings),
+            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, settings),
+            ArrayStoreProver.Create(typeDefinitions, fields, settings),
             exceptionDiscovery,
             _stackValidators,
             _graphBuilders.Create(),
             instructionAnalyzer),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
-    // The managed optimizer's closing proof passes, from the same factories under the same settings.
+    // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a
+    // versioned loop's copy skips the null checks of the span reads its test covers, and a failed test calls the
+    // method's loop twin where the settings place versions so, as in the optimizer.
     private MethodBodyProofChain CreateProofs(
         ITypeRepository types,
         IFieldRepository fields,
         IMethodRepository methods,
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
+        Loops.IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings)
     {
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         return new(
-            _arrayBounds.Create(graphBuilder, stackValidator, dominance, settings),
+            _arrayBounds.Create(graphBuilder, stackValidator, dominance, settings,
+                new Arrays.ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
             _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
-            _integerChecks.Create(graphBuilder, stackValidator, calledMethods, settings));
+            _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings));
     }
 }

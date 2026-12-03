@@ -388,9 +388,8 @@ namespace System.Text.Json.Nodes
                 return JsonNodeConverter.Create(element, options);
             }
 
-            // Reuse JsonValue.Create's closed primitive fast path before falling
-            // back to source-generated metadata for arbitrary values.
-            return JsonValue.Create(value, options);
+            var jsonTypeInfo = JsonSerializerOptions.Default.GetTypeInfo<T>();
+            return JsonValue.CreateFromTypeInfo(value, jsonTypeInfo, options);
         }
     }
 }

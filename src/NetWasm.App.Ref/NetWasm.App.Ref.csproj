@@ -5,7 +5,7 @@
     <RootNamespace>NetWasm.App.Ref</RootNamespace>
     <PackageId>NetWasm.App.Ref</PackageId>
     <Version>0.4.2</Version>
-    <Description>Reference assemblies for NetWasm.App, the framework libraries of the NetWasm netwasm0.1 profile, with netstandard.dll and the libraries' source generators.</Description>
+    <Description>Reference assemblies for NetWasm.App, the framework libraries of the net10.0-netwasm target framework, with netstandard.dll and the libraries' source generators.</Description>
     <PackageTags>netwasm;reference;framework;metadata</PackageTags>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>

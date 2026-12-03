@@ -8,16 +8,15 @@ namespace System.Dynamic
     internal static class SR
     {
         // NetWasm strings for its dynamic binding boundaries.
-        internal const string PlatformNotSupported_DynamicBinding =
-            "NetWasm has no dynamic language runtime, so dynamic operations cannot be bound.";
+        internal static string PlatformNotSupported_DynamicBinding => global::System.SR.UsingResourceKeys() ? "PlatformNotSupported_DynamicBinding" : "NetWasm has no dynamic language runtime, so dynamic operations cannot be bound.";
 
         internal static string Format(string format, object? arg0) =>
-            string.Format(format, arg0);
+            global::System.SR.Format(format, arg0);
 
         internal static string Format(string format, object? arg0, object? arg1) =>
-            string.Format(format, arg0, arg1);
+            global::System.SR.Format(format, arg0, arg1);
 
         internal static string Format(string format, object? arg0, object? arg1, object? arg2) =>
-            string.Format(format, arg0, arg1, arg2);
+            global::System.SR.Format(format, arg0, arg1, arg2);
     }
 }

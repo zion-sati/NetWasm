@@ -20,9 +20,9 @@ internal sealed class ManagedBodyBatchEmitter(
     ManagedLayoutForks forks,
     ManagedBodyWorker[] workers) : IManagedBodyBatchEmitter
 {
-    // Bodies are emitted a window at a time and each window is consumed before the next starts, so what a body
+    // Bodies are emitted a window at a time and each window is consumed while the next is emitted, so what a body
     // carries only until it is consumed (with compiled units on, the queries its emission made, their keys and
-    // answers) is held for one window rather than the whole set. On the three-app repro (Debug) the whole set's
+    // answers) is held for two windows rather than the whole set. On the three-app repro (Debug) the whole set's
     // queries were about 4 GB of emission's 12 GB heap peak; with windows nwc peaked at 14.1 GiB, not 17.0.
     internal const int Window = 4096;
 
@@ -32,7 +32,8 @@ internal sealed class ManagedBodyBatchEmitter(
         IReadOnlyDictionary<EntityKey, MethodRootMap> rootMaps,
         InstructionModuleTarget target,
         IFunctionIndexResolver indices,
-        Action<int, ManagedBodyEmission> consume) => Run(ordered.Length, consume, (worker, index) =>
+        Action<int, ManagedBodyEmission> consume,
+        Action<int, IReadOnlyList<ManagedBodyEmission>>? prepare = null) => Run(ordered.Length, consume, prepare, (worker, index) =>
     {
         var method = ordered[index];
         var restored = worker.Restorer?.Restore(method.Identity.CanonicalName,
@@ -61,7 +62,8 @@ internal sealed class ManagedBodyBatchEmitter(
         IReadOnlyDictionary<string, MethodRootMap> rootMaps,
         InstructionModuleTarget target,
         IFunctionIndexResolver indices,
-        Action<int, ManagedBodyEmission> consume) => Run(ordered.Length, consume, (worker, index) =>
+        Action<int, ManagedBodyEmission> consume,
+        Action<int, IReadOnlyList<ManagedBodyEmission>>? prepare = null) => Run(ordered.Length, consume, prepare, (worker, index) =>
     {
         var identity = ordered[index];
         var key = identity.CanonicalName;
@@ -174,67 +176,110 @@ internal sealed class ManagedBodyBatchEmitter(
     private static ManagedBodyEmission End(UnitDependencyLog? log, ManagedBodyEmission emission) =>
         log is null ? emission : emission with { Dependencies = log.End() };
 
+    // A window is consumed while the workers emit the next: consuming (with compiled units on, capturing each body's
+    // unit) took 58 s of the issue-253 three-app's O0 emission on the calling thread while the workers waited. A window
+    // is emitted only once the one before it is replayed and its layouts published, and bodies are consumed in order,
+    // so the module is what consuming each window before emitting the next gives.
     internal void Run(int count, Action<int, ManagedBodyEmission> consume,
-        Func<ManagedBodyWorker, int, ManagedBodyEmission> emit)
+        Action<int, IReadOnlyList<ManagedBodyEmission>>? prepare, Func<ManagedBodyWorker, int, ManagedBodyEmission> emit)
     {
         ArgumentNullException.ThrowIfNull(consume);
-        for (var start = 0; start < count; start += Window)
+        if (count == 0) return;
+        var window = new EmittedWindow(0, Math.Min(Window, count));
+        Emit(window, emit, alongside: null);
+        while (true)
         {
-            var length = Math.Min(Window, count - start);
-            var results = Run(start, length, emit);
-            for (var offset = 0; offset < length; offset++)
-                consume(start + offset, results[offset]);
+            var results = Finish(window);
+            var start = window.Start;
+            void Consume()
+            {
+                prepare?.Invoke(start, results);
+                for (var offset = 0; offset < results.Length; offset++)
+                    consume(start + offset, results[offset]);
+            }
+            var nextStart = start + results.Length;
+            if (nextStart >= count)
+            {
+                Consume();
+                return;
+            }
+            window = new EmittedWindow(nextStart, Math.Min(Window, count - nextStart));
+            Emit(window, emit, Consume);
         }
     }
 
-    // One window: the bodies from start, emitted in parallel, their logs replayed in order and the layouts the
-    // workers added published.
-    private ManagedBodyEmission[] Run(int start, int count,
-        Func<ManagedBodyWorker, int, ManagedBodyEmission> emit)
+    // The bodies of a window, emitted in parallel, with the work alongside them when there is any. One worker works
+    // on the calling thread, as hosts without threads require, after the work alongside.
+    private void Emit(EmittedWindow window, Func<ManagedBodyWorker, int, ManagedBodyEmission> emit, Action? alongside)
     {
-        var results = new ManagedBodyEmission[count];
-        var owners = new ManagedBodyWorker?[count];
-        var failures = new ExceptionDispatchInfo?[count];
         var next = -1;
         void Work(ManagedBodyWorker worker)
         {
             while (true)
             {
                 var index = Interlocked.Increment(ref next);
-                if (index >= count) return;
-                owners[index] = worker;
+                if (index >= window.Count) return;
+                window.Owners[index] = worker;
                 try
                 {
-                    worker.Logger.BeginMethod(start + index);
-                    try { results[index] = emit(worker, start + index); }
+                    worker.Logger.BeginMethod(window.Start + index);
+                    try { window.Results[index] = emit(worker, window.Start + index); }
                     finally { worker.Logger.EndMethod(); }
                 }
                 catch (Exception exception)
                 {
-                    failures[index] = ExceptionDispatchInfo.Capture(
+                    window.Failures[index] = ExceptionDispatchInfo.Capture(
                         exception);
                 }
             }
         }
-        // One worker works on the calling thread, as hosts without threads require.
-        if (workers.Length == 1 || count <= 1)
+        if (workers.Length == 1 || window.Count <= 1 && alongside is null)
         {
+            alongside?.Invoke();
             Work(workers[0]);
+            return;
         }
-        else
+        // Large-stack threads: emitting a method recurses as deep as its code nests. The work alongside is the first
+        // item, so its failure is the one thrown.
+        var threads = Math.Min(workers.Length, window.Count);
+        if (alongside is null)
         {
-            // Large-stack threads: emitting a method recurses as deep as its code nests.
-            LargeStackThreads.Run(Math.Min(workers.Length, count), workerIndex => Work(workers[workerIndex]));
+            LargeStackThreads.Run(threads, workerIndex => Work(workers[workerIndex]));
+            return;
         }
-        var failedIndex = Array.FindIndex(failures,
+        LargeStackThreads.Run(threads + 1, item =>
+        {
+            if (item == 0) alongside();
+            else Work(workers[item - 1]);
+        });
+    }
+
+    // An emitted window's logs replayed in order and the layouts the workers added published; its first failure is
+    // thrown after the logs up to it.
+    private ManagedBodyEmission[] Finish(EmittedWindow window)
+    {
+        var failedIndex = Array.FindIndex(window.Failures,
             failure => failure is not null);
-        var logLimit = failedIndex < 0 ? count : failedIndex + 1;
+        var logLimit = failedIndex < 0 ? window.Count : failedIndex + 1;
         for (var index = 0; index < logLimit; index++)
-            owners[index]!.Logger.Replay(start + index);
+            window.Owners[index]!.Logger.Replay(window.Start + index);
         if (failedIndex >= 0)
-            failures[failedIndex]!.Throw();
+            window.Failures[failedIndex]!.Throw();
         forks.Publisher.Publish();
-        return results;
+        return window.Results;
+    }
+
+    private sealed class EmittedWindow(int start, int count)
+    {
+        public int Start { get; } = start;
+
+        public int Count { get; } = count;
+
+        public ManagedBodyEmission[] Results { get; } = new ManagedBodyEmission[count];
+
+        public ManagedBodyWorker?[] Owners { get; } = new ManagedBodyWorker?[count];
+
+        public ExceptionDispatchInfo?[] Failures { get; } = new ExceptionDispatchInfo?[count];
     }
 
     public void Dispose()

@@ -28,7 +28,7 @@ public sealed class CilStackDepthsTests
         (CilOperation.LoadMethodToken, 0, 1), (CilOperation.LoadFunction, 0, 1),
         (CilOperation.StoreArgument, 1, 0), (CilOperation.StoreLocal, 1, 0), (CilOperation.Pop, 1, 0),
         (CilOperation.StoreStaticField, 1, 0), (CilOperation.InitializeObject, 1, 0), (CilOperation.BranchIfTrue, 1, 0),
-        (CilOperation.BranchIfFalse, 1, 0), (CilOperation.Switch, 1, 0),
+        (CilOperation.BranchIfFalse, 1, 0),
         (CilOperation.Duplicate, 1, 2),
         (CilOperation.LoadField, 1, 1), (CilOperation.LoadFieldAddress, 1, 1), (CilOperation.LoadObject, 1, 1),
         (CilOperation.Box, 1, 1), (CilOperation.Unbox, 1, 1), (CilOperation.UnboxAny, 1, 1), (CilOperation.CastClass, 1, 1),
@@ -74,7 +74,6 @@ public sealed class CilStackDepthsTests
                 CilOperation.Call => Method(isStatic: true, parameters: 2, returns: true),
                 CilOperation.CallVirtual => Method(isStatic: false, parameters: 2, returns: false),
                 CilOperation.NewObject => Method(isStatic: false, parameters: 1, returns: false),
-                CilOperation.Switch => new CilOperand.SwitchTargets([next]),
                 _ when operation.ToString().StartsWith("Branch", StringComparison.Ordinal) => new CilOperand.BranchTarget(next),
                 _ => new CilOperand.None(),
             };
@@ -126,8 +125,8 @@ public sealed class CilStackDepthsTests
 
     public static TheoryData<string> Unfollowed => new()
     {
-        "unknown", "underflow", "joins", "branch joins", "leave joins", "switch joins", "handler joins", "filter joins",
-        "throw", "falls off", "handler start", "filter start", "branch back", "switch back",
+        "unknown", "underflow", "joins", "branch joins", "leave joins", "handler joins", "filter joins",
+        "throw", "falls off", "handler start", "filter start", "branch back",
     };
 
     [Theory]
@@ -143,8 +142,6 @@ public sealed class CilStackDepthsTests
                 Instruction(3, CilOperation.Return)]),
             "branch joins" => Body([Load(0), Instruction(1, CilOperation.Branch, new CilOperand.BranchTarget(0))]),
             "leave joins" => Body([Load(0), Instruction(1, CilOperation.Leave, new CilOperand.BranchTarget(1))]),
-            "switch joins" => Body([Load(0), Load(1), Instruction(2, CilOperation.Switch, new CilOperand.SwitchTargets([4])),
-                Instruction(3, CilOperation.Pop), Instruction(4, CilOperation.Return)]),
             "handler joins" => Body([Load(0), Instruction(1, CilOperation.Pop), Instruction(2, CilOperation.Return)]) with
             {
                 ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 1, 1, 1, null, null)],
@@ -164,7 +161,6 @@ public sealed class CilStackDepthsTests
                 ExceptionRegions = [new(CilExceptionRegionKind.Filter, 0, 1, 1, 1, null, 0)],
             },
             "branch back" => Body([Load(0), Load(1), Instruction(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(0))]),
-            "switch back" => Body([Load(0), Load(1), Instruction(2, CilOperation.Switch, new CilOperand.SwitchTargets([0]))]),
             _ => Body([Instruction(0, CilOperation.Throw), Instruction(1, CilOperation.Return)]),
         };
 

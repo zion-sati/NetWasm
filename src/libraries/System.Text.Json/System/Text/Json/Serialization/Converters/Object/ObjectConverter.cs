@@ -3,6 +3,7 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 using System.Text.Json.Serialization.Metadata;
 
 namespace System.Text.Json.Serialization.Converters
@@ -13,7 +14,6 @@ namespace System.Text.Json.Serialization.Converters
 
         public ObjectConverter()
         {
-            IsInternalConverter = true;
             CanBePolymorphic = true;
         }
 
@@ -49,7 +49,15 @@ namespace System.Text.Json.Serialization.Converters
         internal sealed override void WriteAsPropertyNameCore(Utf8JsonWriter writer, object value, JsonSerializerOptions options, bool isWritingExtensionDataProperty)
         {
             ArgumentNullException.ThrowIfNull(value);
-            ThrowHelper.ThrowNotSupportedException_DictionaryKeyTypeNotSupported(Type, this);
+
+            Type runtimeType = value.GetType();
+            if (runtimeType == Type)
+            {
+                ThrowHelper.ThrowNotSupportedException_DictionaryKeyTypeNotSupported(runtimeType, this);
+            }
+
+            JsonConverter runtimeConverter = options.GetConverterInternal(runtimeType);
+            runtimeConverter.WriteAsPropertyNameCoreAsObject(writer, value, options, isWritingExtensionDataProperty);
         }
     }
 
@@ -75,19 +83,15 @@ namespace System.Text.Json.Serialization.Converters
     }
 
     /// <summary>
-    /// Defines an object converter that supports deserialization through the
-    /// configured <see cref="JsonUnknownTypeHandling"/> representation.
+    /// Defines an object converter that supports deserialization via JsonElement/JsonNode representations.
+    /// Used as the default in reflection or if object is declared in the JsonSerializerContext type graph.
     /// </summary>
     internal sealed class DefaultObjectConverter : ObjectConverter
     {
         public DefaultObjectConverter()
         {
-            // JsonElement/JsonNode parsing is synchronous and needs the complete
-            // value. Force read-ahead for streaming reader entry points.
+            // JsonElement/JsonNode parsing does not support async; force read ahead for now.
             RequiresReadAhead = true;
-#if NETWASM
-            s_objectValuesReachable = nameof(DefaultObjectConverter);
-#endif
         }
 
         public override object? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -109,7 +113,7 @@ namespace System.Text.Json.Serialization.Converters
             {
                 JsonElement element = JsonElement.ParseValue(ref reader, options.AllowDuplicateProperties);
 
-                // An object-valued unknown type can still carry reference metadata.
+                // Edge case where we want to lookup for a reference when parsing into typeof(object)
                 if (options.ReferenceHandlingStrategy == JsonKnownReferenceHandler.Preserve &&
                     JsonSerializer.TryHandleReferenceFromJsonElement(ref reader, ref state, element, out referenceValue))
                 {
@@ -140,5 +144,6 @@ namespace System.Text.Json.Serialization.Converters
             return true;
         }
 
+        internal override JsonSchema? GetSchema(JsonNumberHandling _) => JsonSchema.CreateTrueSchema();
     }
 }

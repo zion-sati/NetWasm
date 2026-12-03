@@ -70,6 +70,15 @@ public sealed record CompilerOptions(
     // has. Costs one more analysis (tests, the dev-loop levels lane).
     public bool VerifyImportParity { get; init; }
 
+    // Select every dispatch site's targets afresh in each reduction round as well, and fail the compile when a
+    // selection carried over from the last round differs: proves the reuse sound on a workload (tests, diagnosis).
+    // Costs the selections the reuse saves.
+    public bool VerifyRoundReuse { get; init; }
+
+    // Shuffle each batch of the reachability closure's work (queued methods, intrinsic address bodies, dispatches) by
+    // this seed instead of taking it as queued: shows what depends on the order work arrives in (tests).
+    public int? ClosureOrderSeed { get; init; }
+
     // Modules the project's native archives import from; the host supplies
     // them beside the modules [WasmImportLinkage] imports name.
     public ImmutableArray<string> ImportModules { get; init; } = [];

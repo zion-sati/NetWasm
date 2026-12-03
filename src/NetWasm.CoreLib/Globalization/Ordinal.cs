@@ -1,9 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Globalization/Ordinal.cs.
-// NetWasm always runs upstream's invariant globalization mode, so this copy leaves out the NLS and ICU
-// casing paths invariant mode never takes: each method ends at its invariant-mode branch, and the
-// NLS-only helpers are gone.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Globalization/Ordinal.cs
 
 using System.Buffers;
 using System.Diagnostics;
@@ -71,7 +68,17 @@ namespace System.Globalization
 
         internal static int CompareStringIgnoreCaseNonAscii(ref char strA, int lengthA, ref char strB, int lengthB)
         {
-            return InvariantModeCasing.CompareStringIgnoreCase(ref strA, lengthA, ref strB, lengthB);
+            if (GlobalizationMode.Invariant)
+            {
+                return InvariantModeCasing.CompareStringIgnoreCase(ref strA, lengthA, ref strB, lengthB);
+            }
+
+            if (GlobalizationMode.UseNls)
+            {
+                return CompareInfo.NlsCompareStringOrdinalIgnoreCase(ref strA, lengthA, ref strB, lengthB);
+            }
+
+            return OrdinalCasing.CompareStringIgnoreCase(ref strA, lengthA, ref strB, lengthB);
         }
 
         private static bool EqualsIgnoreCase_Vector<TVector>(ref char charA, ref char charB, int length)
@@ -337,7 +344,249 @@ namespace System.Globalization
                 return -1;
             }
 
-            return InvariantModeCasing.IndexOfIgnoreCase(source, value);
+            if (GlobalizationMode.Invariant)
+            {
+                return InvariantModeCasing.IndexOfIgnoreCase(source, value);
+            }
+
+            if (GlobalizationMode.UseNls)
+            {
+                return CompareInfo.NlsIndexOfOrdinalCore(source, value, ignoreCase: true, fromBeginning: true);
+            }
+
+            // If value doesn't start with ASCII, fall back to a non-vectorized non-ASCII friendly version.
+            ref char valueRef = ref MemoryMarshal.GetReference(value);
+            char valueChar = valueRef;
+            if (!char.IsAscii(valueChar))
+            {
+                return OrdinalCasing.IndexOf(source, value);
+            }
+
+            // Hoist some expressions from the loop
+            int valueTailLength = value.Length - 1;
+            int searchSpaceMinusValueTailLength = source.Length - valueTailLength;
+            ref char searchSpace = ref MemoryMarshal.GetReference(source);
+            char valueCharU = default;
+            char valueCharL = default;
+            nint offset = 0;
+            bool isLetter = false;
+
+            // If the input is long enough and the value ends with ASCII and is at least two characters,
+            // we can take a special vectorized path that compares both the beginning and the end at the same time.
+            if (Vector128.IsHardwareAccelerated &&
+                valueTailLength != 0 &&
+                searchSpaceMinusValueTailLength >= Vector128<ushort>.Count)
+            {
+                valueCharU = Unsafe.Add(ref valueRef, valueTailLength);
+                if (char.IsAscii(valueCharU))
+                {
+                    goto SearchTwoChars;
+                }
+            }
+
+            // We're searching for the first character and it's known to be ASCII. If it's not a letter,
+            // then IgnoreCase doesn't impact what it matches and we just need to do a normal search
+            // for that single character. If it is a letter, then we need to search for both its upper
+            // and lower-case variants.
+            if (char.IsAsciiLetter(valueChar))
+            {
+                valueCharU = (char)(valueChar & ~0x20);
+                valueCharL = (char)(valueChar | 0x20);
+                isLetter = true;
+            }
+
+            do
+            {
+                // Do a quick search for the first element of "value".
+                int relativeIndex = isLetter ?
+                    PackedSpanHelpers.PackedIndexOfIsSupported
+                        ? PackedSpanHelpers.IndexOfAnyIgnoreCase(ref Unsafe.Add(ref searchSpace, offset), valueCharL, searchSpaceMinusValueTailLength)
+                        : SpanHelpers.IndexOfAnyChar(ref Unsafe.Add(ref searchSpace, offset), valueCharU, valueCharL, searchSpaceMinusValueTailLength) :
+                    SpanHelpers.IndexOfChar(ref Unsafe.Add(ref searchSpace, offset), valueChar, searchSpaceMinusValueTailLength);
+                if (relativeIndex < 0)
+                {
+                    break;
+                }
+
+                searchSpaceMinusValueTailLength -= relativeIndex;
+                if (searchSpaceMinusValueTailLength <= 0)
+                {
+                    break;
+                }
+                offset += relativeIndex;
+
+                // Found the first element of "value". See if the tail matches.
+                if (valueTailLength == 0 || // for single-char values we already matched first chars
+                    EqualsIgnoreCase(
+                        ref Unsafe.Add(ref searchSpace, (nuint)(offset + 1)),
+                        ref Unsafe.Add(ref valueRef, 1), valueTailLength))
+                {
+                    return (int)offset;  // The tail matched. Return a successful find.
+                }
+
+                searchSpaceMinusValueTailLength--;
+                offset++;
+            }
+            while (searchSpaceMinusValueTailLength > 0);
+
+            return -1;
+
+            // Based on SpanHelpers.IndexOf(ref char, int, ref char, int), which was in turn based on
+            // http://0x80.pl/articles/simd-strfind.html#algorithm-1-generic-simd. This version has additional
+            // modifications to support case-insensitive searches.
+        SearchTwoChars:
+            // Both the first character in value (valueChar) and the last character in value (valueCharU) are ASCII. Get their lowercase variants.
+            valueChar = (char)(valueChar | 0x20);
+            valueCharU = (char)(valueCharU | 0x20);
+
+            // The search is more efficient if the two characters being searched for are different. As long as they are equal, walk backwards
+            // from the last character in the search value until we find a character that's different. Since we're dealing with IgnoreCase,
+            // we compare the lowercase variants, as that's what we'll be comparing against in the main loop.
+            nint ch1ch2Distance = valueTailLength;
+            while (valueCharU == valueChar && ch1ch2Distance > 1)
+            {
+                char tmp = Unsafe.Add(ref valueRef, ch1ch2Distance - 1);
+                if (!char.IsAscii(tmp))
+                {
+                    break;
+                }
+                --ch1ch2Distance;
+                valueCharU = (char)(tmp | 0x20);
+            }
+
+            // Use Vector256 if the input is long enough.
+            if (Vector256.IsHardwareAccelerated && searchSpaceMinusValueTailLength - Vector256<ushort>.Count >= 0)
+            {
+                // Create a vector for each of the lowercase ASCII characters we're searching for.
+                Vector256<ushort> ch1 = Vector256.Create((ushort)valueChar);
+                Vector256<ushort> ch2 = Vector256.Create((ushort)valueCharU);
+
+                nint searchSpaceMinusValueTailLengthAndVector = searchSpaceMinusValueTailLength - (nint)Vector256<ushort>.Count;
+                do
+                {
+                    // Make sure we don't go out of bounds.
+                    Debug.Assert(offset + ch1ch2Distance + Vector256<ushort>.Count <= source.Length);
+
+                    // Load a vector from the current search space offset and another from the offset plus the distance between the two characters.
+                    // For each, | with 0x20 so that letters are lowercased, then & those together to get a mask. If the mask is all zeros, there
+                    // was no match.  If it wasn't, we have to do more work to check for a match.
+                    Vector256<ushort> cmpCh2 = Vector256.Equals(ch2, Vector256.BitwiseOr(Vector256.LoadUnsafe(ref searchSpace, (nuint)(offset + ch1ch2Distance)), Vector256.Create((ushort)0x20)));
+                    Vector256<ushort> cmpCh1 = Vector256.Equals(ch1, Vector256.BitwiseOr(Vector256.LoadUnsafe(ref searchSpace, (nuint)offset), Vector256.Create((ushort)0x20)));
+                    Vector256<byte> cmpAnd = (cmpCh1 & cmpCh2).AsByte();
+                    if (cmpAnd != Vector256<byte>.Zero)
+                    {
+                        goto CandidateFound;
+                    }
+
+                LoopFooter:
+                    // No match. Advance to the next vector.
+                    offset += Vector256<ushort>.Count;
+
+                    // If we've reached the end of the search space, bail.
+                    if (offset == searchSpaceMinusValueTailLength)
+                    {
+                        return -1;
+                    }
+
+                    // If we're within a vector's length of the end of the search space, adjust the offset
+                    // to point to the last vector so that our next iteration will process it.
+                    if (offset > searchSpaceMinusValueTailLengthAndVector)
+                    {
+                        offset = searchSpaceMinusValueTailLengthAndVector;
+                    }
+
+                    continue;
+
+                CandidateFound:
+                    // Possible matches at the current location. Extract the bits for each element.
+                    // For each set bits, we'll check if it's a match at that location.
+                    uint mask = cmpAnd.ExtractMostSignificantBits();
+                    do
+                    {
+                        // Do a full IgnoreCase equality comparison. SpanHelpers.IndexOf skips comparing the two characters in some cases,
+                        // but we don't actually know that the two characters are equal, since we compared with | 0x20. So we just compare
+                        // the full string always.
+                        nint charPos = (nint)(uint.TrailingZeroCount(mask) / sizeof(ushort));
+                        if (EqualsIgnoreCase(ref Unsafe.Add(ref searchSpace, offset + charPos), ref valueRef, value.Length))
+                        {
+                            // Match! Return the index.
+                            return (int)(offset + charPos);
+                        }
+
+                        // Clear the two lowest set bits in the mask. If there are no more set bits, we're done.
+                        // If any remain, we loop around to do the next comparison.
+                        mask = BitOperations.ResetLowestSetBit(BitOperations.ResetLowestSetBit(mask));
+                    } while (mask != 0);
+                    goto LoopFooter;
+
+                } while (true);
+            }
+            else // 128bit vector path (SSE2 or AdvSimd)
+            {
+                // Create a vector for each of the lowercase ASCII characters we're searching for.
+                Vector128<ushort> ch1 = Vector128.Create((ushort)valueChar);
+                Vector128<ushort> ch2 = Vector128.Create((ushort)valueCharU);
+
+                nint searchSpaceMinusValueTailLengthAndVector = searchSpaceMinusValueTailLength - (nint)Vector128<ushort>.Count;
+                do
+                {
+                    // Make sure we don't go out of bounds.
+                    Debug.Assert(offset + ch1ch2Distance + Vector128<ushort>.Count <= source.Length);
+
+                    // Load a vector from the current search space offset and another from the offset plus the distance between the two characters.
+                    // For each, | with 0x20 so that letters are lowercased, then & those together to get a mask. If the mask is all zeros, there
+                    // was no match.  If it wasn't, we have to do more work to check for a match.
+                    Vector128<ushort> cmpCh2 = Vector128.Equals(ch2, Vector128.BitwiseOr(Vector128.LoadUnsafe(ref searchSpace, (nuint)(offset + ch1ch2Distance)), Vector128.Create((ushort)0x20)));
+                    Vector128<ushort> cmpCh1 = Vector128.Equals(ch1, Vector128.BitwiseOr(Vector128.LoadUnsafe(ref searchSpace, (nuint)offset), Vector128.Create((ushort)0x20)));
+                    Vector128<byte> cmpAnd = (cmpCh1 & cmpCh2).AsByte();
+                    if (cmpAnd != Vector128<byte>.Zero)
+                    {
+                        goto CandidateFound;
+                    }
+
+                LoopFooter:
+                    // No match. Advance to the next vector.
+                    offset += Vector128<ushort>.Count;
+
+                    // If we've reached the end of the search space, bail.
+                    if (offset == searchSpaceMinusValueTailLength)
+                    {
+                        return -1;
+                    }
+
+                    // If we're within a vector's length of the end of the search space, adjust the offset
+                    // to point to the last vector so that our next iteration will process it.
+                    if (offset > searchSpaceMinusValueTailLengthAndVector)
+                    {
+                        offset = searchSpaceMinusValueTailLengthAndVector;
+                    }
+
+                    continue;
+
+                CandidateFound:
+                    // Possible matches at the current location. Extract the bits for each element.
+                    // For each set bits, we'll check if it's a match at that location.
+                    uint mask = cmpAnd.ExtractMostSignificantBits();
+                    do
+                    {
+                        // Do a full IgnoreCase equality comparison. SpanHelpers.IndexOf skips comparing the two characters in some cases,
+                        // but we don't actually know that the two characters are equal, since we compared with | 0x20. So we just compare
+                        // the full string always.
+                        nint charPos = (nint)(uint.TrailingZeroCount(mask) / sizeof(ushort));
+                        if (EqualsIgnoreCase(ref Unsafe.Add(ref searchSpace, offset + charPos), ref valueRef, value.Length))
+                        {
+                            // Match! Return the index.
+                            return (int)(offset + charPos);
+                        }
+
+                        // Clear the two lowest set bits in the mask. If there are no more set bits, we're done.
+                        // If any remain, we loop around to do the next comparison.
+                        mask = BitOperations.ResetLowestSetBit(BitOperations.ResetLowestSetBit(mask));
+                    } while (mask != 0);
+                    goto LoopFooter;
+
+                } while (true);
+            }
         }
 
         internal static int LastIndexOf(string source, string value, int startIndex, int count)
@@ -369,7 +618,43 @@ namespace System.Globalization
                 return -1;
             }
 
-            return ignoreCase ? InvariantModeCasing.LastIndexOfIgnoreCase(source.AsSpan(startIndex, count), value) : LastIndexOf(source, value, startIndex, count);
+            if (GlobalizationMode.Invariant)
+            {
+                return ignoreCase ? InvariantModeCasing.LastIndexOfIgnoreCase(source.AsSpan(startIndex, count), value) : LastIndexOf(source, value, startIndex, count);
+            }
+
+            if (GlobalizationMode.UseNls)
+            {
+                return CompareInfo.NlsLastIndexOfOrdinalCore(source, value, startIndex, count, ignoreCase);
+            }
+
+            if (!ignoreCase)
+            {
+                LastIndexOf(source, value, startIndex, count);
+            }
+
+            if (!source.TryGetSpan(startIndex, count, out ReadOnlySpan<char> sourceSpan))
+            {
+                // Bounds check failed - figure out exactly what went wrong so that we can
+                // surface the correct argument exception.
+
+                if ((uint)startIndex > (uint)source.Length)
+                {
+                    ThrowHelper.ThrowArgumentOutOfRangeException(ExceptionArgument.startIndex, ExceptionResource.ArgumentOutOfRange_IndexMustBeLessOrEqual);
+                }
+                else
+                {
+                    ThrowHelper.ThrowArgumentOutOfRangeException(ExceptionArgument.count, ExceptionResource.ArgumentOutOfRange_Count);
+                }
+            }
+
+            int result = OrdinalCasing.LastIndexOf(sourceSpan, value);
+
+            if (result >= 0)
+            {
+                result += startIndex;
+            }
+            return result;
         }
 
         internal static int LastIndexOfOrdinalIgnoreCase(ReadOnlySpan<char> source, ReadOnlySpan<char> value)
@@ -388,7 +673,17 @@ namespace System.Globalization
                 return -1;
             }
 
-            return InvariantModeCasing.LastIndexOfIgnoreCase(source, value);
+            if (GlobalizationMode.Invariant)
+            {
+                return InvariantModeCasing.LastIndexOfIgnoreCase(source, value);
+            }
+
+            if (GlobalizationMode.UseNls)
+            {
+                return CompareInfo.NlsIndexOfOrdinalCore(source, value, ignoreCase: true, fromBeginning: false);
+            }
+
+            return OrdinalCasing.LastIndexOf(source, value);
         }
 
         internal static int ToUpperOrdinal(ReadOnlySpan<char> source, Span<char> destination)
@@ -400,7 +695,19 @@ namespace System.Globalization
             if (destination.Length < source.Length)
                 return -1;
 
-            InvariantModeCasing.ToUpper(source, destination);
+            if (GlobalizationMode.Invariant)
+            {
+                InvariantModeCasing.ToUpper(source, destination);
+                return source.Length;
+            }
+
+            if (GlobalizationMode.UseNls)
+            {
+                ChangeCaseNlsOrdinal(source, destination, toUpper: true);
+                return source.Length;
+            }
+
+            OrdinalCasing.ToUpperOrdinal(source, destination);
             return source.Length;
         }
 
@@ -413,9 +720,128 @@ namespace System.Globalization
             if (destination.Length < source.Length)
                 return -1;
 
-            InvariantModeCasing.ToLower(source, destination);
-            PreserveOrdinalLowerCasingClass(source, destination);
+            if (GlobalizationMode.Invariant)
+            {
+                InvariantModeCasing.ToLower(source, destination);
+                PreserveOrdinalLowerCasingClass(source, destination);
+                return source.Length;
+            }
+
+            if (GlobalizationMode.UseNls)
+            {
+                ChangeCaseNlsOrdinal(source, destination, toUpper: false);
+                PreserveOrdinalLowerCasingClass(source, destination);
+                return source.Length;
+            }
+
+            OrdinalCasing.ToLowerOrdinal(source, destination);
             return source.Length;
+        }
+
+        private static void ChangeCaseNlsOrdinal(ReadOnlySpan<char> source, Span<char> destination, bool toUpper)
+        {
+            Debug.Assert(GlobalizationMode.UseNls);
+
+            OperationStatus operationStatus = toUpper
+                ? Ascii.ToUpper(source, destination, out int charsConsumed)
+                : Ascii.ToLower(source, destination, out charsConsumed);
+
+            if (operationStatus != OperationStatus.InvalidData)
+            {
+                Debug.Assert(operationStatus == OperationStatus.Done);
+                return;
+            }
+
+            source = source.Slice(charsConsumed);
+            destination = destination.Slice(charsConsumed);
+
+            if (toUpper)
+            {
+                TextInfo.Invariant.ChangeCaseToUpper(source, destination);
+            }
+            else
+            {
+                TextInfo.Invariant.ChangeCaseToLower(source, destination);
+            }
+
+            PreserveNlsOrdinalCasingClass(source, destination);
+        }
+
+        private static void PreserveNlsOrdinalCasingClass(ReadOnlySpan<char> source, Span<char> destination)
+        {
+            Debug.Assert(GlobalizationMode.UseNls);
+            Debug.Assert(destination.Length >= source.Length);
+
+            destination = destination.Slice(0, source.Length);
+
+            int i = source.IndexOfAnyInRange('\uD800', '\uDBFF');
+            if (i < 0)
+            {
+                return;
+            }
+
+            while (i < source.Length - 1)
+            {
+                if (char.IsLowSurrogate(source[i + 1]))
+                {
+                    if (source[i] != destination[i] || source[i + 1] != destination[i + 1])
+                    {
+                        if (CompareInfo.NlsCompareStringOrdinalIgnoreCase(
+                                ref MemoryMarshal.GetReference(source.Slice(i)), 2,
+                                ref MemoryMarshal.GetReference(destination.Slice(i)), 2) != 0)
+                        {
+                            destination[i] = source[i];
+                            destination[i + 1] = source[i + 1];
+                        }
+
+                        i += 2;
+                    }
+                    else
+                    {
+                        i += source.Slice(i).CommonPrefixLength(destination.Slice(i));
+
+                        if (i < source.Length && char.IsLowSurrogate(source[i]) && char.IsHighSurrogate(source[i - 1]))
+                        {
+                            i--;
+                        }
+                    }
+                }
+                else
+                {
+                    i++;
+                }
+
+                int next = source.Slice(i).IndexOfAnyInRange('\uD800', '\uDBFF');
+                if (next < 0)
+                {
+                    return;
+                }
+
+                i += next;
+            }
+        }
+
+        internal static uint PreserveNlsOrdinalCasingClass(uint source, uint destination)
+        {
+            Debug.Assert(GlobalizationMode.UseNls);
+            Debug.Assert(source > char.MaxValue);
+            Debug.Assert(destination > char.MaxValue);
+
+            if (source == destination)
+            {
+                return destination;
+            }
+
+            Span<char> sourceChars = stackalloc char[2];
+            Span<char> destinationChars = stackalloc char[2];
+            UnicodeUtility.GetUtf16SurrogatesFromSupplementaryPlaneScalar(source, out sourceChars[0], out sourceChars[1]);
+            UnicodeUtility.GetUtf16SurrogatesFromSupplementaryPlaneScalar(destination, out destinationChars[0], out destinationChars[1]);
+
+            return CompareInfo.NlsCompareStringOrdinalIgnoreCase(
+                ref MemoryMarshal.GetReference(sourceChars), sourceChars.Length,
+                ref MemoryMarshal.GetReference(destinationChars), destinationChars.Length) == 0
+                    ? destination
+                    : source;
         }
 
         // The only BMP scalars whose simple invariant/NLS lower mapping moves them out of their ordinal
@@ -448,9 +874,5 @@ namespace System.Globalization
                 }
             }
         }
-
-        // NLS only, as CompareInfo.NlsGetSortHandle: Rune's ToUpper and ToLower call it only when GlobalizationMode.UseNls,
-        // which NetWasm's invariant mode never is.
-        internal static uint PreserveNlsOrdinalCasingClass(uint source, uint destination) => throw new PlatformNotSupportedException();
     }
 }

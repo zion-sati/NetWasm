@@ -19,7 +19,7 @@ namespace System.Text.Json.Serialization
         /// </summary>
         protected internal JsonConverter()
         {
-            IsValueType = default(T) is not null || Nullable.GetUnderlyingType(typeof(T)) is not null;
+            IsValueType = typeof(T).IsValueType;
 
             if (HandleNull)
             {
@@ -209,7 +209,11 @@ namespace System.Text.Json.Serialization
             bool isContinuation = state.IsContinuation;
             bool success;
 
-            if (!IsValueType && CanBePolymorphic)
+            if (
+#if NET
+                !typeof(T).IsValueType &&
+#endif
+                CanBePolymorphic)
             {
                 // Special case object converters since they don't
                 // require the expensive ReadStack.Push()/Pop() operations.
@@ -373,47 +377,6 @@ namespace System.Text.Json.Serialization
                 JsonTypeInfo jsonTypeInfo = state.PeekNestedJsonTypeInfo();
                 Debug.Assert(jsonTypeInfo.Converter.Type == Type);
 
-#if NETWASM
-                // NetWasm: only an object converter (T is object) writes values of other runtime types, and only
-                // declared polymorphic types have a resolver. Each test folds where it cannot hold, and the
-                // polymorphic write sits inside it, so other instantiations make no virtual call into the converters
-                // of other types.
-                if ((typeof(T) == typeof(object) && s_objectValuesReachable is not null && CanBePolymorphic) ||
-                    (s_polymorphicTypesReachable is not null && jsonTypeInfo.PolymorphicTypeResolver is not null))
-                {
-                    JsonConverter? resolvedConverter = ResolvePolymorphicConverter(value, jsonTypeInfo, options, ref state);
-
-                    if (!isContinuation && options.ReferenceHandlingStrategy != JsonKnownReferenceHandler.Unspecified &&
-                        TryHandleSerializedObjectReference(writer, value, options, resolvedConverter, ref state))
-                    {
-                        // The reference handler wrote reference metadata, serialization complete.
-                        return true;
-                    }
-
-                    if (resolvedConverter is not null)
-                    {
-                        success = resolvedConverter.TryWriteAsObject(writer, value, options, ref state);
-                        state.Current.ExitPolymorphicConverter(success);
-
-                        if (success)
-                        {
-                            if (state.Current.IsPushedReferenceForCycleDetection)
-                            {
-                                state.ReferenceResolver.PopReferenceForCycleDetection();
-                                state.Current.IsPushedReferenceForCycleDetection = false;
-                            }
-                        }
-
-                        return success;
-                    }
-                }
-                else if (!isContinuation && options.ReferenceHandlingStrategy != JsonKnownReferenceHandler.Unspecified &&
-                    TryHandleSerializedObjectReference(writer, value, options, polymorphicConverter: null, ref state))
-                {
-                    // The reference handler wrote reference metadata, serialization complete.
-                    return true;
-                }
-#else
                 bool canBePolymorphic = CanBePolymorphic || jsonTypeInfo.PolymorphicTypeResolver is not null;
                 JsonConverter? polymorphicConverter = canBePolymorphic ?
                     ResolvePolymorphicConverter(value, jsonTypeInfo, options, ref state) :
@@ -442,7 +405,6 @@ namespace System.Text.Json.Serialization
 
                     return success;
                 }
-#endif
             }
 
 #if DEBUG
@@ -497,9 +459,7 @@ namespace System.Text.Json.Serialization
                 // If not JsonDictionaryConverter<T> then we are JsonObject.
                 // Avoid a type reference to JsonObject and its converter to support trimming.
                 // The WriteExtensionDataValue virtual method is overridden by the JsonObject converter.
-#if !NETWASM
                 Debug.Assert(Type == typeof(Nodes.JsonObject));
-#endif
                 WriteExtensionDataValue(writer, value!, options);
 
                 return true;
@@ -721,19 +681,17 @@ namespace System.Text.Json.Serialization
             {
                 result = _fallbackConverterForPropertyNameSerialization;
 
-#if !NETWASM
                 if (result is null && DefaultJsonTypeInfoResolver.TryGetDefaultSimpleConverter(Type, out JsonConverter? defaultConverter))
                 {
                     Debug.Assert(defaultConverter != this);
                     _fallbackConverterForPropertyNameSerialization = result = (JsonConverter<T>)defaultConverter;
                 }
-#endif
             }
 
             return result;
         }
 
-        private JsonConverter<T>? _fallbackConverterForPropertyNameSerialization = null;
+        private JsonConverter<T>? _fallbackConverterForPropertyNameSerialization;
 
         internal virtual T ReadNumberWithCustomHandling(ref Utf8JsonReader reader, JsonNumberHandling handling, JsonSerializerOptions options)
             => throw new InvalidOperationException();

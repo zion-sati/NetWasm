@@ -1,13 +1,12 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Reflection;
+
 namespace System.Text.Json.Serialization.Converters
 {
-#if !NETWASM
-    using System.Diagnostics;
-    using System.Diagnostics.CodeAnalysis;
-    using System.Text.Json.Reflection;
-
     [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
     internal sealed class EnumConverterFactory : JsonConverterFactory
     {
@@ -42,30 +41,12 @@ namespace System.Text.Json.Serialization.Converters
                 parameterTypes: [typeof(EnumConverterOptions), typeof(JsonNamingPolicy), typeof(JsonSerializerOptions)],
                 parameters: [converterOptions, namingPolicy, options])!;
         }
-    }
-#endif
 
-    // The generic path is used by generated metadata and does not inspect Type or
-    // construct converters dynamically. Keep the upstream helper algorithm in the
-    // closed-world NetWasm profile.
-    internal static class EnumConverterFactory
-    {
+        // Some of the static methods are in a separate class so that the
+        // RequiresDynamicCode annotation on EnumConverterFactory doesn't apply
+        // to them.
         internal static class Helpers
         {
-            public static TypeCode GetTypeCode<T>() where T : struct, Enum
-            {
-                Type underlyingType = Enum.GetUnderlyingType(typeof(T));
-                if (underlyingType == typeof(sbyte)) return TypeCode.SByte;
-                if (underlyingType == typeof(byte)) return TypeCode.Byte;
-                if (underlyingType == typeof(short)) return TypeCode.Int16;
-                if (underlyingType == typeof(ushort)) return TypeCode.UInt16;
-                if (underlyingType == typeof(int)) return TypeCode.Int32;
-                if (underlyingType == typeof(uint)) return TypeCode.UInt32;
-                if (underlyingType == typeof(long)) return TypeCode.Int64;
-                if (underlyingType == typeof(ulong)) return TypeCode.UInt64;
-                return TypeCode.Char;
-            }
-
             public static bool IsSupportedTypeCode(TypeCode typeCode)
             {
                 return typeCode is TypeCode.SByte or TypeCode.Int16 or TypeCode.Int32 or TypeCode.Int64
@@ -75,7 +56,7 @@ namespace System.Text.Json.Serialization.Converters
             public static JsonConverter<T> Create<T>(EnumConverterOptions converterOptions, JsonSerializerOptions options, JsonNamingPolicy? namingPolicy = null)
                 where T : struct, Enum
             {
-                if (!IsSupportedTypeCode(GetTypeCode<T>()))
+                if (!IsSupportedTypeCode(Type.GetTypeCode(typeof(T))))
                 {
                     // Char-backed enums are valid in IL and F# but are not supported by System.Text.Json.
                     return new UnsupportedTypeConverter<T>();

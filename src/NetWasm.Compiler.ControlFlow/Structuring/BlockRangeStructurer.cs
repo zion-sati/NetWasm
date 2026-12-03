@@ -39,6 +39,15 @@ internal sealed class BlockRangeStructurer(
                 : structured;
     }
 
+    // A protected block's continuation, whose code may lie before its entry as well as after it (a bottom-tested loop's
+    // body before its condition): never a whole protected block or handler, so its blocks are structured as they come.
+    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end) =>
+        _structuredControlFlow.Build(state,
+            state.Graph.GetBlockAtOffset(entry).Index,
+            stop: null,
+            BlocksStarting.Between(state.Graph, start, end),
+            new HashSet<int>());
+
     // Whether the range is a whole protected block or handler inside which no other region starts: its only edges out
     // are its leaves, and no transfer inside it crosses a region's boundary.
     private static bool HoldsNoOtherRegion(ImmutableArray<CilExceptionRegion> regions, int offset, int length)

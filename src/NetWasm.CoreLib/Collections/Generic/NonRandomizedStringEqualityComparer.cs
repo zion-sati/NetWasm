@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Collections/Generic/NonRandomizedStringEqualityComparer.cs
 
 using System.ComponentModel;
 using System.Diagnostics;
@@ -113,10 +113,14 @@ namespace System.Collections.Generic
             {
             }
 
-            // NetWasm adaptation: the ordinal comparison directly. CoreCLR's JIT folds upstream's
-            // string.Equals(x, y, StringComparison.OrdinalIgnoreCase); here its culture-aware branches would
-            // stay reachable and bring CultureInfo into every program with an ignore-case dictionary.
+#if NETWASM
+            // NetWasm: the ordinal comparison directly. CoreCLR's JIT folds upstream's string.Equals(x, y,
+            // StringComparison.OrdinalIgnoreCase); here its culture-aware branches would stay reachable and bring CultureInfo
+            // into every program with an ignore-case dictionary.
             public override bool Equals(string? x, string? y) => string.EqualsOrdinalIgnoreCase(x, y);
+#else
+            public override bool Equals(string? x, string? y) => string.Equals(x, y, StringComparison.OrdinalIgnoreCase);
+#endif
 
             public override int GetHashCode(string? obj)
             {

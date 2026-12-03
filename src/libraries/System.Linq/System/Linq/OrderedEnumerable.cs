@@ -98,7 +98,7 @@ namespace System.Linq
                 IComparer<TKey> comparer = _comparer;
                 if (typeof(TKey) == typeof(string) && comparer == Comparer<string>.Default)
                 {
-                    comparer = (IComparer<TKey>)StringComparer.InvariantCulture;
+                    comparer = (IComparer<TKey>)StringComparer.CurrentCulture;
                 }
 
                 EnumerableSorter<TElement> sorter = new EnumerableSorter<TElement, TKey>(_keySelector, comparer, _descending, next);
@@ -443,6 +443,7 @@ namespace System.Linq
 
             private int CompareAnyKeys_DefaultComparer_NoNext_Ascending(int index1, int index2)
             {
+                Debug.Assert(typeof(TKey).IsValueType);
                 Debug.Assert(_comparer == Comparer<TKey>.Default);
                 Debug.Assert(_next is null);
                 Debug.Assert(!_descending);
@@ -458,6 +459,7 @@ namespace System.Linq
 
             private int CompareAnyKeys_DefaultComparer_NoNext_Descending(int index1, int index2)
             {
+                Debug.Assert(typeof(TKey).IsValueType);
                 Debug.Assert(_comparer == Comparer<TKey>.Default);
                 Debug.Assert(_next is null);
                 Debug.Assert(_descending);
@@ -477,7 +479,7 @@ namespace System.Linq
             {
                 Comparison<int> comparison;
 
-                if (_next is null && _comparer == Comparer<TKey>.Default)
+                if (typeof(TKey).IsValueType && _next is null && _comparer == Comparer<TKey>.Default)
                 {
                     // We can use Comparer<TKey>.Default.Compare and benefit from devirtualization and inlining.
                     // We can also avoid extra steps to check whether we need to deal with a subsequent tie breaker (_next).

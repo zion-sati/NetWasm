@@ -1,65 +1,56 @@
-// Portions derived from dotnet/runtime System.Private.CoreLib CharEnumerator.
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/CharEnumerator.cs
 
 using System.Collections;
 using System.Collections.Generic;
 
 namespace System
 {
-    /// <summary>Enumerates the UTF-16 code units in a string.</summary>
-    public sealed class CharEnumerator : IEnumerator<char>, IEnumerator, ICloneable, IDisposable
+    /// <summary>Supports iterating over a <see cref="string"/> object and reading its individual characters.</summary>
+    public sealed class CharEnumerator : IEnumerator, IEnumerator<char>, IDisposable, ICloneable
     {
-        private string? _value;
+        private string _str; // null after disposal
         private int _index = -1;
 
-        internal CharEnumerator(string value) => _value = value;
+        internal CharEnumerator(string str) => _str = str;
 
-        private CharEnumerator(string? value, int index)
-        {
-            _value = value;
-            _index = index;
-        }
-
-        public object Clone() => new CharEnumerator(_value, _index);
+        public object Clone() => MemberwiseClone();
 
         public bool MoveNext()
         {
-            var value = _value ?? throw new ObjectDisposedException(nameof(CharEnumerator));
-            var next = _index + 1;
-            if (next < value.Length)
+            int index = _index + 1;
+            int length = _str.Length;
+
+            if (index < length)
             {
-                _index = next;
+                _index = index;
                 return true;
             }
-            _index = value.Length;
+
+            _index = length;
             return false;
         }
+
+        public void Dispose() => _str = null!;
+
+        object? IEnumerator.Current => Current;
 
         public char Current
         {
             get
             {
-                var value = _value ?? throw new ObjectDisposedException(nameof(CharEnumerator));
-                if ((uint)_index >= (uint)value.Length)
+                int index = _index;
+                string s = _str;
+                if ((uint)index >= (uint)s.Length)
                 {
-                    throw new InvalidOperationException();
+                    ThrowHelper.ThrowInvalidOperationException_EnumCurrent(_index);
                 }
-                return value[_index];
+
+                return s[index];
             }
         }
 
-        object IEnumerator.Current => Current;
-
-        public void Reset()
-        {
-            if (_value is null)
-            {
-                throw new ObjectDisposedException(nameof(CharEnumerator));
-            }
-            _index = -1;
-        }
-
-        public void Dispose() => _value = null;
+        public void Reset() => _index = -1;
     }
 }

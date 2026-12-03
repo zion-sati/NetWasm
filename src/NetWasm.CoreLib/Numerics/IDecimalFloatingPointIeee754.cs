@@ -1,45 +1,13 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/IDecimalFloatingPointIeee754.cs
 
 namespace System.Numerics
 {
     /// <summary>Defines an IEEE 754 decimal floating-point type.</summary>
     /// <typeparam name="TSelf">The type that implements the interface.</typeparam>
     public interface IDecimalFloatingPointIeee754<TSelf>
-        : IComparable,
-          IComparable<TSelf>,
-          IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IUtf8SpanFormattable,
-          IUtf8SpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
-          IAdditiveIdentity<TSelf, TSelf>,
-          IComparisonOperators<TSelf, TSelf, bool>,
-          IDecrementOperators<TSelf>,
-          IDivisionOperators<TSelf, TSelf, TSelf>,
-          IEqualityOperators<TSelf, TSelf, bool>,
-          IExponentialFunctions<TSelf>,
-          IFloatingPoint<TSelf>,
-          IFloatingPointConstants<TSelf>,
-          IFloatingPointIeee754<TSelf>,
-          IHyperbolicFunctions<TSelf>,
-          IIncrementOperators<TSelf>,
-          ILogarithmicFunctions<TSelf>,
-          IModulusOperators<TSelf, TSelf, TSelf>,
-          IMultiplicativeIdentity<TSelf, TSelf>,
-          IMultiplyOperators<TSelf, TSelf, TSelf>,
-          INumber<TSelf>,
-          INumberBase<TSelf>,
-          IPowerFunctions<TSelf>,
-          IRootFunctions<TSelf>,
-          ISignedNumber<TSelf>,
-          ISubtractionOperators<TSelf, TSelf, TSelf>,
-          ITrigonometricFunctions<TSelf>,
-          IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+        : IFloatingPointIeee754<TSelf>
         where TSelf : IDecimalFloatingPointIeee754<TSelf>?
     {
         /// <summary>Adjusts a value to the quantum (exponent) of another value, rounding to nearest with ties to even.</summary>

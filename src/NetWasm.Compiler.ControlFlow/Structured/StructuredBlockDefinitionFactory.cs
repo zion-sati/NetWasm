@@ -59,8 +59,6 @@ internal sealed class StructuredBlockDefinitionFactory : IStructuredBlockDefinit
             CilOperation.BranchIfLessThanSigned or CilOperation.BranchIfLessThanUnsigned or
             CilOperation.BranchIfLessThanOrEqualSigned or CilOperation.BranchIfLessThanOrEqualUnsigned =>
                 ConditionalExit(terminator, block, validated),
-            CilOperation.Switch => throw new InvalidOperationException(
-                "Switch must be lowered before structured control-flow construction."),
             CilOperation.Return or CilOperation.Throw or CilOperation.Rethrow or
             CilOperation.EndFinally or CilOperation.EndFilter => new StructuredTerminalExit(terminator),
             _ => new StructuredFallthroughExit(Fallthrough(block, validated.Graph)),

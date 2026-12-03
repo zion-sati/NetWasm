@@ -74,10 +74,6 @@ namespace System.Text.Json.Serialization.Metadata
         /// <remarks>This API is for use by the output of the System.Text.Json source generator and should not be called directly.</remarks>
         public static JsonTypeInfo<T> CreateUnionInfo<T>(JsonSerializerOptions options, JsonUnionInfoValues<T> unionInfo) where T : notnull
         {
-#if NETWASM
-            throw new PlatformNotSupportedException(
-                "Generated JSON union metadata is not available in this profile.");
-#else
             ArgumentNullException.ThrowIfNull(options);
             ArgumentNullException.ThrowIfNull(unionInfo);
             ArgumentNullException.ThrowIfNull(unionInfo.UnionCases);
@@ -100,7 +96,6 @@ namespace System.Text.Json.Serialization.Metadata
 
             typeInfo.IsCustomized = false;
             return typeInfo;
-#endif
         }
 
         /// <summary>

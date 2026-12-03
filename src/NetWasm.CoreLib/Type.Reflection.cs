@@ -36,6 +36,7 @@ public partial class Type : IReflect
     public bool IsNested => DeclaringType != null;
     public override MemberTypes MemberType => (IsPublic || IsNotPublic) ? MemberTypes.TypeInfo : MemberTypes.NestedType;
     public virtual Runtime.InteropServices.StructLayoutAttribute? StructLayoutAttribute => throw UnsupportedTypeOwnerMetadata();
+    [Obsolete(Obsoletions.LegacyFormatterMessage, DiagnosticId = Obsoletions.LegacyFormatterDiagId, UrlFormat = Obsoletions.SharedUrlFormat)]
     public virtual bool IsSerializable
     {
         get
@@ -596,6 +597,25 @@ public partial class Type : IReflect
     public MemberInfo[] GetMembers() => GetMembers(DefaultLookup);
 
     public virtual MemberInfo[] GetMembers(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+
+    public virtual MemberInfo GetMemberWithSameMetadataDefinitionAs(MemberInfo member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+
+        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
+        foreach (MemberInfo myMemberInfo in GetMembers(all))
+        {
+            if (myMemberInfo.HasSameMetadataDefinitionAs(member))
+            {
+                return myMemberInfo;
+            }
+        }
+
+        throw CreateGetMemberWithSameMetadataDefinitionAsNotFoundException(member);
+    }
+
+    private protected static ArgumentException CreateGetMemberWithSameMetadataDefinitionAsNotFoundException(MemberInfo member) =>
+        new ArgumentException(SR.Format(SR.Arg_MemberInfoNotFound, member.Name), nameof(member));
 
     public MethodInfo? GetMethod(string name) => GetMethod(name, DefaultLookup);
 

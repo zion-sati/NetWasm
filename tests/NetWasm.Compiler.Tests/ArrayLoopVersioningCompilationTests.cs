@@ -33,7 +33,9 @@ public sealed class ArrayLoopVersioningCompilationTests
         // The test before a copy widens the bound unsigned; nothing else in these methods does.
         foreach (var name in new[] { "Adler", "Gather", "Unsigned", "Predict", "Prefix" })
         {
-            var method = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == name);
+            // The method's own body: at O3 its loop twin, which has its name, runs the loop as written.
+            var method = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == name &&
+                method.Method.Definition.LoopTwinOf is null);
             Assert.Equal(enabled, method.Body.Instructions.Any(instruction =>
                 instruction.Operation == CilOperation.ConvertInt64Unsigned));
         }

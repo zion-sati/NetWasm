@@ -466,7 +466,9 @@ public sealed class ManagedInliningResolverTests
     [InlineData(ManagedMethodInliningPolicy.Speed, true, 3, 1, false, true)]
     [InlineData(ManagedMethodInliningPolicy.Speed, true, 17, 1, false, true)]
     [InlineData(ManagedMethodInliningPolicy.Speed, true, ManagedInliningResolver.ComposedBodyInstructionLimit - 3, 1, false, true)]
-    [InlineData(ManagedMethodInliningPolicy.Speed, true, ManagedInliningResolver.ComposedBodyInstructionLimit - 2, 1, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, ManagedInliningResolver.ComposedBodyInstructionLimit - 2, 1, false, false, false)]
+    // In a loop the wrapper is within the always-inline size and its callee asks to be inlined (see the next test).
+    [InlineData(ManagedMethodInliningPolicy.Speed, true, ManagedInliningResolver.ComposedBodyInstructionLimit - 2, 1, false, true)]
     [InlineData(ManagedMethodInliningPolicy.Speed, true, 3, 0, false, false)]
     // A call an earlier round exposed.
     [InlineData(ManagedMethodInliningPolicy.Speed, false, 3, 1, true, true)]
@@ -478,14 +480,14 @@ public sealed class ManagedInliningResolverTests
     [InlineData(ManagedMethodInliningPolicy.Loops, true, 17, 1, true, false)]
     public void AWrapperOfAPriorityCalleeIsSmallWhileTheWholeFitsThePolicysBudgetInTheCallersOwnBody(
         ManagedMethodInliningPolicy policy, bool aggressive, int calleeInstructions, int calleeBody, bool nested,
-        bool resolves)
+        bool resolves, bool inLoop = true)
     {
         // The three-instruction wrapper calls another method with a constant, so it is no forwarder (see the next
         // test). An aggressive callee is a priority candidate, so a large one is composed into the wrapper: under the
         // speed policy, for a call in the caller's own body, the whole counts as small within the composed budget, and
         // otherwise only within the small limit, since the later rounds leave the callee a call. A small callee
         // composes like any small callee, and a callee with no body makes the wrapper large. The call is in a loop,
-        // where the size tiers decide under either policy.
+        // where the size tiers decide under either policy, unless the row says otherwise.
         var fixture = new Fixture(byReferenceParameter: false, instructions:
         [
             new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
@@ -498,7 +500,38 @@ public sealed class ManagedInliningResolverTests
             CalleeShape = (aggressive, calleeInstructions, calleeBody),
         };
 
-        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request() with { Nested = nested, InLoop = true }) is not null);
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request() with { Nested = nested, InLoop = inLoop }) is not null);
+    }
+
+    // Under the speed policy a loop in the caller's own body takes a wrapper within the JIT's always-inline size (16 IL
+    // bytes) whose calls the next round inlines, however large the callee asking to be inlined: Guid.Equals(Guid) =>
+    // EqualsCore(this, g). Not outside a loop, not a call an earlier round exposed, not a wrapper whose callee has no
+    // body, and not a wrapper past the always-inline size. A wrapper whose by-reference callee stays a call, as
+    // MemoryMarshal.TryGetArray did, stays a call too (AWrapperOfALargeByReferenceCalleeIsSmallOnlyWhenTheCalleeAsksToBeInlined).
+    [Theory]
+    [InlineData(ManagedMethodInliningPolicy.Speed, 3, true, ManagedInliningResolver.ComposedBodyInstructionLimit + 10, 1, true, false, true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, 3, true, ManagedInliningResolver.ComposedBodyInstructionLimit + 10, 1, false, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, 3, true, ManagedInliningResolver.ComposedBodyInstructionLimit + 10, 1, true, true, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, 3, true, ManagedInliningResolver.ComposedBodyInstructionLimit + 10, 0, true, false, false)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, ManagedInliningResolver.AlwaysInlineILBytes + 1, true, ManagedInliningResolver.ComposedBodyInstructionLimit + 10, 1, true, false, false)]
+    public void UnderTheSpeedPolicyALoopTakesAnAlwaysSizedWrapperWhoseCallsTheNextRoundInlines(
+        ManagedMethodInliningPolicy policy, int wrapperILBytes, bool aggressive, int calleeInstructions, int calleeBody,
+        bool inLoop, bool nested, bool resolves)
+    {
+        // ldc.i4 0, spanning the bytes the row names less the call's and the return's, then the call and the return.
+        var fixture = new Fixture(byReferenceParameter: false, instructions:
+        [
+            new(0, wrapperILBytes - 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(wrapperILBytes - 2, wrapperILBytes - 1, CilOperation.Call, new CilOperand.None()),
+            new(wrapperILBytes - 1, wrapperILBytes, CilOperation.Return, new CilOperand.None()),
+        ])
+        {
+            Policy = policy,
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            CalleeShape = (aggressive, calleeInstructions, calleeBody),
+        };
+
+        Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request() with { Nested = nested, InLoop = inLoop }) is not null);
     }
 
     // A static wrapper that only passes its arguments to a callee asking to be inlined, with the same signature, is a

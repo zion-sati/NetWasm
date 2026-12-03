@@ -1441,10 +1441,11 @@ namespace System.Threading.Tasks
         internal Threading.CancellationToken CancellationToken => _cancellationToken;
         internal bool ExceptionIsAggregateContainer => _exceptionIsAggregateContainer;
 
+        // As upstream's s_cachedCompleted: created already run to completion, so reading CompletedTask (a writer's idle
+        // async-write task, for example) does not reach the completion path.
         private static Task CreateCompletedTask()
         {
-            var task = new Task();
-            task.SetResult();
+            var task = new Task(ranToCompletion: true);
             task._doNotDispose = true;
             return task;
         }

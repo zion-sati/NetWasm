@@ -5,11 +5,13 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Converters;
 using System.Text.Json.Serialization.Metadata;
+using System.Threading;
 
 namespace System.Text.Json
 {
@@ -199,10 +201,10 @@ namespace System.Text.Json
         {
             /// <summary>Tracks all live JsonSerializerOptions instances.</summary>
             /// <remarks>Instances are added to the table in their constructor.</remarks>
-            public static Dictionary<JsonSerializerOptions, object?> All { get; } =
+            public static ConditionalWeakTable<JsonSerializerOptions, object?> All { get; } =
                 // TODO https://github.com/dotnet/runtime/issues/51159:
                 // Look into linking this away / disabling it when hot reload isn't in use.
-                new();
+                new ConditionalWeakTable<JsonSerializerOptions, object?>();
         }
 
         /// <summary>
@@ -884,9 +886,13 @@ namespace System.Text.Json
         /// <remarks>
         /// By default, it's set to <see langword="false"/>. When set to <see langword="true"/>, types that
         /// declare a closed set of derived types (and that do not specify an explicit
-        /// <see cref="Serialization.JsonDerivedTypeAttribute"/> list) are treated as polymorphic, with one
-        /// derived type registered per member of the closed hierarchy. The simple name of each derived type,
-        /// equivalent to the result of <c>nameof</c>, is used as its type discriminator.
+        /// <see cref="Serialization.JsonDerivedTypeAttribute"/> list) are treated as polymorphic. Closed
+        /// derived types are expanded recursively, and each terminal derived type is registered using its
+        /// simple name, equivalent to the result of <c>nameof</c>, as its type discriminator.
+        /// If a type declares one or more <see cref="Serialization.JsonDerivedTypeAttribute"/> registrations,
+        /// inference is skipped for that type and only the explicitly registered derived types are used.
+        /// Polymorphism configuration declared on derived types applies to their respective contracts and does
+        /// not affect inference for the base type.
         /// </remarks>
         public bool InferClosedTypePolymorphism
         {
@@ -987,12 +993,6 @@ namespace System.Text.Json
         [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
         private void ConfigureForJsonSerializer()
         {
-#if NETWASM
-            if (_typeInfoResolver is null or EmptyJsonTypeInfoResolver)
-            {
-                ThrowHelper.ThrowInvalidOperationException_JsonSerializerIsReflectionDisabled();
-            }
-#else
             if (JsonSerializer.IsReflectionEnabledByDefault)
             {
                 // Even if a resolver has already been specified, we need to root
@@ -1031,7 +1031,6 @@ namespace System.Text.Json
             {
                 ThrowHelper.ThrowInvalidOperationException_JsonSerializerIsReflectionDisabled();
             }
-#endif
 
             Debug.Assert(_typeInfoResolver is not null);
             // NB preserve write order.
@@ -1237,18 +1236,14 @@ namespace System.Text.Json
                 // we need to specify a resolver instance for the case where
                 // reflection is disabled by default: use one that returns null for all types.
 
-#if NETWASM
-                TypeInfoResolver = JsonTypeInfoResolver.Empty,
-#else
                 TypeInfoResolver = JsonSerializer.IsReflectionEnabledByDefault
                     ? DefaultJsonTypeInfoResolver.DefaultInstance
                     : JsonTypeInfoResolver.Empty,
-#endif
 
                 _isReadOnly = true,
             };
 
-            return location ??= options;
+            return Interlocked.CompareExchange(ref location, options, null) ?? options;
         }
 
         [DebuggerBrowsable(DebuggerBrowsableState.Never)]

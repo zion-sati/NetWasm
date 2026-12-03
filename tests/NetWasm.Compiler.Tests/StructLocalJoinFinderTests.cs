@@ -37,12 +37,10 @@ public sealed class StructLocalJoinFinderTests
     }
 
     [Fact]
-    public void AConditionalBranchASwitchOrARejectedValueFindsNoJoin()
+    public void AConditionalBranchOrARejectedValueFindsNoJoin()
     {
         Assert.Null(_finder.Find(Joined(CilOperation.BranchIfFalse), 5, static _ => true));
         Assert.Null(_finder.Find(Joined(), 5, static producer => producer == 4));
-        var switched = Joined().SetItem(0, I(0, CilOperation.Switch, new CilOperand.SwitchTargets([5])));
-        Assert.Null(_finder.Find(switched, 5, static _ => true));
     }
 
     // `x = a ? b : c ? d : e` after inlining: the arm building b branches to the branch ending the arm building d, so

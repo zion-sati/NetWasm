@@ -1,172 +1,214 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-//
-// Deterministic port of dotnet/runtime System.Private.CoreLib FrameworkName.cs.
-// Upstream commit: deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
-// Reflection and culture-specific services are not required by this managed parser.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Runtime/Versioning/FrameworkName.cs
 
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 
-namespace System.Runtime.Versioning;
-
-public sealed class FrameworkName : IEquatable<FrameworkName?>
+namespace System.Runtime.Versioning
 {
-    private readonly string _identifier;
-    private readonly Version _version;
-    private readonly string _profile;
-    private string? _fullName;
-
-    private const char ComponentSeparator = ',';
-    private const char KeyValueSeparator = '=';
-    private const char VersionValuePrefix = 'v';
-    private const string VersionKey = "Version";
-    private const string ProfileKey = "Profile";
-
-    public string Identifier
+    public sealed class FrameworkName : IEquatable<FrameworkName?>
     {
-        get => _identifier;
-    }
+        private readonly string _identifier;
+        private readonly Version _version = null!;
+        private readonly string _profile;
+        private string? _fullName;
 
-    public Version Version
-    {
-        get => _version;
-    }
+        private const char ComponentSeparator = ',';
+        private const char KeyValueSeparator = '=';
+        private const char VersionValuePrefix = 'v';
+        private const string VersionKey = "Version";
+        private const string ProfileKey = "Profile";
 
-    public string Profile
-    {
-        get => _profile;
-    }
-
-    public string FullName
-    {
-        get
+        public string Identifier
         {
-            _fullName ??= string.IsNullOrEmpty(Profile)
-                ? $"{Identifier},Version=v{Version}"
-                : $"{Identifier},Version=v{Version},Profile={Profile}";
-            return _fullName;
-        }
-    }
-
-    public override bool Equals([NotNullWhen(true)] object? obj) => Equals(obj as FrameworkName);
-
-    public bool Equals([NotNullWhen(true)] FrameworkName? other) =>
-        other is not null && Identifier == other.Identifier && Version == other.Version && Profile == other.Profile;
-
-    public override int GetHashCode() => Identifier.GetHashCode() ^ Version.GetHashCode() ^ Profile.GetHashCode();
-
-    public override string ToString() => FullName;
-
-    public FrameworkName(string identifier, Version version)
-        : this(identifier, version, null)
-    {
-    }
-
-    public FrameworkName(string identifier, Version version, string? profile)
-    {
-        identifier = identifier?.Trim()!;
-        ArgumentException.ThrowIfNullOrEmpty(identifier);
-        ArgumentNullException.ThrowIfNull(version);
-        _identifier = identifier;
-        _version = version;
-        _profile = profile is null ? string.Empty : profile.Trim();
-    }
-
-    // Parses: "<identifier>, Version=[v|V]<version>, Profile=<profile>".
-    // Identifier and version are required; profile is optional and components may
-    // appear in either order after the identifier.
-    public FrameworkName(string frameworkName)
-    {
-        ArgumentException.ThrowIfNullOrEmpty(frameworkName);
-        ReadOnlySpan<char> frameworkNameSpan = frameworkName;
-        Span<Range> components = stackalloc Range[4];
-        Span<char> componentSeparator = stackalloc char[1];
-        componentSeparator[0] = ComponentSeparator;
-        var componentCount = frameworkNameSpan.Split(components, componentSeparator);
-        if (componentCount is not (2 or 3))
-        {
-            throw InvalidFrameworkName(frameworkName);
-        }
-        components = components.Slice(0, componentCount);
-
-        _identifier = CreateString(frameworkNameSpan[components[0]].Trim());
-        if (_identifier.Length == 0)
-        {
-            throw InvalidFrameworkName(frameworkName);
-        }
-
-        _profile = string.Empty;
-        _version = null!;
-        var versionFound = false;
-        for (var index = 1; index < components.Length; index++)
-        {
-            var component = frameworkNameSpan[components[index]];
-            var separatorIndex = component.IndexOf(KeyValueSeparator);
-            if (separatorIndex < 0 || separatorIndex != component.LastIndexOf(KeyValueSeparator))
+            get
             {
-                throw InvalidFrameworkName(frameworkName);
+                Debug.Assert(_identifier != null);
+                return _identifier;
+            }
+        }
+
+        public Version Version
+        {
+            get
+            {
+                Debug.Assert(_version != null);
+                return _version;
+            }
+        }
+
+        public string Profile
+        {
+            get
+            {
+                Debug.Assert(_profile != null);
+                return _profile;
+            }
+        }
+
+        public string FullName
+        {
+            get
+            {
+                _fullName ??= string.IsNullOrEmpty(Profile) ?
+                    $"{Identifier}{ComponentSeparator + VersionKey + KeyValueSeparator + VersionValuePrefix}{Version}" :
+                    $"{Identifier}{ComponentSeparator + VersionKey + KeyValueSeparator + VersionValuePrefix}{Version}{ComponentSeparator + ProfileKey + KeyValueSeparator}{Profile}";
+
+                Debug.Assert(_fullName != null);
+                return _fullName;
+            }
+        }
+
+        public override bool Equals([NotNullWhen(true)] object? obj)
+        {
+            return Equals(obj as FrameworkName);
+        }
+
+        public bool Equals([NotNullWhen(true)] FrameworkName? other)
+        {
+            if (other is null)
+            {
+                return false;
             }
 
-            var key = component[..separatorIndex].Trim();
-            var value = component[(separatorIndex + 1)..].Trim();
-            if (key.Equals(VersionKey, StringComparison.OrdinalIgnoreCase))
+            return Identifier == other.Identifier &&
+                Version == other.Version &&
+                Profile == other.Profile;
+        }
+
+        public override int GetHashCode()
+        {
+            return Identifier.GetHashCode() ^ Version.GetHashCode() ^ Profile.GetHashCode();
+        }
+
+        public override string ToString()
+        {
+            return FullName;
+        }
+
+        public FrameworkName(string identifier, Version version)
+            : this(identifier, version, null)
+        {
+        }
+
+        public FrameworkName(string identifier, Version version, string? profile)
+        {
+            identifier = identifier?.Trim()!;
+            ArgumentException.ThrowIfNullOrEmpty(identifier);
+            ArgumentNullException.ThrowIfNull(version);
+
+            _identifier = identifier;
+            _version = version;
+            _profile = (profile == null) ? string.Empty : profile.Trim();
+        }
+
+        // Parses strings in the following format: "<identifier>, Version=[v|V]<version>, Profile=<profile>"
+        //  - The identifier and version is required, profile is optional
+        //  - Only three components are allowed.
+        //  - The version string must be in the System.Version format; an optional "v" or "V" prefix is allowed
+        public unsafe FrameworkName(string frameworkName)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(frameworkName);
+
+            ReadOnlySpan<char> frameworkNameSpan = frameworkName;
+            Span<Range> components = stackalloc Range[4];
+            int numComponents = frameworkNameSpan.Split(components, ComponentSeparator);
+
+            // Identifier and Version are required, Profile is optional.
+            if (numComponents is not (2 or 3))
             {
-                versionFound = true;
-                if (value.Length > 0 && (value[0] == VersionValuePrefix || value[0] == 'V'))
+                throw new ArgumentException(SR.Argument_FrameworkNameTooShort, nameof(frameworkName));
+            }
+            components = components.Slice(0, numComponents);
+
+            //
+            // 1) Parse the "Identifier", which must come first. Trim any whitespace
+            //
+            _identifier = frameworkNameSpan[components[0]].Trim().ToString();
+
+            if (_identifier.Length == 0)
+            {
+                throw new ArgumentException(SR.Argument_FrameworkNameInvalid, nameof(frameworkName));
+            }
+
+            bool versionFound = false;
+            _profile = string.Empty;
+
+            //
+            // The required "Version" and optional "Profile" component can be in any order
+            //
+            for (int i = 1; i < components.Length; i++)
+            {
+                // Get the key/value pair separated by '='
+                ReadOnlySpan<char> component = frameworkNameSpan[components[i]];
+                int separatorIndex = component.IndexOf(KeyValueSeparator);
+
+                if (separatorIndex < 0 || separatorIndex != component.LastIndexOf(KeyValueSeparator))
                 {
-                    value = value[1..];
+                    throw new ArgumentException(SR.Argument_FrameworkNameInvalid, nameof(frameworkName));
                 }
 
-                _version = ParseVersion(value, frameworkName);
-            }
-            else if (key.Equals(ProfileKey, StringComparison.OrdinalIgnoreCase))
-            {
-                if (value.Length > 0)
+                // Get the key and value, trimming any whitespace
+                ReadOnlySpan<char> key = component.Slice(0, separatorIndex).Trim();
+                ReadOnlySpan<char> value = component.Slice(separatorIndex + 1).Trim();
+
+                //
+                // 2) Parse the required "Version" key value
+                //
+                if (key.Equals(VersionKey, StringComparison.OrdinalIgnoreCase))
                 {
-                    _profile = CreateString(value);
+                    versionFound = true;
+
+                    // Allow the version to include a 'v' or 'V' prefix...
+                    if (value.Length > 0 && (value[0] == VersionValuePrefix || value[0] == 'V'))
+                    {
+                        value = value.Slice(1);
+                    }
+                    try
+                    {
+                        _version = Version.Parse(value);
+                    }
+                    catch (Exception e)
+                    {
+                        throw new ArgumentException(SR.Argument_FrameworkNameInvalidVersion, nameof(frameworkName), e);
+                    }
+                }
+                //
+                // 3) Parse the optional "Profile" key value
+                //
+                else if (key.Equals(ProfileKey, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (value.Length > 0)
+                    {
+                        _profile = value.ToString();
+                    }
+                }
+                else
+                {
+                    throw new ArgumentException(SR.Argument_FrameworkNameInvalid, nameof(frameworkName));
                 }
             }
-            else
+
+            if (!versionFound)
             {
-                throw InvalidFrameworkName(frameworkName);
+                throw new ArgumentException(SR.Argument_FrameworkNameMissingVersion, nameof(frameworkName));
             }
         }
 
-        if (!versionFound)
+        public static bool operator ==(FrameworkName? left, FrameworkName? right)
         {
-            throw new ArgumentException("Framework name is missing its Version component.", nameof(frameworkName));
+            if (left is null)
+            {
+                return right is null;
+            }
+
+            return left.Equals(right);
+        }
+
+        public static bool operator !=(FrameworkName? left, FrameworkName? right)
+        {
+            return !(left == right);
         }
     }
-
-    private static string CreateString(ReadOnlySpan<char> value)
-    {
-        if (value.IsEmpty)
-        {
-            return string.Empty;
-        }
-
-        var result = new string('\0', value.Length);
-        value.CopyTo(new Span<char>(ref result.GetRawStringData(), result.Length));
-        return result;
-    }
-
-    private static Version ParseVersion(ReadOnlySpan<char> value, string frameworkName)
-    {
-        try
-        {
-            return Version.Parse(value);
-        }
-        catch (Exception exception)
-        {
-            throw new ArgumentException("Framework name contains an invalid version.", nameof(frameworkName), exception);
-        }
-    }
-
-    private static ArgumentException InvalidFrameworkName(string frameworkName) =>
-        new("Framework name is invalid.", nameof(frameworkName));
-
-    public static bool operator ==(FrameworkName? left, FrameworkName? right) =>
-        left is null ? right is null : left.Equals(right);
-
-    public static bool operator !=(FrameworkName? left, FrameworkName? right) => !(left == right);
 }

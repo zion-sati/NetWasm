@@ -85,6 +85,32 @@ public sealed partial class CompositeFormatParserTests
         Assert.Equal(encoded, actual);
     }
 
+    // Whether an encoded format has a hole with an alignment, which StringCompositeFormat cannot write.
+    [Theory]
+    [InlineData("a{{b}}", false)]
+    [InlineData("a{0}b{1}{{", false)]
+    [InlineData("{0:x}|{{{2}}}", false)]
+    [InlineData("{0}{1,0}", false)]
+    [InlineData("{0}{1,3}", true)]
+    [InlineData("{0,-1:x}", true)]
+    [InlineData("{7,2047}", true)]
+    public void FindsAlignedHolesInTheEncodedFormat(string format, bool aligned)
+    {
+        Assert.True(CompositeFormatParser.TryParse(format, out _, out _, out _, out var encoded));
+        Assert.Equal(aligned, CompositeFormatParser.HasAlignment(encoded!));
+    }
+
+    // How many holes of an encoded format name each index.
+    [Theory]
+    [InlineData("a{{b}}", new int[] { 0, 0, 0 })]
+    [InlineData("{0}{1:x}{{{0}}}{2,3}", new int[] { 2, 1, 1 })]
+    [InlineData("{2}{2}{2}", new int[] { 0, 0, 3 })]
+    public void CountsTheHolesThatNameEachIndex(string format, int[] expected)
+    {
+        Assert.True(CompositeFormatParser.TryParse(format, out _, out _, out _, out var encoded));
+        Assert.Equal(expected, CompositeFormatParser.HoleOccurrences(encoded!)[..expected.Length]);
+    }
+
     private static void Check(string format)
     {
         if (SevenDigits().IsMatch(format))

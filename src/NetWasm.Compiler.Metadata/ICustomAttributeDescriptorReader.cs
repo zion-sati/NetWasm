@@ -20,6 +20,13 @@ public interface IModuleAttributeDescriptorReader
     ImmutableArray<CustomAttributeDescriptor> Read(AssemblyIdentity assembly);
 }
 
+// The attributes of one type a field declares, found by the attribute type's full name; attributes of other types are
+// not resolved.
+public interface IFieldAttributeDescriptorReader
+{
+    ImmutableArray<CustomAttributeDescriptor> Read(EntityKey field, string attributeFullName);
+}
+
 public interface IAssemblyAttributeDescriptorReader
 {
     // The attributes the assembly declares on itself of the named type (with generic ones, whose type has no name), or

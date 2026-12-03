@@ -19,7 +19,7 @@ namespace System.Runtime.InteropServices.JavaScript
         }
 
         internal JSException(string message, int error)
-            : base(message) => _error = new(error);
+            : base(message) => _error = JSHandleOwner.Track(this, error);
 
         // A failure the boundary found with no JavaScript value behind it, such as a result it refused.
         internal JSException()

@@ -18,7 +18,7 @@ public sealed class FeatureSwitchStubRuleTests
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly EntityKey FieldKey = new(Assembly, 0x04000001);
     private static readonly ImmutableDictionary<string, bool> Off = ImmutableDictionary<string, bool>.Empty.Add(Switch, false);
-    private static readonly ImmutableArray<FeatureSwitchStub> Stubbed = [new([(Switch, false)], true)];
+    private static readonly ImmutableArray<FeatureSwitchStub> Stubbed = [new([new(Switch, false)], true)];
 
     [Fact]
     public void LoadFinderFindsLoadsWithoutEffects()
@@ -137,7 +137,7 @@ public sealed class FeatureSwitchStubRuleTests
             Operand(Target(isStatic: false) with { Definition = Target(isStatic: false).Definition with { IsVirtual = true } }))]);
         AssertKept([Instruction(0, CilOperation.Call, Operand(Target(isStatic: true, returnsBool: false)))]);
         AssertKept([Instruction(0, CilOperation.Call)]);
-        AssertKept([Instruction(0, CilOperation.Call, Operand(Target(isStatic: true, stubs: [new([(Switch, true)], true)])))]);
+        AssertKept([Instruction(0, CilOperation.Call, Operand(Target(isStatic: true, stubs: [new([new(Switch, true)], true)])))]);
         AssertKept([Instruction(0, CilOperation.LoadInt32)]);
         var body = Body(Instruction(0, CilOperation.Call, Operand(Target(isStatic: true))), Instruction(1, CilOperation.Return));
         Assert.Same(body, new FeatureSwitchCallRewriter(Graph(body), new MethodFacts(), Loads(),
@@ -157,7 +157,7 @@ public sealed class FeatureSwitchStubRuleTests
     {
         var body = Body(Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)), Instruction(1, CilOperation.Return)) with
         {
-            Method = Target(isStatic: false, stubs: [new([(Switch, false)], value)]).Definition,
+            Method = Target(isStatic: false, stubs: [new([new(Switch, false)], value)]).Definition,
         };
 
         var stubbed = new FeatureSwitchBodyStubRewriter(Values(Off)).Rewrite(body);
@@ -212,7 +212,7 @@ public sealed class FeatureSwitchStubRuleTests
     {
         var getter = Target(isStatic: true, stubs: [], featureSwitch: Switch).Definition;
         var unset = Target(isStatic: true, stubs: [], featureSwitch: "Other").Definition;
-        var stubbed = Target(isStatic: true, stubs: [new([(Switch, true)], true), new([(Switch, false)], false)]).Definition;
+        var stubbed = Target(isStatic: true, stubs: [new([new(Switch, true)], true), new([new(Switch, false)], false)]).Definition;
         var values = Values(Off);
 
         Assert.False(values.Select(getter));

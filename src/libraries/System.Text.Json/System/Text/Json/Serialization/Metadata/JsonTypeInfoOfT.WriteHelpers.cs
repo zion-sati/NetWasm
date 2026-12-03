@@ -40,8 +40,6 @@ namespace System.Text.Json.Serialization.Metadata
 #if NET
                 !typeof(T).IsValueType &&
 #endif
-                // NetWasm: only object metadata writes a root by its runtime type; the test folds elsewhere.
-                typeof(T) == typeof(object) &&
                 Converter.CanBePolymorphic &&
                 rootValue is not null &&
                 Options.TryGetPolymorphicTypeInfoForRootType(rootValue, out JsonTypeInfo? derivedTypeInfo))
@@ -148,8 +146,6 @@ namespace System.Text.Json.Serialization.Metadata
 #if NET
                 !typeof(T).IsValueType &&
 #endif
-                // NetWasm: only object metadata writes a root by its runtime type; the test folds elsewhere.
-                typeof(T) == typeof(object) &&
                 Converter.CanBePolymorphic &&
                 rootValue is not null &&
                 Options.TryGetPolymorphicTypeInfoForRootType(rootValue, out JsonTypeInfo? derivedTypeInfo))
@@ -318,8 +314,6 @@ namespace System.Text.Json.Serialization.Metadata
 #if NET
                 !typeof(T).IsValueType &&
 #endif
-                // NetWasm: only object metadata writes a root by its runtime type; the test folds elsewhere.
-                typeof(T) == typeof(object) &&
                 Converter.CanBePolymorphic &&
                 rootValue is not null &&
                 Options.TryGetPolymorphicTypeInfoForRootType(rootValue, out JsonTypeInfo? polymorphicTypeInfo))
@@ -414,24 +408,11 @@ namespace System.Text.Json.Serialization.Metadata
                 }
                 else if ((uint)_serializationCount < MinSerializationsSampleSize)
                 {
-                    int serializationCount;
-#if NETWASM
-                    serializationCount = ++_serializationCount;
-#else
-                    serializationCount = Interlocked.Increment(ref _serializationCount);
-#endif
-                    if (serializationCount == MinSerializationsSampleSize)
+                    if (Interlocked.Increment(ref _serializationCount) == MinSerializationsSampleSize)
                     {
                         // We have the minimum number of serializations needed to flag the type as safe for fast-path.
                         // Use CMPXCHG to avoid racing with threads reporting a large serialization.
-#if NETWASM
-                        if (_canUseSerializeHandlerInStreamingState == 0)
-                        {
-                            _canUseSerializeHandlerInStreamingState = 1;
-                        }
-#else
                         Interlocked.CompareExchange(ref _canUseSerializeHandlerInStreamingState, 1, 0);
-#endif
                     }
                 }
             }

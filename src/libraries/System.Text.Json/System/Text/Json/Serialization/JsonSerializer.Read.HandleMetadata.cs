@@ -525,6 +525,7 @@ namespace System.Text.Json
 
             return refMetadataFound;
         }
+
         internal static void ValidateMetadataForObjectConverter(ref ReadStack state)
         {
             if ((state.Current.MetadataPropertyNames & MetadataPropertyName.Values) != 0)
@@ -560,7 +561,7 @@ namespace System.Text.Json
 
         internal static T ResolveReferenceId<T>(ref ReadStack state)
         {
-            Debug.Assert(!state.Current.JsonTypeInfo.Converter.IsValueType);
+            Debug.Assert(!typeof(T).IsValueType);
             Debug.Assert(state.ReferenceId is not null);
 
             string referenceId = state.ReferenceId;

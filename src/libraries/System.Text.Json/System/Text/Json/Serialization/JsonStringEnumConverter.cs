@@ -1,7 +1,5 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce. NetWasm adaptation: the non-generic
-// converter cannot create a converter at run time (reflection); the generic one is unchanged.
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization.Converters;
@@ -118,14 +116,7 @@ namespace System.Text.Json.Serialization
                 ThrowHelper.ThrowArgumentOutOfRangeException_JsonConverterFactory_TypeNotSupported(typeToConvert);
             }
 
-#if NETWASM
-            // NetWasm's System.Text.Json is closed-world: a converter for an enum named only at run time would need
-            // EnumConverter<T> constructed by reflection. JsonStringEnumConverter<TEnum> names it at compile time.
-            throw new PlatformNotSupportedException(
-                "JsonStringEnumConverter creates converters by reflection, which NetWasm does not provide; use JsonStringEnumConverter<TEnum>.");
-#else
             return EnumConverterFactory.Create(typeToConvert, _converterOptions, _namingPolicy, options);
-#endif
         }
     }
 }

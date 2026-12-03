@@ -24,7 +24,7 @@ public sealed class ReachableMethodAnalyzerTests
         var analyzer = new ReachableMethodAnalyzer(
             new FixedMethodBodyReader(managed.Body),
             new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(),
-            specializer, optimizer, new RecordingProofs(), new NoExceptionDiscovery(),
+            specializer, optimizer, new RecordingProofs(), new MarkingArrayStores(), new NoExceptionDiscovery(),
             new FixedStackValidatorFactory(new RejectingStackValidator(failure)), graphs, instructions);
 
         var exception = Assert.Throws<CompilerException>(() => analyzer.Analyze(new(managed.Method)));
@@ -83,6 +83,8 @@ public sealed class ReachableMethodAnalyzerTests
         var specializer = new RecordingSpecializer(specializerChanges);
         var optimizer = new IdentityOptimizer(optimizerChanges);
         var proofs = new RecordingProofs();
+        var stores = new MarkingArrayStores();
+        var discovery = new RecordingExceptionDiscovery();
         var analyzer = new ReachableMethodAnalyzer(
             new FixedMethodBodyReader(body),
             new UnusedTypeRepository(),
@@ -91,7 +93,8 @@ public sealed class ReachableMethodAnalyzerTests
             specializer,
             optimizer,
             proofs,
-            new NoExceptionDiscovery(),
+            stores,
+            discovery,
             new FixedStackValidatorFactory(),
             graphBuilder,
             instructionAnalyzer);
@@ -131,6 +134,12 @@ public sealed class ReachableMethodAnalyzerTests
         Assert.Equal(1 + optimized + (!rewritten && specializerChanges ? 1 : 0), result.Body.Body.MaxStack);
         Assert.Contains(new EntityKey(assembly, 90), result.CatchTypes);
         Assert.True(instructionAnalyzer.Called);
+        // The final body's exact stores are found on its own entry stacks, and only exception discovery sees the proof.
+        Assert.Same(result.Body.Body, stores.Received);
+        Assert.Same(result.Body.ControlFlow.InstructionEntryStacks, stores.EntryStacks);
+        Assert.NotEmpty(discovery.Bodies);
+        Assert.All(discovery.Bodies, discovered => Assert.Same(stores.Proved, discovered));
+        Assert.Null(result.Body.Body.ArrayStoreProof);
     }
 
     private sealed class FixedMethodBodyReader(CilMethodBody body) : IMethodBodyReader
@@ -167,9 +176,34 @@ public sealed class ReachableMethodAnalyzerTests
         public CilMethodBody Prove(CilMethodBody body) => Rewritten = body;
     }
 
+    // Answers with a body of its own.
+    private sealed class MarkingArrayStores : IArrayStoreProver
+    {
+        public CilMethodBody? Received { get; private set; }
+        public IReadOnlyDictionary<int, ImmutableArray<CliValueKind>>? EntryStacks { get; private set; }
+        public CilMethodBody? Proved { get; private set; }
+
+        public CilMethodBody Prove(CilMethodBody body, IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> instructionEntryStacks)
+        {
+            (Received, EntryStacks) = (body, instructionEntryStacks);
+            return Proved = body with { ArrayStoreProof = new(body.Instructions, [0]) };
+        }
+    }
+
+    private sealed class RecordingExceptionDiscovery : IImplicitExceptionDiscovery
+    {
+        public List<CilMethodBody> Bodies { get; } = [];
+
+        public ImmutableArray<ReachabilityExceptionRequirement> Discover(CilMethodBody body, CilInstruction instruction)
+        {
+            Bodies.Add(body);
+            return [];
+        }
+    }
+
     private sealed class NoExceptionDiscovery : IImplicitExceptionDiscovery
     {
-        public ImmutableArray<ReachabilityExceptionRequirement> Discover(CilInstruction instruction) =>
+        public ImmutableArray<ReachabilityExceptionRequirement> Discover(CilMethodBody body, CilInstruction instruction) =>
             ImmutableArray<ReachabilityExceptionRequirement>.Empty;
     }
 

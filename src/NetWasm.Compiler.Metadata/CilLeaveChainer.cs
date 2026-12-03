@@ -295,10 +295,7 @@ internal sealed class CilLeaveChainer : ICilLeaveChainer
     private static bool Contains((int Start, int End) scope, int offset) =>
         offset >= scope.Start && offset < scope.End;
 
-    private static CilOperand Rewrite(CilOperand operand, Dictionary<int, int> starts) => operand switch
-    {
-        CilOperand.BranchTarget target => new CilOperand.BranchTarget(starts[target.Offset]),
-        CilOperand.SwitchTargets targets => new CilOperand.SwitchTargets([.. targets.Offsets.Select(offset => starts[offset])]),
-        _ => operand,
-    };
+    // Switches are lowered before leaves are chained (CilDecoder), so a branch is the only operand with a target.
+    private static CilOperand Rewrite(CilOperand operand, Dictionary<int, int> starts) =>
+        operand is CilOperand.BranchTarget target ? new CilOperand.BranchTarget(starts[target.Offset]) : operand;
 }

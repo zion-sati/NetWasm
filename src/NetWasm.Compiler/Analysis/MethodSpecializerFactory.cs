@@ -53,16 +53,21 @@ internal sealed class MethodSpecializerFactory(
         var effectFreeLoads = new EffectFreeLoadFinder(fields, typeRepository, new PreciseStaticConstructorClassifier(methods));
         var featureSwitches = new FeatureSwitchGetterValueSelector(world.FeatureSwitches,
             new FeatureSwitchStubValueSelector(world.FeatureSwitches));
+        var switchDecided = new SwitchDecidedBranchPruner(calledMethods, featureSwitches);
         return new MethodSpecializer(
         [
             // Before every other rule: a method ILLink.Substitutions.xml stubs has the stub's body instead of its own.
             new FeatureSwitchBodyStubRewriter(featureSwitches),
             // Then a field instruction naming a static field takes its static form, which every later rule expects.
             new StaticFieldInstanceAccessRewriter(fields),
+            // A call to a method that only returns a string constant under the project's switches (an SR member) is
+            // that constant, before the rules that read a constant format.
+            new ConstantStringCallRewriter(calledMethods, calleeBodies, switchDecided, typeRepository,
+                new PreciseStaticConstructorClassifier(methods)),
             // A string.Format of a constant format calls its typed form with the arguments it boxed, before coercion
             // converts each one the call now passes as it was to its parameter's type.
             new CompositeFormats.ConstantCompositeFormatRewriter(
-                new CompositeFormats.CompositeFormatCallResolver(calledMethods, calleeBodies),
+                new CompositeFormats.CompositeFormatCallResolver(calledMethods, calleeBodies, switchDecided),
                 toStringOnlyTypes,
                 new NullableTypeResolver(),
                 types,
@@ -119,11 +124,11 @@ internal sealed class MethodSpecializerFactory(
             new ExecutingAssemblyCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 typeIdentities),
             new PlatformWorldCallRewriter(calledMethods, symbols, world),
-            new HardwareIntrinsicSupportCallRewriter(calledMethods, symbols),
+            new HardwareIntrinsicSupportCallRewriter(calledMethods, symbols, calleeBodies),
             new FeatureSwitchCallRewriter(_graphBuilders.Create(), calledMethods, effectFreeLoads, featureSwitches),
             new RuntimeConfigurationRewriter(symbols, world.RuntimeProperties),
             new PlatformServices.PlatformServiceBindingRewriter(calledMethods, symbols, world),
-            new ClosedTypeIsValueTypeCallRewriter(calledMethods, symbols),
+            new ClosedTypePropertyCallRewriter(calledMethods, symbols, typeDefinitions),
             new ClosedTypeContainsReferencesCallRewriter(calledMethods, symbols, typeDefinitions, fields),
             new InterlockedCallRewriter(calledMethods, symbols),
             new ActivatorCallRewriter(
@@ -134,7 +139,7 @@ internal sealed class MethodSpecializerFactory(
             new StringConstructorRewriter(calledMethods, types, methods, methodInstances, symbols),
             new CreateSpanCallRewriter(
                 calledMethods,
-                new ReadOnlySpanDataResolver()),
+                new ReadOnlySpanDataResolver(typeDefinitions)),
             new RvaPointerSpanRewriter(
                 calledMethods,
                 fields,

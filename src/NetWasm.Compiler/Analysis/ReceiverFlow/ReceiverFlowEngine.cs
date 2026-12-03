@@ -20,7 +20,8 @@ internal sealed class ReceiverFlowServices(
     ITypeRelationshipClassifier relationships,
     IRuntimeIntrinsicRegistry intrinsics,
     IRuntimeWrittenFields runtimeFields,
-    IReflectionObjectBounds reflectionObjects)
+    IReflectionObjectBounds reflectionObjects,
+    TypeNumbering typeNumbering)
 {
     public ICalledMethodResolver Calls { get; } = calls;
     public ITypeOperandResolver TypeOperands { get; } = typeOperands;
@@ -31,6 +32,8 @@ internal sealed class ReceiverFlowServices(
     public IRuntimeIntrinsicRegistry Intrinsics { get; } = intrinsics;
     public IRuntimeWrittenFields RuntimeFields { get; } = runtimeFields;
     public IReflectionObjectBounds ReflectionObjects { get; } = reflectionObjects;
+    // The classifier's numbering, which the graphs' type pair memos share (TypeNumbering).
+    public TypeNumbering TypeNumbering { get; } = typeNumbering;
 }
 
 // The receiver flow analysis over a program view (RECEIVER_TYPE_FLOW_DESIGN.md, 4): methods join as flow reaches them,
@@ -107,6 +110,7 @@ internal sealed class ReceiverFlowEngine
     private readonly ReceiverFlowServices _services;
     private readonly IReceiverFlowProgramView _view;
     private readonly ReceiverFlowSummarizer _summarizer;
+    private readonly IReceiverFlowSummaryObserver _summaries;
     private readonly HashSet<string> _reached = new(StringComparer.Ordinal);
     // Methods the flow reached before the closure had their bodies (a member descriptor's method, a call the closure
     // has yet to analyze): applied as methods without a body then, and with their bodies once those arrive.
@@ -130,11 +134,14 @@ internal sealed class ReceiverFlowEngine
     private readonly Dictionary<object, TargetIndex> _indexes = [];
     private readonly List<(CliTypeIdentity Type, FlowNodeKey Source)> _reinterpretations = [];
 
-    public ReceiverFlowEngine(ReceiverFlowServices services, IReceiverFlowProgramView view)
+    // summaries: told each body's summary as the engine applies it.
+    public ReceiverFlowEngine(ReceiverFlowServices services, IReceiverFlowProgramView view,
+        IReceiverFlowSummaryObserver summaries)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _view = view ?? throw new ArgumentNullException(nameof(view));
-        Graph = new ReceiverFlowGraph(services.Relationships);
+        _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
+        Graph = new ReceiverFlowGraph(services.Relationships, services.TypeNumbering);
         _summarizer = new ReceiverFlowSummarizer(services.Calls, services.TypeOperands, services.Fields,
             services.Delegates, services.SiteKeys, view.DispatchSites.Contains, new ReachingLocalStores(),
             services.RuntimeFields, services.ReflectionObjects);
@@ -258,6 +265,16 @@ internal sealed class ReceiverFlowEngine
                 static state => state.Dispatched.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)
                     .ToImmutableArray(), StringComparer.Ordinal);
 
+    internal ImmutableArray<ReceiverFlowBoundedSite> BoundedSites() =>
+    [
+        .. _sites.Values.Where(static state => state.Site.Kind == FlowSiteKind.Dispatch && state.Bounds.Count != 0)
+                .Select(static state => new ReceiverFlowBoundedSite(state.Site.Key, state.Site.Declaration.CanonicalName,
+                    [.. state.Bounds.Select(static bound => (bound.Types.IsEmpty
+                        ? "any type"
+                        : string.Join(", ", bound.Types.Select(static type => type.CanonicalName))) + ": " + bound.Cause)]))
+                .OrderBy(static site => site.Site, StringComparer.Ordinal),
+        ];
+
     internal ImmutableArray<ReceiverFlowSite> ListedSites() =>
     [
         .. _sites.Values.Where(static state => state.IsGenericVirtual)
@@ -306,6 +323,14 @@ internal sealed class ReceiverFlowEngine
         {
             if (ArgumentType(method, argument) is { } type && IsReference(type))
                 Graph.AddTop(Parameter(method, argument, type), FlowBound.Of(type, "boundary method's parameter"));
+            else if (FlowReferents.ReferenceElement(ArgumentType(method, argument)) is { } element)
+                Graph.AddTop(Referent(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, method.CanonicalName, argument), element),
+                    FlowBound.Of(element, "boundary method's by-reference parameter"));
+        }
+        if (FlowReferents.ReferenceElement(method.Signature.ReturnSignatureType) is { } returned)
+        {
+            Graph.AddTop(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.Return, method.CanonicalName), returned),
+                FlowBound.Of(returned, "boundary method's by-reference return"));
         }
     }
 
@@ -327,6 +352,7 @@ internal sealed class ReceiverFlowEngine
             Boundary(method);
         }
         var summary = _summarizer.Summarize(body);
+        _summaries.Summarized(body, summary);
         foreach (var edge in summary.Edges)
         {
             if (edge.Source is FlowSource.Object { Value: FlowObject.Delegate created }) Created(created);
@@ -364,6 +390,21 @@ internal sealed class ReceiverFlowEngine
         {
             if (ArgumentType(method, argument) is { } type && IsReference(type) && (native || _services.Delegates.Recognize(type)))
                 Graph.AddEdge(Parameter(method, argument, type), escape, []);
+            if (FlowReferents.ReferenceElement(ArgumentType(method, argument)) is not { } element) continue;
+            Graph.AddTop(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, method.CanonicalName, argument), element),
+                FlowBound.Of(element, "method without an IL body stores through a by-reference parameter"));
+            if (native || _services.Delegates.Recognize(element))
+            {
+                Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, method.CanonicalName, argument),
+                    element), escape, []);
+            }
+        }
+        // Unsafe.NullRef's location holds nothing: a load through it throws, and nothing is stored there.
+        if (FlowReferents.ReferenceElement(returned) is { } location &&
+            !(_services.Intrinsics.TryGetIntrinsic(definition.Key, out var intrinsic) && intrinsic == RuntimeIntrinsic.UnsafeNullRef))
+        {
+            Graph.AddTop(Referent(FlowNodeKey.ReferentRead(ReferentVariable.Return, method.CanonicalName), location),
+                FlowBound.Of(location, "method without an IL body returns by reference"));
         }
     }
 
@@ -486,6 +527,8 @@ internal sealed class ReceiverFlowEngine
         {
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, state.Site.Key, argument)),
                 Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, index.Hub, argument)), []);
+            if (FlowReferents.ReferenceElement(DeclaredParameter(state.Site, argument)) is { } element)
+                Exchange(state.Site.Key, index.Hub, argument, element);
         }
         if (state.Site.Result is { } result)
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Result, index.Hub)), Graph.Id(result), []);
@@ -535,12 +578,17 @@ internal sealed class ReceiverFlowEngine
                 Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, index.Hub, argument)),
                     Parameter(target, argument + shift, type), []);
             }
+            else if (FlowReferents.ReferenceElement(ArgumentType(target, argument + shift)) is { } element)
+            {
+                PassReferent(index.Hub, argument, target, argument + shift, element);
+            }
         }
         if (IsReference(target.Signature.ReturnSignatureType))
         {
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Return, target.CanonicalName),
                 target.Signature.ReturnSignatureType), Graph.Id(new FlowNodeKey(FlowNodeKind.Result, index.Hub)), []);
         }
+        DispatchedReturnByReference(target);
         Reach(target);
     }
 
@@ -553,23 +601,49 @@ internal sealed class ReceiverFlowEngine
                 Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, state.Site.Key, index)),
                     Parameter(target, index + shift, type), []);
             }
+            else if (FlowReferents.ReferenceElement(ArgumentType(target, index + shift)) is { } element)
+            {
+                PassReferent(state.Site.Key, index, target, index + shift, element);
+            }
         }
         if (state.Site.Result is { } result)
         {
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Return, target.CanonicalName),
                 target.Signature.ReturnSignatureType), Graph.Id(result), []);
         }
+        DispatchedReturnByReference(target);
         Reach(target);
     }
 
-    // An invoke whose receiver the analysis cannot follow may call any delegate of a compatible type, and one
-    // made where the analysis does not see, whose result it cannot follow.
+    // An invoke whose receiver the analysis cannot follow may call any delegate of a compatible type, and, unless the
+    // bound is followed, one made where the analysis does not see, whose result and stores it cannot follow.
     private void TopInvoke(SiteState state, FlowBound bound)
     {
         bound = bound.And(state.Site.Declaration.DeclaringType);
         state.TopCause ??= bound.Cause;
         var key = Key(bound);
-        if (!state.TopBounds.Add(key)) return;
+        if (!state.TopBounds.Add(bound.Followed ? key + "|followed" : key)) return;
+        if (!state.TopBounds.Contains(bound.Followed ? key : key + "|followed")) Join(state, key, bound);
+        if (bound.Followed) return;
+        for (var argument = 0; argument < state.Site.ArgumentCount; argument++)
+        {
+            if (FlowReferents.ReferenceElement(DeclaredParameter(state.Site, argument)) is not { } element) continue;
+            Graph.AddTop(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, state.Site.Key, argument), element),
+                FlowBound.Of(element, "invoke of a delegate the analysis does not follow stores through a by-reference argument"));
+            Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, state.Site.Key, argument), element),
+                Graph.Id(FlowNodeKey.Escape), []);
+        }
+        if (state.Site.Result is { } result)
+        {
+            var returned = state.Site.Declaration.Signature.ReturnSignatureType;
+            Graph.AddTop(Graph.Id(result, returned), FlowBound.Of(returned, "invoke of a delegate the analysis does not follow"));
+        }
+    }
+
+    // The site joins the group of invokes whose receivers the bound's types admit: it calls each delegate of them the
+    // analysis knows, and each it learns of later (Created).
+    private void Join(SiteState state, string key, FlowBound bound)
+    {
         if (!_topInvokes.TryGetValue(key, out var group))
         {
             var family = Family(state.Site.Declaration.DeclaringType);
@@ -588,11 +662,6 @@ internal sealed class ReceiverFlowEngine
         }
         group.Sites.Add(state);
         for (var index = 0; index < group.Targets.Count; index++) Invoke(state, group.Targets[index]);
-        if (state.Site.Result is { } result)
-        {
-            var returned = state.Site.Declaration.Signature.ReturnSignatureType;
-            Graph.AddTop(Graph.Id(result, returned), FlowBound.Of(returned, "invoke of a delegate the analysis does not follow"));
-        }
     }
 
     private void Created(FlowObject.Delegate created)
@@ -652,6 +721,42 @@ internal sealed class ReceiverFlowEngine
 
     private int Parameter(MethodInstanceModel method, int argument, CliTypeIdentity type) =>
         Graph.Id(new FlowNodeKey(FlowNodeKind.Parameter, method.CanonicalName, argument), type);
+
+    private int Referent(FlowNodeKey key, CliTypeIdentity element) => Graph.Id(key, element);
+
+    // A call's (or a shared hub's) by-reference argument reaches a target's by-reference parameter: what the
+    // argument's locations hold is what the parameter reads, and what the target stores through it reaches them.
+    private void PassReferent(string owner, int argument, MethodInstanceModel target, int parameter, CliTypeIdentity element)
+    {
+        Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, owner, argument), element),
+            Referent(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, target.CanonicalName, parameter), element), []);
+        Graph.AddEdge(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, target.CanonicalName, parameter), element),
+            Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, owner, argument), element), []);
+    }
+
+    // A call's by-reference argument goes through its shared list's hub: in to the hub's Read, back from its Write.
+    private void Exchange(string site, string hub, int argument, CliTypeIdentity element)
+    {
+        Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, site, argument), element),
+            Referent(FlowNodeKey.ReferentRead(ReferentVariable.SiteArgument, hub, argument), element), []);
+        Graph.AddEdge(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, hub, argument), element),
+            Referent(FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, site, argument), element), []);
+    }
+
+    // A dispatched call's or invoke's result by reference is an address its caller does not follow: what the caller
+    // stores through it may be anything of the element type, so the target's returned locations take a top.
+    private void DispatchedReturnByReference(MethodInstanceModel target)
+    {
+        if (FlowReferents.ReferenceElement(target.Signature.ReturnSignatureType) is not { } element) return;
+        Graph.AddTop(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.Return, target.CanonicalName), element),
+            FlowBound.Of(element, "returned by reference to a dispatched call"));
+    }
+
+    private static CliTypeIdentity? DeclaredParameter(FlowSite site, int argument)
+    {
+        var parameters = site.Declaration.Signature.ParameterSignatureTypes;
+        return (uint)argument < (uint)parameters.Length ? parameters[argument] : null;
+    }
 
     private sealed class Totals
     {

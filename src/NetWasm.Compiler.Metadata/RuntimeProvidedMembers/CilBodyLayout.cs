@@ -59,8 +59,6 @@ internal sealed class CilBodyLayout : ICilBodyLayout
                 CilBodyElement.Instruction plain => (plain.Operation, plain.Operand),
                 CilBodyElement.LocalInstruction local => (local.Operation, new CilOperand.Index(locals[local.Local])),
                 CilBodyElement.Branch branch => (branch.Operation, new CilOperand.BranchTarget(Resolve(labels, branch.Target))),
-                CilBodyElement.Switch cases => (CilOperation.Switch,
-                    new CilOperand.SwitchTargets([.. cases.Targets.Select(target => Resolve(labels, target))])),
                 _ => null,
             };
             if (instruction is var (operation, operand))

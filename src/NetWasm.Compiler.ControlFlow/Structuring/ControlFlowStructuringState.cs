@@ -31,7 +31,9 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
     internal HashSet<int> ClaimedBlockBodies { get; } = [];
 
 
-    internal HashSet<int> BoundaryClaimedBlockBodies { get; } = [];
+    // The blocks a loop that crosses a protected boundary has emitted; such a loop built first clips them from its body.
+    // Claims made while a protected block's continuation is structured are undone after it (ExceptionGroupStructurer).
+    internal UndoableBlockSet BoundaryClaimedBlockBodies { get; } = new();
 
     internal HashSet<int> BoundaryOwnedBlocks { get; } = [];
 

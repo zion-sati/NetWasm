@@ -1,811 +1,1869 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-//
-// Ported from dotnet/runtime System.Private.CoreLib Guid.cs.
-// Upstream commit: deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
-// Guid.NewGuid uses the narrow WASI cryptographically secure entropy bridge;
-// no weak pseudo-random or JavaScript fallback is permitted.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Guid.cs
 
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
+using System.Runtime.Intrinsics.Wasm;
+using System.Runtime.Intrinsics.X86;
+using System.Runtime.Versioning;
+using System.Text;
 
-namespace System;
-
-// Represents a Globally Unique Identifier.
-[Serializable]
-[System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-public readonly partial struct Guid : IComparable,
-    IComparable<Guid>,
-    IEquatable<Guid>,
-    IFormattable,
-    IParsable<Guid>,
-    ISpanFormattable,
-    ISpanParsable<Guid>,
-    IUtf8SpanFormattable,
-    IUtf8SpanParsable<Guid>
+namespace System
 {
-    internal const int TryFormatFlags_UseDashes = unchecked((int)0x80000000);
-    internal const int TryFormatFlags_CurlyBraces = ('}' << 16) | ('{' << 8);
-    internal const int TryFormatFlags_Parens = (')' << 16) | ('(' << 8);
-
-    private const byte Variant10xxMask = 0xC0;
-    private const byte Variant10xxValue = 0x80;
-    private const ushort VersionMask = 0xF000;
-    private const ushort Version4Value = 0x4000;
-    private const ushort Version7Value = 0x7000;
-
-    public static readonly Guid Empty;
-
-    private readonly int _a;
-    private readonly short _b;
-    private readonly short _c;
-    private readonly byte _d;
-    private readonly byte _e;
-    private readonly byte _f;
-    private readonly byte _g;
-    private readonly byte _h;
-    private readonly byte _i;
-    private readonly byte _j;
-    private readonly byte _k;
-
-    public Guid(byte[] b)
-        : this(new ReadOnlySpan<byte>(b ?? throw new ArgumentNullException(nameof(b))))
+    // Represents a Globally Unique Identifier.
+    [StructLayout(LayoutKind.Sequential)]
+    [Serializable]
+    [NonVersionable] // This only applies to field layout
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    public readonly partial struct Guid
+        : ISpanFormattable,
+          IComparable,
+          IComparable<Guid>,
+          IEquatable<Guid>,
+          ISpanParsable<Guid>,
+          IUtf8SpanFormattable,
+          IUtf8SpanParsable<Guid>
     {
-    }
+        private const byte Variant10xxMask = 0xC0;
+        private const byte Variant10xxValue = 0x80;
 
-    public Guid(ReadOnlySpan<byte> b)
-    {
-        if (b.Length != 16)
+        private const ushort VersionMask = 0xF000;
+        private const ushort Version4Value = 0x4000;
+        private const ushort Version7Value = 0x7000;
+
+        public static readonly Guid Empty;
+
+        /// <summary>Gets a <see cref="Guid" /> where all bits are set.</summary>
+        /// <remarks>This returns the value: FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF</remarks>
+        public static Guid AllBitsSet => new Guid(uint.MaxValue, ushort.MaxValue, ushort.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue);
+
+        private readonly int _a;   // Do not rename (binary serialization)
+        private readonly short _b; // Do not rename (binary serialization)
+        private readonly short _c; // Do not rename (binary serialization)
+        private readonly byte _d;  // Do not rename (binary serialization)
+        private readonly byte _e;  // Do not rename (binary serialization)
+        private readonly byte _f;  // Do not rename (binary serialization)
+        private readonly byte _g;  // Do not rename (binary serialization)
+        private readonly byte _h;  // Do not rename (binary serialization)
+        private readonly byte _i;  // Do not rename (binary serialization)
+        private readonly byte _j;  // Do not rename (binary serialization)
+        private readonly byte _k;  // Do not rename (binary serialization)
+
+        // Creates a new guid from an array of bytes.
+        public Guid(byte[] b) :
+            this(new ReadOnlySpan<byte>(b ?? throw new ArgumentNullException(nameof(b))))
         {
-            throw new ArgumentException("Byte array for Guid must be exactly 16 bytes.", nameof(b));
         }
 
-        _a = (int)((uint)b[0] | ((uint)b[1] << 8) | ((uint)b[2] << 16) | ((uint)b[3] << 24));
-        _b = (short)(b[4] | (b[5] << 8));
-        _c = (short)(b[6] | (b[7] << 8));
-        _d = b[8];
-        _e = b[9];
-        _f = b[10];
-        _g = b[11];
-        _h = b[12];
-        _i = b[13];
-        _j = b[14];
-        _k = b[15];
-    }
-
-    public Guid(ReadOnlySpan<byte> b, bool bigEndian)
-    {
-        if (b.Length != 16)
+        // Creates a new guid from a read-only span.
+        public Guid(ReadOnlySpan<byte> b)
         {
-            throw new ArgumentException("Byte array for Guid must be exactly 16 bytes.", nameof(b));
+            if (b.Length != 16)
+            {
+                ThrowGuidArrayCtorArgumentException();
+            }
+
+            this = MemoryMarshal.Read<Guid>(b);
+
+            if (!BitConverter.IsLittleEndian)
+            {
+                _a = BinaryPrimitives.ReverseEndianness(_a);
+                _b = BinaryPrimitives.ReverseEndianness(_b);
+                _c = BinaryPrimitives.ReverseEndianness(_c);
+            }
         }
 
-        if (bigEndian)
+        public Guid(ReadOnlySpan<byte> b, bool bigEndian)
         {
-            _a = (int)((uint)b[3] | ((uint)b[2] << 8) | ((uint)b[1] << 16) | ((uint)b[0] << 24));
-            _b = (short)((b[4] << 8) | b[5]);
-            _c = (short)((b[6] << 8) | b[7]);
-        }
-        else
-        {
-            _a = (int)((uint)b[0] | ((uint)b[1] << 8) | ((uint)b[2] << 16) | ((uint)b[3] << 24));
-            _b = (short)(b[4] | (b[5] << 8));
-            _c = (short)(b[6] | (b[7] << 8));
-        }
+            if (b.Length != 16)
+            {
+                ThrowGuidArrayCtorArgumentException();
+            }
 
-        _d = b[8];
-        _e = b[9];
-        _f = b[10];
-        _g = b[11];
-        _h = b[12];
-        _i = b[13];
-        _j = b[14];
-        _k = b[15];
-    }
+            this = MemoryMarshal.Read<Guid>(b);
 
-    public Guid(uint a, ushort b, ushort c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k)
-    {
-        _a = (int)a;
-        _b = (short)b;
-        _c = (short)c;
-        _d = d;
-        _e = e;
-        _f = f;
-        _g = g;
-        _h = h;
-        _i = i;
-        _j = j;
-        _k = k;
-    }
-
-    public Guid(int a, short b, short c, byte[] d)
-    {
-        ArgumentNullException.ThrowIfNull(d);
-        if (d.Length != 8)
-        {
-            throw new ArgumentException("Byte array for Guid tail must be exactly 8 bytes.", nameof(d));
+            if (BitConverter.IsLittleEndian == bigEndian)
+            {
+                _a = BinaryPrimitives.ReverseEndianness(_a);
+                _b = BinaryPrimitives.ReverseEndianness(_b);
+                _c = BinaryPrimitives.ReverseEndianness(_c);
+            }
         }
 
-        _a = a;
-        _b = b;
-        _c = c;
-        _d = d[0];
-        _e = d[1];
-        _f = d[2];
-        _g = d[3];
-        _h = d[4];
-        _i = d[5];
-        _j = d[6];
-        _k = d[7];
-    }
-
-    public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k)
-        : this((uint)a, (ushort)b, (ushort)c, d, e, f, g, h, i, j, k)
-    {
-    }
-
-    public Guid(string g)
-    {
-        ArgumentNullException.ThrowIfNull(g);
-        if (!TryParseCore(g.AsSpan(), out this, true))
+        [DoesNotReturn]
+        [StackTraceHidden]
+        private static void ThrowGuidArrayCtorArgumentException()
         {
-            throw new FormatException("Guid string was not recognized.");
+            throw new ArgumentException(SR.Format(SR.Arg_GuidArrayCtor, "16"), "b");
         }
-    }
 
-    public int Variant
-    {
-        get => _d >> 4;
-    }
-
-    public int Version
-    {
-        get => (ushort)_c >>> 12;
-    }
-
-    public static Guid AllBitsSet
-    {
-        get => new(
-            uint.MaxValue, ushort.MaxValue, ushort.MaxValue,
-            byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue,
-            byte.MaxValue, byte.MaxValue, byte.MaxValue, byte.MaxValue);
-    }
-
-    /// <summary>Creates a new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</summary>
-    /// <returns>A new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</returns>
-    /// <remarks>
-    /// This uses <see cref="DateTimeOffset.UtcNow" /> for the Unix Epoch timestamp and
-    /// cryptographically secure entropy for the random fields.
-    /// </remarks>
-    public static Guid CreateVersion7() => CreateVersion7(DateTimeOffset.UtcNow);
-
-    /// <summary>Creates a new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</summary>
-    /// <param name="timestamp">The date time offset used to determine the Unix Epoch timestamp.</param>
-    /// <returns>A new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="timestamp" /> represents an offset prior to <see cref="DateTimeOffset.UnixEpoch" />.</exception>
-    /// <remarks>This seeds the rand_a and rand_b sub-fields with cryptographically secure entropy.</remarks>
-    public static Guid CreateVersion7(DateTimeOffset timestamp)
-    {
-        var result = NewGuid();
-
-        // 2^48 is roughly 8925.5 years, so DateTimeOffset.MaxValue cannot overflow
-        // the UUIDv7 timestamp field. Timestamps before the Unix Epoch are invalid
-        // because UUIDv7 stores an unsigned 48-bit millisecond value.
-        var unixTsMs = timestamp.ToUnixTimeMilliseconds();
-        ArgumentOutOfRangeException.ThrowIfNegative(unixTsMs, nameof(timestamp));
-
-        Unsafe.AsRef(in result._a) = (int)(unixTsMs >> 16);
-        Unsafe.AsRef(in result._b) = (short)unixTsMs;
-        Unsafe.AsRef(in result._c) = (short)((result._c & ~VersionMask) | Version7Value);
-        Unsafe.AsRef(in result._d) = (byte)((result._d & ~Variant10xxMask) | Variant10xxValue);
-
-        return result;
-    }
-
-    /// <summary>Creates a new Version 4 GUID from cryptographically secure entropy.</summary>
-    /// <remarks>
-    /// The NetWasm profile provides the narrow internal boundary
-    /// <c>Interop.GetCryptographicallySecureRandomBytes(byte* buffer, int length)</c>.
-    /// It fills exactly <paramref name="length" /> bytes or throws a
-    /// <see cref="System.Security.Cryptography.CryptographicException" />; no pseudo-random substitute is valid.
-    /// </remarks>
-    public static unsafe Guid NewGuid()
-    {
-        var result = default(Guid);
-        Interop.GetCryptographicallySecureRandomBytes((byte*)&result, sizeof(Guid));
-
-        unchecked
+        [CLSCompliant(false)]
+        public Guid(uint a, ushort b, ushort c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k)
         {
-            Unsafe.AsRef(in result._c) = (short)((result._c & ~VersionMask) | Version4Value);
+            _a = (int)a;
+            _b = (short)b;
+            _c = (short)c;
+            _d = d;
+            _e = e;
+            _f = f;
+            _g = g;
+            _h = h;
+            _i = i;
+            _j = j;
+            _k = k;
+        }
+
+        // Creates a new GUID initialized to the value represented by the arguments.
+        public Guid(int a, short b, short c, byte[] d)
+        {
+            ArgumentNullException.ThrowIfNull(d);
+
+            if (d.Length != 8)
+            {
+                throw new ArgumentException(SR.Format(SR.Arg_GuidArrayCtor, "8"), nameof(d));
+            }
+
+            _a = a;
+            _b = b;
+            _c = c;
+            _d = d[0];
+            _e = d[1];
+            _f = d[2];
+            _g = d[3];
+            _h = d[4];
+            _i = d[5];
+            _j = d[6];
+            _k = d[7];
+        }
+
+        // Creates a new GUID initialized to the value represented by the
+        // arguments.  The bytes are specified like this to avoid endianness issues.
+        public Guid(int a, short b, short c, byte d, byte e, byte f, byte g, byte h, byte i, byte j, byte k)
+        {
+            _a = a;
+            _b = b;
+            _c = c;
+            _d = d;
+            _e = e;
+            _f = f;
+            _g = g;
+            _h = h;
+            _i = i;
+            _j = j;
+            _k = k;
+        }
+
+        private enum GuidParseThrowStyle : byte
+        {
+            None = 0,
+            All = 1,
+            AllButOverflow = 2
+        }
+
+        private enum ParseFailure
+        {
+            Format_ExtraJunkAtEnd,
+            Format_GuidBraceAfterLastNumber,
+            Format_GuidBrace,
+            Format_GuidComma,
+            Format_GuidDashes,
+            Format_GuidEndBrace,
+            Format_GuidHexPrefix,
+            Format_GuidInvalidChar,
+            Format_GuidInvLen,
+            Format_GuidUnrecognized,
+            Overflow_Byte,
+            Overflow_UInt32,
+        }
+
+        // This will store the result of the parsing. And it will eventually be used to construct a Guid instance.
+        // We'll eventually reinterpret_cast<> a GuidResult as a Guid, so we need to give it a sequential
+        // layout and ensure that its early fields match the layout of Guid exactly.
+        [StructLayout(LayoutKind.Explicit)]
+        private struct GuidResult
+        {
+            [FieldOffset(0)]
+            internal uint _a;
+            [FieldOffset(4)]
+            internal uint _bc;
+            [FieldOffset(4)]
+            internal ushort _b;
+            [FieldOffset(6)]
+            internal ushort _c;
+            [FieldOffset(8)]
+            internal uint _defg;
+            [FieldOffset(8)]
+            internal ushort _de;
+            [FieldOffset(8)]
+            internal byte _d;
+            [FieldOffset(10)]
+            internal ushort _fg;
+            [FieldOffset(12)]
+            internal uint _hijk;
+
+            [FieldOffset(16)]
+            private readonly GuidParseThrowStyle _throwStyle;
+
+            internal GuidResult(GuidParseThrowStyle canThrow) : this()
+            {
+                _throwStyle = canThrow;
+            }
+
+            internal readonly void SetFailure(ParseFailure failureKind)
+            {
+                if (_throwStyle == GuidParseThrowStyle.None)
+                {
+                    return;
+                }
+
+                if (failureKind == ParseFailure.Overflow_UInt32 && _throwStyle == GuidParseThrowStyle.All)
+                {
+                    throw new OverflowException(SR.Overflow_UInt32);
+                }
+
+                throw new FormatException(failureKind switch
+                {
+                    ParseFailure.Format_ExtraJunkAtEnd => SR.Format_ExtraJunkAtEnd,
+                    ParseFailure.Format_GuidBraceAfterLastNumber => SR.Format_GuidBraceAfterLastNumber,
+                    ParseFailure.Format_GuidBrace => SR.Format_GuidBrace,
+                    ParseFailure.Format_GuidComma => SR.Format_GuidComma,
+                    ParseFailure.Format_GuidDashes => SR.Format_GuidDashes,
+                    ParseFailure.Format_GuidEndBrace => SR.Format_GuidEndBrace,
+                    ParseFailure.Format_GuidHexPrefix => SR.Format_GuidHexPrefix,
+                    ParseFailure.Format_GuidInvalidChar => SR.Format_GuidInvalidChar,
+                    ParseFailure.Format_GuidInvLen => SR.Format_GuidInvLen,
+                    _ => SR.Format_GuidUnrecognized
+                });
+            }
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            public readonly Guid ToGuid()
+            {
+                return Unsafe.As<GuidResult, Guid>(ref Unsafe.AsRef(in this));
+            }
+
+            public void ReverseAbcEndianness()
+            {
+                _a = BinaryPrimitives.ReverseEndianness(_a);
+                _b = BinaryPrimitives.ReverseEndianness(_b);
+                _c = BinaryPrimitives.ReverseEndianness(_c);
+            }
+        }
+
+        // Creates a new guid based on the value in the string.  The value is made up
+        // of hex digits speared by the dash ("-"). The string may begin and end with
+        // brackets ("{", "}").
+        //
+        // The string must be of the form dddddddd-dddd-dddd-dddd-dddddddddddd. where
+        // d is a hex digit. (That is 8 hex digits, followed by 4, then 4, then 4,
+        // then 12) such as: "CA761232-ED42-11CE-BACD-00AA0057B223"
+        public Guid(string g)
+        {
+            ArgumentNullException.ThrowIfNull(g);
+
+            var result = new GuidResult(GuidParseThrowStyle.All);
+            bool success = TryParseGuid(g.AsSpan(), ref result);
+            Debug.Assert(success, "GuidParseThrowStyle.All means throw on all failures");
+
+            this = result.ToGuid();
+        }
+
+        /// <summary>Gets the value of the variant field for the <see cref="Guid" />.</summary>
+        /// <remarks>
+        ///     <para>This returns all 4 bits as is, some users may only care about fewer bits of the variant field and should refer to RFC 9562 for how to interpret the result.</para>
+        ///     <para>For example, UUIDv7 may only want to consider the 2 most significant bits of the field as the least 2 significant bits are documented as "don't-care".</para>
+        /// </remarks>
+        public int Variant => _d >> 4;
+
+        /// <summary>Gets the value of the version field for the <see cref="Guid" />.</summary>
+        /// <remarks>
+        ///     <para>This corresponds to the most significant 4 bits of the 6th byte: 00000000-0000-F000-0000-000000000000.</para>
+        ///     <para>See RFC 9562 for more information on how to interpret this value.</para>
+        /// </remarks>
+        public int Version => (ushort)_c >>> 12;
+
+        /// <summary>Creates a new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</summary>
+        /// <returns>A new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</returns>
+        /// <remarks>
+        ///     <para>This uses <see cref="DateTimeOffset.UtcNow" /> to determine the Unix Epoch timestamp source.</para>
+        ///     <para>This seeds the rand_a and rand_b sub-fields with random data.</para>
+        /// </remarks>
+        public static Guid CreateVersion7() => CreateVersion7(DateTimeOffset.UtcNow);
+
+        /// <summary>Creates a new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</summary>
+        /// <param name="timestamp">The date time offset used to determine the Unix Epoch timestamp.</param>
+        /// <returns>A new <see cref="Guid" /> according to RFC 9562, following the Version 7 format.</returns>
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="timestamp" /> represents an offset prior to <see cref="DateTimeOffset.UnixEpoch" />.</exception>
+        /// <remarks>
+        ///     <para>This seeds the rand_a and rand_b sub-fields with random data.</para>
+        /// </remarks>
+        public static Guid CreateVersion7(DateTimeOffset timestamp)
+        {
+            // NewGuid uses CoCreateGuid on Windows and Interop.GetCryptographicallySecureRandomBytes on Unix to get
+            // cryptographically-secure random bytes. We could use Interop.BCrypt.BCryptGenRandom to generate the random
+            // bytes on Windows, as is done in RandomNumberGenerator, but that's measurably slower than using CoCreateGuid.
+            // And while CoCreateGuid only generates 122 bits of randomness, the other 6 bits being for the version / variant
+            // fields, this method also needs those bits to be non-random, so we can just use NewGuid for efficiency.
+            Guid result = NewGuid();
+
+            // 2^48 is roughly 8925.5 years, which from the Unix Epoch means we won't
+            // overflow until around July of 10,895. So there isn't any need to handle
+            // it given that DateTimeOffset.MaxValue is December 31, 9999. However, we
+            // can't represent timestamps prior to the Unix Epoch since UUIDv7 explicitly
+            // stores a 48-bit unsigned value, so we do need to throw if one is passed in.
+
+            long unix_ts_ms = timestamp.ToUnixTimeMilliseconds();
+            ArgumentOutOfRangeException.ThrowIfNegative(unix_ts_ms, nameof(timestamp));
+
+            Unsafe.AsRef(in result._a) = (int)(unix_ts_ms >> 16);
+            Unsafe.AsRef(in result._b) = (short)(unix_ts_ms);
+
+            Unsafe.AsRef(in result._c) = (short)((result._c & ~VersionMask) | Version7Value);
             Unsafe.AsRef(in result._d) = (byte)((result._d & ~Variant10xxMask) | Variant10xxValue);
+
+            return result;
         }
 
-        return result;
-    }
-
-    public static Guid Parse(string input)
-    {
-        ArgumentNullException.ThrowIfNull(input);
-        return Parse(input.AsSpan());
-    }
-
-    public static Guid Parse(ReadOnlySpan<char> input)
-    {
-        if (!TryParseCore(input, out var result, true))
+        public static Guid Parse(string input)
         {
-            throw new FormatException("Guid string was not recognized.");
-        }
-        return result;
-    }
-
-    public static Guid Parse(ReadOnlySpan<byte> utf8Text)
-    {
-        if (!TryParseCore(utf8Text, out var result, true))
-        {
-            throw new FormatException("Guid string was not recognized.");
-        }
-        return result;
-    }
-
-    public static bool TryParse([NotNullWhen(true)] string? input, out Guid result)
-    {
-        if (input is null)
-        {
-            result = default;
-            return false;
-        }
-        return TryParse(input.AsSpan(), out result);
-    }
-
-    public static bool TryParse(ReadOnlySpan<char> input, out Guid result) => TryParseCore(input, out result, false);
-
-    public static bool TryParse(ReadOnlySpan<byte> utf8Text, out Guid result) => TryParseCore(utf8Text, out result, false);
-
-    public static Guid ParseExact(string input, string format)
-    {
-        ArgumentNullException.ThrowIfNull(input);
-        ArgumentNullException.ThrowIfNull(format);
-        return ParseExact(input.AsSpan(), format.AsSpan());
-    }
-
-    public static Guid ParseExact(ReadOnlySpan<char> input, ReadOnlySpan<char> format)
-    {
-        if (format.Length != 1)
-        {
-            throw new FormatException("Guid format specification must be one character.");
-        }
-        input = Trim(input);
-        var kind = Lower(format[0]);
-        if (!TryParseExact(input, kind, out var result, true))
-        {
-            throw new FormatException("Guid string was not recognized.");
-        }
-        return result;
-    }
-
-    public static bool TryParseExact([NotNullWhen(true)] string? input, [NotNullWhen(true)] string? format, out Guid result)
-    {
-        if (input is null || format is null)
-        {
-            result = default;
-            return false;
-        }
-        return TryParseExact(input.AsSpan(), format.AsSpan(), out result);
-    }
-
-    public static bool TryParseExact(ReadOnlySpan<char> input, ReadOnlySpan<char> format, out Guid result)
-    {
-        if (format.Length != 1)
-        {
-            result = default;
-            return false;
-        }
-        return TryParseExact(Trim(input), Lower(format[0]), out result, false);
-    }
-
-    private static bool TryParseCore(ReadOnlySpan<char> input, out Guid result, bool throwOnOverflow) =>
-        TryParseCore(MemoryMarshal.Cast<char, Utf16Char>(input), out result, throwOnOverflow);
-
-    private static bool TryParseCore(ReadOnlySpan<byte> input, out Guid result, bool throwOnOverflow) =>
-        TryParseCore(MemoryMarshal.Cast<byte, Utf8Char>(input), out result, throwOnOverflow);
-
-    private static bool TryParseCore<TChar>(ReadOnlySpan<TChar> input, out Guid result, bool throwOnOverflow)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        input = Trim(input);
-        if (input.Length < 32)
-        {
-            result = default;
-            return false;
+            ArgumentNullException.ThrowIfNull(input);
+            return Parse((ReadOnlySpan<char>)input);
         }
 
-        var kind = TChar.CastToUInt32(input[0]) switch
+        public static Guid Parse(ReadOnlySpan<char> input)
         {
-            '(' => 'p',
-            '{' when input.Length > 9 && TChar.CastToUInt32(input[9]) == '-' => 'b',
-            '{' => 'x',
-            _ when input.Length > 8 && TChar.CastToUInt32(input[8]) == '-' => 'd',
-            _ => 'n'
-        };
-        return TryParseExact(input, kind, out result, throwOnOverflow);
-    }
+            var result = new GuidResult(GuidParseThrowStyle.AllButOverflow);
+            bool success = TryParseGuid(input, ref result);
+            Debug.Assert(success, "GuidParseThrowStyle.AllButOverflow means throw on all failures");
 
-    private static bool TryParseExact(ReadOnlySpan<char> input, char kind, out Guid result, bool throwOnOverflow) =>
-        TryParseExact(MemoryMarshal.Cast<char, Utf16Char>(input), kind, out result, throwOnOverflow);
+            return result.ToGuid();
+        }
 
-    private static bool TryParseExact<TChar>(ReadOnlySpan<TChar> input, char kind, out Guid result, bool throwOnOverflow)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        if (kind is 'd' or 'b' or 'p' or 'n')
+        /// <summary>
+        /// Parses the specified sequence of UTF-8 encoded bytes and returns a new <see cref="Guid"/>.
+        /// </summary>
+        /// <param name="utf8Text">A span containing the UTF-8 encoded representation of the GUID to parse.</param>
+        /// <returns>The parsed <see cref="Guid"/>.</returns>
+        public static Guid Parse(ReadOnlySpan<byte> utf8Text)
         {
-            var offset = kind is 'b' or 'p' ? 1 : 0;
-            var length = kind is 'b' or 'p' ? 38 : kind == 'd' ? 36 : 32;
-            var open = kind == 'b' ? '{' : kind == 'p' ? '(' : '\0';
-            var close = kind == 'b' ? '}' : kind == 'p' ? ')' : '\0';
-            if (input.Length != length ||
-                (open != '\0' &&
-                    (TChar.CastToUInt32(input[0]) != open || TChar.CastToUInt32(input[^1]) != close)))
+            var result = new GuidResult(GuidParseThrowStyle.AllButOverflow);
+            bool success = TryParseGuid(utf8Text, ref result);
+            Debug.Assert(success, "GuidParseThrowStyle.AllButOverflow means throw on all failures");
+
+            return result.ToGuid();
+        }
+
+        public static bool TryParse([NotNullWhen(true)] string? input, out Guid result)
+        {
+            if (input == null)
             {
                 result = default;
                 return false;
             }
 
-            Span<byte> bytes = stackalloc byte[16];
-            if (kind == 'd' || kind == 'b' || kind == 'p')
+            return TryParse((ReadOnlySpan<char>)input, out result);
+        }
+
+        public static bool TryParse(ReadOnlySpan<char> input, out Guid result)
+        {
+            var parseResult = new GuidResult(GuidParseThrowStyle.None);
+            if (TryParseGuid(input, ref parseResult))
             {
-                if (TChar.CastToUInt32(input[offset + 8]) != '-' ||
-                    TChar.CastToUInt32(input[offset + 13]) != '-' ||
-                    TChar.CastToUInt32(input[offset + 18]) != '-' ||
-                    TChar.CastToUInt32(input[offset + 23]) != '-')
-                {
-                    result = default;
-                    return false;
-                }
-                if (!TryDecodeByte(input[offset + 6], input[offset + 7], out bytes[0]) ||
-                    !TryDecodeByte(input[offset + 4], input[offset + 5], out bytes[1]) ||
-                    !TryDecodeByte(input[offset + 2], input[offset + 3], out bytes[2]) ||
-                    !TryDecodeByte(input[offset], input[offset + 1], out bytes[3]) ||
-                    !TryDecodeByte(input[offset + 11], input[offset + 12], out bytes[4]) ||
-                    !TryDecodeByte(input[offset + 9], input[offset + 10], out bytes[5]) ||
-                    !TryDecodeByte(input[offset + 16], input[offset + 17], out bytes[6]) ||
-                    !TryDecodeByte(input[offset + 14], input[offset + 15], out bytes[7]) ||
-                    !TryDecodeByte(input[offset + 19], input[offset + 20], out bytes[8]) ||
-                    !TryDecodeByte(input[offset + 21], input[offset + 22], out bytes[9]) ||
-                    !TryDecodeByte(input[offset + 24], input[offset + 25], out bytes[10]) ||
-                    !TryDecodeByte(input[offset + 26], input[offset + 27], out bytes[11]) ||
-                    !TryDecodeByte(input[offset + 28], input[offset + 29], out bytes[12]) ||
-                    !TryDecodeByte(input[offset + 30], input[offset + 31], out bytes[13]) ||
-                    !TryDecodeByte(input[offset + 32], input[offset + 33], out bytes[14]) ||
-                    !TryDecodeByte(input[offset + 34], input[offset + 35], out bytes[15]))
-                {
-                    result = default;
-                    return false;
-                }
+                result = parseResult.ToGuid();
+                return true;
             }
             else
             {
-                if (!TryDecodeByte(input[6], input[7], out bytes[0]) ||
-                    !TryDecodeByte(input[4], input[5], out bytes[1]) ||
-                    !TryDecodeByte(input[2], input[3], out bytes[2]) ||
-                    !TryDecodeByte(input[0], input[1], out bytes[3]) ||
-                    !TryDecodeByte(input[10], input[11], out bytes[4]) ||
-                    !TryDecodeByte(input[8], input[9], out bytes[5]) ||
-                    !TryDecodeByte(input[14], input[15], out bytes[6]) ||
-                    !TryDecodeByte(input[12], input[13], out bytes[7]) ||
-                    !TryDecodeByte(input[16], input[17], out bytes[8]) ||
-                    !TryDecodeByte(input[18], input[19], out bytes[9]) ||
-                    !TryDecodeByte(input[20], input[21], out bytes[10]) ||
-                    !TryDecodeByte(input[22], input[23], out bytes[11]) ||
-                    !TryDecodeByte(input[24], input[25], out bytes[12]) ||
-                    !TryDecodeByte(input[26], input[27], out bytes[13]) ||
-                    !TryDecodeByte(input[28], input[29], out bytes[14]) ||
-                    !TryDecodeByte(input[30], input[31], out bytes[15]))
+                result = default;
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Tries to parse the specified sequence of UTF-8 encoded bytes as a GUID.
+        /// </summary>
+        /// <param name="utf8Text">A span containing the UTF-8 encoded representation of the GUID to parse.</param>
+        /// <param name="result">When this method returns, contains the parsed <see cref="Guid"/>, if the parse succeeded; otherwise, the default value.</param>
+        /// <returns><see langword="true"/> if the parse operation succeeded; otherwise, <see langword="false"/>.</returns>
+        public static bool TryParse(ReadOnlySpan<byte> utf8Text, out Guid result)
+        {
+            var parseResult = new GuidResult(GuidParseThrowStyle.None);
+            if (TryParseGuid(utf8Text, ref parseResult))
+            {
+                result = parseResult.ToGuid();
+                return true;
+            }
+            else
+            {
+                result = default;
+                return false;
+            }
+        }
+
+        public static Guid ParseExact(string input, [StringSyntax(StringSyntaxAttribute.GuidFormat)] string format)
+        {
+            ArgumentNullException.ThrowIfNull(input);
+            ArgumentNullException.ThrowIfNull(format);
+
+            return ParseExact((ReadOnlySpan<char>)input, (ReadOnlySpan<char>)format);
+        }
+
+        public static Guid ParseExact(ReadOnlySpan<char> input, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format)
+        {
+            if (format.Length != 1)
+            {
+                // all acceptable format strings are of length 1
+                ThrowBadGuidFormatSpecification();
+            }
+
+            input = input.Trim();
+
+            var result = new GuidResult(GuidParseThrowStyle.AllButOverflow);
+            bool success = ((char)(format[0] | 0x20)) switch
+            {
+                'd' => TryParseExactD(input, ref result),
+                'n' => TryParseExactN(input, ref result),
+                'b' => TryParseExactB(input, ref result),
+                'p' => TryParseExactP(input, ref result),
+                'x' => TryParseExactX(input, ref result),
+                _ => throw new FormatException(SR.Format_InvalidGuidFormatSpecification),
+            };
+            Debug.Assert(success, "GuidParseThrowStyle.AllButOverflow means throw on all failures");
+            return result.ToGuid();
+        }
+
+        public static bool TryParseExact([NotNullWhen(true)] string? input, [NotNullWhen(true), StringSyntax(StringSyntaxAttribute.GuidFormat)] string? format, out Guid result)
+        {
+            if (input == null)
+            {
+                result = default;
+                return false;
+            }
+
+            return TryParseExact((ReadOnlySpan<char>)input, format, out result);
+        }
+
+        public static bool TryParseExact(ReadOnlySpan<char> input, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format, out Guid result)
+        {
+            if (format.Length != 1 || input.Length < 32) // Minimal length we can parse ('N' format)
+            {
+                result = default;
+                return false;
+            }
+
+            input = input.Trim();
+
+            var parseResult = new GuidResult(GuidParseThrowStyle.None);
+            bool success = (format[0] | 0x20) switch
+            {
+                'd' => TryParseExactD(input, ref parseResult),
+                'n' => TryParseExactN(input, ref parseResult),
+                'b' => TryParseExactB(input, ref parseResult),
+                'p' => TryParseExactP(input, ref parseResult),
+                'x' => TryParseExactX(input, ref parseResult),
+                _ => false
+            };
+
+            if (success)
+            {
+                result = parseResult.ToGuid();
+                return true;
+            }
+            else
+            {
+                result = default;
+                return false;
+            }
+        }
+        private static bool TryParseGuid<TChar>(ReadOnlySpan<TChar> guidString, ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            guidString = Number.SpanTrim(guidString); // Remove whitespace from beginning and end
+
+            if (guidString.Length < 32) // Minimal length we can parse ('N' format)
+            {
+                result.SetFailure(ParseFailure.Format_GuidUnrecognized);
+                return false;
+            }
+
+            return TChar.CastToUInt32(guidString[0]) switch
+            {
+                '(' => TryParseExactP(guidString, ref result),
+                '{' => guidString[9] == TChar.CastFrom('-') ?
+                        TryParseExactB(guidString, ref result) :
+                        TryParseExactX(guidString, ref result),
+                _ => guidString[8] == TChar.CastFrom('-') ?
+                        TryParseExactD(guidString, ref result) :
+                        TryParseExactN(guidString, ref result),
+            };
+        }
+
+        private static bool TryParseExactB<TChar>(ReadOnlySpan<TChar> guidString, ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            // e.g. "{d85b1407-351d-4694-9392-03acc5870eb1}"
+
+            if (guidString.Length != 38 || guidString[0] != TChar.CastFrom('{') || guidString[37] != TChar.CastFrom('}'))
+            {
+                result.SetFailure(ParseFailure.Format_GuidInvLen);
+                return false;
+            }
+
+            return TryParseExactD(guidString.Slice(1, 36), ref result);
+        }
+
+        private static bool TryParseExactD<TChar>(ReadOnlySpan<TChar> guidString, ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            // e.g. "d85b1407-351d-4694-9392-03acc5870eb1"
+
+            if (guidString.Length != 36 || guidString[8] != TChar.CastFrom('-') || guidString[13] != TChar.CastFrom('-') || guidString[18] != TChar.CastFrom('-') || guidString[23] != TChar.CastFrom('-'))
+            {
+                result.SetFailure(guidString.Length != 36 ? ParseFailure.Format_GuidInvLen : ParseFailure.Format_GuidDashes);
+                return false;
+            }
+
+            Span<byte> bytes = MemoryMarshal.AsBytes(new Span<GuidResult>(ref result));
+            int invalidIfNegative = 0;
+            bytes[0] = DecodeByte(guidString[6], guidString[7], ref invalidIfNegative);
+            bytes[1] = DecodeByte(guidString[4], guidString[5], ref invalidIfNegative);
+            bytes[2] = DecodeByte(guidString[2], guidString[3], ref invalidIfNegative);
+            bytes[3] = DecodeByte(guidString[0], guidString[1], ref invalidIfNegative);
+            bytes[4] = DecodeByte(guidString[11], guidString[12], ref invalidIfNegative);
+            bytes[5] = DecodeByte(guidString[9], guidString[10], ref invalidIfNegative);
+            bytes[6] = DecodeByte(guidString[16], guidString[17], ref invalidIfNegative);
+            bytes[7] = DecodeByte(guidString[14], guidString[15], ref invalidIfNegative);
+            bytes[8] = DecodeByte(guidString[19], guidString[20], ref invalidIfNegative);
+            bytes[9] = DecodeByte(guidString[21], guidString[22], ref invalidIfNegative);
+            bytes[10] = DecodeByte(guidString[24], guidString[25], ref invalidIfNegative);
+            bytes[11] = DecodeByte(guidString[26], guidString[27], ref invalidIfNegative);
+            bytes[12] = DecodeByte(guidString[28], guidString[29], ref invalidIfNegative);
+            bytes[13] = DecodeByte(guidString[30], guidString[31], ref invalidIfNegative);
+            bytes[14] = DecodeByte(guidString[32], guidString[33], ref invalidIfNegative);
+            bytes[15] = DecodeByte(guidString[34], guidString[35], ref invalidIfNegative);
+
+            if (invalidIfNegative >= 0)
+            {
+                if (!BitConverter.IsLittleEndian)
                 {
-                    result = default;
+                    result.ReverseAbcEndianness();
+                }
+
+                return true;
+            }
+
+            // The 'D' format has some undesirable behavior leftover from its original implementation:
+            // - Components may begin with "0x" and/or "+", but the expected length of each component
+            //   needs to include those prefixes, e.g. a four digit component could be "1234" or
+            //   "0x34" or "+0x4" or "+234", but not "0x1234" nor "+1234" nor "+0x1234".
+            // - "0X" is valid instead of "0x"
+            // We continue to support these but expect them to be incredibly rare.  As such, we
+            // optimize for correctly formed strings where all the digits are valid hex, and only
+            // fall back to supporting these other forms if parsing fails.
+            if (guidString.ContainsAny(TChar.CastFrom('X'), TChar.CastFrom('x'), TChar.CastFrom('+')) && TryCompatParsing(guidString, ref result))
+            {
+                return true;
+            }
+
+            result.SetFailure(ParseFailure.Format_GuidInvalidChar);
+            return false;
+
+            static bool TryCompatParsing(ReadOnlySpan<TChar> guidString, ref GuidResult result)
+            {
+                guidString = guidString.Slice(0, 36);
+
+                if (TryParseHex(guidString.Slice(0, 8), out result._a) && // _a
+                    TryParseHex(guidString.Slice(9, 4), out uint uintTmp)) // _b
+                {
+                    result._b = (ushort)uintTmp;
+                    if (TryParseHex(guidString.Slice(14, 4), out uintTmp)) // _c
+                    {
+                        result._c = (ushort)uintTmp;
+                        if (TryParseHex(guidString.Slice(19, 4), out uintTmp)) // _d, _e
+                        {
+                            result._de = BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness((ushort)uintTmp) : (ushort)uintTmp;
+                            if (TryParseHex(guidString.Slice(24, 4), out uintTmp)) // _f, _g
+                            {
+                                result._fg = BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness((ushort)uintTmp) : (ushort)uintTmp;
+
+                                // Unlike the other components, this one never allowed 0x or +, so we can parse it as straight hex.
+                                if (Number.TryParseBinaryIntegerHexOrBinaryNumberStyle<TChar, uint, Number.HexParser<uint>>(guidString.Slice(28, 8), NumberStyles.AllowHexSpecifier, out uintTmp, out _) == Number.ParsingStatus.OK) // _h, _i, _j, _k
+                                {
+                                    result._hijk = BitConverter.IsLittleEndian ? BinaryPrimitives.ReverseEndianness(uintTmp) : uintTmp;
+                                    return true;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                return false;
+            }
+        }
+
+        private static bool TryParseExactN<TChar>(ReadOnlySpan<TChar> guidString, ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            // e.g. "d85b1407351d4694939203acc5870eb1"
+
+            if (guidString.Length != 32)
+            {
+                result.SetFailure(ParseFailure.Format_GuidInvLen);
+                return false;
+            }
+
+            Span<byte> bytes = MemoryMarshal.AsBytes(new Span<GuidResult>(ref result));
+            int invalidIfNegative = 0;
+            bytes[0] = DecodeByte(guidString[6], guidString[7], ref invalidIfNegative);
+            bytes[1] = DecodeByte(guidString[4], guidString[5], ref invalidIfNegative);
+            bytes[2] = DecodeByte(guidString[2], guidString[3], ref invalidIfNegative);
+            bytes[3] = DecodeByte(guidString[0], guidString[1], ref invalidIfNegative);
+            bytes[4] = DecodeByte(guidString[10], guidString[11], ref invalidIfNegative);
+            bytes[5] = DecodeByte(guidString[8], guidString[9], ref invalidIfNegative);
+            bytes[6] = DecodeByte(guidString[14], guidString[15], ref invalidIfNegative);
+            bytes[7] = DecodeByte(guidString[12], guidString[13], ref invalidIfNegative);
+            bytes[8] = DecodeByte(guidString[16], guidString[17], ref invalidIfNegative);
+            bytes[9] = DecodeByte(guidString[18], guidString[19], ref invalidIfNegative);
+            bytes[10] = DecodeByte(guidString[20], guidString[21], ref invalidIfNegative);
+            bytes[11] = DecodeByte(guidString[22], guidString[23], ref invalidIfNegative);
+            bytes[12] = DecodeByte(guidString[24], guidString[25], ref invalidIfNegative);
+            bytes[13] = DecodeByte(guidString[26], guidString[27], ref invalidIfNegative);
+            bytes[14] = DecodeByte(guidString[28], guidString[29], ref invalidIfNegative);
+            bytes[15] = DecodeByte(guidString[30], guidString[31], ref invalidIfNegative);
+
+            if (invalidIfNegative >= 0)
+            {
+                if (!BitConverter.IsLittleEndian)
+                {
+                    result.ReverseAbcEndianness();
+                }
+
+                return true;
+            }
+
+            result.SetFailure(ParseFailure.Format_GuidInvalidChar);
+            return false;
+        }
+
+        private static bool TryParseExactP<TChar>(ReadOnlySpan<TChar> guidString, ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            // e.g. "(d85b1407-351d-4694-9392-03acc5870eb1)"
+
+            if (guidString.Length != 38 || guidString[0] != TChar.CastFrom('(') || guidString[37] != TChar.CastFrom(')'))
+            {
+                result.SetFailure(ParseFailure.Format_GuidInvLen);
+                return false;
+            }
+
+            return TryParseExactD(guidString.Slice(1, 36), ref result);
+        }
+
+        private static bool TryParseExactX<TChar>(ReadOnlySpan<TChar> guidString, ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            // e.g. "{0xd85b1407,0x351d,0x4694,{0x93,0x92,0x03,0xac,0xc5,0x87,0x0e,0xb1}}"
+
+            // Compat notes due to the previous implementation's implementation details.
+            // - Each component need not be the full expected number of digits.
+            // - Each component may contain any number of leading 0s
+            // - The "short" components are parsed as 32-bits and only considered to overflow if they'd overflow 32 bits.
+            // - The "byte" components are parsed as 32-bits and are considered to overflow if they'd overflow 8 bits,
+            //   but for the Guid ctor, whether they overflow 8 bits or 32 bits results in differing exceptions.
+            // - Components may begin with "0x", "0x+", even "0x+0x".
+            // - "0X" is valid instead of "0x"
+
+            // Eat all of the whitespace.  Unlike the other forms, X allows for any amount of whitespace
+            // anywhere, not just at the beginning and end.
+            guidString = EatAllWhitespace(guidString, ref result);
+
+            // Check for leading '{'
+            if (guidString.Length == 0 || guidString[0] != TChar.CastFrom('{'))
+            {
+                result.SetFailure(ParseFailure.Format_GuidBrace);
+                return false;
+            }
+
+            // Check for '0x'
+            if (!IsHexPrefix(guidString, 1))
+            {
+                result.SetFailure(ParseFailure.Format_GuidHexPrefix);
+                return false;
+            }
+
+            // Find the end of this hex number (since it is not fixed length)
+            int numStart = 3;
+            int numLen = guidString.Slice(numStart).IndexOf(TChar.CastFrom(','));
+            if (numLen <= 0)
+            {
+                result.SetFailure(ParseFailure.Format_GuidComma);
+                return false;
+            }
+
+            bool overflow = false;
+            if (!TryParseHex(guidString.Slice(numStart, numLen), out result._a, ref overflow) || overflow)
+            {
+                result.SetFailure(overflow ? ParseFailure.Overflow_UInt32 : ParseFailure.Format_GuidInvalidChar);
+                return false;
+            }
+
+            // Check for '0x'
+            if (!IsHexPrefix(guidString, numStart + numLen + 1))
+            {
+                result.SetFailure(ParseFailure.Format_GuidHexPrefix);
+                return false;
+            }
+            // +3 to get by ',0x'
+            numStart = numStart + numLen + 3;
+            numLen = guidString.Slice(numStart).IndexOf(TChar.CastFrom(','));
+            if (numLen <= 0)
+            {
+                result.SetFailure(ParseFailure.Format_GuidComma);
+                return false;
+            }
+
+            // Read in the number
+            if (!TryParseHex(guidString.Slice(numStart, numLen), out result._b, ref overflow) || overflow)
+            {
+                result.SetFailure(overflow ? ParseFailure.Overflow_UInt32 : ParseFailure.Format_GuidInvalidChar);
+                return false;
+            }
+
+            // Check for '0x'
+            if (!IsHexPrefix(guidString, numStart + numLen + 1))
+            {
+                result.SetFailure(ParseFailure.Format_GuidHexPrefix);
+                return false;
+            }
+            // +3 to get by ',0x'
+            numStart = numStart + numLen + 3;
+            numLen = guidString.Slice(numStart).IndexOf(TChar.CastFrom(','));
+            if (numLen <= 0)
+            {
+                result.SetFailure(ParseFailure.Format_GuidComma);
+                return false;
+            }
+
+            // Read in the number
+            if (!TryParseHex(guidString.Slice(numStart, numLen), out result._c, ref overflow) || overflow)
+            {
+                result.SetFailure(overflow ? ParseFailure.Overflow_UInt32 : ParseFailure.Format_GuidInvalidChar);
+                return false;
+            }
+
+            // Check for '{'
+            if ((uint)guidString.Length <= (uint)(numStart + numLen + 1) || guidString[numStart + numLen + 1] != TChar.CastFrom('{'))
+            {
+                result.SetFailure(ParseFailure.Format_GuidBrace);
+                return false;
+            }
+
+            // Prepare for loop
+            numLen++;
+            for (int i = 0; i < 8; i++)
+            {
+                // Check for '0x'
+                if (!IsHexPrefix(guidString, numStart + numLen + 1))
+                {
+                    result.SetFailure(ParseFailure.Format_GuidHexPrefix);
                     return false;
+                }
+
+                // +3 to get by ',0x' or '{0x' for first case
+                numStart = numStart + numLen + 3;
+
+                // Calculate number length
+                if (i < 7)  // first 7 cases
+                {
+                    numLen = guidString.Slice(numStart).IndexOf(TChar.CastFrom(','));
+                    if (numLen <= 0)
+                    {
+                        result.SetFailure(ParseFailure.Format_GuidComma);
+                        return false;
+                    }
+                }
+                else // last case ends with '}', not ','
+                {
+                    numLen = guidString.Slice(numStart).IndexOf(TChar.CastFrom('}'));
+                    if (numLen <= 0)
+                    {
+                        result.SetFailure(ParseFailure.Format_GuidBraceAfterLastNumber);
+                        return false;
+                    }
+                }
+
+                // Read in the number
+                if (!TryParseHex(guidString.Slice(numStart, numLen), out uint byteVal, ref overflow) || overflow || byteVal > byte.MaxValue)
+                {
+                    // The previous implementation had some odd inconsistencies, which are carried forward here.
+                    // The byte values in the X format are treated as integers with regards to overflow, so
+                    // a "byte" value like 0xddd in Guid's ctor results in a FormatException but 0xddddddddd results
+                    // in OverflowException.
+                    result.SetFailure(
+                        overflow ? ParseFailure.Overflow_UInt32 :
+                        byteVal > byte.MaxValue ? ParseFailure.Overflow_Byte :
+                        ParseFailure.Format_GuidInvalidChar);
+                    return false;
+                }
+                Unsafe.Add(ref result._d, i) = (byte)byteVal;
+            }
+
+            // Check for last '}'
+            if (numStart + numLen + 1 >= guidString.Length || guidString[numStart + numLen + 1] != TChar.CastFrom('}'))
+            {
+                result.SetFailure(ParseFailure.Format_GuidEndBrace);
+                return false;
+            }
+
+            // Check if we have extra characters at the end
+            if (numStart + numLen + 1 != guidString.Length - 1)
+            {
+                result.SetFailure(ParseFailure.Format_ExtraJunkAtEnd);
+                return false;
+            }
+
+            return true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static byte DecodeByte<TChar>(TChar ch1, TChar ch2, ref int invalidIfNegative) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            ReadOnlySpan<byte> lookup = HexConverter.CharToHexLookup;
+            Debug.Assert(lookup.Length == 256);
+
+            uint c1 = typeof(TChar) == typeof(byte) ? TChar.CastToUInt32(ch1) : Math.Min(TChar.CastToUInt32(ch1), 0x7F);
+            uint c2 = typeof(TChar) == typeof(byte) ? TChar.CastToUInt32(ch2) : Math.Min(TChar.CastToUInt32(ch2), 0x7F);
+            int upper = (sbyte)lookup[(int)c1];
+            int lower = (sbyte)lookup[(int)c2];
+
+            int result = (upper << 4) | lower;
+            invalidIfNegative |= result;
+            return (byte)result;
+        }
+
+        private static bool TryParseHex<TChar>(ReadOnlySpan<TChar> guidString, out ushort result, ref bool overflow) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            bool success = TryParseHex(guidString, out uint tmp, ref overflow);
+            result = (ushort)tmp;
+            return success;
+        }
+
+        private static bool TryParseHex<TChar>(ReadOnlySpan<TChar> guidString, out uint result) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            bool overflowIgnored = false;
+            return TryParseHex(guidString, out result, ref overflowIgnored);
+        }
+
+        private static bool TryParseHex<TChar>(ReadOnlySpan<TChar> guidString, out uint result, ref bool overflow) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            if (guidString.Length > 0)
+            {
+                if (guidString[0] == TChar.CastFrom('+'))
+                {
+                    guidString = guidString.Slice(1);
+                }
+
+                if (guidString.Length > 1 && guidString[0] == TChar.CastFrom('0') && (guidString[1] | TChar.CastFrom(0x20)) == TChar.CastFrom('x'))
+                {
+                    guidString = guidString.Slice(2);
                 }
             }
 
-            result = new Guid(bytes);
+            // Skip past leading 0s.
+            int i = 0;
+            for (; i < guidString.Length && guidString[i] == TChar.CastFrom('0'); i++) ;
+
+            int processedDigits = 0;
+            uint tmp = 0;
+            for (; i < guidString.Length; i++)
+            {
+                int c = int.CreateTruncating(guidString[i]);
+                int numValue = HexConverter.FromChar(c);
+                if (numValue == 0xFF)
+                {
+                    if (processedDigits > 8) overflow = true;
+                    result = 0;
+                    return false;
+                }
+                tmp = (tmp * 16) + (uint)numValue;
+                processedDigits++;
+            }
+
+            if (processedDigits > 8) overflow = true;
+            result = tmp;
             return true;
         }
 
-        if (kind == 'x')
+        private static ReadOnlySpan<TChar> EatAllWhitespace<TChar>(ReadOnlySpan<TChar> str, scoped ref GuidResult result) where TChar : unmanaged, IUtfChar<TChar>
         {
-            return TryParseX(input, out result, throwOnOverflow);
-        }
-
-        result = default;
-        return false;
-    }
-
-    private static bool TryParseExact(ReadOnlySpan<byte> input, char kind, out Guid result, bool throwOnOverflow) =>
-        TryParseExact(MemoryMarshal.Cast<byte, Utf8Char>(input), kind, out result, throwOnOverflow);
-
-    private static bool TryParseX<TChar>(ReadOnlySpan<TChar> input, out Guid result, bool throwOnOverflow)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        var index = 0;
-        SkipWhitespace(input, ref index);
-        if (!Take(input, ref index, '{') || !TryReadHexComponent(input, ref index, out var a, 8, throwOnOverflow) ||
-            !Take(input, ref index, ',') || !TryReadHexComponent(input, ref index, out var b, 4, throwOnOverflow) ||
-            !Take(input, ref index, ',') || !TryReadHexComponent(input, ref index, out var c, 4, throwOnOverflow) ||
-            !Take(input, ref index, ',') || !Take(input, ref index, '{'))
-        {
-            result = default;
-            return false;
-        }
-
-        Span<byte> tail = stackalloc byte[8];
-        for (var i = 0; i < tail.Length; i++)
-        {
-            if (!TryReadHexComponent(input, ref index, out var value, 2, throwOnOverflow) || value > byte.MaxValue)
+            if (typeof(TChar) == typeof(char))
             {
-                if (value > byte.MaxValue && throwOnOverflow) throw new OverflowException();
-                result = default;
+                ReadOnlySpan<char> charSpan = Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<char>>(str);
+                // Find the first whitespace character. If there is none, just return the input.
+                int i = charSpan.IndexOfAnyWhiteSpace();
+                if (i < 0)
+                {
+                    return str;
+                }
+
+                // There was at least one whitespace. Copy over everything prior to it to a new array.
+                var chArr = new char[charSpan.Length];
+                int newLength = 0;
+                if (i > 0)
+                {
+                    newLength = i;
+                    charSpan.Slice(0, i).CopyTo(chArr);
+                }
+
+                // Loop through the remaining chars, copying over non-whitespace.
+                for (; i < charSpan.Length; i++)
+                {
+                    char c = charSpan[i];
+                    if (!char.IsWhiteSpace(c))
+                    {
+                        chArr[newLength++] = c;
+                    }
+                }
+
+                // Return the string with the whitespace removed.
+                return Unsafe.BitCast<ReadOnlySpan<char>, ReadOnlySpan<TChar>>(new ReadOnlySpan<char>(chArr, 0, newLength));
+            }
+            else
+            {
+                Debug.Assert(typeof(TChar) == typeof(byte));
+
+                ReadOnlySpan<byte> srcUtf8Span = Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<byte>>(str);
+
+                // Find the first whitespace character.  If there is none, just return the input.
+                int i = 0;
+                while (i < srcUtf8Span.Length)
+                {
+                    if (Rune.DecodeFromUtf8(srcUtf8Span.Slice(i), out Rune current, out int bytesConsumed) != Buffers.OperationStatus.Done)
+                    {
+                        result.SetFailure(ParseFailure.Format_GuidInvalidChar);
+                        return ReadOnlySpan<TChar>.Empty;
+                    }
+
+                    if (!Rune.IsWhiteSpace(current))
+                    {
+                        break;
+                    }
+
+                    i += bytesConsumed;
+                }
+
+                if (i == srcUtf8Span.Length)
+                {
+                    return str;
+                }
+
+                // There was at least one whitespace. Copy over everything prior to it to a new array.
+                Span<byte> destUtf8Span = new byte[srcUtf8Span.Length];
+                int newLength = 0;
+                if (i > 0)
+                {
+                    newLength = i;
+                    srcUtf8Span.Slice(0, i).CopyTo(destUtf8Span);
+                }
+
+                // Loop through the remaining chars, copying over non-whitespace.
+                while (i < srcUtf8Span.Length)
+                {
+                    if (Rune.DecodeFromUtf8(srcUtf8Span.Slice(i), out Rune current, out int bytesConsumed) != Buffers.OperationStatus.Done)
+                    {
+                        result.SetFailure(ParseFailure.Format_GuidInvalidChar);
+                        return ReadOnlySpan<TChar>.Empty;
+                    }
+
+                    if (!Rune.IsWhiteSpace(current))
+                    {
+                        srcUtf8Span.Slice(i, bytesConsumed).CopyTo(destUtf8Span.Slice(newLength));
+                        newLength += bytesConsumed;
+                    }
+
+                    i += bytesConsumed;
+                }
+
+                // Return the string with the whitespace removed.
+                return Unsafe.BitCast<ReadOnlySpan<byte>, ReadOnlySpan<TChar>>(destUtf8Span.Slice(0, newLength));
+            }
+        }
+
+        private static bool IsHexPrefix<TChar>(ReadOnlySpan<TChar> str, int i) where TChar : unmanaged, IUtfChar<TChar> =>
+            i + 1 < str.Length &&
+            str[i] == TChar.CastFrom('0') &&
+            (str[i + 1] | TChar.CastFrom(0x20)) == TChar.CastFrom('x');
+
+        // Returns an unsigned byte array containing the GUID.
+        public byte[] ToByteArray()
+        {
+            var g = new byte[16];
+            if (BitConverter.IsLittleEndian)
+            {
+                MemoryMarshal.Write(g, in this);
+            }
+            else
+            {
+                // slower path for BigEndian
+                Guid guid = new Guid(MemoryMarshal.AsBytes(new ReadOnlySpan<Guid>(in this)), false);
+                MemoryMarshal.Write(g, in guid);
+            }
+            return g;
+        }
+
+
+        // Returns an unsigned byte array containing the GUID.
+        public byte[] ToByteArray(bool bigEndian)
+        {
+            var g = new byte[16];
+            if (BitConverter.IsLittleEndian != bigEndian)
+            {
+                MemoryMarshal.Write(g, in this);
+            }
+            else
+            {
+                // slower path for Reverse
+                Guid guid = new Guid(MemoryMarshal.AsBytes(new ReadOnlySpan<Guid>(in this)), bigEndian);
+                MemoryMarshal.Write(g, in guid);
+            }
+            return g;
+        }
+
+        // Returns whether bytes are successfully written to given span.
+        public bool TryWriteBytes(Span<byte> destination)
+        {
+            if (destination.Length < 16)
                 return false;
-            }
-            tail[i] = (byte)value;
-            if (i != tail.Length - 1 && !Take(input, ref index, ','))
+
+            if (BitConverter.IsLittleEndian)
             {
-                result = default;
-                return false;
+                MemoryMarshal.Write(destination, in this);
             }
-        }
-
-        if (!Take(input, ref index, '}') || !Take(input, ref index, '}'))
-        {
-            result = default;
-            return false;
-        }
-        SkipWhitespace(input, ref index);
-        if (index != input.Length)
-        {
-            result = default;
-            return false;
-        }
-        result = new Guid(a, (ushort)b, (ushort)c, tail[0], tail[1], tail[2], tail[3], tail[4], tail[5], tail[6], tail[7]);
-        return true;
-    }
-
-    private static bool TryReadHexComponent<TChar>(ReadOnlySpan<TChar> input, ref int index, out uint value, int expectedDigits, bool throwOnOverflow)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        SkipWhitespace(input, ref index);
-        if (index < input.Length && TChar.CastToUInt32(input[index]) == '+') index++;
-        if (index + 1 >= input.Length || TChar.CastToUInt32(input[index]) != '0' || Lower(TChar.CastToUInt32(input[index + 1])) != 'x')
-        {
-            value = 0;
-            return false;
-        }
-        index += 2;
-        // The desktop parser accepts the historical 0x+, 0x+0x forms.
-        if (index < input.Length && TChar.CastToUInt32(input[index]) == '+') index++;
-        if (index + 1 < input.Length && TChar.CastToUInt32(input[index]) == '0' && Lower(TChar.CastToUInt32(input[index + 1])) == 'x') index += 2;
-        SkipWhitespace(input, ref index);
-        var start = index;
-        var digitCount = 0;
-        value = 0;
-        while (index < input.Length)
-        {
-            if (IsWhiteSpace(TChar.CastToUInt32(input[index])))
+            else
             {
-                index++;
-                continue;
+                // slower path for BigEndian
+                Guid guid = new Guid(MemoryMarshal.AsBytes(new ReadOnlySpan<Guid>(in this)), false);
+                MemoryMarshal.Write(destination, in guid);
             }
-            var digit = HexValue(TChar.CastToUInt32(input[index]));
-            if (digit < 0) break;
-            if (value > (uint.MaxValue - (uint)digit) / 16)
-            {
-                if (throwOnOverflow) throw new OverflowException();
-                value = 0;
-                return false;
-            }
-            value = value * 16 + (uint)digit;
-            index++;
-            digitCount++;
-        }
-        return digitCount != 0;
-    }
-
-    private static bool Take<TChar>(ReadOnlySpan<TChar> input, ref int index, char value)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        SkipWhitespace(input, ref index);
-        if (index >= input.Length || TChar.CastToUInt32(input[index]) != value) return false;
-        index++;
-        return true;
-    }
-
-    private static void SkipWhitespace<TChar>(ReadOnlySpan<TChar> input, ref int index)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        while (index < input.Length && IsWhiteSpace(TChar.CastToUInt32(input[index]))) index++;
-    }
-
-    private static ReadOnlySpan<char> Trim(ReadOnlySpan<char> input) =>
-        MemoryMarshal.Cast<Utf16Char, char>(Trim(MemoryMarshal.Cast<char, Utf16Char>(input)));
-
-    private static ReadOnlySpan<TChar> Trim<TChar>(ReadOnlySpan<TChar> input)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        var start = 0;
-        var end = input.Length;
-        while (start < end && IsWhiteSpace(TChar.CastToUInt32(input[start]))) start++;
-        while (end > start && IsWhiteSpace(TChar.CastToUInt32(input[end - 1]))) end--;
-        return input.Slice(start, end - start);
-    }
-
-    private static bool IsWhiteSpace(uint value) => value is 9 or 10 or 11 or 12 or 13 or 32;
-
-    private static bool TryDecodeByte<TChar>(TChar high, TChar low, out byte value)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        var h = HexValue(TChar.CastToUInt32(high));
-        var l = HexValue(TChar.CastToUInt32(low));
-        if (h < 0 || l < 0)
-        {
-            value = 0;
-            return false;
-        }
-        value = (byte)((h << 4) | l);
-        return true;
-    }
-
-    private static int HexValue(uint value) =>
-        value is >= '0' and <= '9' ? (int)(value - '0') :
-        value is >= 'a' and <= 'f' ? (int)(value - 'a' + 10) :
-        value is >= 'A' and <= 'F' ? (int)(value - 'A' + 10) : -1;
-
-    private static char Lower(char value) => value is >= 'A' and <= 'Z' ? (char)(value + ('a' - 'A')) : value;
-
-    private static uint Lower(uint value) => value is >= 'A' and <= 'Z' ? value + ('a' - 'A') : value;
-
-    public byte[] ToByteArray()
-    {
-        var bytes = new byte[16];
-        WriteLittleEndian(bytes);
-        return bytes;
-    }
-
-    public byte[] ToByteArray(bool bigEndian)
-    {
-        var bytes = new byte[16];
-        if (bigEndian)
-        {
-            WriteBigEndian(bytes);
-        }
-        else
-        {
-            WriteLittleEndian(bytes);
-        }
-        return bytes;
-    }
-
-    public bool TryWriteBytes(Span<byte> destination)
-    {
-        if (destination.Length < 16) return false;
-        WriteLittleEndian(destination);
-        return true;
-    }
-
-    public bool TryWriteBytes(Span<byte> destination, bool bigEndian, out int bytesWritten)
-    {
-        if (destination.Length < 16)
-        {
-            bytesWritten = 0;
-            return false;
-        }
-        if (bigEndian) WriteBigEndian(destination);
-        else WriteLittleEndian(destination);
-        bytesWritten = 16;
-        return true;
-    }
-
-    private void WriteLittleEndian(Span<byte> destination)
-    {
-        destination[0] = (byte)_a;
-        destination[1] = (byte)(_a >> 8);
-        destination[2] = (byte)(_a >> 16);
-        destination[3] = (byte)(_a >> 24);
-        destination[4] = (byte)_b;
-        destination[5] = (byte)(_b >> 8);
-        destination[6] = (byte)_c;
-        destination[7] = (byte)(_c >> 8);
-        destination[8] = _d;
-        destination[9] = _e;
-        destination[10] = _f;
-        destination[11] = _g;
-        destination[12] = _h;
-        destination[13] = _i;
-        destination[14] = _j;
-        destination[15] = _k;
-    }
-
-    private void WriteBigEndian(Span<byte> destination)
-    {
-        destination[0] = (byte)(_a >> 24);
-        destination[1] = (byte)(_a >> 16);
-        destination[2] = (byte)(_a >> 8);
-        destination[3] = (byte)_a;
-        destination[4] = (byte)(_b >> 8);
-        destination[5] = (byte)_b;
-        destination[6] = (byte)(_c >> 8);
-        destination[7] = (byte)_c;
-        destination[8] = _d;
-        destination[9] = _e;
-        destination[10] = _f;
-        destination[11] = _g;
-        destination[12] = _h;
-        destination[13] = _i;
-        destination[14] = _j;
-        destination[15] = _k;
-    }
-
-    public override int GetHashCode() => _a ^ (_b << 16 | (ushort)_c) ^ (_d << 24 | _e << 16 | _f << 8 | _g) ^ (_h << 24 | _i << 16 | _j << 8 | _k);
-
-    public override bool Equals([NotNullWhen(true)] object? o) => o is Guid g && Equals(g);
-
-    public bool Equals(Guid g) =>
-        _a == g._a && _b == g._b && _c == g._c && _d == g._d && _e == g._e && _f == g._f &&
-        _g == g._g && _h == g._h && _i == g._i && _j == g._j && _k == g._k;
-
-    public int CompareTo(object? value)
-    {
-        if (value is null) return 1;
-        if (value is not Guid other) throw new ArgumentException("Object must be of type Guid.", nameof(value));
-        return CompareTo(other);
-    }
-
-    public int CompareTo(Guid value)
-    {
-        if (_a != value._a) return CompareUnsigned((uint)_a, (uint)value._a);
-        if (_b != value._b) return CompareUnsigned((uint)(ushort)_b, (uint)(ushort)value._b);
-        if (_c != value._c) return CompareUnsigned((uint)(ushort)_c, (uint)(ushort)value._c);
-        if (_d != value._d) return CompareUnsigned(_d, value._d);
-        if (_e != value._e) return CompareUnsigned(_e, value._e);
-        if (_f != value._f) return CompareUnsigned(_f, value._f);
-        if (_g != value._g) return CompareUnsigned(_g, value._g);
-        if (_h != value._h) return CompareUnsigned(_h, value._h);
-        if (_i != value._i) return CompareUnsigned(_i, value._i);
-        if (_j != value._j) return CompareUnsigned(_j, value._j);
-        if (_k != value._k) return CompareUnsigned(_k, value._k);
-        return 0;
-    }
-
-    private static int CompareUnsigned(uint left, uint right) => left < right ? -1 : 1;
-
-    public static bool operator ==(Guid a, Guid b) => a.Equals(b);
-    public static bool operator !=(Guid a, Guid b) => !a.Equals(b);
-    public static bool operator <(Guid left, Guid right) => left.CompareTo(right) < 0;
-    public static bool operator <=(Guid left, Guid right) => left.CompareTo(right) <= 0;
-    public static bool operator >(Guid left, Guid right) => left.CompareTo(right) > 0;
-    public static bool operator >=(Guid left, Guid right) => left.CompareTo(right) >= 0;
-
-    public override string ToString() => ToString("d", null);
-    public string ToString(string? format) => ToString(format, null);
-
-    public string ToString(string? format, IFormatProvider? provider)
-    {
-        var kind = string.IsNullOrEmpty(format) ? 'd' : Lower(format![0]);
-        if (!string.IsNullOrEmpty(format) && format!.Length != 1) throw new FormatException("Guid format specification must be one character.");
-        var length = kind is 'b' or 'p' ? 38 : kind == 'n' ? 32 : kind == 'x' ? 68 : kind == 'd' ? 36 : 0;
-        if (length == 0) throw new FormatException("Guid format specification is invalid.");
-        var result = new string('\0', length);
-        if (!TryFormatCore(new Span<char>(ref result.GetRawStringData(), length), out var written, kind, true) || written != length)
-        {
-            throw new FormatException("Guid formatting failed.");
-        }
-        return result;
-    }
-
-    public bool TryFormat(Span<char> destination, out int charsWritten, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format = default(System.ReadOnlySpan<char>)) =>
-        TryFormatCore(destination, out charsWritten, format.Length == 0 ? 'd' : Lower(format[0]), format.Length == 0 || format.Length == 1);
-
-    public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format = default(System.ReadOnlySpan<char>)) =>
-        TryFormatCore(utf8Destination, out bytesWritten, format.Length == 0 ? 'd' : Lower(format[0]), format.Length == 0 || format.Length == 1);
-
-    bool ISpanFormattable.TryFormat(Span<char> destination, out int charsWritten, ReadOnlySpan<char> format, IFormatProvider? provider) => TryFormat(destination, out charsWritten, format);
-    bool IUtf8SpanFormattable.TryFormat(Span<byte> destination, out int bytesWritten, ReadOnlySpan<char> format, IFormatProvider? provider) => TryFormat(destination, out bytesWritten, format);
-
-    internal bool TryFormatCore(Span<char> destination, out int written, char kind, bool validFormat) =>
-        TryFormatCore(MemoryMarshal.Cast<char, Utf16Char>(destination), out written, kind, validFormat);
-
-    private bool TryFormatCore<TChar>(Span<TChar> destination, out int written, char kind, bool validFormat)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        var required = kind is 'b' or 'p' ? 38 : kind == 'n' ? 32 : kind == 'x' ? 68 : kind == 'd' ? 36 : 0;
-        if (!validFormat || required == 0) throw new FormatException("Guid format specification is invalid.");
-        if (destination.Length < required)
-        {
-            written = 0;
-            return false;
-        }
-        if (kind == 'x')
-        {
-            WriteX(destination);
-            written = 68;
             return true;
         }
 
-        // TODO(netwasm-simd)
-        var index = 0;
-        if (kind == 'b' || kind == 'p') destination[index++] = TChar.CastFrom(kind == 'b' ? '{' : '(');
-        WriteHex(destination, ref index, (uint)_a, 8);
-        if (kind != 'n') destination[index++] = TChar.CastFrom('-');
-        WriteHex(destination, ref index, (ushort)_b, 4);
-        if (kind != 'n') destination[index++] = TChar.CastFrom('-');
-        WriteHex(destination, ref index, (ushort)_c, 4);
-        if (kind != 'n') destination[index++] = TChar.CastFrom('-');
-        WriteHex(destination, ref index, _d, 2);
-        WriteHex(destination, ref index, _e, 2);
-        if (kind != 'n') destination[index++] = TChar.CastFrom('-');
-        WriteHex(destination, ref index, _f, 2);
-        WriteHex(destination, ref index, _g, 2);
-        WriteHex(destination, ref index, _h, 2);
-        WriteHex(destination, ref index, _i, 2);
-        WriteHex(destination, ref index, _j, 2);
-        WriteHex(destination, ref index, _k, 2);
-        if (kind == 'b' || kind == 'p') destination[index++] = TChar.CastFrom(kind == 'b' ? '}' : ')');
-        written = index;
-        return true;
-    }
-
-    private bool TryFormatCore(Span<byte> destination, out int written, char kind, bool validFormat) =>
-        TryFormatCore(MemoryMarshal.Cast<byte, Utf8Char>(destination), out written, kind, validFormat);
-
-    // Compatibility entry point used by the Microsoft Utf8Formatter.Guid port.
-    internal bool TryFormatCore(Span<byte> destination, out int written, int flags)
-    {
-        var required = (byte)flags;
-        var opening = (char)(byte)(flags >> 8);
-        var kind = required switch
+        // Returns whether bytes are successfully written to given span.
+        public bool TryWriteBytes(Span<byte> destination, bool bigEndian, out int bytesWritten)
         {
-            32 => 'n',
-            36 => 'd',
-            38 when opening == '{' => 'b',
-            38 when opening == '(' => 'p',
-            _ => '\0'
-        };
-        return TryFormatCore(destination, out written, kind, required != 0 && (flags < 0 || required == 32 || required == 36 || required == 38));
-    }
+            if (destination.Length < 16)
+            {
+                bytesWritten = 0;
+                return false;
+            }
 
-    private static void WriteHex<TChar>(Span<TChar> destination, ref int index, uint value, int digits)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        for (var shift = (digits - 1) * 4; shift >= 0; shift -= 4)
-        {
-            destination[index++] = TChar.CastFrom(Hex((byte)(value >> shift & 0xf)));
+            if (BitConverter.IsLittleEndian != bigEndian)
+            {
+                MemoryMarshal.Write(destination, in this);
+            }
+            else
+            {
+                // slower path for Reverse
+                Guid guid = new Guid(MemoryMarshal.AsBytes(new ReadOnlySpan<Guid>(in this)), bigEndian);
+                MemoryMarshal.Write(destination, in guid);
+            }
+            bytesWritten = 16;
+            return true;
         }
+
+        public override int GetHashCode()
+        {
+            // Simply XOR all the bits of the GUID 32 bits at a time.
+            ref int r = ref Unsafe.AsRef(in _a);
+            return r ^ Unsafe.Add(ref r, 1) ^ Unsafe.Add(ref r, 2) ^ Unsafe.Add(ref r, 3);
+        }
+
+        // Returns true if and only if the guid represented
+        //  by o is the same as this instance.
+        public override bool Equals([NotNullWhen(true)] object? o) => o is Guid g && EqualsCore(this, g);
+
+        public bool Equals(Guid g) => EqualsCore(this, g);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool EqualsCore(in Guid left, in Guid right)
+        {
+            if (Vector128.IsHardwareAccelerated)
+            {
+                return Unsafe.BitCast<Guid, Vector128<byte>>(left) == Unsafe.BitCast<Guid, Vector128<byte>>(right);
+            }
+
+            ref int rA = ref Unsafe.AsRef(in left._a);
+            ref int rB = ref Unsafe.AsRef(in right._a);
+
+            // Compare each element
+
+            return rA == rB
+                && Unsafe.Add(ref rA, 1) == Unsafe.Add(ref rB, 1)
+                && Unsafe.Add(ref rA, 2) == Unsafe.Add(ref rB, 2)
+                && Unsafe.Add(ref rA, 3) == Unsafe.Add(ref rB, 3);
+        }
+
+        private static int GetResult(uint me, uint them) => me < them ? -1 : 1;
+
+        public int CompareTo(object? value)
+        {
+            if (value == null)
+            {
+                return 1;
+            }
+            if (value is not Guid other)
+            {
+                throw new ArgumentException(SR.Arg_MustBeGuid, nameof(value));
+            }
+            return CompareTo(other);
+        }
+
+        public int CompareTo(Guid value)
+        {
+            if (value._a != _a)
+            {
+                return GetResult((uint)_a, (uint)value._a);
+            }
+
+            if (value._b != _b)
+            {
+                return GetResult((uint)_b, (uint)value._b);
+            }
+
+            if (value._c != _c)
+            {
+                return GetResult((uint)_c, (uint)value._c);
+            }
+
+            if (value._d != _d)
+            {
+                return GetResult(_d, value._d);
+            }
+
+            if (value._e != _e)
+            {
+                return GetResult(_e, value._e);
+            }
+
+            if (value._f != _f)
+            {
+                return GetResult(_f, value._f);
+            }
+
+            if (value._g != _g)
+            {
+                return GetResult(_g, value._g);
+            }
+
+            if (value._h != _h)
+            {
+                return GetResult(_h, value._h);
+            }
+
+            if (value._i != _i)
+            {
+                return GetResult(_i, value._i);
+            }
+
+            if (value._j != _j)
+            {
+                return GetResult(_j, value._j);
+            }
+
+            if (value._k != _k)
+            {
+                return GetResult(_k, value._k);
+            }
+
+            return 0;
+        }
+
+        public static bool operator ==(Guid a, Guid b) => EqualsCore(a, b);
+
+        public static bool operator !=(Guid a, Guid b) => !EqualsCore(a, b);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static unsafe int HexsToChars<TChar>(TChar* guidChars, int a, int b) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            guidChars[0] = TChar.CastFrom(HexConverter.ToCharLower(a >> 4));
+            guidChars[1] = TChar.CastFrom(HexConverter.ToCharLower(a));
+
+            guidChars[2] = TChar.CastFrom(HexConverter.ToCharLower(b >> 4));
+            guidChars[3] = TChar.CastFrom(HexConverter.ToCharLower(b));
+
+            return 4;
+        }
+
+        // Returns the guid in "registry" format.
+        public override string ToString() => ToString("d", null);
+
+        public string ToString([StringSyntax(StringSyntaxAttribute.GuidFormat)] string? format)
+        {
+            return ToString(format, null);
+        }
+
+        // IFormattable interface
+        // We currently ignore provider
+        public string ToString([StringSyntax(StringSyntaxAttribute.GuidFormat)] string? format, IFormatProvider? provider)
+        {
+            int guidSize;
+            if (string.IsNullOrEmpty(format))
+            {
+                guidSize = 36;
+            }
+            else
+            {
+                // all acceptable format strings are of length 1
+                if (format.Length != 1)
+                {
+                    ThrowBadGuidFormatSpecification();
+                }
+
+                switch (format[0] | 0x20)
+                {
+                    case 'd':
+                        guidSize = 36;
+                        break;
+
+                    case 'n':
+                        guidSize = 32;
+                        break;
+
+                    case 'b' or 'p':
+                        guidSize = 38;
+                        break;
+
+                    case 'x':
+                        guidSize = 68;
+                        break;
+
+                    default:
+                        guidSize = 0;
+                        ThrowBadGuidFormatSpecification();
+                        break;
+                }
+                ;
+            }
+
+            string guidString = string.FastAllocateString(guidSize);
+
+            bool result = TryFormatCore(new Span<char>(ref guidString.GetRawStringData(), guidString.Length), out int bytesWritten, format);
+            Debug.Assert(result && bytesWritten == guidString.Length, "Formatting guid should have succeeded.");
+
+            return guidString;
+        }
+
+        public bool TryFormat(Span<char> destination, out int charsWritten, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format = default) =>
+            TryFormatCore(destination, out charsWritten, format);
+
+        bool ISpanFormattable.TryFormat(Span<char> destination, out int charsWritten, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format, IFormatProvider? provider) =>
+            // Provider is ignored.
+            TryFormatCore(destination, out charsWritten, format);
+
+        public bool TryFormat(Span<byte> utf8Destination, out int bytesWritten, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format = default) =>
+            TryFormatCore(utf8Destination, out bytesWritten, format);
+
+        bool IUtf8SpanFormattable.TryFormat(Span<byte> utf8Destination, out int bytesWritten, [StringSyntax(StringSyntaxAttribute.GuidFormat)] ReadOnlySpan<char> format, IFormatProvider? provider) =>
+            // Provider is ignored.
+            TryFormatCore(utf8Destination, out bytesWritten, format);
+
+        // TryFormatCore accepts an `int flags` composed of:
+        // - Lowest byte: required length
+        // - Second byte: opening brace char, or 0 if no braces
+        // - Third byte: closing brace char, or 0 if no braces
+        // - Highest bit: 1 if use dashes, else 0
+        internal const int TryFormatFlags_UseDashes = unchecked((int)0x80000000);
+        internal const int TryFormatFlags_CurlyBraces = ('}' << 16) | ('{' << 8);
+        internal const int TryFormatFlags_Parens = (')' << 16) | ('(' << 8);
+
+        private bool TryFormatCore<TChar>(Span<TChar> destination, out int charsWritten, ReadOnlySpan<char> format) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            int flags;
+
+            if (format.Length == 0)
+            {
+                flags = 36 + TryFormatFlags_UseDashes;
+            }
+            else
+            {
+                if (format.Length != 1)
+                {
+                    ThrowBadGuidFormatSpecification();
+                }
+
+                switch (format[0] | 0x20)
+                {
+                    case 'd':
+                        flags = 36 + TryFormatFlags_UseDashes;
+                        break;
+
+                    case 'p':
+                        flags = 38 + TryFormatFlags_UseDashes + TryFormatFlags_Parens;
+                        break;
+
+                    case 'b':
+                        flags = 38 + TryFormatFlags_UseDashes + TryFormatFlags_CurlyBraces;
+                        break;
+
+                    case 'n':
+                        flags = 32;
+                        break;
+
+                    case 'x':
+                        return TryFormatX(destination, out charsWritten);
+
+                    default:
+                        flags = 0;
+                        ThrowBadGuidFormatSpecification();
+                        break;
+                }
+            }
+
+            return TryFormatCore(destination, out charsWritten, flags);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // only used from two callers
+        internal unsafe bool TryFormatCore<TChar>(Span<TChar> destination, out int charsWritten, int flags) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            // The low byte of flags contains the required length.
+            if ((byte)flags > destination.Length)
+            {
+                charsWritten = 0;
+                return false;
+            }
+
+            charsWritten = (byte)flags;
+            flags >>= 8;
+
+            fixed (TChar* guidChars = &MemoryMarshal.GetReference(destination))
+            {
+                TChar* p = guidChars;
+
+                // The low byte of flags now contains the opening brace char (if any)
+                if ((byte)flags != 0)
+                {
+                    *p++ = TChar.CastFrom((byte)flags);
+                }
+                flags >>= 8;
+
+                if ((Ssse3.IsSupported || AdvSimd.Arm64.IsSupported || PackedSimd.IsSupported) && BitConverter.IsLittleEndian)
+                {
+                    // Vectorized implementation for D, N, P and B formats:
+                    // [{|(]dddddddd[-]dddd[-]dddd[-]dddd[-]dddddddddddd[}|)]
+                    (Vector128<byte> vecX, Vector128<byte> vecY, Vector128<byte> vecZ) = FormatGuidVector128Utf8(this, flags < 0 /* dash */);
+
+                    if (typeof(TChar) == typeof(byte))
+                    {
+                        byte* pChar = (byte*)p;
+                        if (flags < 0 /* dash */)
+                        {
+                            // We need to merge these vectors in this order:
+                            // xxxxxxxxxxxxxxxx
+                            //                     yyyyyyyyyyyyyyyy
+                            //         zzzzzzzzzzzzzzzz
+                            vecX.Store(pChar);
+                            vecY.Store(pChar + 20);
+                            vecZ.Store(pChar + 8);
+                            p += 36;
+                        }
+                        else
+                        {
+                            // xxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyy
+                            vecX.Store(pChar);
+                            vecY.Store(pChar + 16);
+                            p += 32;
+                        }
+                    }
+                    else
+                    {
+                        // Expand to UTF-16
+                        (Vector128<ushort> x0, Vector128<ushort> x1) = Vector128.Widen(vecX);
+                        (Vector128<ushort> y0, Vector128<ushort> y1) = Vector128.Widen(vecY);
+                        ushort* pChar = (ushort*)p;
+                        if (flags < 0 /* dash */)
+                        {
+                            (Vector128<ushort> z0, Vector128<ushort> z1) = Vector128.Widen(vecZ);
+
+                            // We need to merge these vectors in this order:
+                            // xxxxxxxxxxxxxxxx
+                            //                     yyyyyyyyyyyyyyyy
+                            //         zzzzzzzzzzzzzzzz
+                            x0.Store(pChar);
+                            y0.Store(pChar + 20);
+                            y1.Store(pChar + 28);
+                            z0.Store(pChar + 8); // overlaps x1
+                            z1.Store(pChar + 16);
+                            p += 36;
+                        }
+                        else
+                        {
+                            // xxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyy
+                            x0.Store(pChar);
+                            x1.Store(pChar + 8);
+                            y0.Store(pChar + 16);
+                            y1.Store(pChar + 24);
+                            p += 32;
+                        }
+                    }
+                }
+                else
+                {
+                    // Non-vectorized fallback for D, N, P and B formats:
+                    // [{|(]dddddddd[-]dddd[-]dddd[-]dddd[-]dddddddddddd[}|)]
+                    p += HexsToChars(p, _a >> 24, _a >> 16);
+                    p += HexsToChars(p, _a >> 8, _a);
+                    if (flags < 0 /* dash */)
+                    {
+                        *p++ = TChar.CastFrom('-');
+                    }
+                    p += HexsToChars(p, _b >> 8, _b);
+                    if (flags < 0 /* dash */)
+                    {
+                        *p++ = TChar.CastFrom('-');
+                    }
+                    p += HexsToChars(p, _c >> 8, _c);
+                    if (flags < 0 /* dash */)
+                    {
+                        *p++ = TChar.CastFrom('-');
+                    }
+                    p += HexsToChars(p, _d, _e);
+                    if (flags < 0 /* dash */)
+                    {
+                        *p++ = TChar.CastFrom('-');
+                    }
+                    p += HexsToChars(p, _f, _g);
+                    p += HexsToChars(p, _h, _i);
+                    p += HexsToChars(p, _j, _k);
+                }
+
+                // The low byte of flags now contains the closing brace char (if any)
+                if ((byte)flags != 0)
+                {
+                    *p = TChar.CastFrom((byte)flags);
+                }
+
+                Debug.Assert(p == guidChars + charsWritten - ((byte)flags != 0 ? 1 : 0));
+            }
+
+            return true;
+        }
+
+        private bool TryFormatX<TChar>(Span<TChar> dest, out int charsWritten) where TChar : unmanaged, IUtfChar<TChar>
+        {
+            if (dest.Length < 68)
+            {
+                charsWritten = 0;
+                return false;
+            }
+
+            // {0xdddddddd,0xdddd,0xdddd,{0xdd,0xdd,0xdd,0xdd,0xdd,0xdd,0xdd,0xdd}}
+            dest[0] = TChar.CastFrom('{');
+            dest[1] = TChar.CastFrom('0');
+            dest[2] = TChar.CastFrom('x');
+            dest[3] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 28));
+            dest[4] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 24));
+            dest[5] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 20));
+            dest[6] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 16));
+            dest[7] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 12));
+            dest[8] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 8));
+            dest[9] = TChar.CastFrom(HexConverter.ToCharLower(_a >> 4));
+            dest[10] = TChar.CastFrom(HexConverter.ToCharLower(_a));
+            dest[11] = TChar.CastFrom(',');
+            dest[12] = TChar.CastFrom('0');
+            dest[13] = TChar.CastFrom('x');
+            dest[14] = TChar.CastFrom(HexConverter.ToCharLower(_b >> 12));
+            dest[15] = TChar.CastFrom(HexConverter.ToCharLower(_b >> 8));
+            dest[16] = TChar.CastFrom(HexConverter.ToCharLower(_b >> 4));
+            dest[17] = TChar.CastFrom(HexConverter.ToCharLower(_b));
+            dest[18] = TChar.CastFrom(',');
+            dest[19] = TChar.CastFrom('0');
+            dest[20] = TChar.CastFrom('x');
+            dest[21] = TChar.CastFrom(HexConverter.ToCharLower(_c >> 12));
+            dest[22] = TChar.CastFrom(HexConverter.ToCharLower(_c >> 8));
+            dest[23] = TChar.CastFrom(HexConverter.ToCharLower(_c >> 4));
+            dest[24] = TChar.CastFrom(HexConverter.ToCharLower(_c));
+            dest[25] = TChar.CastFrom(',');
+            dest[26] = TChar.CastFrom('{');
+            WriteHex(dest, 27, _d);
+            WriteHex(dest, 32, _e);
+            WriteHex(dest, 37, _f);
+            WriteHex(dest, 42, _g);
+            WriteHex(dest, 47, _h);
+            WriteHex(dest, 52, _i);
+            WriteHex(dest, 57, _j);
+            WriteHex(dest, 62, _k, appendComma: false);
+            dest[66] = TChar.CastFrom('}');
+            dest[67] = TChar.CastFrom('}');
+            charsWritten = 68;
+            return true;
+
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            static void WriteHex(Span<TChar> dest, int offset, int val, bool appendComma = true)
+            {
+                dest[offset + 0] = TChar.CastFrom('0');
+                dest[offset + 1] = TChar.CastFrom('x');
+                dest[offset + 2] = TChar.CastFrom(HexConverter.ToCharLower(val >> 4));
+                dest[offset + 3] = TChar.CastFrom(HexConverter.ToCharLower(val));
+                if (appendComma)
+                {
+                    dest[offset + 4] = TChar.CastFrom(',');
+                }
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [CompExactlyDependsOn(typeof(Ssse3))]
+        [CompExactlyDependsOn(typeof(AdvSimd.Arm64))]
+        [CompExactlyDependsOn(typeof(PackedSimd))]
+        private static (Vector128<byte>, Vector128<byte>, Vector128<byte>) FormatGuidVector128Utf8(Guid value, bool useDashes)
+        {
+            Debug.Assert((Ssse3.IsSupported || AdvSimd.Arm64.IsSupported || PackedSimd.IsSupported) && BitConverter.IsLittleEndian);
+            // Vectorized implementation for D, N, P and B formats:
+            // [{|(]dddddddd[-]dddd[-]dddd[-]dddd[-]dddddddddddd[}|)]
+
+            Vector128<byte> hexMap = Vector128.Create(
+                (byte)'0', (byte)'1', (byte)'2', (byte)'3',
+                (byte)'4', (byte)'5', (byte)'6', (byte)'7',
+                (byte)'8', (byte)'9', (byte)'a', (byte)'b',
+                (byte)'c', (byte)'d', (byte)'e', (byte)'f');
+
+            Vector128<byte> srcVec = Unsafe.BitCast<Guid, Vector128<byte>>(value);
+            (Vector128<byte> hexLow, Vector128<byte> hexHigh) =
+                HexConverter.AsciiToHexVector128(srcVec, hexMap);
+
+            // because of Guid's layout (int _a, short _b, _c, <8 byte fields>)
+            // we have to shuffle some bytes for _a, _b and _c
+            hexLow = Vector128.Shuffle(hexLow.AsInt16(), Vector128.Create(3, 2, 1, 0, 5, 4, 7, 6)).AsByte();
+
+            if (useDashes)
+            {
+                // We divide 32 bytes into 3 x Vector128<byte>:
+                //
+                // ________-____-____-____-____________
+                // xxxxxxxxxxxxxxxx
+                //                     yyyyyyyyyyyyyyyy
+                //         zzzzzzzzzzzzzzzz
+                //
+                // Vector "x" - just one dash, shift all elements after it.
+                Vector128<byte> vecX = Vector128.Shuffle(hexLow,
+                    Vector128.Create(0x706050403020100, 0xD0CFF0B0A0908FF).AsByte());
+
+                // Vector "y" - same here.
+                Vector128<byte> vecY = Vector128.Shuffle(hexHigh,
+                    Vector128.Create(0x7060504FF030201, 0xF0E0D0C0B0A0908).AsByte());
+
+                // Vector "z" - we need to merge some elements of hexLow with hexHigh and add 4 dashes.
+                Vector128<byte> vecZ;
+                Vector128<byte> dashesMask = Vector128.Create(0x00002D000000002D, 0x2D000000002D0000).AsByte();
+                if (AdvSimd.Arm64.IsSupported)
+                {
+                    // Arm64 allows shuffling values using a 32-byte wide look-up table consisting of two 128-bit registers.
+                    // Each byte in the second arg represents a value between 0 to 31 that acts as an index in the look-up table.
+                    // Now we can create a "z" vector by selecting 12 values starting from the 9th element (index 0x08) and
+                    // leaving gaps for dashes. Thus, the wider look-up table allows combining two shuffles, as used in the
+                    // generic else-case, into a single instruction on Arm64.
+                    Vector128<byte> mid = AdvSimd.Arm64.VectorTableLookup((hexLow, hexHigh),
+                        Vector128.Create(0x0D0CFF0B0A0908FF, 0xFF13121110FF0F0E).AsByte());
+                    vecZ = (mid | dashesMask);
+                }
+                else
+                {
+                    Vector128<byte> mid1 = Vector128.Shuffle(hexLow,
+                        Vector128.Create(0x0D0CFF0B0A0908FF, 0xFFFFFFFFFFFF0F0E).AsByte());
+                    Vector128<byte> mid2 = Vector128.Shuffle(hexHigh,
+                        Vector128.Create(0xFFFFFFFFFFFFFFFF, 0xFF03020100FFFFFF).AsByte());
+                    vecZ = (mid1 | mid2 | dashesMask);
+                }
+
+                return (vecX, vecY, vecZ);
+            }
+
+            // N format - no dashes.
+            return (hexLow, hexHigh, default);
+        }
+
+        //
+        // IComparisonOperators
+        //
+
+        /// <inheritdoc cref="IComparisonOperators{TSelf, TOther, TResult}.op_LessThan(TSelf, TOther)" />
+        public static bool operator <(Guid left, Guid right)
+        {
+            if (left._a != right._a)
+            {
+                return (uint)left._a < (uint)right._a;
+            }
+
+            if (left._b != right._b)
+            {
+                return (uint)left._b < (uint)right._b;
+            }
+
+            if (left._c != right._c)
+            {
+                return (uint)left._c < (uint)right._c;
+            }
+
+            if (left._d != right._d)
+            {
+                return left._d < right._d;
+            }
+
+            if (left._e != right._e)
+            {
+                return left._e < right._e;
+            }
+
+            if (left._f != right._f)
+            {
+                return left._f < right._f;
+            }
+
+            if (left._g != right._g)
+            {
+                return left._g < right._g;
+            }
+
+            if (left._h != right._h)
+            {
+                return left._h < right._h;
+            }
+
+            if (left._i != right._i)
+            {
+                return left._i < right._i;
+            }
+
+            if (left._j != right._j)
+            {
+                return left._j < right._j;
+            }
+
+            if (left._k != right._k)
+            {
+                return left._k < right._k;
+            }
+
+            return false;
+        }
+
+        /// <inheritdoc cref="IComparisonOperators{TSelf, TOther, TResult}.op_LessThanOrEqual(TSelf, TOther)" />
+        public static bool operator <=(Guid left, Guid right)
+        {
+            if (left._a != right._a)
+            {
+                return (uint)left._a < (uint)right._a;
+            }
+
+            if (left._b != right._b)
+            {
+                return (uint)left._b < (uint)right._b;
+            }
+
+            if (left._c != right._c)
+            {
+                return (uint)left._c < (uint)right._c;
+            }
+
+            if (left._d != right._d)
+            {
+                return left._d < right._d;
+            }
+
+            if (left._e != right._e)
+            {
+                return left._e < right._e;
+            }
+
+            if (left._f != right._f)
+            {
+                return left._f < right._f;
+            }
+
+            if (left._g != right._g)
+            {
+                return left._g < right._g;
+            }
+
+            if (left._h != right._h)
+            {
+                return left._h < right._h;
+            }
+
+            if (left._i != right._i)
+            {
+                return left._i < right._i;
+            }
+
+            if (left._j != right._j)
+            {
+                return left._j < right._j;
+            }
+
+            if (left._k != right._k)
+            {
+                return left._k < right._k;
+            }
+
+            return true;
+        }
+
+        /// <inheritdoc cref="IComparisonOperators{TSelf, TOther, TResult}.op_GreaterThan(TSelf, TOther)" />
+        public static bool operator >(Guid left, Guid right)
+        {
+            if (left._a != right._a)
+            {
+                return (uint)left._a > (uint)right._a;
+            }
+
+            if (left._b != right._b)
+            {
+                return (uint)left._b > (uint)right._b;
+            }
+
+            if (left._c != right._c)
+            {
+                return (uint)left._c > (uint)right._c;
+            }
+
+            if (left._d != right._d)
+            {
+                return left._d > right._d;
+            }
+
+            if (left._e != right._e)
+            {
+                return left._e > right._e;
+            }
+
+            if (left._f != right._f)
+            {
+                return left._f > right._f;
+            }
+
+            if (left._g != right._g)
+            {
+                return left._g > right._g;
+            }
+
+            if (left._h != right._h)
+            {
+                return left._h > right._h;
+            }
+
+            if (left._i != right._i)
+            {
+                return left._i > right._i;
+            }
+
+            if (left._j != right._j)
+            {
+                return left._j > right._j;
+            }
+
+            if (left._k != right._k)
+            {
+                return left._k > right._k;
+            }
+
+            return false;
+        }
+
+        /// <inheritdoc cref="IComparisonOperators{TSelf, TOther, TResult}.op_GreaterThanOrEqual(TSelf, TOther)" />
+        public static bool operator >=(Guid left, Guid right)
+        {
+            if (left._a != right._a)
+            {
+                return (uint)left._a > (uint)right._a;
+            }
+
+            if (left._b != right._b)
+            {
+                return (uint)left._b > (uint)right._b;
+            }
+
+            if (left._c != right._c)
+            {
+                return (uint)left._c > (uint)right._c;
+            }
+
+            if (left._d != right._d)
+            {
+                return left._d > right._d;
+            }
+
+            if (left._e != right._e)
+            {
+                return left._e > right._e;
+            }
+
+            if (left._f != right._f)
+            {
+                return left._f > right._f;
+            }
+
+            if (left._g != right._g)
+            {
+                return left._g > right._g;
+            }
+
+            if (left._h != right._h)
+            {
+                return left._h > right._h;
+            }
+
+            if (left._i != right._i)
+            {
+                return left._i > right._i;
+            }
+
+            if (left._j != right._j)
+            {
+                return left._j > right._j;
+            }
+
+            if (left._k != right._k)
+            {
+                return left._k > right._k;
+            }
+
+            return true;
+        }
+
+        //
+        // IParsable
+        //
+
+        /// <inheritdoc cref="IParsable{TSelf}.Parse(string, IFormatProvider?)" />
+        public static Guid Parse(string s, IFormatProvider? provider) => Parse(s);
+
+        /// <inheritdoc cref="IParsable{TSelf}.TryParse(string?, IFormatProvider?, out TSelf)" />
+        public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Guid result) => TryParse(s, out result);
+
+        //
+        // ISpanParsable
+        //
+
+        /// <inheritdoc cref="ISpanParsable{TSelf}.Parse(ReadOnlySpan{char}, IFormatProvider?)" />
+        public static Guid Parse(ReadOnlySpan<char> s, IFormatProvider? provider) => Parse(s);
+
+        /// <inheritdoc cref="ISpanParsable{TSelf}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out TSelf)" />
+        public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out Guid result) => TryParse(s, out result);
+
+        [DoesNotReturn]
+        private static void ThrowBadGuidFormatSpecification() =>
+            throw new FormatException(SR.Format_InvalidGuidFormatSpecification);
+
+        //
+        // IUtf8SpanParsable
+        //
+
+        /// <inheritdoc cref="IUtf8SpanParsable{TSelf}.Parse(ReadOnlySpan{byte}, IFormatProvider?)" />
+        public static Guid Parse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider) => Parse(utf8Text);
+
+        /// <inheritdoc cref="IUtf8SpanParsable{TSelf}.TryParse(ReadOnlySpan{byte}, IFormatProvider?, out TSelf)" />
+        public static bool TryParse(ReadOnlySpan<byte> utf8Text, IFormatProvider? provider, out Guid result) => TryParse(utf8Text, out result);
     }
-
-    private void WriteX<TChar>(Span<TChar> destination)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        var index = 0;
-        destination[index++] = TChar.CastFrom('{'); destination[index++] = TChar.CastFrom('0'); destination[index++] = TChar.CastFrom('x'); WriteHex(destination, ref index, (uint)_a, 8);
-        destination[index++] = TChar.CastFrom(','); destination[index++] = TChar.CastFrom('0'); destination[index++] = TChar.CastFrom('x'); WriteHex(destination, ref index, (ushort)_b, 4);
-        destination[index++] = TChar.CastFrom(','); destination[index++] = TChar.CastFrom('0'); destination[index++] = TChar.CastFrom('x'); WriteHex(destination, ref index, (ushort)_c, 4);
-        destination[index++] = TChar.CastFrom(','); destination[index++] = TChar.CastFrom('{');
-        WriteXByte(destination, ref index, _d, true); WriteXByte(destination, ref index, _e, true); WriteXByte(destination, ref index, _f, true); WriteXByte(destination, ref index, _g, true);
-        WriteXByte(destination, ref index, _h, true); WriteXByte(destination, ref index, _i, true); WriteXByte(destination, ref index, _j, true); WriteXByte(destination, ref index, _k, false);
-        destination[index++] = TChar.CastFrom('}'); destination[index] = TChar.CastFrom('}');
-    }
-
-    private static void WriteXByte<TChar>(Span<TChar> destination, ref int index, byte value, bool comma)
-        where TChar : unmanaged, IUtfChar<TChar>
-    {
-        destination[index++] = TChar.CastFrom('0'); destination[index++] = TChar.CastFrom('x'); destination[index++] = TChar.CastFrom(Hex((byte)(value >> 4))); destination[index++] = TChar.CastFrom(Hex((byte)(value & 0xf)));
-        if (comma) destination[index++] = TChar.CastFrom(',');
-    }
-
-    private static char Hex(byte value) => value < 10 ? (char)('0' + value) : (char)('a' + value - 10);
-
-    public static Guid Parse(string s, IFormatProvider? provider) => Parse(s);
-    public static bool TryParse([NotNullWhen(true)] string? s, IFormatProvider? provider, out Guid result) => TryParse(s, out result);
-    public static Guid Parse(ReadOnlySpan<char> s, IFormatProvider? provider) => Parse(s);
-    public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out Guid result) => TryParse(s, out result);
-    public static Guid Parse(ReadOnlySpan<byte> s, IFormatProvider? provider) => Parse(s);
-    public static bool TryParse(ReadOnlySpan<byte> s, IFormatProvider? provider, out Guid result) => TryParse(s, out result);
 }

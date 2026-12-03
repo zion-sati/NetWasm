@@ -23,6 +23,8 @@ public sealed class ReceiverFlowSummarizerTests
     private static readonly CliTypeIdentity Helpers =
         CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Runtime.CompilerServices", "AsyncHelpers", false);
 
+    // A copy from a local's address, and from a by-reference parameter's, flows from what those locations hold; a copy
+    // from an array element's address, which has no node, is bounded.
     [Fact]
     public void AReferenceCopiedBetweenAddressesFlowsAndOneFromAnUnknownAddressIsBounded()
     {
@@ -34,11 +36,20 @@ public sealed class ReceiverFlowSummarizerTests
             (I(3, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
             (I(4, CilOperation.LoadArgument, new CilOperand.Index(0)), [Address]),
             (I(5, CilOperation.CopyObject, copy), [Address, Address]),
-            (I(6, CilOperation.LoadNull), []),
-            (I(7, CilOperation.Return), [Reference]));
+            (I(6, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(7, CilOperation.LoadNull), [Address]),
+            (I(8, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Address, Reference]),
+            (I(9, CilOperation.LoadArrayElementAddress, copy), [Address, Reference, CliValueKind.I4]),
+            (I(10, CilOperation.CopyObject, copy), [Address, Address]),
+            (I(11, CilOperation.LoadNull), []),
+            (I(12, CilOperation.Return), [Reference]));
 
         Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Local, Key.Index: 1 } &&
             edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node
+        {
+            Key: { Kind: FlowNodeKind.ReferentRead, Index: 0, Slot: (int)ReferentVariable.Parameter },
+        } && edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
         Assert.Contains(summary.Edges, edge => Cause(edge) == "copy from an address of unknown origin");
     }
 
