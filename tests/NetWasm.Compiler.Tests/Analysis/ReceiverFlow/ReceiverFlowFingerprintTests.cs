@@ -76,6 +76,21 @@ public sealed class ReceiverFlowFingerprintTests
         Assert.NotEqual(Of(before), Of(after));
     }
 
+    // A top whose delegates the analysis all saw made (a node past its object cap) is another source than one standing
+    // for delegates made where it does not see: an invoke of the first calls only the delegates it knows.
+    [Fact]
+    public void AFollowedTopIsAnotherSourceThanAnUnfollowedOne()
+    {
+        static ReceiverFlowSummary Top(bool followed)
+        {
+            var summary = Summary(0x10);
+            var top = new FlowSource.Top(FlowBound.Of(Shape, "more than 8 types") with { Followed = followed });
+            return summary with { Edges = summary.Edges.SetItem(0, summary.Edges[0] with { Source = top }) };
+        }
+
+        Assert.NotEqual(Of(Top(followed: false)), Of(Top(followed: true)));
+    }
+
     // Another method's site keeps its key: only the caller's own offsets are renamed.
     [Fact]
     public void AnotherMethodsSiteIsNotRenamed()

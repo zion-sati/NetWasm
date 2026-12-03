@@ -25,16 +25,17 @@ MIRRORS = (
     "src/NetWasm.Sdk/README.md",
     "src/NetWasm.Templates/README.md",
     "src/NetWasm.Toolchain/README.md",
-    "compiler-qualification/vstest/docker/Dockerfile",
-    "scripts/oss-export/templates/netwasm/README.md",
-    "scripts/oss-export/templates/netwasm/QUICKSTART.md",
-    "scripts/oss-export/templates/netwasm/docs/index.md",
-    "scripts/oss-export/templates/netwasm/docs/sdk-quickstart.md",
-    "scripts/oss-export/templates/netwasm/docs/size-and-methodology.md",
-    "scripts/oss-export/templates/netwasm/docs/support-status.md",
-    "scripts/oss-export/templates/netwasm/docs/cli-build-deployment.md",
-    "scripts/oss-export/verify-oss-export.sh",
 )
+# Further mirrors this checkout lists, one repository path per line, where it has the list.
+LISTED_MIRRORS = ROOT / "eng/emscripten-mirrors.txt"
+
+
+def mirrors() -> list[str]:
+    listed = []
+    if LISTED_MIRRORS.exists():
+        listed = [line.strip() for line in LISTED_MIRRORS.read_text(encoding="utf-8").splitlines()
+                  if line.strip() and not line.lstrip().startswith("#")]
+    return [*MIRRORS, *listed]
 
 
 def main() -> int:
@@ -52,7 +53,7 @@ def main() -> int:
 
     manifest["emscripten"] = new_version
     manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    for relative_path in MIRRORS:
+    for relative_path in mirrors():
         path = ROOT / relative_path
         text = path.read_text(encoding="utf-8")
         updated = text.replace(old_version, new_version)

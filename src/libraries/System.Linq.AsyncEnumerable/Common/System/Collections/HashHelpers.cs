@@ -56,7 +56,7 @@ namespace System.Collections
         {
             if (min < 0)
                 throw new ArgumentException(
-                    "Hashtable's capacity overflowed and went negative. Check load factor, capacity and the current size of the table.");
+                    SR.Arg_HTCapacityOverflow);
 
             foreach (int prime in Primes)
             {

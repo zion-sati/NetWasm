@@ -1,7 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-namespace System.Linq
+namespace System
 {
     // Resource-generated upstream; each member answers with its message, or with its resource key under
     // System.Resources.UseSystemResourceKeys, as upstream's generated members do.
@@ -112,5 +112,6 @@ namespace System.Linq
         internal static string MoreThanOneMatch => UsingResourceKeys() ? "MoreThanOneMatch" : "Sequence contains more than one matching element";
         internal static string NoElements => UsingResourceKeys() ? "NoElements" : "Sequence contains no elements";
         internal static string NoMatch => UsingResourceKeys() ? "NoMatch" : "Sequence contains no matching element";
+        internal static string Arg_HTCapacityOverflow => UsingResourceKeys() ? "Arg_HTCapacityOverflow" : "Hashtable's capacity overflowed and went negative. Check load factor, capacity and the current size of the table.";
     }
 }

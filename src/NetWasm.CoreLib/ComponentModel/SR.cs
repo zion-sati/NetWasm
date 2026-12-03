@@ -10,6 +10,7 @@ namespace System.ComponentModel
         internal static string InvalidArgumentValue => global::System.SR.UsingResourceKeys() ? "InvalidArgumentValue" : "Value of '{0}' cannot be empty.";
         internal static string InvalidNullArgument => global::System.SR.UsingResourceKeys() ? "InvalidNullArgument" : "Null is not a valid value for {0}.";
         internal static string BinaryFormatterMessage => global::System.SR.UsingResourceKeys() ? "BinaryFormatterMessage" : "BinaryFormatter serialization is obsolete and should not be used. See https://aka.ms/binaryformatter for more information.";
+        internal static string RuntimeInstanceNotAllowed => global::System.SR.UsingResourceKeys() ? "RuntimeInstanceNotAllowed" : "Runtime instantiation of this attribute is not allowed.";
 
         // Upstream SR answers from the System.Resources.UseSystemResourceKeys switch.
         internal static bool UsingResourceKeys() => global::System.SR.UsingResourceKeys();

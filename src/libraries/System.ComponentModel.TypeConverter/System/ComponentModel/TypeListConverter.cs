@@ -73,7 +73,7 @@ namespace System.ComponentModel
             {
                 if (value == null)
                 {
-                    return "(none)";
+                    return SR.UsingResourceKeys() ? "(none)" : SR.none;
                 }
                 else
                 {

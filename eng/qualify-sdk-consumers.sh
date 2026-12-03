@@ -927,8 +927,11 @@ server.listen(0, "127.0.0.1", () => writeFileSync(process.argv[1], String(server
 setTimeout(() => process.exit(0), 1_800_000);
 ' "$http_port_file" > "$work_root/http-server.log" 2>&1 &
 http_server=$!
-for _ in $(seq 1 100); do
+# A busy Windows runner can take longer than ten seconds to start node, so wait up to a minute, but stop at once if
+# node exits.
+for _ in $(seq 1 600); do
   [[ -s "$http_port_file" ]] && break
+  kill -0 "$http_server" 2>/dev/null || break
   sleep 0.1
 done
 [[ -s "$http_port_file" ]] || {

@@ -45,6 +45,61 @@ public sealed class GenericCycleSessionFactoryTests
         Assert.Equal(((CilOperand.UserString)body.Instructions[0].Operand).Value, body.GenericRecursion.Message);
     }
 
+    // Each primitive by C#'s name, as Native AOT's IL3054 names it.
+    [Theory]
+    [InlineData("i1", "sbyte")]
+    [InlineData("u1", "byte")]
+    [InlineData("i2", "short")]
+    [InlineData("u2", "ushort")]
+    [InlineData("i4", "int")]
+    [InlineData("u4", "uint")]
+    [InlineData("i8", "long")]
+    [InlineData("u8", "ulong")]
+    [InlineData("f4", "float")]
+    [InlineData("f8", "double")]
+    [InlineData("nativeint", "nint")]
+    [InlineData("nativeuint", "nuint")]
+    [InlineData("bool", "bool")]
+    [InlineData("char", "char")]
+    public void TheCutMethodNamesEachPrimitiveAsCSharpDoes(string primitive, string name)
+    {
+        // Each with the stack kind the compiler gives it: identities compare by name.
+        var kind = primitive switch
+        {
+            "i8" or "u8" => CliValueKind.I8,
+            "f4" => CliValueKind.F4,
+            "f8" => CliValueKind.F8,
+            "nativeint" or "nativeuint" => CliValueKind.NativeInt,
+            _ => CliValueKind.I4,
+        };
+
+        Assert.Equal($"Fixtures.Box`1<Fixtures.Box`1<{name}>>.Grow", CutName(CliTypeIdentity.Primitive(primitive, kind)));
+    }
+
+    // Arrays keep their brackets and the assemblies go; the method's own type arguments follow its name. A '[' no ']'
+    // closes is part of a name, as IL allows.
+    [Fact]
+    public void TheCutMethodKeepsArraysAndItsTypeArgumentsAndDropsAssemblies()
+    {
+        Assert.Equal("Fixtures.Box`1<Fixtures.Box`1<int[]>>.Grow<long[,], System.Exception[*], float>",
+            CutName(CliTypeIdentity.SzArray(Int), CliTypeIdentity.Array(Long, 2), CliTypeIdentity.Array(Exception, 1),
+                CliTypeIdentity.FromStackKind(CliValueKind.F4)));
+        Assert.Equal("Fixtures.Box`1<Fixtures.Box`1<Fixtures.Odd[Name>>.Grow",
+            CutName(CliTypeIdentity.Named(Assembly, "Fixtures", "Odd[Name", false)));
+    }
+
+    // Grow on Box<Box<argument>> after Box<argument> under a limit of none: the name its cut body reports.
+    private static string CutName(CliTypeIdentity argument, params CliTypeIdentity[] methodArguments)
+    {
+        var session = Cutoff(limit: 0).Create();
+        var first = new MethodInstanceModel(Grow, CliTypeIdentity.GenericInstantiation(BoxDefinition, [argument]),
+            [.. methodArguments], Signature);
+        session.Admit(first, []);
+        var grown = new MethodInstanceModel(Grow, CliTypeIdentity.GenericInstantiation(BoxDefinition,
+            [CliTypeIdentity.GenericInstantiation(BoxDefinition, [argument])]), [.. methodArguments], Signature);
+        return session.Admit(grown, [first.CanonicalName])!.GenericRecursion!.Method;
+    }
+
     [Fact]
     public void GrowthCountsThroughOtherMethodsOnTheChain()
     {

@@ -404,6 +404,7 @@ public sealed class ManagedAssembly : IDisposable
                         PreservesBaseOverrides = HasPreserveBaseOverridesAttribute(method),
                         IsAggressiveInlining = (method.ImplAttributes & MethodImplAttributes.AggressiveInlining) != 0,
                         IsNoInlining = (method.ImplAttributes & MethodImplAttributes.NoInlining) != 0,
+                        IsSynchronized = (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0,
                         IsStackTraceHidden = stackTraceHidden,
                         // The JIT honors the attribute only in the core library, whose internal type it is.
                         IsIntrinsic = Identity.Name == CoreLibraryName && HasIntrinsicAttribute(method),
@@ -434,6 +435,7 @@ public sealed class ManagedAssembly : IDisposable
                         GenericArity = method.GetGenericParameters().Count,
                         IsAggressiveInlining = (method.ImplAttributes & MethodImplAttributes.AggressiveInlining) != 0,
                         IsNoInlining = (method.ImplAttributes & MethodImplAttributes.NoInlining) != 0,
+                        IsSynchronized = (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0,
                         IsStackTraceHidden = stackTraceHidden,
                     });
                 }

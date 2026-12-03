@@ -156,7 +156,7 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
                     throw new InvalidOperationException(
                         "A structured label branch has no enclosing labeled block or loop for its target.");
                 case StructuredDispatcher dispatcher:
-                    ValidateDispatcher(dispatcher, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups);
+                    ValidateDispatcher(dispatcher, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels);
                     break;
             }
         }
@@ -231,7 +231,8 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
                 group.Parent,
                 loopDepth,
                 dispatcherDepth,
-                visitedGroups);
+                visitedGroups,
+                labels: []);
     }
 
     private static void ValidateDispatcher(
@@ -245,7 +246,8 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
             StructuredContinuationId? FallthroughContinuation,
             string DispatcherContinuations,
             bool HasLoop,
-            bool HasDispatcher)> visitedGroups)
+            bool HasDispatcher)> visitedGroups,
+        ImmutableHashSet<StructuredBlockId> labels)
     {
         var blocks = dispatcher.Blocks.Select(block => block.Occurrence.Block).ToHashSet();
         var exits = dispatcher.Exits.Select(exit => exit.Target).ToHashSet();
@@ -260,7 +262,9 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
         foreach (var exit in dispatcher.Exits)
         {
             RequireBlock(exit.Target, method);
-            Visit(exit.Body, method, activeGroup, loopDepth, dispatcherDepth + 1, visitedGroups, labels: []);
+            // An exit's code is emitted with the code around the dispatcher and sees its labels. A group's continuation
+            // dispatcher is built before the group is placed, so its exits branch to none (checked from its group).
+            Visit(exit.Body, method, activeGroup, loopDepth, dispatcherDepth + 1, visitedGroups, labels);
         }
     }
 

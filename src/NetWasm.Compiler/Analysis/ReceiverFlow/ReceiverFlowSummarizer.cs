@@ -559,10 +559,10 @@ internal sealed class ReceiverFlowSummarizer(
             for (var index = 0; index < pushes; index++) Push(Slot.Top(bound, $"unmodeled {instruction.Operation}"));
         }
 
-        // What the stack effect table leaves out: the branches and the other instructions that end a block (a leave
-        // empties the stack, as the validated height of what follows says), and the compiler's own instructions, as the
-        // typed stack validator pops and pushes for them. What they push is a handle, a type or member object, or a
-        // number: never followed.
+        // What the stack effect table leaves out: the unconditional branches and the other instructions that end a block
+        // (a leave empties the stack, as the validated height of what follows says; Execute pops a conditional branch's
+        // operands itself), and the compiler's own instructions, as the typed stack validator pops and pushes for them.
+        // What they push is a handle, a type or member object, or a number: never followed.
         private static (int Pops, int Pushes)? CompilerEffect(CilInstruction instruction) => instruction.Operation switch
         {
             CilOperation.LoadTypeToken or CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or
@@ -579,11 +579,6 @@ internal sealed class ReceiverFlowSummarizer(
         {
             CilOperation.Branch or CilOperation.Leave or CilOperation.EndFinally or CilOperation.Rethrow => (0, 0),
             CilOperation.Throw or CilOperation.EndFilter => (1, 0),
-            CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or CilOperation.BranchIfGreaterThanSigned or
-                CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualSigned or
-                CilOperation.BranchIfGreaterThanOrEqualUnsigned or CilOperation.BranchIfLessThanSigned or
-                CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualSigned or
-                CilOperation.BranchIfLessThanOrEqualUnsigned => (2, 0),
             _ => null,
         };
 
@@ -990,8 +985,9 @@ internal sealed class ReceiverFlowSummarizer(
             _edges.Add(new(new FlowSource.Top(bound), read, element));
         }
 
+        // What a load through a known address reads.
         private static ImmutableArray<FlowNodeKey> ReadsOf(Slot address) =>
-            !address.Reads.IsDefaultOrEmpty ? address.Reads : address.Address is { } node ? [node] : [];
+            !address.Reads.IsDefaultOrEmpty ? address.Reads : [address.Address!.Value];
 
         private static Slot ReadThrough(Slot address) =>
             new([.. ReadsOf(address).Select(static node => (FlowSource)new FlowSource.Node(node, []))]);

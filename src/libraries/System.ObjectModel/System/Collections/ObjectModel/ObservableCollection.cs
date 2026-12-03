@@ -229,7 +229,7 @@ namespace System.Collections.ObjectModel
                 // (e.g. Selector.SelectedItems).
                 NotifyCollectionChangedEventHandler? handler = CollectionChanged;
                 if (handler != null && !handler.HasSingleTarget)
-                    throw new InvalidOperationException("Cannot change ObservableCollection during a CollectionChanged event.");
+                    throw new InvalidOperationException(SR.ObservableCollectionReentrancyNotAllowed);
             }
         }
 

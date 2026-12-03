@@ -12,19 +12,15 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 public sealed class ContinuationDispatcherBuilderTests
 {
     [Fact]
-    public void ConstructorRejectsNullCollaborators()
-    {
-        var controlFlow = new RecordingStructuredControlFlowBuilder();
-        var reachable = new RecordingReachableBlockFinder();
+    public void ConstructorRejectsNullCollaborators() =>
+        Assert.Equal("reachableBlocks",
+            Assert.Throws<ArgumentNullException>(() => new ContinuationDispatcherBuilder(null!)).ParamName);
 
-        var controlFlowException = Assert.Throws<ArgumentNullException>(
-            () => new ContinuationDispatcherBuilder(null!, reachable));
-        var reachableException = Assert.Throws<ArgumentNullException>(
-            () => new ContinuationDispatcherBuilder(controlFlow, null!));
-
-        Assert.Equal("structuredControlFlow", controlFlowException.ParamName);
-        Assert.Equal("reachableBlocks", reachableException.ParamName);
-    }
+    [Fact]
+    public void BuildRequiresTheStructuringBuilder() =>
+        Assert.Equal("structuredControlFlow", Assert.Throws<ArgumentNullException>(() =>
+            ((IContinuationDispatcherBuilder)new ContinuationDispatcherBuilder(new RecordingReachableBlockFinder()))
+                .Build(null!, ControlFlowStructuringStateTestFactory.Create(), [11], 22)).ParamName);
 
     [Fact]
     public void BuildTakesTheBlocksTheTargetsReachUpToTheEnd()
@@ -32,11 +28,9 @@ public sealed class ContinuationDispatcherBuilderTests
         var state = ControlFlowStructuringStateTestFactory.Create();
         var controlFlow = new RecordingStructuredControlFlowBuilder(state, [11, 99]);
         var reachable = new RecordingReachableBlockFinder();
-        var actor = new ContinuationDispatcherBuilder(
-            controlFlow,
-            reachable);
+        var actor = new ContinuationDispatcherBuilder(reachable);
 
-        var result = Build(actor, state, [99, 11, 99], 103);
+        var result = Build(actor, controlFlow, state, [99, 11, 99], 103);
 
         Assert.Equal([11, 99], reachable.Entries);
         var call = Assert.Single(controlFlow.DispatcherCalls);
@@ -53,11 +47,9 @@ public sealed class ContinuationDispatcherBuilderTests
     {
         var state = ControlFlowStructuringStateTestFactory.Create();
         var controlFlow = new RecordingStructuredControlFlowBuilder(state, [11]);
-        var actor = new ContinuationDispatcherBuilder(
-            controlFlow,
-            new RecordingReachableBlockFinder());
+        var actor = new ContinuationDispatcherBuilder(new RecordingReachableBlockFinder());
 
-        Build(actor, state, [11], 22);
+        Build(actor, controlFlow, state, [11], 22);
 
         var allowed = Assert.Single(controlFlow.DispatcherCalls).Allowed;
         Assert.Contains(11, allowed);
@@ -142,9 +134,10 @@ public sealed class ContinuationDispatcherBuilderTests
 
     private static StructuredDispatcherDraft Build<TBuilder>(
         TBuilder builder,
+        IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
         IEnumerable<int> targets,
         int end)
         where TBuilder : IContinuationDispatcherBuilder =>
-        builder.Build(state, targets, end);
+        builder.Build(structuredControlFlow, state, targets, end);
 }

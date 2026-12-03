@@ -67,6 +67,31 @@ public sealed class ExceptionGroupParentMapBuilderTests
         Assert.Same(middle, result[inner]);
     }
 
+    // Structuring can lay out one group in two forms (as built, and without its own continuation dispatcher inside an
+    // enclosing one), copies sharing its try range and its nested groups: those have one parent, the form listed
+    // first, rather than two.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheFormsOfAGroupAreOneParent(bool formFirst)
+    {
+        var built = Group(0, 20, 30, 10);
+        var form = built with { ContinuationJoinBlock = 7 };
+        var protectedChild = Group(1, 1, 2, 1);
+        var handlerChild = Group(31, 1, 32, 1);
+        NwDraft.IExceptionGroupParentMapBuilder builder = CreateBuilder();
+
+        var result = builder.Build(formFirst
+            ? [form, built, protectedChild, handlerChild]
+            : [built, form, protectedChild, handlerChild]);
+
+        var first = formFirst ? form : built;
+        Assert.Same(first, result[protectedChild]);
+        Assert.Same(first, result[handlerChild]);
+        Assert.Null(result[built]);
+        Assert.Null(result[form]);
+    }
+
     [Fact]
     public void BuildRejectsAGroupWithMultipleImmediateParents()
     {

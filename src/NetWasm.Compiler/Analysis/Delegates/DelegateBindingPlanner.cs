@@ -112,16 +112,13 @@ internal sealed class DelegateBindingPlanner(
         var invokeParameters = invoke.Signature.ParameterSignatureTypes;
         var targetParameters = target.Signature.ParameterSignatureTypes;
         // A static method with one parameter more than the Invoke closes over its first, a
-        // reference the delegate holds as its target.
+        // reference the delegate holds as its target. Plan files each target by its shape, so any other target
+        // reaches here with the Invoke's number of values.
         var closed = target.Definition.IsStatic && targetParameters.Length == invokeParameters.Length + 1 &&
             targetParameters[0].StackKind == CliValueKind.ManagedReference;
         if (closed)
         {
             targetParameters = targetParameters[1..];
-        }
-        else if (invokeParameters.Length != targetParameters.Length)
-        {
-            return null;
         }
 
         var parameterBindings =

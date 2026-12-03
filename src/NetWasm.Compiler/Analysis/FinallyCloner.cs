@@ -28,6 +28,11 @@ internal interface IFinallyCloner
 // holds is copied too (a leave that exits several runs their copies in turn), and its copies fit the budget (the
 // handler's instructions times its targets). A runtime-async suspension leaves through a finally without running it: the
 // lowering's guard at the start of the handler, which the copy keeps, does that.
+//
+// A copy that would go straight to a return (a ret, or a load of a local, an argument or a constant and a ret) ends in
+// that return instead, and a finally's copies that return come after its others. A protected block's first
+// continuation is then one that goes on into the code after it, and the ones that return are plain returns: a using
+// block with a return in it needs no continuation dispatcher.
 internal sealed class FinallyCloner(int budget) : IFinallyCloner
 {
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -90,6 +95,32 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             if (cloned.Count == 0) return body;
         }
 
+        // The copies that end in their target's return.
+        var returns = new Dictionary<(int Region, int Target), ImmutableArray<CilInstruction>>();
+        foreach (var region in cloned)
+        {
+            foreach (var target in targets[region])
+            {
+                if (!nesting.TriesLeft(regions[region].HandlerOffset, target).Any() && Return(target) is { } tail)
+                {
+                    returns.Add((region, target), tail);
+                }
+            }
+        }
+        ImmutableArray<CilInstruction>? Return(int target)
+        {
+            var at = nesting.Position(target);
+            if (instructions[at].Operation == CilOperation.Return) return [instructions[at]];
+            return at + 1 < instructions.Length && instructions[at + 1].Operation == CilOperation.Return &&
+                instructions[at].Operation is CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or
+                    CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull
+                ? [instructions[at], instructions[at + 1]]
+                : null;
+        }
+        // A finally's targets in the order of their copies: the copies that return last.
+        IEnumerable<int> CopyOrder(int region) => targets[region].Where(target => !returns.ContainsKey((region, target)))
+            .Concat(targets[region].Where(target => returns.ContainsKey((region, target))));
+
         // Layout: the original instructions in order, each cloned finally's copies placed before the instruction after its
         // handler; an original offset maps to its instruction's new position, after any copies placed before it.
         var copiesBefore = new Dictionary<int, List<int>>();
@@ -109,10 +140,10 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             foreach (var region in list)
             {
                 regionCopiesStart[region] = count;
-                foreach (var target in targets[region])
+                foreach (var target in CopyOrder(region))
                 {
                     copyStart[(region, target)] = count;
-                    count += handlerLength[region] + 1;
+                    count += handlerLength[region] + (returns.TryGetValue((region, target), out var tail) ? tail.Length : 1);
                 }
             }
         }
@@ -151,7 +182,7 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             {
                 var handler = regions[region];
                 var first = nesting.Position(handler.HandlerOffset);
-                foreach (var target in targets[region])
+                foreach (var target in CopyOrder(region))
                 {
                     var start = copyStart[(region, target)];
                     var exit = start + handlerLength[region];
@@ -174,8 +205,13 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
                     }
                     // The copy goes on as the leave would after this finally: through the next finally out, or to the
                     // target, with a leave where that exits a block and a branch where it exits none (the passes before
-                    // this one turned such leaves into branches, as structured control flow takes them). The handler lies
-                    // in no handler, so the blocks it can leave are protected blocks.
+                    // this one turned such leaves into branches, as structured control flow takes them), or it returns as
+                    // the target does. The handler lies in no handler, so the blocks it can leave are protected blocks.
+                    if (returns.TryGetValue((region, target), out var returned))
+                    {
+                        foreach (var instruction in returned) Emit(instruction, instruction.Operation, instruction.Operand);
+                        continue;
+                    }
                     var next = Destination(handler.HandlerOffset, target);
                     var leaves = next != starts[target] || nesting.TriesLeft(handler.HandlerOffset, target).Any();
                     Emit(instructions[first + handlerLength[region] - 1],

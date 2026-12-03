@@ -9,6 +9,10 @@ using NetWasm.Compiler.ControlFlow.Structuring;
 
 namespace NetWasm.Compiler.ControlFlow.Draft;
 
+// A group's parent is the group whose try, filter or handler immediately holds it. Structuring can lay out one IL group in
+// more than one form (as built, and without its own continuation dispatcher where an enclosing one holds its
+// continuations), copies that share its try range, which names one group in a method (a method's exception regions are
+// grouped by try range); the forms are one parent, the first one listed, and their nested groups are each form's.
 internal sealed class ExceptionGroupParentMapBuilder(IExceptionScopeFinder exceptionScopes) :
     IExceptionGroupParentMapBuilder
 {
@@ -29,6 +33,9 @@ internal sealed class ExceptionGroupParentMapBuilder(IExceptionScopeFinder excep
                     [.. exceptionGroup.Clauses.Select(clause => clause.Region)]));
         }
 
+        var forms = new Dictionary<(int TryOffset, int TryLength), StructuredExceptionGroupDraft>();
+        foreach (var exceptionGroup in exceptionGroups) forms.TryAdd(Lexical(exceptionGroup), exceptionGroup);
+
         var containersOf = Containers(exceptionGroups, sources);
         foreach (var candidate in exceptionGroups)
         {
@@ -40,6 +47,9 @@ internal sealed class ExceptionGroupParentMapBuilder(IExceptionScopeFinder excep
                     !containers.Any(other =>
                         !ReferenceEquals(other, container) &&
                         exceptionScopes.Find(sources[container], sources[other]) is not null))
+                .Select(container => forms[Lexical(container)])
+                .Distinct(ReferenceEqualityComparer.Instance)
+                .Cast<StructuredExceptionGroupDraft>()
                 .ToImmutableArray();
 
             if (immediate.Length > 1)
@@ -53,6 +63,9 @@ internal sealed class ExceptionGroupParentMapBuilder(IExceptionScopeFinder excep
 
         return parents;
     }
+
+    private static (int TryOffset, int TryLength) Lexical(StructuredExceptionGroupDraft group) =>
+        (group.TryOffset, group.TryLength);
 
     // For each group, the other groups with a scope (try, filter, handler) open where it starts and reaching past its
     // extent: its possible containers, found by one sweep over the groups in try order with the scopes open there, as

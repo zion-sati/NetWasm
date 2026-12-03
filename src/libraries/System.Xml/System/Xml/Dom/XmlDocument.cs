@@ -1265,8 +1265,15 @@ namespace System.Xml
         // Loads the XML document from the specified URL.
         public virtual void Load(string filename)
         {
-            // NetWasm: file-name XML needs host file access, which System.Xml does not have (classified intentionally-unsupported).
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
+            XmlTextReader reader = SetupReader(new XmlTextReader(filename, NameTable));
+            try
+            {
+                Load(reader);
+            }
+            finally
+            {
+                reader.Close();
+            }
         }
 
         public virtual void Load(Stream inStream)
@@ -1377,8 +1384,20 @@ namespace System.Xml
         //Saves out the to the file with exact content in the XmlDocument.
         public virtual void Save(string filename)
         {
-            // NetWasm: file-name XML needs host file access, which System.Xml does not have (classified intentionally-unsupported).
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
+            if (DocumentElement == null)
+                throw new XmlException(SR.Xml_InvalidXmlDocument, SR.Xdom_NoRootEle);
+            XmlDOMTextWriter xw = new XmlDOMTextWriter(filename, TextEncoding);
+            try
+            {
+                if (!_preserveWhitespace)
+                    xw.Formatting = Formatting.Indented;
+                WriteTo(xw);
+                xw.Flush();
+            }
+            finally
+            {
+                xw.Close();
+            }
         }
 
         //Saves out the to the file with exact content in the XmlDocument.

@@ -205,7 +205,7 @@ public static class CompilationInputsFormat
                 writer.Write(contribution.Assembly);
                 writer.Write(contribution.Token);
                 Write(writer, contribution.Fingerprint);
-                var sites = contribution.FlowSites.IsDefault ? [] : contribution.FlowSites;
+                var sites = contribution.FlowSites;
                 writer.Write(sites.Length);
                 foreach (var site in sites)
                 {

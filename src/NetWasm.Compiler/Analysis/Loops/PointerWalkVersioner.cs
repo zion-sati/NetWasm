@@ -117,8 +117,7 @@ internal sealed class PointerWalkVersioner(
                 instructions[update - 3] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var source } } ||
                 source != reference ||
                 instructions[update - 2] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: > 0 and var step } } ||
-                Intrinsic(instructions[update - 1]) != RuntimeIntrinsic.UnsafeAdd ||
-                Method(instructions[update - 1]) is not { } advance ||
+                UnsafeAdd(instructions[update - 1]) is not { } advance ||
                 advance.Signature.ParameterTypes[1] != CliValueKind.I4)
             {
                 continue;
@@ -157,24 +156,23 @@ internal sealed class PointerWalkVersioner(
                 continue;
             }
             if (index > updateStart) return null;
-            // Earlier rewrites leave nops between an address and its load.
+            // Earlier rewrites leave nops between an address and its load. The update's four instructions follow a read,
+            // so its address and load lie before the update ends.
             int Next(int at)
             {
-                while (at < condition && instructions[at].Operation == CilOperation.Nop) at++;
+                while (instructions[at].Operation == CilOperation.Nop) at++;
                 return at;
             }
             var next = Next(index + 1);
-            if (next < condition && Loads(instructions[next], element))
+            if (Loads(instructions[next], element))
             {
                 reads.Add((index, 0));
                 continue;
             }
             var call = Next(next + 1);
             var load = Next(call + 1);
-            if (load < condition &&
-                instructions[next] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: >= 0 and var offset } } &&
-                Intrinsic(instructions[call]) == RuntimeIntrinsic.UnsafeAdd &&
-                Method(instructions[call]) is { } add &&
+            if (instructions[next] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: >= 0 and var offset } } &&
+                UnsafeAdd(instructions[call]) is { } add &&
                 add.Signature.ParameterTypes[1] == CliValueKind.I4 &&
                 add.MethodArguments[0].Equals(element) &&
                 Loads(instructions[load], element))
@@ -264,6 +262,7 @@ internal sealed class PointerWalkVersioner(
             ? intrinsic
             : null;
 
-    private static MethodInstanceModel? Method(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.MethodInstance { Value: var method } ? method : null;
+    // The Unsafe.Add<T> an instruction calls, if it calls one.
+    private MethodInstanceModel? UnsafeAdd(CilInstruction instruction) =>
+        Intrinsic(instruction) == RuntimeIntrinsic.UnsafeAdd ? ((CilOperand.MethodInstance)instruction.Operand).Value : null;
 }

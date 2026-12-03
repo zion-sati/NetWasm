@@ -126,6 +126,57 @@ public sealed class DataTests
         await Assert.That(table.Rows[1]["Total"]).IsEqualTo(50m);
     }
 
+    // DataSet and DataTable read and write XML by file name, as on .NET (test hosts grant a private temporary directory).
+    [Test]
+    public async Task DataSetAndTableXmlRoundTripThroughFilesByPath()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "netwasm-data-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var set = new DataSet("Shop");
+            set.Tables.Add(CreateOrders());
+            set.AcceptChanges();
+            var setPath = Path.Combine(directory, "set.xml");
+            var schemaPath = Path.Combine(directory, "set.xsd");
+            set.WriteXml(setPath, XmlWriteMode.WriteSchema);
+            set.WriteXmlSchema(schemaPath);
+
+            var copy = new DataSet();
+            await Assert.That(copy.ReadXml(setPath)).IsEqualTo(XmlReadMode.ReadSchema);
+            var fromSchema = new DataSet();
+            fromSchema.ReadXmlSchema(schemaPath);
+
+            var table = CreateOrders();
+            var tablePath = Path.Combine(directory, "table.xml");
+            table.WriteXml(tablePath, XmlWriteMode.WriteSchema);
+            var tableCopy = new DataTable();
+            tableCopy.ReadXml(tablePath);
+
+            var missing = false;
+            try
+            {
+                new DataSet().ReadXml(Path.Combine(directory, "missing.xml"));
+            }
+            catch (FileNotFoundException)
+            {
+                missing = true;
+            }
+
+            await Assert.That(copy.Tables["Orders"]!.Rows.Count).IsEqualTo(3);
+            await Assert.That(copy.Tables["Orders"]!.Rows[1]["Total"]).IsEqualTo(50m);
+            await Assert.That(fromSchema.Tables["Orders"]!.Columns["Id"]!.AutoIncrement).IsTrue();
+            await Assert.That(fromSchema.Tables["Orders"]!.Rows.Count).IsEqualTo(0);
+            await Assert.That(tableCopy.TableName).IsEqualTo("Orders");
+            await Assert.That(tableCopy.Rows.Count).IsEqualTo(3);
+            await Assert.That(missing).IsTrue();
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Test]
     public async Task TableReaderFieldAccessAndSqlTypes()
     {
@@ -185,10 +236,10 @@ public sealed class DataTests
 
 #if NETWASM
     [Test]
-    public async Task ReflectionFormatterAndFilePathsAreUnsupported()
+    public async Task ReflectionAndFormatterPathsAreUnsupported()
     {
-        // NetWasm has no reflection-based activation or type lookup, binary formatter or file-name XML overloads;
-        // these bind and throw PlatformNotSupportedException.
+        // NetWasm has no reflection-based activation or type lookup or binary formatter; these bind and throw
+        // PlatformNotSupportedException.
         static bool Unsupported(Action action)
         {
             try
@@ -209,7 +260,6 @@ public sealed class DataTests
         await Assert.That(deferred).IsTrue();
         await Assert.That(Unsupported(() => DbProviderFactories.RegisterFactory("NetWasm.Type", typeof(TestFactory)))).IsTrue();
         await Assert.That(Unsupported(() => new DerivedTable().Clone())).IsTrue();
-        await Assert.That(Unsupported(() => new DataSet().WriteXml("out.xml"))).IsTrue();
     }
 
     private sealed class DerivedTable : DataTable

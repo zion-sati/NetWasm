@@ -156,6 +156,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                         Remove(operand);
                     }
                     producers.RemoveRange(producers.Count - 2, 2);
+                    changed = true;
                     if (instruction.Operand is CilOperand.BranchTarget)
                     {
                         rewritten[instruction.Offset] = instruction with
@@ -163,16 +164,14 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                             Operation = result != 0 ? CilOperation.Branch : CilOperation.Nop,
                             Operand = result != 0 ? instruction.Operand : new CilOperand.None(),
                         };
-                    }
-                    else
-                    {
-                        instruction = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(result) };
-                        rewritten[instruction.Offset] = instruction;
-                        producers.Add(instruction);
-                        changed = true;
+                        // The branch is decided, and ends its block. The producers left pushed values still on the stack
+                        // under its operands (a call's 0 argument): none is an operand of x <u 0 below.
                         continue;
                     }
-                    changed = true;
+                    instruction = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(result) };
+                    rewritten[instruction.Offset] = instruction;
+                    producers.Add(instruction);
+                    continue;
                 }
 
                 if (instruction.Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse && producers.Count > 0)

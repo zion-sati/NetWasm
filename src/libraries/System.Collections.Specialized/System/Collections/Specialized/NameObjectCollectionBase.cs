@@ -166,7 +166,7 @@ namespace System.Collections.Specialized
         protected void BaseAdd(string? name, object? value)
         {
             if (_readOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             NameObjectEntry entry = new NameObjectEntry(name, value);
 
@@ -195,7 +195,7 @@ namespace System.Collections.Specialized
         protected void BaseRemove(string? name)
         {
             if (_readOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             if (name != null)
             {
@@ -232,7 +232,7 @@ namespace System.Collections.Specialized
         protected void BaseRemoveAt(int index)
         {
             if (_readOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             string? key = BaseGetKey(index);
 
@@ -259,7 +259,7 @@ namespace System.Collections.Specialized
         protected void BaseClear()
         {
             if (_readOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             Reset();
         }
@@ -287,7 +287,7 @@ namespace System.Collections.Specialized
         protected void BaseSet(string? name, object? value)
         {
             if (_readOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             NameObjectEntry? entry = FindEntry(name);
             if (entry != null)
@@ -333,7 +333,7 @@ namespace System.Collections.Specialized
         protected void BaseSet(int index, object? value)
         {
             if (_readOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             NameObjectEntry entry = (NameObjectEntry)_entriesArray[index]!;
             entry.Value = value;
@@ -369,14 +369,14 @@ namespace System.Collections.Specialized
 
             if (array.Rank != 1)
             {
-                throw new ArgumentException("Multi dimension array is not supported on this operation.", nameof(array));
+                throw new ArgumentException(SR.Arg_MultiRank, nameof(array));
             }
 
             ArgumentOutOfRangeException.ThrowIfNegative(index);
 
             if (array.Length - index < _entriesArray.Count)
             {
-                throw new ArgumentException("Insufficient space in the target location to copy the information.");
+                throw new ArgumentException(SR.Arg_InsufficientSpace);
             }
 
             for (IEnumerator e = this.GetEnumerator(); e.MoveNext();)
@@ -491,7 +491,7 @@ namespace System.Collections.Specialized
             public bool MoveNext()
             {
                 if (_version != _coll._version)
-                    throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                    throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
 
                 if (_pos < _coll.Count - 1)
                 {
@@ -508,7 +508,7 @@ namespace System.Collections.Specialized
             public void Reset()
             {
                 if (_version != _coll._version)
-                    throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                    throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                 _pos = -1;
             }
 
@@ -522,7 +522,7 @@ namespace System.Collections.Specialized
                     }
                     else
                     {
-                        throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+                        throw new InvalidOperationException(SR.InvalidOperation_EnumOpCantHappen);
                     }
                 }
             }
@@ -593,14 +593,14 @@ namespace System.Collections.Specialized
 
                 if (array.Rank != 1)
                 {
-                    throw new ArgumentException("Multi dimension array is not supported on this operation.", nameof(array));
+                    throw new ArgumentException(SR.Arg_MultiRank, nameof(array));
                 }
 
                 ArgumentOutOfRangeException.ThrowIfNegative(index);
 
                 if (array.Length - index < _coll.Count)
                 {
-                    throw new ArgumentException("Insufficient space in the target location to copy the information.");
+                    throw new ArgumentException(SR.Arg_InsufficientSpace);
                 }
 
                 for (IEnumerator e = this.GetEnumerator(); e.MoveNext();)

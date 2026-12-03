@@ -45,7 +45,7 @@ matches_pin() { [[ "$(python3 -c 'import hashlib, sys; print(hashlib.sha256(open
 tarball="$cache/openssl-$version.tar.gz"
 mkdir -p "$cache"
 if [[ ! -f "$tarball" ]] || ! matches_pin "$tarball"; then
-    curl --fail --silent --show-error --location --output "$tarball.partial" "$url"
+    curl --fail --silent --show-error --location --retry 3 --retry-all-errors --output "$tarball.partial" "$url"
     matches_pin "$tarball.partial" || {
         rm -f "$tarball.partial"
         echo "OpenSSL $version does not match its pinned SHA-256" >&2

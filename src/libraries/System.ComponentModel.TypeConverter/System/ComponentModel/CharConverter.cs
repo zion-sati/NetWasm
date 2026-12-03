@@ -52,7 +52,7 @@ namespace System.ComponentModel
                 {
                     if (text.Length != 1)
                     {
-                        throw new FormatException(string.Format("{0} is not a valid value for {1}.", text, nameof(Char)));
+                        throw new FormatException(SR.Format(SR.ConvertInvalidPrimitive, text, nameof(Char)));
                     }
 
                     return text[0];

@@ -118,7 +118,8 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         _dispatcherBoundaries,
                         joins,
                         reachableBlocks,
-                        new DispatcherFallthroughExitClassifier()),
+                        new DispatcherFallthroughExitClassifier(),
+                        new ContinuationDispatcherBuilder(reachableBlocks)),
                     new DispatcherSequenceStepExecutor(
                         new ActiveControlFlowBlockClipper(),
                         activeBlockRetention),
@@ -143,7 +144,6 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var ranges = new BlockRangeStructurer(structuredControlFlow, reducibleControlFlow);
         var exceptionGroups = new ExceptionGroupStructurer(
             new ExceptionScopeFinder(),
-            new ContinuationDispatcherBuilder(structuredControlFlow, reachableBlocks),
             new LoopContinuationBuilder(ranges),
             new NestedFlowClassifier(),
             ranges,
@@ -161,6 +161,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             stateBuilder,
             exceptionGroups,
             structuredControlFlow,
+            new PlacedExceptionGroupSelector(new Draft.ExceptionGroupCollector()),
             new Draft.ExceptionRegionOwnershipProjectorDraft(
                 new Draft.ExceptionGroupCollector(),
                 new Draft.ExceptionGroupParentMapBuilder(new ExceptionScopeFinder())),

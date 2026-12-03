@@ -22,9 +22,10 @@ internal static class CharSpanParameterReads
         FieldLoad(instructions, Next(instructions, position)) is not null ||
         ScalarizedLength(instructions, position) is not null;
 
-    // The span property (get_Length or get_IsEmpty) the call after the ldarga at position reads, or null.
+    // The span property (get_Length or get_IsEmpty) the call after the ldarga at position reads, or null. Something
+    // after the ldarga takes the address it pushes, so the method has an instruction there.
     internal static string? LengthProperty(ImmutableArray<CilInstruction> instructions, int position, ICalledMethodResolver calls) =>
-        Next(instructions, position) is var call && call < instructions.Length && instructions[call].Operation == CilOperation.Call &&
+        Next(instructions, position) is var call && instructions[call].Operation == CilOperation.Call &&
         calls.Resolve(instructions[call]) is
         {
             DeclaringType.CanonicalName: ReadOnlyCharSpan or CharSpan,

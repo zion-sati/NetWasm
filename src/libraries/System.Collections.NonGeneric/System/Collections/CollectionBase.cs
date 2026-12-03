@@ -72,7 +72,7 @@ namespace System.Collections
         public void RemoveAt(int index)
         {
             if (index < 0 || index >= Count)
-                throw new ArgumentOutOfRangeException(nameof(index), "Index was out of range. Must be non-negative and less than the size of the collection.");
+                throw new ArgumentOutOfRangeException(nameof(index), SR.ArgumentOutOfRange_IndexMustBeLess);
             object? temp = InnerList[index];
             OnValidate(temp!);
             OnRemove(index, temp);
@@ -118,13 +118,13 @@ namespace System.Collections
             get
             {
                 if (index < 0 || index >= Count)
-                    throw new ArgumentOutOfRangeException(nameof(index), "Index was out of range. Must be non-negative and less than the size of the collection.");
+                    throw new ArgumentOutOfRangeException(nameof(index), SR.ArgumentOutOfRange_IndexMustBeLess);
                 return InnerList[index];
             }
             set
             {
                 if (index < 0 || index >= Count)
-                    throw new ArgumentOutOfRangeException(nameof(index), "Index was out of range. Must be non-negative and less than the size of the collection.");
+                    throw new ArgumentOutOfRangeException(nameof(index), SR.ArgumentOutOfRange_IndexMustBeLess);
                 OnValidate(value!);
                 object? temp = InnerList[index];
                 OnSet(index, temp, value);
@@ -168,7 +168,7 @@ namespace System.Collections
         {
             OnValidate(value!);
             int index = InnerList.IndexOf(value);
-            if (index < 0) throw new ArgumentException("Cannot remove the specified item because it was not found in the specified Collection.");
+            if (index < 0) throw new ArgumentException(SR.Arg_RemoveArgNotFound);
             OnRemove(index, value);
             InnerList.RemoveAt(index);
             try
@@ -190,7 +190,7 @@ namespace System.Collections
         void IList.Insert(int index, object? value)
         {
             if (index < 0 || index > Count)
-                throw new ArgumentOutOfRangeException(nameof(index), "Index was out of range. Must be non-negative and less than or equal to the size of the collection.");
+                throw new ArgumentOutOfRangeException(nameof(index), SR.ArgumentOutOfRange_IndexMustBeLessOrEqual);
             OnValidate(value!);
             OnInsert(index, value);
             InnerList.Insert(index, value);

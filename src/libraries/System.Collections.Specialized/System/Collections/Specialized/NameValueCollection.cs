@@ -187,7 +187,7 @@ namespace System.Collections.Specialized
         public virtual void Clear()
         {
             if (IsReadOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             InvalidateCachedArrays();
             BaseClear();
@@ -199,14 +199,14 @@ namespace System.Collections.Specialized
 
             if (dest.Rank != 1)
             {
-                throw new ArgumentException("Multi dimension array is not supported on this operation.", nameof(dest));
+                throw new ArgumentException(SR.Arg_MultiRank, nameof(dest));
             }
 
             ArgumentOutOfRangeException.ThrowIfNegative(index);
 
             if (dest.Length - index < Count)
             {
-                throw new ArgumentException("Insufficient space in the target location to copy the information.");
+                throw new ArgumentException(SR.Arg_InsufficientSpace);
             }
 
             int n = Count;
@@ -256,7 +256,7 @@ namespace System.Collections.Specialized
         public virtual void Add(string? name, string? value)
         {
             if (IsReadOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             InvalidateCachedArrays();
 
@@ -302,7 +302,7 @@ namespace System.Collections.Specialized
         public virtual void Set(string? name, string? value)
         {
             if (IsReadOnly)
-                throw new NotSupportedException("Collection is read-only.");
+                throw new NotSupportedException(SR.CollectionReadOnly);
 
             InvalidateCachedArrays();
 

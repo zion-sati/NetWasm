@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -50,7 +52,7 @@ internal interface IGenericCycleSession
 // through those. AsyncTaskMethodBuilder<TResult>.Start<TStateMachine> never names TResult, so a builder for (T,
 // Exception) reached after one for T (as a generic asynchronous API does for every T it is used with) has
 // not grown through Start. A method whose body cannot be read counts every parameter, as before.
-internal sealed partial class GenericCycleSessionFactory(
+internal sealed class GenericCycleSessionFactory(
     ITypeFinder typeFinder,
     IMethodRepository methods,
     IMethodInstanceResolver methodInstances,
@@ -91,30 +93,54 @@ internal sealed partial class GenericCycleSessionFactory(
         return $"{type}.{method.Definition.Name}{arguments}";
     }
 
-    private static string DisplayType(CliTypeIdentity type) =>
-        AssemblyPrefixes().Replace(type.CanonicalName, "") is var text ? Primitives().Replace(text, static match =>
-            match.Groups[1].Value switch
+    // A type as a user reads it: without the assemblies its names start with ("[System.Runtime]"), and with C#'s names
+    // for primitives. An array's brackets hold nothing, '*' or commas, and stay.
+    private static string DisplayType(CliTypeIdentity type)
+    {
+        var name = type.CanonicalName;
+        var text = new StringBuilder(name.Length);
+        var index = 0;
+        while (index < name.Length)
+        {
+            var close = name[index] == '[' ? name.IndexOf(']', index) : -1;
+            if (close >= 0 && name.AsSpan(index + 1, close - index - 1).ContainsAnyExcept(",*"))
             {
-                "i1" => "sbyte",
-                "u1" => "byte",
-                "i2" => "short",
-                "u2" => "ushort",
-                "i4" => "int",
-                "u4" => "uint",
-                "i8" => "long",
-                "u8" => "ulong",
-                "r4" => "float",
-                "r8" => "double",
-                "i" => "nint",
-                "u" => "nuint",
-                var name => name,
-            }) : type.CanonicalName;
+                index = close + 1;
+            }
+            else if (name.AsSpan(index).StartsWith(PrimitivePrefix, StringComparison.Ordinal))
+            {
+                var start = index + PrimitivePrefix.Length;
+                index = start;
+                while (index < name.Length && char.IsAsciiLetterOrDigit(name[index])) index++;
+                var primitive = name[start..index];
+                text.Append(CSharpPrimitives.GetValueOrDefault(primitive, primitive));
+            }
+            else
+            {
+                text.Append(name[index++]);
+            }
+        }
+        return text.ToString();
+    }
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"\[[^\]]*\]")]
-    private static partial System.Text.RegularExpressions.Regex AssemblyPrefixes();
+    private const string PrimitivePrefix = "primitive:";
 
-    [System.Text.RegularExpressions.GeneratedRegex(@"primitive:([a-z0-9]+)")]
-    private static partial System.Text.RegularExpressions.Regex Primitives();
+    // C#'s names for the primitives whose names differ (bool, char, string, object and void are the same).
+    private static readonly FrozenDictionary<string, string> CSharpPrimitives = new Dictionary<string, string>
+    {
+        ["i1"] = "sbyte",
+        ["u1"] = "byte",
+        ["i2"] = "short",
+        ["u2"] = "ushort",
+        ["i4"] = "int",
+        ["u4"] = "uint",
+        ["i8"] = "long",
+        ["u8"] = "ulong",
+        ["f4"] = "float",
+        ["f8"] = "double",
+        ["nativeint"] = "nint",
+        ["nativeuint"] = "nuint",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
 
     // TypeLoadException(string), which the replacement body throws, as Native AOT's code does where it stops the growth.
     private MethodInstanceModel ExceptionConstructor()

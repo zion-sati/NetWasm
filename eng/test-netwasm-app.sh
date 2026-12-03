@@ -4,8 +4,9 @@
 
 # Runs NetWasm.App's suites (tests/libraries) against a package feed that holds
 # NetWasm.Sdk, NetWasm.App.Ref and NetWasm.App.Runtime at <version>, such as
-# eng/build-packages.sh builds. Each TUnit project runs on
-# desktop .NET 11, the oracle, and on netwasm0.1 (wasm32, SDK defaults) in Debug
+# eng/build-packages.sh builds, and the host tools package at <version> (built by
+# eng/build-host-tools-package.py). Each TUnit project runs on
+# desktop .NET 11, the oracle, and on net10.0-netwasm (wasm32, SDK defaults) in Debug
 # and Release; each desktop xUnit project runs on .NET 11. The suites are SDK
 # consumers: they restore NetWasm.Sdk and NetWasm.App from the feed and the
 # previous TUnit release from nuget.org. The committed HEAD is tested, in a
@@ -58,6 +59,11 @@ for package_id in NetWasm.Sdk NetWasm.App.Ref NetWasm.App.Runtime; do
     exit 2
   }
 done
+# The SDK at <version> compiles with the host tools of the same version (eng/build-host-tools-package.py).
+compgen -G "${package_root}/NetWasm.HostTools.*.${version}.nupkg" >/dev/null || {
+  echo "The feed has no NetWasm.HostTools.<rid> ${version}: ${package_root}" >&2
+  exit 2
+}
 if [[ -z "${log_directory}" ]]; then
   log_directory="${repository_root}/artifacts/netwasm-app-tests/$(date -u +%Y%m%dT%H%M%SZ)"
 fi
@@ -166,8 +172,8 @@ for project in ${tunit_projects[@]+"${tunit_projects[@]}"}; do
           --no-restore --no-launch-profile --disable-build-servers
     else
       for configuration in Debug Release; do
-        run_lane "${project}" "netwasm0.1-${configuration}" \
-          dotnet test "${project}" --framework netwasm0.1 --configuration "${configuration}" \
+        run_lane "${project}" "net10.0-netwasm-${configuration}" \
+          dotnet test "${project}" --framework net10.0-netwasm --configuration "${configuration}" \
             --no-restore --disable-build-servers --nologo
       done
     fi

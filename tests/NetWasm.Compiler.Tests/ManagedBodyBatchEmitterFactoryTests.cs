@@ -141,18 +141,28 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
         Assert.Equal(3, publisher.Count);
     }
 
-    // Each window is prepared once, with its first index and all its bodies, before any of them is consumed.
-    [Fact]
-    public void EachWindowIsPreparedBeforeItsBodiesAreConsumed()
+    // Each window is prepared once, with its first index and all its bodies, before any of them is consumed. One worker
+    // consumes a window before emitting the next on the calling thread; an empty batch emits and consumes nothing.
+    [Theory]
+    [InlineData(2, 2, 3)]
+    [InlineData(1, 2, 3)]
+    [InlineData(2, 0, 0)]
+    public void EachWindowIsPreparedBeforeItsBodiesAreConsumed(int workerCount, int windows, int extra)
     {
         static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
             new MethodBufferedLogger(NullLogger<WasmModuleEmitterFactory>.Instance));
-        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], new CountingPublisher()), [Worker(), Worker()]);
-        var count = ManagedBodyBatchEmitter.Window * 2 + 3;
+        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], new CountingPublisher()),
+            [.. Enumerable.Range(0, workerCount).Select(_ => Worker())]);
+        var count = ManagedBodyBatchEmitter.Window * windows + extra;
         var events = new List<string>();
+        var emitted = 0;
 
         batch.Run(count, (index, _) => events.Add($"consume {index}"),
-            (start, results) => events.Add($"prepare {start} {results.Count}"), (_, _) => null!);
+            (start, results) => events.Add($"prepare {start} {results.Count}"), (_, _) =>
+            {
+                Interlocked.Increment(ref emitted);
+                return null!;
+            });
 
         var expected = new List<string>();
         for (var start = 0; start < count; start += ManagedBodyBatchEmitter.Window)
@@ -162,6 +172,7 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
             expected.AddRange(Enumerable.Range(start, length).Select(static index => $"consume {index}"));
         }
         Assert.Equal(expected, events);
+        Assert.Equal(count, emitted);
     }
 
     // A failure consuming a window is thrown, though the next window was being emitted beside it.

@@ -811,6 +811,34 @@ public sealed class StructuredControlFlowEmitterTests
         Assert.Equal(4, capturedDispatcherDepth);
     }
 
+    // A dispatcher's exit is emitted with the code around the dispatcher, inside its loop and the two blocks around
+    // that: a branch from it to a label around the dispatcher (the code after an enclosing loop it leaves) counts them.
+    [Fact]
+    public void DispatcherExitBodyReachesTheLabelsAroundTheDispatcher()
+    {
+        var label = new StructuredBlockId(5);
+        var dispatcher = new StructuredDispatcher(
+            null,
+            [],
+            [new StructuredDispatcherExit(
+                new StructuredBlockId(3),
+                new StructuredSequence([new StructuredLabelBranch(label)]))]);
+        var code = new RecordingInstructionWriter();
+
+        CreateEmitter(new FixedDepthDispatcherEmitter(4)).Emit(
+            code,
+            new StructuredSequence([new StructuredLabeledBlock(label, new StructuredSequence([dispatcher]))]),
+            CreateContext(),
+            (_, _, _) => new ConditionValue(0, CliValueKind.I4),
+            (_, _, _, _, _, _) => { });
+
+        // The label ends just outside the dispatcher; the exit sits 4 levels into it, and 2 more.
+        Assert.Equal(
+            [6u],
+            code.ToInstructions().Where(instruction => instruction.Opcode == WasmOpcodes.Branch)
+                .Select(instruction => instruction.Operand.UnsignedValue));
+    }
+
     [Fact]
     public void DispatcherContinuationOutsideDispatcherFailsDeterministically()
     {

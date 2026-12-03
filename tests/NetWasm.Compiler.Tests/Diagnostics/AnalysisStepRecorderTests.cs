@@ -33,6 +33,27 @@ public sealed partial class AnalysisStepRecorderTests
             "1.50 GB working set, 0.25 GB managed heap, 3.00 GB committed", entry, StringComparison.Ordinal);
     }
 
+    // A structured log (a JSON formatter) reads the entry's fields by name, then its message template.
+    [Fact]
+    public void TheStepEntryGivesEachFieldByName()
+    {
+        var logger = new LevelLogger(LogLevel.Debug);
+
+        new LoggingAnalysisStepRecorder(logger, new FixedMemory()).Record("closure 1", () => 0);
+
+        var state = Assert.Single(logger.States);
+        Assert.Equal(
+            ["Step", "Milliseconds", "CpuMilliseconds", "PausedMilliseconds", "Allocated", "WorkingSet", "ManagedHeap",
+                "Committed", "{OriginalFormat}"],
+            state.Select(static field => field.Key));
+        Assert.Equal("closure 1", state[0].Value);
+        Assert.Equal(1.5, state[5].Value);
+        Assert.StartsWith("Analysis step {Step}: ", (string?)state[^1].Value, StringComparison.Ordinal);
+        Assert.Throws<IndexOutOfRangeException>(() => state[state.Count]);
+        // A reader that takes the fields as a plain enumerable sees them all too.
+        Assert.Equal(state.Count, ((System.Collections.IEnumerable)state).Cast<object>().Count());
+    }
+
     // A full collection per step is what a retention run asks for, at trace level, and only there.
     [Fact]
     public void ATraceLogAlsoGetsTheHeapLiveAfterAFullCollection()
@@ -112,6 +133,8 @@ public sealed partial class AnalysisStepRecorderTests
     {
         public List<string> Messages { get; } = [];
 
+        public List<IReadOnlyList<KeyValuePair<string, object?>>> States { get; } = [];
+
         public IDisposable? BeginScope<TState>(TState state)
             where TState : notnull => null;
 
@@ -120,7 +143,9 @@ public sealed partial class AnalysisStepRecorderTests
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {
-            if (IsEnabled(logLevel)) Messages.Add(formatter(state, exception));
+            if (!IsEnabled(logLevel)) return;
+            Messages.Add(formatter(state, exception));
+            if (state is IReadOnlyList<KeyValuePair<string, object?>> fields) States.Add(fields);
         }
     }
 }

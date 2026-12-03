@@ -227,6 +227,14 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new KnownSizeRewriter(calls, world.NativeIntegerSize),
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
                 ])));
+            // Whether the program can observe which objects a monitor holds, which decides whether entering and exiting
+            // one records them. Before the constant returns, which would read the query's own answer, true.
+            reducers.Add(new MonitorOwnershipFactProgramReducer(typeFinder, methodRepository,
+                new MethodSpecializer(
+                [
+                    ConstantCalls(),
+                    ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
+                ])));
             // A call to a method every return of which returns the same constant keeps the call and reads the constant,
             // so what the result decides folds in the caller (System.Text.Json's polymorphism options once no type
             // declares any). At every level, as the field folds that leave such methods behind, unless constant call

@@ -213,7 +213,8 @@ internal sealed class StructuredControlFlowEmitter(
                                 exceptionLeaveDepth is int dispatcherLeaveDepth
                                     ? dispatcherLeaveDepth + dispatcherLoopDepth + 2
                                     : null,
-                            dispatcherContinueDepth: dispatcherLoopDepth));
+                            dispatcherContinueDepth: dispatcherLoopDepth,
+                            Nested(labelDepths, dispatcherLoopDepth + 2)));
                     break;
                 case StructuredIf conditional:
                     EmitConditional(

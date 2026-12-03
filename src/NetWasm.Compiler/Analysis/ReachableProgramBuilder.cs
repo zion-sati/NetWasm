@@ -267,12 +267,7 @@ internal sealed class ReachableProgramBuilder(
                 _selections.Record(slot, bound, slotTargets, targets[index]);
                 continue;
             }
-            if (verifiesRoundReuse && !targets[index].SequenceEqual(reused[index]))
-            {
-                throw new InvalidOperationException(
-                    $"a reused dispatch target selection differs from a fresh one: {slot.Operation} " +
-                    $"{slot.Declaration}, bound {bound?.CanonicalName ?? "none"}");
-            }
+            if (verifiesRoundReuse) DispatchTargetSelectionMemo.Confirm(slot, bound, targets[index], reused[index]);
             targets[index] = reused[index];
         }
         _selections.EndRound();

@@ -15,7 +15,8 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     IDispatcherBoundaryClipper dispatcherBoundaries,
     ICommonReachableBlockFinder joins,
     IReachableBlockFinder reachableBlocks,
-    IDispatcherFallthroughExitClassifier fallthroughExits) : IStructuredSequenceStepExecutor
+    IDispatcherFallthroughExitClassifier fallthroughExits,
+    IContinuationDispatcherBuilder continuationDispatchers) : IStructuredSequenceStepExecutor
 {
     private readonly IReachableSetOverlapClassifier _reachableSetOverlaps =
         reachableSetOverlaps ?? throw new ArgumentNullException(nameof(reachableSetOverlaps));
@@ -27,6 +28,8 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
         reachableBlocks ?? throw new ArgumentNullException(nameof(reachableBlocks));
     private readonly IDispatcherFallthroughExitClassifier _fallthroughExits =
         fallthroughExits ?? throw new ArgumentNullException(nameof(fallthroughExits));
+    private readonly IContinuationDispatcherBuilder _continuationDispatchers =
+        continuationDispatchers ?? throw new ArgumentNullException(nameof(continuationDispatchers));
 
     public StructuredSequenceStepResult Execute(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
@@ -41,6 +44,7 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
 
         if (state.ExceptionGroupsByEntry.TryGetValue(current.Value, out var exceptionGroup))
         {
+            exceptionGroup = Placed(structuredControlFlowBuilder, state, exceptionGroup);
             var fallthroughTarget = exceptionGroup.NormalContinuations.IsEmpty
                 ? (int?)null
                 : state.Graph.GetBlockAtOffset(
@@ -137,5 +141,49 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
         return new StructuredSequenceStepResult(
             StructuredSequenceStepDisposition.NotHandled,
             current);
+    }
+
+    // A group whose continuations run past the next protected block needs a dispatcher over the code to the method's
+    // end, which holds the later groups' continuations too. Laid out inside a dispatcher that holds all of its own
+    // continuations, a group leaves for them through that dispatcher, as a group with no dispatcher of its own does;
+    // laying out its own as well would repeat the code after it inside each enclosing one, doubling the method's code
+    // with each such group (a using block with a return, ten times in a row, gave 1,024 copies of the last one). Laid
+    // out on its own, it has its dispatcher built here. Each form is made once per group, however often it is placed.
+    private StructuredExceptionGroupDraft Placed(
+        IStructuredControlFlowBuilder structuredControlFlowBuilder,
+        ControlFlowStructuringState state,
+        StructuredExceptionGroupDraft group)
+    {
+        if (group.PendingContinuationDispatcher is not { } pending)
+        {
+            return group;
+        }
+        if (state.ActiveDispatchers.TryPeek(out var enclosing) &&
+            group.NormalContinuations.All(continuation =>
+                enclosing.Contains(state.Graph.GetBlockAtOffset(continuation.TargetOffset).Index)))
+        {
+            if (!state.EnclosedExceptionGroups.TryGetValue(group, out var enclosed))
+            {
+                state.EnclosedExceptionGroups.Add(group, enclosed = group with
+                {
+                    PendingContinuationDispatcher = null,
+                    ContinuationJoinBlock = null,
+                });
+            }
+            return enclosed;
+        }
+        if (!state.DispatchedExceptionGroups.TryGetValue(group, out var dispatched))
+        {
+            state.DispatchedExceptionGroups.Add(group, dispatched = group with
+            {
+                ContinuationDispatcher = _continuationDispatchers.Build(
+                    structuredControlFlowBuilder,
+                    state,
+                    pending.Targets,
+                    pending.End),
+                PendingContinuationDispatcher = null,
+            });
+        }
+        return dispatched;
     }
 }

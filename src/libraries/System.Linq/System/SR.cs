@@ -112,5 +112,7 @@ namespace System
         internal static string MoreThanOneMatch => UsingResourceKeys() ? "MoreThanOneMatch" : "Sequence contains more than one matching element";
         internal static string NoElements => UsingResourceKeys() ? "NoElements" : "Sequence contains no elements";
         internal static string NoMatch => UsingResourceKeys() ? "NoMatch" : "Sequence contains no matching element";
+
+        internal static string Arg_HTCapacityOverflow => UsingResourceKeys() ? "Arg_HTCapacityOverflow" : "Hashtable's capacity overflowed and went negative. Check load factor, capacity and the current size of the table.";
     }
 }

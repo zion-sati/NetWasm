@@ -23,6 +23,7 @@ REGULAR_FILE_MODES = {"100644", "100755"}
 CI_INFRASTRUCTURE_FILES = frozenset({
     ".github/workflows/ci.yml",
     ".github/workflows/compiler-tests.yml",
+    ".github/workflows/coverage.yml",
     ".github/workflows/release.yml",
     ".github/workflows/validation.yml",
     "eng/ci-qualification.py",

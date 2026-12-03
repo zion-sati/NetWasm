@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
 namespace System.ComponentModel
@@ -19,6 +20,8 @@ namespace System.ComponentModel
         public static readonly AttributeCollection Empty = new AttributeCollection(null);
 
         private readonly Attribute[] _attributes;
+
+        private static Dictionary<Type, Attribute?>? s_defaultAttributes;
 
         private static readonly object s_internalSyncObject = new object();
 
@@ -240,8 +243,25 @@ namespace System.ComponentModel
         {
             ArgumentNullException.ThrowIfNull(attributeType);
 
-            throw new PlatformNotSupportedException(
-                "Default attribute discovery requires reflection metadata unavailable on NetWasm.");
+            lock (s_internalSyncObject)
+            {
+                s_defaultAttributes ??= new Dictionary<Type, Attribute?>();
+
+                // If we have already encountered this, use what's in the table.
+                if (s_defaultAttributes.TryGetValue(attributeType, out Attribute? defaultAttribute))
+                {
+                    return defaultAttribute;
+                }
+
+                // Not in the table, so do the legwork to discover the default value. NetWasm has no reflection to read
+                // the Default field or run the parameterless constructor, so the framework's attribute types answer as
+                // they would, and any other type throws.
+                Type reflect = TypeDescriptor.GetReflectionType(attributeType);
+                Attribute? attr = FrameworkAttributeDefaults.Find(reflect.UnderlyingSystemType);
+
+                s_defaultAttributes[attributeType] = attr;
+                return attr;
+            }
         }
 
         /// <summary>

@@ -92,6 +92,36 @@ public sealed class DispatchTargetSelectionMemoTests
             memo.Record(Area, Shape, list, [Targets("Triangle")[0]]));
     }
 
+    // Asked again in the round that recorded it, with another list: an equal one reuses the selection, rebuilt from that
+    // list, and a changed one is selected afresh.
+    [Fact]
+    public void ASlotUseAskedAgainInItsRoundWithAnotherListComparesTheLists()
+    {
+        var memo = new DispatchTargetSelectionMemo();
+        var first = Targets("Circle", "Square", "Triangle");
+        memo.BeginRound();
+        memo.Record(Area, Shape, first, [first[1]]);
+
+        var equal = Targets("Circle", "Square", "Triangle");
+        Assert.True(memo.TryReuse(Area, Shape, equal, out var reused));
+        Assert.Same(equal[1], Assert.Single(reused));
+        Assert.False(memo.TryReuse(Area, Shape, Targets("Circle", "Triangle"), out _));
+    }
+
+    // Verifying, a reused selection must be the fresh one, target for target.
+    [Fact]
+    public void ConfirmingAReusedSelectionFailsWhereAFreshOneDiffers()
+    {
+        var list = Targets("Circle", "Square");
+
+        DispatchTargetSelectionMemo.Confirm(Area, Shape, [list[0]], [list[0]]);
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            DispatchTargetSelectionMemo.Confirm(Area, Shape, [list[0]], [list[1]]));
+        Assert.Contains("bound [Test]Test.Shape", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("bound none", Assert.Throws<InvalidOperationException>(() =>
+            DispatchTargetSelectionMemo.Confirm(Area, null, list, [list[1]])).Message, StringComparison.Ordinal);
+    }
+
     // In round 1 Make still allocates D2a, so the site whose receivers are D2s selects D2 and D2a from Base.F's
     // targets; the fold of the never-written Switch.On removes that allocation, so round 2's list for Base.F is shorter
     // and the site's selection is made afresh: D2 alone. Every test compile verifies each carried-over selection.

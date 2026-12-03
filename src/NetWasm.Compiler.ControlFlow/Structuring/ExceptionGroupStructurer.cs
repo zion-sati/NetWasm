@@ -12,7 +12,6 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal sealed class ExceptionGroupStructurer(
     IExceptionScopeFinder exceptionScopes,
-    IContinuationDispatcherBuilder continuationDispatchers,
     ILoopContinuationBuilder loopContinuations,
     INestedFlowClassifier nestedFlows,
     IBlockRangeStructurer ranges,
@@ -21,7 +20,6 @@ internal sealed class ExceptionGroupStructurer(
     IContinuationExtentFinder continuationExtents) : IExceptionGroupStructurer
 {
     private readonly IExceptionScopeFinder _exceptionScopes = exceptionScopes ?? throw new ArgumentNullException(nameof(exceptionScopes));
-    private readonly IContinuationDispatcherBuilder _continuationDispatchers = continuationDispatchers ?? throw new ArgumentNullException(nameof(continuationDispatchers));
     private readonly ILoopContinuationBuilder _loopContinuations = loopContinuations ?? throw new ArgumentNullException(nameof(loopContinuations));
     private readonly INestedFlowClassifier _nestedFlows = nestedFlows ?? throw new ArgumentNullException(nameof(nestedFlows));
     private readonly IBlockRangeStructurer _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
@@ -260,8 +258,8 @@ internal sealed class ExceptionGroupStructurer(
                     methodEnd)
                 : methodEnd;
             var dispatcher = canDispatchContinuations
-                ? _continuationDispatchers.Build(state,
-                    continuations.Select(continuation => continuation.TargetOffset),
+                ? new PendingContinuationDispatcher(
+                    [.. continuations.Select(continuation => continuation.TargetOffset)],
                     dispatcherEnd)
                 : null;
             return new StructuredExceptionGroupDraft(
@@ -290,7 +288,7 @@ internal sealed class ExceptionGroupStructurer(
                     : [.. continuations.Select(continuation =>
                         continuation with { Body = StructuredSequenceDraft.Empty })])
             {
-                ContinuationDispatcher = dispatcher,
+                PendingContinuationDispatcher = dispatcher,
                 ContinuationJoinBlock = dispatcher is null || dispatcherEnd >= methodEnd
                     ? null
                     : state.Graph.GetBlockAtOffset(continuationBoundary).Index,

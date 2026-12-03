@@ -43,5 +43,6 @@
     <Compile Include="System/ComponentModel/ReadOnlyAttribute.cs" />
     <Compile Include="System/ComponentModel/RefreshProperties.cs" />
     <Compile Include="System/ComponentModel/RefreshPropertiesAttribute.cs" />
+    <Compile Include="System/SR.cs" />
   </ItemGroup>
 </Project>

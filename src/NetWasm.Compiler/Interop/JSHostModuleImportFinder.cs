@@ -20,7 +20,8 @@ internal interface IJSHostModuleImportFinder
 
 // A host binds a program's JavaScript modules before it starts, so the build must know each module JSHost.ImportAsync
 // names. A name or URL is a constant when the call's argument is a string literal, a local its block stored a literal
-// into, or a parameter every reachable direct caller passes a constant for. Parameters are followed through wrappers
+// into, or a parameter every reachable direct caller passes a constant for. A parameter the method writes, or a local or
+// parameter whose address it takes, anywhere in it, is not known: the value its block loads may not be the one stored. Parameters are followed through wrappers
 // with the name and URL kept together, so a wrapper called with ("a", "a.js") and ("b", "b.js") gives those two pairs,
 // and the result does not depend on whether a level inlined the wrapper. A parameter of a method the program reaches
 // through dispatch, a delegate, an export or its entry point is not followed. A program that never reaches
@@ -90,6 +91,7 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
         private Dictionary<string, List<ManagedCallSite>>? _callers;
         private readonly Dictionary<string, List<string?[]>> _resolved = new(StringComparer.Ordinal);
         private readonly HashSet<string> _resolving = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, Overwritable> _overwritable = new(StringComparer.Ordinal);
 
         internal ManagedMethodBody? Body(string canonicalName)
         {
@@ -181,21 +183,42 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
                 candidate.Instructions.Any(instruction => instruction.Offset == offset));
             var result = Enumerable.Repeat<Producer>(Producer.Unknown.Value, argumentCount).ToArray();
             if (block is null) return result;
+            var overwritable = OverwritableIn(body);
             var stack = new List<Producer>();
             var locals = new Dictionary<int, Producer>();
-            foreach (var instruction in block.Instructions)
+            foreach (var instruction in block.Instructions.TakeWhile(instruction => instruction.Offset != offset))
             {
-                if (instruction.Offset == offset)
-                {
-                    for (var argument = argumentCount - 1; argument >= 0; argument--) result[argument] = Pop(stack);
-                    return result;
-                }
-                Step(body, instruction, stack, locals);
+                Step(body, overwritable, instruction, stack, locals);
             }
+            for (var argument = argumentCount - 1; argument >= 0; argument--) result[argument] = Pop(stack);
             return result;
         }
 
-        private void Step(ManagedMethodBody body, CilInstruction instruction, List<Producer> stack, Dictionary<int, Producer> locals)
+        // The parameters a body writes or takes the address of, and the locals it takes the address of.
+        private sealed record Overwritable(HashSet<int> Parameters, HashSet<int> Locals);
+
+        private Overwritable OverwritableIn(ManagedMethodBody body)
+        {
+            if (_overwritable.TryGetValue(body.Method.CanonicalName, out var known)) return known;
+            var result = new Overwritable([], []);
+            foreach (var instruction in body.Body.Instructions)
+            {
+                switch (instruction.Operation, instruction.Operand)
+                {
+                    case (CilOperation.StoreArgument or CilOperation.LoadArgumentAddress, CilOperand.Index index):
+                        result.Parameters.Add(index.Value);
+                        break;
+                    case (CilOperation.LoadLocalAddress, CilOperand.Index index):
+                        result.Locals.Add(index.Value);
+                        break;
+                }
+            }
+            _overwritable[body.Method.CanonicalName] = result;
+            return result;
+        }
+
+        private void Step(ManagedMethodBody body, Overwritable overwritable, CilInstruction instruction, List<Producer> stack,
+            Dictionary<int, Producer> locals)
         {
             switch (instruction.Operation, instruction.Operand)
             {
@@ -203,23 +226,17 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
                     stack.Add(new Producer.Literal(text.Value));
                     return;
                 case (CilOperation.LoadArgument, CilOperand.Index index):
-                    stack.Add(new Producer.Parameter(index.Value));
+                    stack.Add(overwritable.Parameters.Contains(index.Value)
+                        ? Producer.Unknown.Value
+                        : new Producer.Parameter(index.Value));
                     return;
                 case (CilOperation.LoadLocal, CilOperand.Index index):
-                    stack.Add(locals.GetValueOrDefault(index.Value, Producer.Unknown.Value));
+                    stack.Add(overwritable.Locals.Contains(index.Value)
+                        ? Producer.Unknown.Value
+                        : locals.GetValueOrDefault(index.Value, Producer.Unknown.Value));
                     return;
                 case (CilOperation.StoreLocal, CilOperand.Index index):
                     locals[index.Value] = Pop(stack);
-                    return;
-                case (CilOperation.LoadLocalAddress, CilOperand.Index index):
-                    locals.Remove(index.Value);
-                    stack.Add(Producer.Unknown.Value);
-                    return;
-                case (CilOperation.StoreArgument, _) or (CilOperation.LoadArgumentAddress, _):
-                    // A parameter written in the body no longer holds what callers passed.
-                    stack.Clear();
-                    locals.Clear();
-                    if (instruction.Operation == CilOperation.LoadArgumentAddress) stack.Add(Producer.Unknown.Value);
                     return;
                 case (CilOperation.Duplicate, _):
                     var top = Pop(stack);

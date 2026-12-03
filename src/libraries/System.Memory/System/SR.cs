@@ -107,5 +107,10 @@ namespace System
         }
 
         internal static string EndPositionNotReached => UsingResourceKeys() ? "EndPositionNotReached" : "End position was not reached during enumeration.";
+
+        internal static string BufferWriterAdvancedTooFar => UsingResourceKeys() ? "BufferWriterAdvancedTooFar" : "Cannot advance past the end of the buffer, which has a size of {0}.";
+        internal static string BufferMaximumSizeExceeded => UsingResourceKeys() ? "BufferMaximumSizeExceeded" : "Cannot allocate a buffer of size {0}.";
+        internal static string NotSupported_UnseekableStream => UsingResourceKeys() ? "NotSupported_UnseekableStream" : "Stream does not support seeking.";
+        internal static string NotSupported_UnwritableStream => UsingResourceKeys() ? "NotSupported_UnwritableStream" : "Stream does not support writing.";
     }
 }

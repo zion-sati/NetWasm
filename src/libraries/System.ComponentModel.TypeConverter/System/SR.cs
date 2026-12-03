@@ -116,6 +116,7 @@ namespace System
         internal static string CollectionConverterText => UsingResourceKeys() ? "CollectionConverterText" : "(Collection)";
         internal static string InvalidArgumentValue => UsingResourceKeys() ? "InvalidArgumentValue" : "Value of '{0}' cannot be empty.";
         internal static string BinaryFormatterMessage => UsingResourceKeys() ? "BinaryFormatterMessage" : "BinaryFormatter serialization is obsolete and should not be used. See https://aka.ms/binaryformatter for more information.";
+        internal static string PlatformNotSupported_DefaultAttribute => UsingResourceKeys() ? "PlatformNotSupported_DefaultAttribute" : "Finding the default of an attribute type outside the framework needs reflection, which NetWasm does not have.";
         internal static string PlatformNotSupported_LicenseBinaryFormatter => UsingResourceKeys() ? "PlatformNotSupported_LicenseBinaryFormatter" : "BinaryFormatter license serialization is not available on this NetWasm platform.";
         internal static string InvalidNullArgument => UsingResourceKeys() ? "InvalidNullArgument" : "Null is not a valid value for {0}.";
         internal static string MemberRelationshipService_RelationshipNotSupported => UsingResourceKeys() ? "MemberRelationshipService_RelationshipNotSupported" : "Relationships between {0}.{1} and {2}.{3} are not supported.";
@@ -148,5 +149,24 @@ namespace System
         internal static string PropertyValueInvalidEntry => UsingResourceKeys() ? "PropertyValueInvalidEntry" : "IDictionary parameter contains at least one entry that is not valid. Ensure all values are consistent with the object's properties.";
         internal static string TextParseFailedFormat => UsingResourceKeys() ? "TextParseFailedFormat" : "Text \"{0}\" cannot be parsed. The expected text format is \"{1}\".";
         internal static string ExtendedProtectionPolicyInstanceDescriptorNotSupported => UsingResourceKeys() ? "ExtendedProtectionPolicyInstanceDescriptorNotSupported" : "Converting an ExtendedProtectionPolicy to an InstanceDescriptor needs constructor metadata, which is not supported on NetWasm.";
+
+        internal static string Array => UsingResourceKeys() ? "Array" : "{0} Array";
+        internal static string Collection => UsingResourceKeys() ? "Collection" : "(Collection)";
+        internal static string ConvertFromException => UsingResourceKeys() ? "ConvertFromException" : "{0} cannot convert from {1}.";
+        internal static string EnumConverterInvalidValue => UsingResourceKeys() ? "EnumConverterInvalidValue" : "The value '{0}' is not a valid value for the enum '{1}'.";
+        internal static string EnumInvalidValue => UsingResourceKeys() ? "EnumInvalidValue" : "Type provided must be an Enum.";
+        internal static string none => UsingResourceKeys() ? "none" : "(none)";
+        internal static string toStringNone => UsingResourceKeys() ? "toStringNone" : "(none)";
+        internal static string Null => UsingResourceKeys() ? "Null" : "(null)";
+        internal static string Text => UsingResourceKeys() ? "Text" : "(Text)";
+        internal static string InstanceDescriptorCannotBeStatic => UsingResourceKeys() ? "InstanceDescriptorCannotBeStatic" : "Parameter cannot be static.";
+        internal static string InstanceDescriptorMustBeStatic => UsingResourceKeys() ? "InstanceDescriptorMustBeStatic" : "Parameter must be static.";
+        internal static string InstanceDescriptorMustBeReadable => UsingResourceKeys() ? "InstanceDescriptorMustBeReadable" : "Parameter must be readable.";
+        internal static string InstanceDescriptorLengthMismatch => UsingResourceKeys() ? "InstanceDescriptorLengthMismatch" : "Length mismatch.";
+        internal static string CantModifyListSortDescriptionCollection => UsingResourceKeys() ? "CantModifyListSortDescriptionCollection" : "Once a ListSortDescriptionCollection has been created it can't be modified.";
+        internal static string LicExceptionTypeOnly => UsingResourceKeys() ? "LicExceptionTypeOnly" : "A valid license cannot be granted for the type {0}. Contact the manufacturer of the component for more information.";
+        internal static string LicExceptionTypeAndInstance => UsingResourceKeys() ? "LicExceptionTypeAndInstance" : "An instance of type '{1}' was being created, and a valid license could not be granted for the type '{0}'. Please,  contact the manufacturer of the component for more information.";
+        internal static string InstanceCreationEditorDefaultText => UsingResourceKeys() ? "InstanceCreationEditorDefaultText" : "(New...)";
+        internal static string CHECKOUTCanceled => UsingResourceKeys() ? "CHECKOUTCanceled" : "The checkout was canceled by the user.";
     }
 }

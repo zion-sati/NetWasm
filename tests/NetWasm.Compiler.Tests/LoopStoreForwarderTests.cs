@@ -29,7 +29,7 @@ public sealed class LoopStoreForwarderTests
 
     public static TheoryData<string> ForwardedShapes() =>
         ["element updated in a loop", "char element updated in a loop", "nested loops over one element",
-            "element updated through a marked address"];
+            "element updated through a marked address", "element at an argument index updated in a loop"];
 
     [Theory]
     [MemberData(nameof(ForwardedShapes))]
@@ -48,6 +48,8 @@ public sealed class LoopStoreForwarderTests
     [
         "array argument reassigned in the loop", "index written after the entry access",
         "element of another width through its address", "address carried into the loop",
+        "element at an address-taken argument index", "marked address from either of two branches",
+        "loop in code no entry reaches",
     ];
 
     [Theory]
@@ -74,6 +76,30 @@ public sealed class LoopStoreForwarderTests
         "nested loops over one element" => Body(code => code
             .SetElement(0, Int32, Zero)
             .Loop(0, outer => outer.SetElement(0, Int32, Zero).Loop(1, inner => inner.BumpElement(0, Int32, Zero)))),
+        "element at an argument index updated in a loop" => Body(code => code
+            .SetElement(0, Int32, Argument)
+            .Loop(0, inner => inner.BumpElement(0, Int32, Argument))),
+        // &i taken: a store through it may change the index, so the element the loop updates is not known.
+        "element at an address-taken argument index" => Body(code => code
+            .Local(CilOperation.LoadArgumentAddress, 3).Op(CilOperation.Pop)
+            .SetElement(0, Int32, Argument)
+            .Loop(0, inner => inner.BumpElement(0, Int32, Argument))),
+        // The mark's address comes from one of two branches, so the walk back from the mark finds no one producer.
+        "marked address from either of two branches" => Body(code => code
+            .SetElement(0, Int32, Zero)
+            .Loop(0, inner => inner.Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "other")
+                .Address().Branch(CilOperation.Branch, "marked")
+                .Label("other").Address()
+                .Label("marked").Op(CilOperation.Call, new CilOperand.MethodInstance(NonZero)).Bump(Int32))),
+        // A loop no entry reaches, behind two blocks that are each other's only predecessor: loops are found among the
+        // reachable blocks only, so it is left as it is.
+        "loop in code no entry reaches" => Body(code => code
+            .Branch(CilOperation.Branch, "end")
+            .Label("entry").Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "back")
+            .Loop(0, inner => inner.BumpElement(0, Int32, Zero))
+            .Return()
+            .Label("back").Branch(CilOperation.Branch, "entry")
+            .Label("end")),
         "array argument reassigned in the loop" => Body(code => code
             .SetElement(0, Int32, Zero)
             .Loop(0, inner => inner.BumpElement(0, Int32, Zero).Local(CilOperation.LoadArgument, 0)
@@ -107,6 +133,8 @@ public sealed class LoopStoreForwarderTests
     }
 
     private static CilBuilder Index(CilBuilder code) => code.Local(CilOperation.LoadLocal, 2);
+
+    private static CilBuilder Argument(CilBuilder code) => code.Local(CilOperation.LoadArgument, 3);
 
     private static LoopStoreForwarder Forwarder()
     {

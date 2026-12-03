@@ -13,29 +13,29 @@ namespace System.IO
 
             if (bufferSize <= 0)
             {
-                throw new ArgumentOutOfRangeException(nameof(bufferSize), bufferSize, "Positive number required.");
+                throw new ArgumentOutOfRangeException(nameof(bufferSize), bufferSize, SR.ArgumentOutOfRange_NeedPosNum);
             }
 
             bool sourceCanRead = source.CanRead;
             if (!sourceCanRead && !source.CanWrite)
             {
-                throw new ObjectDisposedException(null, "Cannot access a closed stream.");
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_StreamClosed);
             }
 
             bool destinationCanWrite = destination.CanWrite;
             if (!destinationCanWrite && !destination.CanRead)
             {
-                throw new ObjectDisposedException(nameof(destination), "Cannot access a closed stream.");
+                throw new ObjectDisposedException(nameof(destination), SR.ObjectDisposed_StreamClosed);
             }
 
             if (!sourceCanRead)
             {
-                throw new NotSupportedException("Stream does not support reading.");
+                throw new NotSupportedException(SR.NotSupported_UnreadableStream);
             }
 
             if (!destinationCanWrite)
             {
-                throw new NotSupportedException("Stream does not support writing.");
+                throw new NotSupportedException(SR.NotSupported_UnwritableStream);
             }
         }
     }

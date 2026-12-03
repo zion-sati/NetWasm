@@ -142,31 +142,29 @@ namespace System.ComponentModel
         /// <summary>
         /// Looks up the localized name of a given category.
         /// </summary>
-        // NetWasm currently supports invariant culture. These are the upstream
-        // invariant resource values; derived attributes retain the localization hook.
         protected virtual string? GetLocalizedString(string value) => value switch
         {
-            "Action" => "Action",
-            "Appearance" => "Appearance",
-            "Asynchronous" => "Asynchronous",
-            "Behavior" => "Behavior",
-            "Config" => "Configurations",
-            "Data" => "Data",
-            "DDE" => "DDE",
-            "Default" => "Misc",
-            "Design" => "Design",
-            "DragDrop" => "Drag Drop",
-            "Focus" => "Focus",
-            "Font" => "Font",
-            "Format" => "Format",
-            "Key" => "Key",
-            "Layout" => "Layout",
-            "List" => "List",
-            "Mouse" => "Mouse",
-            "Position" => "Position",
-            "Scale" => "Scale",
-            "Text" => "Text",
-            "WindowStyle" => "Window Style",
+            "Action" => SR.PropertyCategoryAction,
+            "Appearance" => SR.PropertyCategoryAppearance,
+            "Asynchronous" => SR.PropertyCategoryAsynchronous,
+            "Behavior" => SR.PropertyCategoryBehavior,
+            "Config" => SR.PropertyCategoryConfig,
+            "Data" => SR.PropertyCategoryData,
+            "DDE" => SR.PropertyCategoryDDE,
+            "Default" => SR.PropertyCategoryDefault,
+            "Design" => SR.PropertyCategoryDesign,
+            "DragDrop" => SR.PropertyCategoryDragDrop,
+            "Focus" => SR.PropertyCategoryFocus,
+            "Font" => SR.PropertyCategoryFont,
+            "Format" => SR.PropertyCategoryFormat,
+            "Key" => SR.PropertyCategoryKey,
+            "Layout" => SR.PropertyCategoryLayout,
+            "List" => SR.PropertyCategoryList,
+            "Mouse" => SR.PropertyCategoryMouse,
+            "Position" => SR.PropertyCategoryPosition,
+            "Scale" => SR.PropertyCategoryScale,
+            "Text" => SR.PropertyCategoryText,
+            "WindowStyle" => SR.PropertyCategoryWindowStyle,
             _ => null
         };
 

@@ -30,8 +30,8 @@ internal sealed record EditedMethods(
     AnalyzedSites Sites,
     ImmutableArray<EntityKey> Unanalyzed)
 {
-    // Where every virtual call is dispatched by receiver flow: each edited method's flow fingerprint against the calls
-    // planned for it, by name, as the full compile folds it into the method's contribution.
+    // Each edited method's flow fingerprint against the calls planned for it, by name, as the full compile folds it into
+    // the method's contribution: every preset dispatches every virtual call by receiver flow.
     public ImmutableDictionary<string, Metadata.Inputs.InputFingerprint> FlowFingerprints { get; init; } =
         ImmutableDictionary<string, Metadata.Inputs.InputFingerprint>.Empty;
 }
@@ -99,8 +99,6 @@ internal sealed class EditedMethodAnalyzer(
         }
         var analyzed = analyses.ToImmutable();
         var sites = analyzer.Sites.Plan(analyzed, allocatedTypes);
-        if (preparation.OptimizationSettings.ReceiverFlowDispatch != ReceiverFlowDispatchPolicy.EveryVirtualCall)
-            return new(analyzed, sites, unanalyzed.ToImmutable());
         bool IsDispatchSite(string key) => sites.DispatchCallSites.ContainsKey(key);
         return new(analyzed, sites, unanalyzed.ToImmutable())
         {

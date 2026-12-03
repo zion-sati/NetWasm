@@ -243,16 +243,24 @@ public sealed class ClosureReceiverFlowReplayTests
     }
 
     // A qualification build (the receiver flow audit) fails where the closure compiled a method the flow did not reach,
-    // so each such path gets modeled; it audits only where the flow gates every virtual call.
-    [Fact]
-    public void AnAuditedBuildFailsOnAMethodTheFlowDidNotReach()
+    // so each such path gets modeled; it audits only where the flow gates every virtual call. Any other build has the
+    // flow apply that method and settles again.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAuditedBuildFailsOnAMethodTheFlowDidNotReach(bool audited)
     {
         var ledger = new ReachabilityLedger();
         var body = NetWasm.Compiler.Tests.Analysis.Constants.ConstantArgumentProgramReducerTests.Managed();
         ledger.Methods.Add(body.Method.Definition.Key, body);
-        var flow = new ClosureReceiverFlow(Services(), ledger, null, [], ReachabilityRoots.Empty,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: true, IgnoredReceiverFlowSummaries.Instance);
+        var flow = new ClosureReceiverFlow(Services(new NoIntrinsics()), ledger, null, [], ReachabilityRoots.Empty,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, failOnUnreachedBodies: audited, IgnoredReceiverFlowSummaries.Instance);
 
+        if (!audited)
+        {
+            Assert.Equal(0, flow.Settle());
+            return;
+        }
         var error = Assert.Throws<CompilerException>(() => flow.Settle());
 
         Assert.Contains("the closure compiled 1 methods the flow did not reach", error.Message, StringComparison.Ordinal);
@@ -291,10 +299,20 @@ public sealed class ClosureReceiverFlowReplayTests
         return (flow, new WeakReference(ledger));
     }
 
-    private static ReceiverFlowServices Services() => new(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(),
-        Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
-        Unused<ITypeRelationshipClassifier>(), Unused<IRuntimeIntrinsicRegistry>(), Unused<IRuntimeWrittenFields>(),
+    private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(Unused<ICalledMethodResolver>(),
+        Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
+        Unused<ITypeRelationshipClassifier>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), Unused<IRuntimeWrittenFields>(),
         Unused<IReflectionObjectBounds>(), new TypeNumbering());
+
+    // A build that applies a body asks whether its method is an intrinsic.
+    private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = default;
+            return false;
+        }
+    }
 
     // A collaborator an empty build never calls.
     private static T Unused<T>() where T : class => DispatchProxy.Create<T, UnexpectedCall>();

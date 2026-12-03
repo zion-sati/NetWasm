@@ -56,9 +56,9 @@ public sealed class EditedMethodAnalysisTests
                 $"{pair.First.Offset} {pair.First.Operation} {pair.First.Operand}" == $"{pair.Second.Offset} {pair.Second.Operation} {pair.Second.Operand}" ||
                 pair.First.Operation == NetWasm.Compiler.Core.CilOperation.GetObjectType &&
                 pair.Second is { Operation: NetWasm.Compiler.Core.CilOperation.GetObjectType, Operand: NetWasm.Compiler.Core.CilOperand.ExactType });
-        // The cutoff serves an edit only to a method reading no such field; so do the comparisons below. (A method's own
-        // fold can take more of it: NumberFormatInfo.GetInstance's GetProviderNonNull loses its GetFormat call, which
-        // becomes a throw, once its CultureInfo._numInfo read folds.)
+        // The cutoff serves an edit only to a method reading no such field; so do the comparisons below. (A fold can take
+        // more of such a method: NumberFormatInfo.GetInstance's GetProviderNonNull, which reads CultureInfo._numInfo,
+        // loses its GetFormat call, which becomes a throw, only while _numInfo reads fold.)
         var served = alone.Where(analysis => !ReadsFoldedField(analysis.Body.Body)).ToArray();
         Assert.True(served.Length * 10 >= alone.Length * 9, $"only {served.Length} of {alone.Length} methods read no folded field");
         var differing = served

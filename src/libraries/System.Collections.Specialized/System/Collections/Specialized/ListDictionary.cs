@@ -161,7 +161,7 @@ namespace System.Collections.Specialized
                 object oldKey = node.key;
                 if ((comparer == null) ? oldKey.Equals(key) : comparer.Compare(oldKey, key) == 0)
                 {
-                    throw new ArgumentException(string.Format("An item with the same key has already been added. Key: {0}", key));
+                    throw new ArgumentException(SR.Format(SR.Argument_AddingDuplicate, key));
                 }
                 last = node;
             }
@@ -209,7 +209,7 @@ namespace System.Collections.Specialized
             ArgumentOutOfRangeException.ThrowIfNegative(index);
 
             if (array.Length - index < count)
-                throw new ArgumentException("Insufficient space in the target location to copy the information.");
+                throw new ArgumentException(SR.Arg_InsufficientSpace);
 
             for (DictionaryNode? node = head; node != null; node = node.next)
             {
@@ -290,7 +290,7 @@ namespace System.Collections.Specialized
                 {
                     if (_current == null)
                     {
-                        throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+                        throw new InvalidOperationException(SR.InvalidOperation_EnumOpCantHappen);
                     }
                     return new DictionaryEntry(_current.key, _current.value);
                 }
@@ -302,7 +302,7 @@ namespace System.Collections.Specialized
                 {
                     if (_current == null)
                     {
-                        throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+                        throw new InvalidOperationException(SR.InvalidOperation_EnumOpCantHappen);
                     }
                     return _current.key;
                 }
@@ -314,7 +314,7 @@ namespace System.Collections.Specialized
                 {
                     if (_current == null)
                     {
-                        throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+                        throw new InvalidOperationException(SR.InvalidOperation_EnumOpCantHappen);
                     }
                     return _current.value;
                 }
@@ -324,7 +324,7 @@ namespace System.Collections.Specialized
             {
                 if (_version != _list.version)
                 {
-                    throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                    throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                 }
                 if (_start)
                 {
@@ -342,7 +342,7 @@ namespace System.Collections.Specialized
             {
                 if (_version != _list.version)
                 {
-                    throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                    throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                 }
                 _start = true;
                 _current = null;
@@ -431,7 +431,7 @@ namespace System.Collections.Specialized
                     {
                         if (_current == null)
                         {
-                            throw new InvalidOperationException("Enumeration has either not started or has already finished.");
+                            throw new InvalidOperationException(SR.InvalidOperation_EnumOpCantHappen);
                         }
                         return _isKeys ? _current.key : _current.value;
                     }
@@ -441,7 +441,7 @@ namespace System.Collections.Specialized
                 {
                     if (_version != _list.version)
                     {
-                        throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                        throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                     }
                     if (_start)
                     {
@@ -459,7 +459,7 @@ namespace System.Collections.Specialized
                 {
                     if (_version != _list.version)
                     {
-                        throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                        throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                     }
                     _start = true;
                     _current = null;

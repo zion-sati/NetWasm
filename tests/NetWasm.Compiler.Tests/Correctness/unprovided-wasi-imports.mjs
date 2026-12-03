@@ -5,8 +5,8 @@
 // them than it calls: ClientWebSocket reaches name lookup and SocketsHttpHandler reaches TLS, for example. So
 // each function of those interfaces that the module imports and the host does not provide exists and fails if
 // it is called. Nothing else is filled in: an import of any other interface that the host lacks still fails to
-// link. Both corpus hosts, the oracle's and the linked runtime's, and the async acceptance host
-// (tests/end-to-end/async-runtime) complete their imports this way.
+// link. Both corpus hosts, the oracle's and the linked runtime's, and the async acceptance host complete their
+// imports this way.
 const unprovidedInterfaces = /^(cm(32|64)p2\|)?wasi:(sockets|tls|filesystem)\//;
 
 // declared is what WebAssembly.Module.imports gives for the module; imports is what the host provides, by

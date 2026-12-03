@@ -752,11 +752,9 @@ internal sealed class ReceiverFlowEngine
             FlowBound.Of(element, "returned by reference to a dispatched call"));
     }
 
-    private static CliTypeIdentity? DeclaredParameter(FlowSite site, int argument)
-    {
-        var parameters = site.Declaration.Signature.ParameterSignatureTypes;
-        return (uint)argument < (uint)parameters.Length ? parameters[argument] : null;
-    }
+    // The summarizer counts a site's arguments by its declaration's parameters, so each argument has one.
+    private static CliTypeIdentity DeclaredParameter(FlowSite site, int argument) =>
+        site.Declaration.Signature.ParameterSignatureTypes[argument];
 
     private sealed class Totals
     {

@@ -20,6 +20,7 @@
     <Compile Include="System/ComponentModel/PropertyChangingEventHandler.cs" />
     <Compile Include="System/ComponentModel/TypeConverterAttribute.cs" />
     <Compile Include="System/ComponentModel/TypeDescriptionProviderAttribute.cs" />
+    <Compile Include="System/SR.cs" />
     <Compile Include="System/Windows/Input/ICommand.cs" />
   </ItemGroup>
 </Project>

@@ -92,7 +92,7 @@ namespace System.ComponentModel
         {
             if (_alreadyCompleted)
             {
-                throw new InvalidOperationException("This operation has already had OperationCompleted called on it and further calls are illegal.");
+                throw new InvalidOperationException(SR.Async_OperationAlreadyCompleted);
             }
         }
 

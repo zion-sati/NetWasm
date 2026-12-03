@@ -44,6 +44,19 @@ public sealed class UnitPreparedAnswersTests
         Assert.Equal(Bytes(serial), Bytes(prepared));
     }
 
+    // A body emitted without a dependency log has no answers to prepare.
+    [Fact]
+    public void AUnitWithoutRecordedDependenciesPreparesNothing()
+    {
+        var units = new[] { Unit("Program::Logged", Site(1, 0)) };
+        ImmutableArray<UnitDependency> unrecorded = default;
+        var prepared = new UnitSegmentWriter();
+        prepared.Prepare([("Program::Unlogged", unrecorded), .. units.Select(static unit => (unit.Identity, unit.Dependencies))]);
+        foreach (var unit in units) Assert.True(prepared.Add(unit));
+
+        Assert.Equal(Written(units, prepare: false), Bytes(prepared));
+    }
+
     private static byte[] Written(CompiledUnit[] units, bool prepare)
     {
         var writer = new UnitSegmentWriter();

@@ -142,13 +142,12 @@ internal sealed class EarlyCutoffEmitter(
         var analyzed = editedMethods.Analyze(metadata, preparation, edited, plans.Program.AllocatedTypes);
         if (!analyzed.Unanalyzed.IsEmpty)
             return Declined($"{analyzed.Unanalyzed[0]} has no instance of its own to analyze alone");
-        // With every virtual call dispatched by receiver flow, a contribution also covers what the method gives the flow, as
+        // Every virtual call is dispatched by receiver flow, so a contribution also covers what the method gives the flow, as
         // the full compile records it (MethodFlowContributionRecorder).
         var contributions = analyzed.Methods.ToDictionary(method => method.Method.CanonicalName, method => new MethodContributionRecord(
             method.Method.Definition.Key.Assembly.Name, method.Method.Definition.Key.MetadataToken,
-            analyzed.FlowFingerprints.TryGetValue(method.Method.CanonicalName, out var flow)
-                ? Analysis.ReceiverFlow.MethodFlowContributionRecorder.Combine(method.Contribution, flow)
-                : method.Contribution),
+            Analysis.ReceiverFlow.MethodFlowContributionRecorder.Combine(method.Contribution,
+                analyzed.FlowFingerprints[method.Method.CanonicalName])),
             StringComparer.Ordinal);
         if (EditedContributions.Compare(EditedContributions.Bodies(inputs.Changes), inputs.Previous.Contributions, contributions)
             .Obstacle is { } obstacle)
@@ -177,20 +176,12 @@ internal sealed class EarlyCutoffEmitter(
         }
 
         // A call dispatched by receiver flow has the targets of the receivers other methods bring it, which a method
-        // analyzed alone cannot know. Where the contributions cover what each method gives the flow, every edited
-        // method gave the flow what it gave before (compared above), so every call's targets are the last compile's,
-        // and each edited method's calls pair, in offset order, with the calls the last compile planned for it.
-        // Elsewhere (only generic virtual calls dispatched by flow) an edited method with such a call compiles in full.
+        // analyzed alone cannot know. The contributions cover what each method gives the flow, so every edited method
+        // gave the flow what it gave before (compared above), every call's targets are the last compile's, and each
+        // edited method's calls pair, in offset order, with the calls the last compile planned for it.
         var flowPairs = new List<(DispatchCallSiteModel Planned, string Kept)>();
-        if (analyzed.FlowFingerprints.IsEmpty)
-        {
-            if (analyzed.Sites.DispatchCallSites.Values.FirstOrDefault(site => FlowDispatched(preparation, site)) is { } flowed)
-                return Declined($"{flowed.Caller} has a call dispatched by receiver flow");
-        }
-        else if (FlowPairs(analyzed, inputs.Previous.Contributions, preparation, flowPairs) is { } unpaired)
-        {
+        if (FlowPairs(analyzed, inputs.Previous.Contributions, preparation, flowPairs) is { } unpaired)
             return Declined(unpaired);
-        }
 
         // Its own facts: call, dispatch and type-test sites, and by-ref effects as before.
         var owners = analyzed.Methods.Select(method => method.Method.CanonicalName).ToHashSet(StringComparer.Ordinal);
@@ -299,7 +290,8 @@ internal sealed class EarlyCutoffEmitter(
 
     // Each edited method's planned calls paired, in offset order, with the calls the last compile planned for it (its
     // contribution lists them), those receiver flow dispatches into pairs; or why they do not pair: a different number
-    // of calls, or a call to a different declaration.
+    // of calls, or a call to a different declaration. The flow fingerprint compared before covers the calls and their
+    // declarations in order, so only kept inputs another process changed fail to pair.
     private static string? FlowPairs(EditedMethods analyzed, System.Collections.Frozen.FrozenDictionary<string, MethodContributionRecord> previous,
         CompilationPreparation preparation, List<(DispatchCallSiteModel Planned, string Kept)> pairs)
     {
@@ -311,7 +303,8 @@ internal sealed class EarlyCutoffEmitter(
         {
             var name = method.Method.CanonicalName;
             var planned = plannedByCaller.GetValueOrDefault(name, []);
-            var before = previous.TryGetValue(name, out var record) && !record.FlowSites.IsDefault ? record.FlowSites : [];
+            // Every edited method has a record of the last compile's: the contributions compared before.
+            var before = previous[name].FlowSites;
             if (planned.Length != before.Length)
                 return $"{name} has {planned.Length} dispatched calls, where the last compile had {before.Length}";
             for (var index = 0; index < planned.Length; index++)

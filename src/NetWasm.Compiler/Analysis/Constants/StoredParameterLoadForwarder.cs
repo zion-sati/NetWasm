@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.Core;
@@ -10,14 +11,28 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 // C# assigns an out or ref parameter and then tests it as `p = value; if (p is null)`, which reads back through the
 // parameter what it has just stored there: the address (ldarg), the value, stobj, then ldarg and ldobj again. With
-// nothing between the store and the load, nothing can have written the location in between, so a constant stored is
-// the constant loaded: the load becomes the constant, the store stays, and the folds after it decide the test. An
-// attribute query answered as null (System.Text.Json's polymorphism options, read from a type that carries no
+// nothing between the store and the load, nothing can have written the location in between, so a constant the location
+// keeps whole is the constant loaded: the load becomes the constant, the store stays, and the folds after it decide the
+// test. An attribute query answered as null (System.Text.Json's polymorphism options, read from a type that carries no
 // [JsonPolymorphic]) then cuts the branch that would build the options. Only a parameter whose own value never changes
 // in the method (no starg, no ldarga) qualifies, so both ldargs push the same address.
 internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEffects) : IMethodRewriteRule
 {
     private readonly IStackEffectResolver _stackEffects = stackEffects ?? throw new ArgumentNullException(nameof(stackEffects));
+
+    // The int32 constants each location an int32 is stored into keeps whole, by the location's type.
+    private static readonly FrozenDictionary<string, (int Minimum, int Maximum)> Int32Locations =
+        new Dictionary<string, (int Minimum, int Maximum)>(StringComparer.Ordinal)
+        {
+            ["primitive:i4"] = (int.MinValue, int.MaxValue),
+            ["primitive:u4"] = (int.MinValue, int.MaxValue),
+            ["primitive:i1"] = (sbyte.MinValue, sbyte.MaxValue),
+            ["primitive:u1"] = (byte.MinValue, byte.MaxValue),
+            ["primitive:bool"] = (byte.MinValue, byte.MaxValue),
+            ["primitive:i2"] = (short.MinValue, short.MaxValue),
+            ["primitive:u2"] = (ushort.MinValue, ushort.MaxValue),
+            ["primitive:char"] = (ushort.MinValue, ushort.MaxValue),
+        }.ToFrozenDictionary(StringComparer.Ordinal);
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -37,7 +52,7 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
             entries ??= InstructionEntries.Of(body);
             if (entries.Contains(instructions[index + 1].Offset) || entries.Contains(instructions[index + 2].Offset) ||
                 Producer(body, entries, index, depth: 1) is not { } value ||
-                instructions[value].Operation is not (CilOperation.LoadNull or CilOperation.LoadInt32) ||
+                !ReadsBack(instructions[value], type) ||
                 Producer(body, entries, index, depth: 2) is not { } address ||
                 instructions[address] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var stored } } ||
                 stored != argument || Changes(instructions, argument))
@@ -54,6 +69,17 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
         }
         return rewritten is null ? body : body with { Instructions = [.. rewritten] };
     }
+
+    // Whether the reload reads the stored constant itself: null stored as a reference, or an int32 constant stored where the
+    // location keeps it whole (a narrower integer's within its range: stobj truncates). A native int reloads as another
+    // stack kind, and an enum at a width this rule does not know, so both keep the reload.
+    private static bool ReadsBack(CilInstruction value, CliTypeIdentity type) => value switch
+    {
+        { Operation: CilOperation.LoadNull } => !type.IsValueType,
+        { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var constant } } =>
+            Int32Locations.TryGetValue(type.CanonicalName, out var range) && constant >= range.Minimum && constant <= range.Maximum,
+        _ => false,
+    };
 
     // The instruction that pushed the value at `depth` from the top of the consumer's entry stack (1 is the top), walking
     // back through its block and on past the one branch that alone enters it with nothing falling in (the branch around a

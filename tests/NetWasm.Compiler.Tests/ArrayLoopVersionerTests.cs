@@ -4,6 +4,9 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Loops;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Inlining;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -422,6 +425,29 @@ public sealed class ArrayLoopVersionerTests
         // Each loop's guard; the test computes its start < 0 and branches once.
         Assert.Equal(2, result.Instructions.Count(instruction => instruction.Operation == CilOperation.BranchIfLessThanSigned));
         Assert.Equal(1, result.Instructions.Count(instruction => instruction.Operation == CilOperation.BranchIfTrue));
+        _ = Validate(result);
+    }
+
+    // The factory versions loops only where the settings unroll them; without versioned null checks the copy marks no
+    // reads, and the test is the same one.
+    [Theory]
+    [InlineData(LoopUnrollingPolicy.Bounded, 1)]
+    [InlineData(LoopUnrollingPolicy.Disabled, 0)]
+    public void TheFactoryVersionsLoopsWhereTheSettingsUnrollThem(LoopUnrollingPolicy unrolling, int tests)
+    {
+        var (graphs, stacks) = Collaborators();
+        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.Preserve,
+            WasmInlineAnnotationSelection.Preserve)
+        {
+            ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,
+            LoopUnrolling = unrolling,
+        };
+        var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), settings);
+
+        var result = eliminator.Rewrite(Body(new()));
+
+        Assert.Equal(tests, result.Instructions.Count(instruction => instruction.Operation == CilOperation.BranchIfTrue));
         _ = Validate(result);
     }
 

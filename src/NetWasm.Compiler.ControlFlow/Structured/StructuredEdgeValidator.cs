@@ -219,11 +219,8 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
                     Straight(block.Occurrence, Transfer(frame, block.WhenTrue), context.Counter);
                 }
             }
-            var exitContext = context with
-            {
-                Labels = ImmutableDictionary<StructuredBlockId, StructuredSuccessor>.Empty,
-                Dispatcher = frame,
-            };
+            // An exit's code is emitted with the code around the dispatcher and sees its labels.
+            var exitContext = context with { Dispatcher = frame };
             foreach (var exit in dispatcher.Exits)
             {
                 var entry = Sequence(exit.Body, new RedispatchStructuredSuccessor(frame, next),
@@ -328,7 +325,8 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
         private void Conditional(StructuredBlockOccurrence occurrence, StructuredSuccessor whenTrue,
             StructuredSuccessor whenFalse, StructuredBlockId? counter)
         {
-            if (method.Blocks[occurrence.Block].Exit is not StructuredConditionalExit exit) return;
+            // StructuredTargetValidator, which runs first, rejects a condition that ends in anything else.
+            var exit = (StructuredConditionalExit)method.Blocks[occurrence.Block].Exit;
             var jumpsWhenTrue = exit.Condition.Operation != CilOperation.BranchIfFalse;
             _expectations.Add(new($"block {occurrence.Block.Value} when its condition holds",
                 jumpsWhenTrue ? exit.WhenTaken : exit.WhenNotTaken, whenTrue, counter));

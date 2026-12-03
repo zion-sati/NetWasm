@@ -824,6 +824,8 @@ public sealed record MethodDefinitionModel(
     public bool PreservesBaseOverrides { get; init; }
     public bool IsAggressiveInlining { get; init; }
     public bool IsNoInlining { get; init; }
+    // MethodImplOptions.Synchronized: the method holds its object's monitor (its type's, when static) while it runs.
+    public bool IsSynchronized { get; init; }
     // StackTraceHiddenAttribute on the method or its declaring type.
     public bool IsStackTraceHidden { get; init; }
     // IntrinsicAttribute on a core library method. .NET's JIT expands the intrinsics it recognizes in place, so where
@@ -967,6 +969,7 @@ public sealed record MethodInstanceModel(
             Definition.IsAbstract == other.Definition.IsAbstract &
             Definition.IsAggressiveInlining == other.Definition.IsAggressiveInlining &
             Definition.IsNoInlining == other.Definition.IsNoInlining &
+            Definition.IsSynchronized == other.Definition.IsSynchronized &
             Definition.IsStackTraceHidden == other.Definition.IsStackTraceHidden &
             Definition.IsIntrinsic == other.Definition.IsIntrinsic &
             Definition.UnsafeAccessor == other.Definition.UnsafeAccessor &

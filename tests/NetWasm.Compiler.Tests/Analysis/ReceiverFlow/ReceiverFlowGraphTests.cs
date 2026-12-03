@@ -40,4 +40,18 @@ public sealed class ReceiverFlowGraphTests
         public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target) =>
             new(TypeRelationshipCharacteristics.Hierarchy);
     }
+
+    // Edges are equal only with the same target and the same casts in the same order; a set of a node's edges compares
+    // targets only on a hash collision, which no test can arrange.
+    [Fact]
+    public void EdgesAreEqualByTargetAndCasts()
+    {
+        var comparer = ReceiverFlowGraph.EdgeComparer.Instance;
+        var other = CliTypeIdentity.Named(new AssemblyIdentity("FlowGraph"), "Fixture", "Other", false);
+
+        Assert.True(comparer.Equals((1, [Holder, other]), (1, [Holder, other])));
+        Assert.False(comparer.Equals((1, [Holder]), (2, [Holder])));
+        Assert.False(comparer.Equals((1, [Holder, other]), (1, [other, Holder])));
+        Assert.Equal(comparer.GetHashCode((1, [Holder])), comparer.GetHashCode((1, [Holder])));
+    }
 }

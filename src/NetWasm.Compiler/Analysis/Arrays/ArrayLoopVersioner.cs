@@ -154,13 +154,14 @@ internal sealed class ArrayLoopVersioner(
                     Failed();
                 }
             }
-            // A failed test runs the loop as written, or what the fallback runs in its place.
+            // A failed test runs the loop as written, or what the fallback runs in its place. The planner files a check
+            // only with the range that proves it, so every version tests something, and its loop has an entry.
             indices ??= body.Instructions.Select(static (instruction, index) => (instruction.Offset, index))
                 .ToDictionary(static pair => pair.Offset, static pair => pair.index);
             var entries = version.Entries.Select(entry => indices[entry]).ToArray();
-            var fallback = entries.Length == 0 || failures == 0 ? [] : _fallback.Fallback(body, entries[0], entries[1..]);
+            var fallback = _fallback.Fallback(body, entries[0], entries[1..]);
             var failure = code.Count;
-            if (failures != 0) Append(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(guard));
+            Append(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(guard));
             var index = locals.Count;
             locals.Add(CliValueKind.I4);
             signatures.Add(CliTypeIdentity.FromStackKind(CliValueKind.I4));

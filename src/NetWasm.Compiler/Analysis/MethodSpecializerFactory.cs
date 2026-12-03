@@ -60,6 +60,10 @@ internal sealed class MethodSpecializerFactory(
             new FeatureSwitchBodyStubRewriter(featureSwitches),
             // Then a field instruction naming a static field takes its static form, which every later rule expects.
             new StaticFieldInstanceAccessRewriter(fields),
+            // Then, on the IL as C# wrote it, a monitor exit its caller's own entry provably precedes calls ExitHeld.
+            new MonitorExitPairingRewriter(calledMethods, types, methods, methodInstances, symbols),
+            // Then a synchronized method holds its monitor around its body, an entry the pairing above never sees.
+            new SynchronizedMethodRewriter(types, methods, methodInstances, symbols),
             // A call to a method that only returns a string constant under the project's switches (an SR member) is
             // that constant, before the rules that read a constant format.
             new ConstantStringCallRewriter(calledMethods, calleeBodies, switchDecided, typeRepository,

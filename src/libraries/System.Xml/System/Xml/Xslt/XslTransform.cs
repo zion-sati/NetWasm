@@ -85,8 +85,8 @@ namespace System.Xml.Xsl
 
         public void Load([StringSyntax(StringSyntaxAttribute.Uri)] string url)
         {
-            // NetWasm: file-name XML needs host file access, which System.Xml does not have (classified intentionally-unsupported).
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
+            XmlTextReaderImpl tr = new XmlTextReaderImpl(url);
+            Compile(Compiler.LoadDocument(tr).CreateNavigator(), CreateDefaultResolver());
         }
 
         public void Load([StringSyntax(StringSyntaxAttribute.Uri)] string url, XmlResolver? resolver)
@@ -219,14 +219,23 @@ namespace System.Xml.Xsl
 
         public void Transform(string inputfile, string outputfile, XmlResolver? resolver)
         {
-            // NetWasm: file-name XML needs host file access, which System.Xml does not have (classified intentionally-unsupported).
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
+            FileStream? fs = null;
+            try
+            {
+                // We should read doc before creating output file in case they are the same
+                XPathDocument doc = new XPathDocument(inputfile);
+                fs = new FileStream(outputfile, FileMode.Create, FileAccess.ReadWrite);
+                Transform(doc, /*args:*/null, fs, resolver);
+            }
+            finally
+            {
+                fs?.Dispose();
+            }
         }
 
         public void Transform(string inputfile, string outputfile)
         {
-            // NetWasm: file-name XML needs host file access, which System.Xml does not have (classified intentionally-unsupported).
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
+            Transform(inputfile, outputfile, _DocumentResolver);
         }
 
         // Implementation

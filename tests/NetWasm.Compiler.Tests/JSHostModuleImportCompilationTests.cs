@@ -11,7 +11,9 @@ namespace NetWasm.Compiler.Tests;
 
 // The interop manifest lists each JSHost.ImportAsync call the program reaches, with its module name and URL where
 // each is a constant, so the build can bind the module before the program starts. Every level lists the same calls:
-// parameters are followed through wrappers whether or not a level inlined them, with name and URL kept together.
+// parameters are followed through wrappers whether or not a level inlined them, with name and URL kept together. A
+// parameter the wrapper writes, or a local written through a reference, is not known: Prefixed and Redirected listed
+// their callers' URL and the literal stored before the write.
 public sealed class JSHostModuleImportCompilationTests
 {
     private const string Program = """
@@ -33,9 +35,38 @@ public sealed class JSHostModuleImportCompilationTests
 
         public static class EntryPoint
         {
+            private static string? s_last;
+
             public static int Run(int input) => input;
 
             private static Task<JSObject> Load(string name, string url) => JSHost.ImportAsync(name, url);
+
+            // The URL it imports is not the one its callers pass.
+            private static Task<JSObject> Prefixed(string name, string url)
+            {
+                url = "./" + url;
+                return JSHost.ImportAsync(name, url);
+            }
+
+            // Its block stores a literal into the local, then writes it through a reference another block took.
+            private static Task<JSObject> Redirected(bool flag)
+            {
+                var url = "./first.js";
+                ref var target = ref url;
+                if (flag) url = "./second.js";
+                url = "./original.js";
+                target = "./redirected.js";
+                return JSHost.ImportAsync("redirected", url);
+            }
+
+            private static Task<JSObject> Twice(string name, string url)
+            {
+                _ = JSHost.ImportAsync(name, url);
+                return JSHost.ImportAsync(name, url);
+            }
+
+            private static Task<JSObject> Deep(string name, string url, int depth) =>
+                depth == 0 ? JSHost.ImportAsync(name, url) : Deep(name, url, depth - 1);
 
             [JSExport("direct")]
             public static async Task Direct() => (await JSHost.ImportAsync("direct", "../_content/Lib/direct.js")).Dispose();
@@ -66,6 +97,27 @@ public sealed class JSHostModuleImportCompilationTests
             [JSExport("constructed")]
             public static async Task Constructed() => (await new Importer("constructed", "./constructed.js").Module).Dispose();
 
+            [JSExport("prefixed")]
+            public static async Task PrefixedCall() => (await Prefixed("prefixed", "prefixed.js")).Dispose();
+
+            [JSExport("redirected")]
+            public static async Task RedirectedCall(bool flag) => (await Redirected(flag)).Dispose();
+
+            [JSExport("twice")]
+            public static async Task TwiceCall() => (await Twice("twice", "./twice.js")).Dispose();
+
+            [JSExport("deep")]
+            public static async Task DeepCall() => (await Deep("deep", "./deep.js", 2)).Dispose();
+
+            [JSExport("assigned")]
+            public static async Task Assigned() => (await JSHost.ImportAsync(s_last = "assigned", "./assigned.js")).Dispose();
+
+            [JSExport("chosen")]
+            public static async Task Chosen(bool flag) => (await JSHost.ImportAsync(flag ? "x" : "y", "./chosen.js")).Dispose();
+
+            [JSExport("computedThroughWrapper")]
+            public static async Task ComputedThroughWrapper(string suffix) => (await Load("wrapped", "./" + suffix)).Dispose();
+
             [JSExport("delegated")]
             public static async Task Delegated()
             {
@@ -93,14 +145,21 @@ public sealed class JSHostModuleImportCompilationTests
         Assert.Equal(
         [
             (null, null),
+            (null, "./chosen.js"),
             (null, "./named.js"),
             ("a", "./a.js"),
+            ("assigned", "./assigned.js"),
             ("b", "./b.js"),
             ("computed", null),
             ("constructed", "./constructed.js"),
+            ("deep", "./deep.js"),
             ("direct", "../_content/Lib/direct.js"),
             ("instance", "./instance.js"),
             ("local", "./local.js"),
+            ("prefixed", null),
+            ("redirected", null),
+            ("twice", "./twice.js"),
+            ("wrapped", null),
         ], pairs);
         Assert.Contains(imports, import => import.Module == "direct" && import.Caller.StartsWith("EntryPoint::", StringComparison.Ordinal));
         Assert.Contains(imports, import => import.Module is null && import.Url is null &&

@@ -23,14 +23,14 @@ namespace System.ComponentModel
         /// Initializes a new instance of the <see cref='System.ComponentModel.LicenseException'/> class for the
         /// specified type.
         /// </summary>
-        public LicenseException(Type? type) : this(type, null, string.Format("A valid license cannot be granted for the type {0}. Contact the manufacturer of the component for more information.", type?.FullName))
+        public LicenseException(Type? type) : this(type, null, SR.Format(SR.LicExceptionTypeOnly, type?.FullName))
         {
         }
         /// <summary>
         /// Initializes a new instance of the <see cref='System.ComponentModel.LicenseException'/> class for the
         /// specified type and instance.
         /// </summary>
-        public LicenseException(Type? type, object? instance) : this(type, null, string.Format("An instance of type '{1}' was being created, and a valid license could not be granted for the type '{0}'. Please,  contact the manufacturer of the component for more information.", type?.FullName, instance?.GetType().FullName))
+        public LicenseException(Type? type, object? instance) : this(type, null, SR.Format(SR.LicExceptionTypeAndInstance, type?.FullName, instance?.GetType().FullName))
         {
         }
         /// <summary>

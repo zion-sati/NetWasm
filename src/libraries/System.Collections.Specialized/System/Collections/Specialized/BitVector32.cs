@@ -113,7 +113,7 @@ namespace System.Collections.Specialized
 
             if (previous == unchecked((int)0x80000000))
             {
-                throw new InvalidOperationException("Bit vector is full.");
+                throw new InvalidOperationException(SR.BitVectorFull);
             }
 
             return previous << 1;
@@ -142,7 +142,7 @@ namespace System.Collections.Specialized
             short offset = (short)(priorOffset + BitOperations.PopCount((uint)(ushort)priorMask));
             if (offset >= 32)
             {
-                throw new InvalidOperationException("Bit vector is full.");
+                throw new InvalidOperationException(SR.BitVectorFull);
             }
 
             short mask = (short)(BitOperations.RoundUpToPowerOf2((uint)(ushort)maxValue + 1) - 1);

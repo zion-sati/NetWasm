@@ -28,7 +28,7 @@ namespace System.ComponentModel
         public ListSortDescription? this[int index]
         {
             get => (ListSortDescription?)_sorts[index];
-            set => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+            set => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
         }
 
         // IList implementation
@@ -40,22 +40,22 @@ namespace System.ComponentModel
         object? IList.this[int index]
         {
             get => this[index];
-            set => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+            set => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
         }
 
-        int IList.Add(object? value) => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+        int IList.Add(object? value) => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
 
-        void IList.Clear() => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+        void IList.Clear() => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
 
         public bool Contains(object? value) => ((IList)_sorts).Contains(value);
 
         public int IndexOf(object? value) => ((IList)_sorts).IndexOf(value);
 
-        void IList.Insert(int index, object? value) => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+        void IList.Insert(int index, object? value) => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
 
-        void IList.Remove(object? value) => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+        void IList.Remove(object? value) => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
 
-        void IList.RemoveAt(int index) => throw new InvalidOperationException("Once a ListSortDescriptionCollection has been created it can't be modified.");
+        void IList.RemoveAt(int index) => throw new InvalidOperationException(SR.CantModifyListSortDescriptionCollection);
 
         // ICollection
 

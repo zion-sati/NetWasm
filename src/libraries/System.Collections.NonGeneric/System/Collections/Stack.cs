@@ -117,10 +117,10 @@ namespace System.Collections
             ArgumentNullException.ThrowIfNull(array);
 
             if (array.Rank != 1)
-                throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
+                throw new ArgumentException(SR.Arg_RankMultiDimNotSupported, nameof(array));
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             if (array.Length - index < _size)
-                throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+                throw new ArgumentException(SR.Argument_InvalidOffLen);
 
             int i = 0;
             object?[]? objArray = array as object[];
@@ -153,7 +153,7 @@ namespace System.Collections
         public virtual object? Peek()
         {
             if (_size == 0)
-                throw new InvalidOperationException("Stack empty.");
+                throw new InvalidOperationException(SR.InvalidOperation_EmptyStack);
 
             return _array[_size - 1];
         }
@@ -163,7 +163,7 @@ namespace System.Collections
         public virtual object? Pop()
         {
             if (_size == 0)
-                throw new InvalidOperationException("Stack empty.");
+                throw new InvalidOperationException(SR.InvalidOperation_EmptyStack);
 
             _version++;
             object? obj = _array[--_size];
@@ -339,7 +339,7 @@ namespace System.Collections
             public bool MoveNext()
             {
                 bool retval;
-                if (_version != _stack._version) throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                if (_version != _stack._version) throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                 if (_index == -2)
                 {  // First call to enumerator.
                     _index = _stack._size - 1;
@@ -365,15 +365,15 @@ namespace System.Collections
             {
                 get
                 {
-                    if (_index == -2) throw new InvalidOperationException("Enumeration has not started. Call MoveNext.");
-                    if (_index == -1) throw new InvalidOperationException("Enumeration already finished.");
+                    if (_index == -2) throw new InvalidOperationException(SR.InvalidOperation_EnumNotStarted);
+                    if (_index == -1) throw new InvalidOperationException(SR.InvalidOperation_EnumEnded);
                     return _currentElement;
                 }
             }
 
             public void Reset()
             {
-                if (_version != _stack._version) throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                if (_version != _stack._version) throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                 _index = -2;
                 _currentElement = null;
             }

@@ -44,7 +44,7 @@ namespace System.ComponentModel
         {
             if (!WorkerSupportsCancellation)
             {
-                throw new InvalidOperationException("This BackgroundWorker states that it doesn't support cancellation. Modify WorkerSupportsCancellation to state that it does support cancellation.");
+                throw new InvalidOperationException(SR.BackgroundWorker_WorkerDoesntSupportCancellation);
             }
 
             _cancellationPending = true;
@@ -94,7 +94,7 @@ namespace System.ComponentModel
         {
             if (!WorkerReportsProgress)
             {
-                throw new InvalidOperationException("This BackgroundWorker states that it doesn't report progress. Modify WorkerReportsProgress to state that it does report progress.");
+                throw new InvalidOperationException(SR.BackgroundWorker_WorkerDoesntReportProgress);
             }
 
             ProgressChangedEventArgs args = new ProgressChangedEventArgs(percentProgress, userState);
@@ -118,7 +118,7 @@ namespace System.ComponentModel
         {
             if (_isRunning)
             {
-                throw new InvalidOperationException("This BackgroundWorker is currently busy and cannot run multiple tasks concurrently.");
+                throw new InvalidOperationException(SR.BackgroundWorker_WorkerAlreadyRunning);
             }
 
             _isRunning = true;

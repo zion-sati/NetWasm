@@ -41,7 +41,17 @@ public sealed class ReceiverFlowByReferenceCompilationTests
         public sealed class Interface; public sealed class Virtual; public sealed class StoreThroughRefReturn;
         public sealed class Ternary; public sealed class Bodiless; public sealed class ElementAddress;
         public sealed class AddressComparison; public sealed class StoreThroughBodiless; public sealed class ThrowExpression;
-        public sealed class EscapedAddress;
+        public sealed class EscapedAddress; public sealed class BoundaryRefReturn; public sealed class DispatchedRefReturn;
+        public sealed class UnfollowedInvoke;
+        public delegate void Refill(ref Shape shape);
+
+        public abstract class Slots { public abstract ref Shape Slot(); }
+        public sealed class CircleSlots : Slots { private Shape _shape = new Circle(); public override ref Shape Slot() => ref _shape; }
+        public sealed class SquareSlots : Slots { private Shape _shape = new Square(); public override ref Shape Slot() => ref _shape; }
+        public static unsafe class Pointers
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)] public static delegate*<ref Shape> Escaped() => &Store.Escaped;
+        }
 
         public ref struct Holder
         {
@@ -59,6 +69,7 @@ public sealed class ReceiverFlowByReferenceCompilationTests
         {
             private static Shape s_shape = new Circle();
             private static Shape s_compared = new Circle();
+            private static Shape s_escaped = new Circle();
             public static IShape Blob = new Blob();
             [MethodImpl(MethodImplOptions.NoInlining)] public static void Make(out Shape shape) => shape = new Circle();
             [MethodImpl(MethodImplOptions.NoInlining)] public static void Forward(out Shape shape) => Make(out shape);
@@ -69,6 +80,9 @@ public sealed class ReceiverFlowByReferenceCompilationTests
             [MethodImpl(MethodImplOptions.NoInlining)] public static ref Shape Compared() => ref s_compared;
             [MethodImpl(MethodImplOptions.NoInlining)] public static Shape ReadCompared() => s_compared;
             [MethodImpl(MethodImplOptions.NoInlining)] public static void Set(ref Shape target, Shape value) => target = value;
+            [MethodImpl(MethodImplOptions.NoInlining)] public static ref Shape Escaped() => ref s_escaped;
+            [MethodImpl(MethodImplOptions.NoInlining)] public static Shape ReadEscaped() => s_escaped;
+            [MethodImpl(MethodImplOptions.NoInlining)] public static void Refill(ref Shape shape) => shape = new Triangle();
             [MethodImpl(MethodImplOptions.NoInlining)] public static void WriteThrough(Holder holder) => holder.Target = new Square();
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static void Choose(int input, out Shape shape) => shape = input > 0 ? new Circle() : new Square();
@@ -115,6 +129,15 @@ public sealed class ReceiverFlowByReferenceCompilationTests
                 Store.WriteThrough(new Holder(ref escaped));
                 IShape escapedView = escaped;
                 total += escapedView.Accept(new Visitor<EscapedAddress>()).Value;
+                unsafe { if (Pointers.Escaped() == null) total += 100; }
+                total += Store.ReadEscaped().Accept(new Visitor<BoundaryRefReturn>()).Value;
+                Slots slots = input > 0 ? new CircleSlots() : new SquareSlots();
+                slots.Slot() = new Triangle();
+                total += slots.Slot().Accept(new Visitor<DispatchedRefReturn>()).Value;
+                object boxedRefill = (Refill)Store.Refill;
+                Shape refilled = new Circle();
+                Unsafe.As<object, Refill>(ref boxedRefill)(ref refilled);
+                total += refilled.Accept(new Visitor<UnfollowedInvoke>()).Value;
                 return total;
             }
         }
@@ -155,6 +178,15 @@ public sealed class ReceiverFlowByReferenceCompilationTests
             // A ref field takes the address and another method stores through it: the address escapes, and the local
             // takes any Shape (not any IShape, which would admit Blob).
             ("EscapedAddress", false, 3),
+            // A method whose address escapes (a function pointer) is called with anything, so what its by-reference
+            // return points at may be stored anything of its type.
+            ("BoundaryRefReturn", false, 3),
+            // A store through a dispatched call's by-reference return is not followed: each target's returned location
+            // may hold anything of its type.
+            ("DispatchedRefReturn", false, 3),
+            // A delegate the flow does not follow (it came through Unsafe.As) may store anything through its
+            // by-reference argument.
+            ("UnfollowedInvoke", false, 3),
         };
         var data = new TheoryData<string, bool, int, FinalWasmOptimization>();
         foreach (var optimization in new[] { FinalWasmOptimization.O1, FinalWasmOptimization.Oz })
@@ -184,7 +216,7 @@ public sealed class ReceiverFlowByReferenceCompilationTests
         {
             if (s_reports.TryGetValue(optimization, out var cached)) return cached;
             using var assets = TestAssets.Create();
-            var assembly = assets.CompileSource("ReceiverFlowByReferenceFixture", Source);
+            var assembly = assets.CompileUnsafeSource("ReceiverFlowByReferenceFixture", Source);
             var trace = Path.Combine(assets.Directory, "receiver-flow.jsonl");
             var result = NetWasmCompiler.Compile(new CompilerOptions(
                 assembly, [assets.CoreLib], "EntryPoint", "Run", [], DiagnosticTracePath: trace, Optimization: optimization)
@@ -192,8 +224,8 @@ public sealed class ReceiverFlowByReferenceCompilationTests
                 ReceiverFlowAudit = true,
             });
             // Circle 1, Circle 1, Square 2, Triangle 3, Square 2, Triangle 3, Circle 1, Circle 1, Circle 1, then
-            // Circle 1, Square 2, Square 2, Square 2.
-            Assert.Equal(22, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 1,
+            // Circle 1, Square 2, Square 2, Square 2, then Circle 1, Triangle 3, Triangle 3.
+            Assert.Equal(29, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 1,
                 WasmTarget.Wasm32, result.StaticDataEnd));
             using var document = JsonDocument.Parse(File.ReadAllText(trace + ".passes/03-receiver-flow.json"));
             var report = document.RootElement.GetProperty("genericVirtualSites").EnumerateArray()

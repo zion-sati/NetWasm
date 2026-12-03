@@ -230,6 +230,41 @@ public sealed class FeatureSwitchCompilationTests
                     var aborted = new System.Transactions.TransactionAbortedException().Message;
                     if (aborted.Length != (keys ? 18 : 28) || aborted[1] != (keys ? 'r' : 'h'))
                         return 3;
+                    // System.ComponentModel.Primitives: InvalidEnumArgument, , 42, DayOfWeek or The value of argument ''
+                    // (42) is invalid for Enum type 'DayOfWeek'. (with the enum's name as the compile gives it);
+                    // PropertyCategoryWindowStyle or Window Style; and with no message, ArgumentException's own:
+                    // Arg_ArgumentException or Value does not fall within the expected range.
+                    var invalid = new System.ComponentModel.InvalidEnumArgumentException(null, 42, typeof(DayOfWeek)).Message;
+                    if (invalid.Length != (keys ? 27 : 58) + typeof(DayOfWeek).Name.Length || invalid[0] != (keys ? 'I' : 'T'))
+                        return 4;
+                    var category = System.ComponentModel.CategoryAttribute.WindowStyle.Category;
+                    if (category.Length != (keys ? 27 : 12) || category[0] != (keys ? 'P' : 'W'))
+                        return 5;
+                    var plain = new System.ComponentModel.InvalidEnumArgumentException().Message;
+                    if (plain.Length != (keys ? 21 : 46) || plain[0] != (keys ? 'A' : 'V'))
+                        return 6;
+                    // System.Collections.NonGeneric: InvalidOperation_EmptyQueue or Queue empty.
+                    try
+                    {
+                        _ = new System.Collections.Queue().Dequeue();
+                        return 7;
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        if (e.Message.Length != (keys ? 27 : 12) || e.Message[0] != (keys ? 'I' : 'Q'))
+                            return 8;
+                    }
+                    // System.Collections.Specialized: BitVectorFull or Bit vector is full.
+                    try
+                    {
+                        _ = System.Collections.Specialized.BitVector32.CreateMask(int.MinValue);
+                        return 9;
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        if (e.Message.Length != (keys ? 13 : 19) || e.Message[3] != (keys ? 'V' : ' '))
+                            return 10;
+                    }
                     return 42;
                 }
             }
@@ -248,6 +283,13 @@ public sealed class FeatureSwitchCompilationTests
         Assert.Equal(!keys, Contains(result, "Sequence contains no elements"));
         Assert.Equal(keys, Contains(result, "TransactionAborted"));
         Assert.Equal(!keys, Contains(result, "The transaction has aborted."));
+        Assert.Equal(keys, Contains(result, "PropertyCategoryWindowStyle"));
+        Assert.Equal(!keys, Contains(result, "Window Style"));
+        Assert.Equal(!keys, Contains(result, "is invalid for Enum type"));
+        Assert.Equal(keys, Contains(result, "InvalidOperation_EmptyQueue"));
+        Assert.Equal(!keys, Contains(result, "Queue empty."));
+        Assert.Equal(keys, Contains(result, "BitVectorFull"));
+        Assert.Equal(!keys, Contains(result, "Bit vector is full."));
         Assert.False(Reaches(result, "GetUsingResourceKeysSwitchValue"));
     }
 

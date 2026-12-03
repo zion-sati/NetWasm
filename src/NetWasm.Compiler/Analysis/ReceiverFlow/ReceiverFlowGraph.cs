@@ -69,7 +69,8 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
         public int OutCount => Out?.Count ?? 0;
         public int WatcherCount => Watchers?.Count ?? 0;
 
-        internal bool Lists(int id) => _set?.Contains(id) ?? Objects?.Contains(id) ?? false;
+        // Only a capped node is asked, and a node keeps its objects in a set from SetThreshold on, long before the cap.
+        internal bool Lists(int id) => _set!.Contains(id);
 
         // Adds an edge the node does not have yet: a target and casts, compared type by type. A node's edges are searched
         // in order until there are enough of them for a set; one set of every edge in the graph missed the cache on
@@ -272,7 +273,7 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
     }
 
     // Edges equal when their targets are and their casts are the same types in the same order.
-    private sealed class EdgeComparer : IEqualityComparer<(int To, ImmutableArray<CliTypeIdentity> Casts)>
+    internal sealed class EdgeComparer : IEqualityComparer<(int To, ImmutableArray<CliTypeIdentity> Casts)>
     {
         public static EdgeComparer Instance { get; } = new();
 

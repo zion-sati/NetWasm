@@ -265,6 +265,45 @@ public sealed class CallArgumentConstantCollectorTests
         Assert.Equal(constrained ? string.Empty : $"{caller.CanonicalName}@00000003", call.DispatchSite);
     }
 
+    // "" converted to ReadOnlySpan<char> passes an empty span. Another string, a value no ldstr loaded, or a call the
+    // resolver cannot name (its stack is unmodeled until the next validated entry) passes nothing known.
+    [Theory]
+    [InlineData("empty")]
+    [InlineData("another string")]
+    [InlineData("not a string")]
+    [InlineData("unresolved")]
+    public void OnlyTheEmptyStringConvertedToASpanPassesAnEmptySpan(string shape)
+    {
+        var span = CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System", "ReadOnlySpan`1", true),
+            [CliTypeIdentity.Primitive("char", CliValueKind.I4)]);
+        var convertSignature = MethodSignatureModel.Create(CliValueKind.ValueType, CliValueKind.ManagedReference);
+        var convert = Method(3) with { DeclaringType = span, Signature = convertSignature };
+        convert = convert with { Definition = convert.Definition with { Name = "op_Implicit", Signature = convertSignature } };
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ValueType);
+        var target = Method(2) with { Signature = signature };
+        target = target with { Definition = target.Definition with { Signature = signature } };
+        var caller = Method();
+        var body = Body(
+            shape switch
+            {
+                "another string" => Instruction(0, CilOperation.LoadString, new CilOperand.UserString("x")),
+                "not a string" => Instruction(0, CilOperation.LoadNull),
+                _ => Instruction(0, CilOperation.LoadString, new CilOperand.UserString("")),
+            },
+            Instruction(1, CilOperation.Call, shape == "unresolved" ? new CilOperand.None() : new CilOperand.MethodInstance(convert)),
+            Instruction(2, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(3, CilOperation.Return)) with
+        { Method = caller.Definition, MethodInstance = caller };
+        var nonNull = new NonNullCalls(ImmutableHashSet<string>.Empty, ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
+
+        var calls = AsCollector(Collector()).Collect(Managed(caller, body, [0, 1, 1, 1]), nonNull);
+
+        var argument = Assert.Single(calls.Single(call => call.Method == target).Arguments);
+        if (shape == "empty") Assert.IsType<ScalarConstant.EmptySpan>(argument);
+        else Assert.Null(argument);
+    }
+
     // A method of one return, for argument checks.
     private static ManagedMethodBody Managed()
     {

@@ -114,15 +114,17 @@ internal static class ReceiverFlowFingerprint
 
         internal string Source(FlowSource source) => source switch
         {
-            FlowSource.Object { Value: FlowObject.Exact exact } => "o|" + exact.Value.CanonicalName,
-            FlowSource.Object { Value: FlowObject.Delegate made } =>
-                "d|" + made.DelegateType.CanonicalName + "|" + made.Target.CanonicalName,
             FlowSource.Top { Bound: var bound } => "t|" +
                 string.Join(',', bound.Types.Select(static type => type.CanonicalName).Order(StringComparer.Ordinal)) + "|" +
                 bound.Cause + "|" + (bound.Followed ? "1" : "0"),
             FlowSource.Node node => "n|" + Node(node.Key) + "|" +
                 string.Join(',', node.Casts.Select(static type => type.CanonicalName)),
-            _ => throw new InvalidOperationException($"a receiver flow source of an unknown kind: {source.GetType().Name}"),
+            // The kind left is an object: a delegate with its target, or an object of its exact type.
+            _ => ((FlowSource.Object)source).Value switch
+            {
+                FlowObject.Delegate made => "d|" + made.DelegateType.CanonicalName + "|" + made.Target.CanonicalName,
+                var exact => "o|" + exact.Type.CanonicalName,
+            },
         };
 
     }

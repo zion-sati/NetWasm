@@ -58,7 +58,7 @@ whole project, or a large selection, in isolated processes with
 
 A test that asserts how long something takes is marked
 `[Trait("Category", "Performance")]`. Its result depends on the load on the
-machine, so `eng/test.sh` and the pull request checks exclude that category.
+machine, so the pull request and release checks exclude that category.
 Run those tests on an otherwise idle machine with
 `dotnet test <project> --filter Category=Performance`.
 

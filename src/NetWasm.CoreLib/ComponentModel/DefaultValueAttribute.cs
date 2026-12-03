@@ -1,54 +1,249 @@
-// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
-// SPDX-License-Identifier: MIT
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/ComponentModel/DefaultValueAttribute.cs
 
-// Adapted from dotnet/runtime System.ComponentModel.DefaultValueAttribute.
-// The upstream implementation is licensed under MIT.
-
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Threading;
 
 namespace System.ComponentModel
 {
-    /// <summary>Specifies the default value for a property.</summary>
+    /// <summary>
+    /// Specifies the default value for a property.
+    /// </summary>
     [AttributeUsage(AttributeTargets.All)]
     public class DefaultValueAttribute : Attribute
     {
+        /// <summary>
+        /// This is the default value.
+        /// </summary>
         private object? _value;
-        private static readonly object s_throwSentinel = new();
 
-        internal static bool IsSupported => false;
+        [FeatureSwitchDefinition("System.ComponentModel.DefaultValueAttribute.IsSupported")]
+        [FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+#pragma warning disable IL4000
+        internal static bool IsSupported => AppContext.TryGetSwitch("System.ComponentModel.DefaultValueAttribute.IsSupported", out bool isSupported) ? isSupported : true;
+#pragma warning restore IL4000
+        private static readonly object? s_throwSentinel = IsSupported ? null : new();
 
-        public DefaultValueAttribute(Type type, string? value)
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class, converting the specified value to the specified type, and using the U.S. English
+        /// culture as the translation context.
+        /// </summary>
+        public DefaultValueAttribute(
+            Type type,
+            string? value)
         {
-            _value = s_throwSentinel;
+            // The null check and try/catch here are because attributes should never throw exceptions.
+            // We would fail to load an otherwise normal class.
+
+            if (!IsSupported)
+            {
+                _value = s_throwSentinel;
+                return;
+            }
+
+            if (type == null)
+            {
+                return;
+            }
+
+            try
+            {
+                if (TryConvertFromInvariantString(type, value, out object? convertedValue))
+                {
+                    _value = convertedValue;
+                }
+                else if (type.IsSubclassOf(typeof(Enum)) && value != null)
+                {
+                    _value = Enum.Parse(type, value, true);
+                }
+                else if (type == typeof(TimeSpan) && value != null)
+                {
+                    _value = TimeSpan.Parse(value);
+                }
+                else
+                {
+                    _value = Convert.ChangeType(value, type, CultureInfo.InvariantCulture);
+                }
+
+                [RequiresUnreferencedCode("DefaultValueAttribute usage of TypeConverter is not compatible with trimming.")]
+                // Looking for ad hoc created TypeDescriptor.ConvertFromInvariantString(Type, string)
+                static bool TryConvertFromInvariantString(
+                    [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type typeToConvert,
+                    string? stringValue,
+                    out object? conversionResult)
+                {
+                    conversionResult = null;
+
+                    try
+                    {
+                        conversionResult = ConvertFromInvariantString(null, typeToConvert, stringValue!);
+                    }
+                    catch
+                    {
+                        return false;
+                    }
+
+                    return true;
+
+                    [RequiresUnreferencedCode("DefaultValueAttribute usage of TypeConverter is not compatible with trimming.")]
+                    [UnsafeAccessor(UnsafeAccessorKind.StaticMethod, Name = "ConvertFromInvariantString")]
+                    static extern object ConvertFromInvariantString(
+                        [UnsafeAccessorType("System.ComponentModel.TypeDescriptor, System.ComponentModel.TypeConverter")] object? _,
+                        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] Type type,
+                        string stringValue
+                    );
+                }
+            }
+            catch
+            {
+            }
         }
 
-        public DefaultValueAttribute(char value) => _value = value;
-        public DefaultValueAttribute(byte value) => _value = value;
-        public DefaultValueAttribute(short value) => _value = value;
-        public DefaultValueAttribute(int value) => _value = value;
-        public DefaultValueAttribute(long value) => _value = value;
-        public DefaultValueAttribute(float value) => _value = value;
-        public DefaultValueAttribute(double value) => _value = value;
-        public DefaultValueAttribute(bool value) => _value = value;
-        public DefaultValueAttribute(string? value) => _value = value;
-        public DefaultValueAttribute(object? value) => _value = value;
-        [CLSCompliant(false)]
-        public DefaultValueAttribute(sbyte value) => _value = value;
-        [CLSCompliant(false)]
-        public DefaultValueAttribute(ushort value) => _value = value;
-        [CLSCompliant(false)]
-        public DefaultValueAttribute(uint value) => _value = value;
-        [CLSCompliant(false)]
-        public DefaultValueAttribute(ulong value) => _value = value;
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a Unicode character.
+        /// </summary>
+        public DefaultValueAttribute(char value)
+        {
+            _value = value;
+        }
 
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using an 8-bit unsigned integer.
+        /// </summary>
+        public DefaultValueAttribute(byte value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a 16-bit signed integer.
+        /// </summary>
+        public DefaultValueAttribute(short value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a 32-bit signed integer.
+        /// </summary>
+        public DefaultValueAttribute(int value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a 64-bit signed integer.
+        /// </summary>
+        public DefaultValueAttribute(long value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a single-precision floating point number.
+        /// </summary>
+        public DefaultValueAttribute(float value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a double-precision floating point number.
+        /// </summary>
+        public DefaultValueAttribute(double value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a <see cref='bool'/> value.
+        /// </summary>
+        public DefaultValueAttribute(bool value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a <see cref='string'/>.
+        /// </summary>
+        public DefaultValueAttribute(string? value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class.
+        /// </summary>
+        public DefaultValueAttribute(object? value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a <see cref='sbyte'/> value.
+        /// </summary>
+        [CLSCompliant(false)]
+        public DefaultValueAttribute(sbyte value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a <see cref='ushort'/> value.
+        /// </summary>
+        [CLSCompliant(false)]
+        public DefaultValueAttribute(ushort value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a <see cref='uint'/> value.
+        /// </summary>
+        [CLSCompliant(false)]
+        public DefaultValueAttribute(uint value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref='DefaultValueAttribute'/>
+        /// class using a <see cref='ulong'/> value.
+        /// </summary>
+        [CLSCompliant(false)]
+        public DefaultValueAttribute(ulong value)
+        {
+            _value = value;
+        }
+
+        /// <summary>
+        /// Gets the default value of the property this attribute is bound to.
+        /// </summary>
         public virtual object? Value
         {
             get
             {
-                if (ReferenceEquals(_value, s_throwSentinel))
+                if (!IsSupported && ReferenceEquals(_value, s_throwSentinel))
                 {
-                    throw new ArgumentException(
-                        "Runtime instantiation of this attribute is not allowed.");
+                    throw new ArgumentException(SR.RuntimeInstanceNotAllowed);
                 }
 
                 return _value;
@@ -67,9 +262,16 @@ namespace System.ComponentModel
                 return false;
             }
 
-            return Value is null ? other.Value is null : Value.Equals(other.Value);
+            if (Value == null)
+            {
+                return other.Value == null;
+            }
+
+            return Value.Equals(other.Value);
         }
 
+        // NetWasm: Attribute.GetHashCode is the instance's identity (there is no field reflection to hash by), so equal
+        // attributes hash by their value, as desktop's Attribute.GetHashCode does by hashing the first non-null field.
         public override int GetHashCode() => _value?.GetHashCode() ?? 0;
 
         protected void SetValue(object? value) => _value = value;

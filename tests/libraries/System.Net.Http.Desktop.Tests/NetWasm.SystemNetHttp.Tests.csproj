@@ -9,7 +9,9 @@
     <!-- The package sources take pointers, as upstream System.Net.Http does. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefineConstants>$(DefineConstants);NETWASM;TARGET_WASI</DefineConstants>
-    <NoWarn>$(NoWarn);CS0436;CS3021</NoWarn>
+    <!-- The sources consume their own experimental APIs, as the library does (SYSLIB5008). The HTTP/3 settings field
+         only HTTP/3 code writes is never assigned here, and the library's InternalsVisibleTo, left out, silences CS0649. -->
+    <NoWarn>$(NoWarn);CS0436;CS3021;SYSLIB5008;CS0649</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <Using Include="Xunit" />

@@ -17,6 +17,7 @@ public sealed class ValidatedStructuredMethodBuilderTests
         IControlFlowStructuringStateBuilder states = new UnusedStateBuilder();
         IExceptionGroupStructurer exceptions = new UnusedExceptionGroupStructurer();
         IStructuredControlFlowBuilder flow = new UnusedStructuredControlFlowBuilder();
+        IPlacedExceptionGroupSelector placed = new UnusedPlacedExceptionGroupSelector();
         IExceptionRegionOwnershipProjectorDraft exceptionRegionOwnership =
             new UnusedExceptionRegionOwnershipProjector();
         IStructuredControlFlowOwnershipResolverDraft ownership = new UnusedOwnershipResolver();
@@ -25,30 +26,43 @@ public sealed class ValidatedStructuredMethodBuilderTests
 
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                null!, exceptions, flow, exceptionRegionOwnership, ownership, validator, completer));
+                null!, exceptions, flow, placed, exceptionRegionOwnership, ownership, validator, completer));
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                states, null!, flow, exceptionRegionOwnership, ownership, validator, completer));
+                states, null!, flow, placed, exceptionRegionOwnership, ownership, validator, completer));
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                states, exceptions, null!, exceptionRegionOwnership, ownership, validator, completer));
+                states, exceptions, null!, placed, exceptionRegionOwnership, ownership, validator, completer));
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                states, exceptions, flow, null!, ownership, validator, completer));
+                states, exceptions, flow, placed, null!, ownership, validator, completer));
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                states, exceptions, flow, exceptionRegionOwnership, null!, validator, completer));
+                states, exceptions, flow, placed, exceptionRegionOwnership, null!, validator, completer));
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                states, exceptions, flow, exceptionRegionOwnership, ownership, null!, completer));
+                states, exceptions, flow, placed, exceptionRegionOwnership, ownership, null!, completer));
         Assert.Throws<ArgumentNullException>(() =>
             new ValidatedStructuredMethodBuilder(
-                states, exceptions, flow, exceptionRegionOwnership, ownership, validator, null!));
+                states, exceptions, flow, placed, exceptionRegionOwnership, ownership, validator, null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ValidatedStructuredMethodBuilder(
+                states, exceptions, flow, null!, exceptionRegionOwnership, ownership, validator, completer));
     }
 
     private sealed class UnusedStateBuilder : IControlFlowStructuringStateBuilder
     {
         public ControlFlowStructuringState Build(ValidatedControlFlowGraph validated) =>
+            throw new InvalidOperationException();
+    }
+
+    private sealed class UnusedPlacedExceptionGroupSelector : IPlacedExceptionGroupSelector
+    {
+        public ImmutableArray<StructuredExceptionGroupDraft> Select(
+            ControlFlowStructuringState state,
+            ValidatedControlFlowGraph validated,
+            ImmutableArray<StructuredExceptionGroupDraft> topLevel,
+            StructuredSequenceDraft body) =>
             throw new InvalidOperationException();
     }
 

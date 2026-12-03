@@ -34,6 +34,133 @@ public sealed class StoredParameterLoadForwarderTests
         Assert.Equal(CilOperation.Nop, body.Instructions[4].Operation);
     }
 
+    // stobj truncates to the location's width, so a constant forwards only where the location keeps it whole: within a
+    // narrower integer's range, any int32 into a 32-bit location. A native int reloads as another stack kind, so it keeps
+    // the reload, as does null stored into a value type.
+    [Theory]
+    [InlineData("u1", 255, true)]
+    [InlineData("u1", 256, false)]
+    [InlineData("u1", -1, false)]
+    [InlineData("bool", 1, true)]
+    [InlineData("i1", -128, true)]
+    [InlineData("i1", 128, false)]
+    [InlineData("i2", -32_768, true)]
+    [InlineData("i2", 32_768, false)]
+    [InlineData("u2", 65_535, true)]
+    [InlineData("char", 65_536, false)]
+    [InlineData("u4", -1, true)]
+    [InlineData("nativeint", 1, false)]
+    public void AConstantForwardsOnlyWhereTheLocationKeepsItWhole(string type, int constant, bool forwards)
+    {
+        var location = CliTypeIdentity.Primitive(type, type == "nativeint" ? CliValueKind.NativeInt : CliValueKind.I4);
+        var body = Stores(location, Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(constant)));
+
+        var rewritten = Forwarder().Rewrite(body);
+
+        Assert.Equal(forwards, !ReferenceEquals(body, rewritten));
+        if (forwards) Assert.Equal(new CilOperand.ConstantI4(constant), rewritten.Instructions[3].Operand);
+    }
+
+    [Fact]
+    public void NullStoredIntoAValueTypeKeepsTheReload()
+    {
+        var body = Stores(CliTypeIdentity.Named(new AssemblyIdentity("Fixture"), "Fixture", "Pair", isValueType: true),
+            Instruction(1, CilOperation.LoadNull));
+
+        Assert.Same(body, Forwarder().Rewrite(body));
+    }
+
+    // The walk back to the address stops, and the reload stays, where it cannot follow the stack: code no branch reaches
+    // after a branch or a throw, a call it cannot resolve, an instruction that pushes two values, a body whose stack runs out, a
+    // block two branches enter, and a block at a protected region's boundary (try start and end, handler start and end,
+    // filter start).
+    [Theory]
+    [InlineData("dead code after a branch")]
+    [InlineData("dead code after a throw")]
+    [InlineData("unresolved call")]
+    [InlineData("dup")]
+    [InlineData("underflow")]
+    [InlineData("two branches")]
+    [InlineData("try start")]
+    [InlineData("try end")]
+    [InlineData("handler start")]
+    [InlineData("handler end")]
+    [InlineData("filter start")]
+    public void TheWalkToTheAddressStopsWhereItCannotFollowTheStack(string shape)
+    {
+        CilInstruction[] head = shape switch
+        {
+            "dead code after a branch" =>
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.Branch, new CilOperand.BranchTarget(6)),
+            ],
+            "dead code after a throw" =>
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.Throw),
+            ],
+            "unresolved call" =>
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.Call),
+            ],
+            "dup" =>
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.Duplicate),
+            ],
+            "underflow" => [Instruction(0, CilOperation.Nop), Instruction(1, CilOperation.Nop)],
+            "two branches" =>
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                Instruction(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+                Instruction(3, CilOperation.Branch, new CilOperand.BranchTarget(4)),
+            ],
+            _ =>
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(1, CilOperation.Branch, new CilOperand.BranchTarget(2)),
+            ],
+        };
+        var at = head.Length;
+        var body = Body(
+        [
+            .. head,
+            Instruction(at, CilOperation.LoadNull),
+            Instruction(at + 1, CilOperation.StoreObject, new CilOperand.TypeIdentity(Object)),
+            Instruction(at + 2, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            Instruction(at + 3, CilOperation.LoadObject, new CilOperand.TypeIdentity(Object)),
+            Instruction(at + 4, CilOperation.Return),
+        ]) with
+        {
+            ExceptionRegions = shape switch
+            {
+                "try start" => [Region(tryOffset: 2, tryLength: 4, handlerOffset: 6, handlerLength: 1)],
+                "try end" => [Region(tryOffset: 0, tryLength: 2, handlerOffset: 6, handlerLength: 1)],
+                "handler start" => [Region(tryOffset: 0, tryLength: 1, handlerOffset: 2, handlerLength: 4)],
+                "handler end" => [Region(tryOffset: 6, tryLength: 1, handlerOffset: 0, handlerLength: 2)],
+                "filter start" => [Region(tryOffset: 6, tryLength: 1, handlerOffset: 7, handlerLength: 1, filterOffset: 2)],
+                _ => [],
+            },
+        };
+
+        Assert.Same(body, Forwarder().Rewrite(body));
+    }
+
+    [Fact]
+    public void ItRejectsAMissingResolverAndBody()
+    {
+        Assert.Throws<ArgumentNullException>(() => new StoredParameterLoadForwarder(null!));
+        Assert.Throws<ArgumentNullException>(() => Forwarder().Rewrite(null!));
+    }
+
+    private static CilExceptionRegion Region(int tryOffset, int tryLength, int handlerOffset, int handlerLength,
+        int? filterOffset = null) =>
+        new(filterOffset is null ? CilExceptionRegionKind.Catch : CilExceptionRegionKind.Filter, tryOffset, tryLength,
+            handlerOffset, handlerLength, null, filterOffset);
+
     // The address was pushed before an argument check whose branch alone enters the store's block, around its throw
     // (as `ArgumentNullException.ThrowIfNull` inlined leaves it): the walk goes on past the branch. Something falling into
     // that block as well could bring another address, so then the reload stays.

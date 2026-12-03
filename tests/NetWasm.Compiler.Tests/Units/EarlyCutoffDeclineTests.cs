@@ -1,9 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
 
@@ -456,6 +459,87 @@ public sealed class EarlyCutoffDeclineTests
         { "struct read", StructRead, StructRead.Replace("value * 2", "value * 3", StringComparison.Ordinal) },
     };
 
+    // A lock statement, whose entries a program that cannot observe them does not record. Held, first so the edit keeps
+    // the tokens, names Monitor's Enter and Exit in exits held all the same.
+    private const string Locked = """
+        public sealed class Held
+        {
+            public int Count;
+
+            public void Add(int value)
+            {
+                System.Threading.Monitor.Enter(this);
+                Count += value;
+                System.Threading.Monitor.Exit(this);
+                lock (this) { Count++; }
+            }
+        }
+
+        public static class EntryPoint
+        {
+            private static readonly object Gate = new();
+
+            public static int Run(int input)
+            {
+                var total = 0;
+                lock (Gate) { total += input; }
+                return total + Twice(input);
+            }
+
+            private static int Twice(int value)
+            {
+                var held = new Held();
+                held.Add(value);
+                return held.Count * 2;
+            }
+        }
+        """;
+
+    // The edit exits the monitor once more than it entered it: the last compile folded the record of entries away, and
+    // the edit names Monitor.Exit, which only an exit nothing proves held calls.
+    [Fact]
+    public void ALockEditedIntoAnExitTooManyIsDeclined()
+    {
+        using var assets = TestAssets.Create();
+        var plain = NetWasmCompiler.Compile(new CompilerOptions(assets.CompileOptimizedSource("UnitCutoffBase", Locked),
+            [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0));
+        Assert.DoesNotContain(plain.Program.Methods.Values, body => body.Method.DeclaringType.ToString()
+            .Contains("System.Threading.Monitor+LockState", StringComparison.Ordinal));
+
+        var report = Compile(assets, Locked, Locked.Replace("lock (Gate) { total += input; }",
+            "System.Threading.Monitor.Enter(Gate); total += input; System.Threading.Monitor.Exit(Gate); " +
+            "System.Threading.Monitor.Exit(Gate);", StringComparison.Ordinal), _ => { });
+
+        Assert.True(report.Contains("early cutoff: declined ([UnitCutoff]EntryPoint::0x06000003 changed what it adds to the program)",
+            StringComparison.Ordinal), report);
+    }
+
+    // MethodImplOptions.Synchronized is in the method's metadata row, not its IL, so an edit that only marks a method
+    // synchronized changes the assembly's shape and is compiled in full.
+    [Fact]
+    public void MarkingAMethodSynchronizedIsDeclined()
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, Locked, Locked.Replace("private static int Twice",
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] " +
+            "private static int Twice", StringComparison.Ordinal), _ => { });
+
+        Assert.True(report.Contains("early cutoff: declined (an assembly was added, removed or changed shape)",
+            StringComparison.Ordinal), report);
+    }
+
+    [Fact]
+    public void AnEditInsideALockIsServed()
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, Locked, Locked.Replace("total += input;", "total += input * 3;", StringComparison.Ordinal),
+            _ => { });
+
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions", StringComparison.Ordinal), report);
+    }
+
     // With the unwritten-field folds off, a compile's plans record no writes, and the settings are not the ones the
     // cutoff proves its method-local analysis for, so the next compile is a full one.
     [Fact]
@@ -511,6 +595,14 @@ public sealed class EarlyCutoffDeclineTests
         { "units", Guarded, "has no unit to compare its exception groups with" },
         { "patching", Plain, "the last compile's module cannot be patched" },
         { "function", Plain, $"{Run} has no function in the last compile's module" },
+        // The edited method's calls dispatched by receiver flow, as the kept inputs list them: none, to another method,
+        // and at the offset of its first call (a direct one, at IL_0001), which the last compile dispatched nowhere.
+        { "flow sites", Dispatched, "has 1 dispatched calls, where the last compile had 0" },
+        { "flow declaration", Dispatched, "where the last compile's called Damaged::Area" },
+        { "flow offset", Dispatched.Replace("var scaled = input;", "var scaled = Scale(input);", StringComparison.Ordinal)
+            .Replace("    private static int Measure(int input)",
+                "    private static int Scale(int value) => value * 3;\n\n    private static int Measure(int input)",
+                StringComparison.Ordinal), "the last compile has no call at" },
     };
 
     [Theory]
@@ -539,6 +631,15 @@ public sealed class EarlyCutoffDeclineTests
                 case "patching":
                     File.WriteAllBytes(Path.Combine(units, "module.wasm"), [0, 0x61, 0x73, 0x6D]);
                     break;
+                case "flow sites":
+                    DamageFlowSites(units, static _ => []);
+                    break;
+                case "flow declaration":
+                    DamageFlowSites(units, static sites => [.. sites.Select(static site => site with { Declaration = "Damaged::Area" })]);
+                    break;
+                case "flow offset":
+                    DamageFlowSites(units, static sites => [.. sites.Select(static site => site with { Offset = 1 })]);
+                    break;
                 case "function":
                     var path = Path.Combine(units, "functions.bin");
                     var functions = UnitFunctionIndices.Read(File.ReadAllBytes(path));
@@ -554,6 +655,20 @@ public sealed class EarlyCutoffDeclineTests
         });
 
         Assert.True(report.Contains(reason, StringComparison.Ordinal), $"{damage}: {report}");
+    }
+
+    // Rewrites the calls dispatched by receiver flow that each kept contribution lists.
+    private static void DamageFlowSites(string units,
+        Func<ImmutableArray<FlowSiteRecord>, ImmutableArray<FlowSiteRecord>> damage)
+    {
+        var path = Path.Combine(units, "inputs.bin");
+        var inputs = CompilationInputsFormat.Read(File.ReadAllBytes(path));
+        Assert.Contains(inputs.Contributions.Values, static record => !record.FlowSites.IsEmpty);
+        File.WriteAllBytes(path, CompilationInputsFormat.Write(inputs with
+        {
+            Contributions = inputs.Contributions.ToFrozenDictionary(static pair => pair.Key,
+                pair => pair.Value with { FlowSites = damage(pair.Value.FlowSites) }, StringComparer.Ordinal),
+        }));
     }
 
     // Stack traces name source lines: a line that moved, though no body changed, numbers the

@@ -332,8 +332,29 @@ namespace System.Xml
         internal XmlWriter CreateWriter(string outputFileName)
         {
             ArgumentNullException.ThrowIfNull(outputFileName);
-            // NetWasm: file-name XML needs host file access, which System.Xml does not have (classified intentionally-unsupported).
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
+
+            // need to clone the settigns so that we can set CloseOutput to true to make sure the stream gets closed in the end
+            XmlWriterSettings newSettings = this;
+            if (!newSettings.CloseOutput)
+            {
+                newSettings = newSettings.Clone();
+                newSettings.CloseOutput = true;
+            }
+
+            FileStream? fs = null;
+            try
+            {
+                // open file stream
+                fs = new FileStream(outputFileName, FileMode.Create, FileAccess.Write, FileShare.Read, 0x1000, _useAsync);
+
+                // create writer
+                return newSettings.CreateWriter(fs);
+            }
+            catch
+            {
+                fs?.Dispose();
+                throw;
+            }
         }
 
         internal XmlWriter CreateWriter(Stream output)

@@ -51,13 +51,17 @@ public sealed class AttributeCollectionContractCompilationTests
                 try { new AttributeCollection(new Attribute[] { null }); } catch (ArgumentNullException) { caught++; }
                 try { AttributeCollection.FromExisting(null); } catch (ArgumentNullException) { caught++; }
                 try { AttributeCollection.FromExisting(attributes, new Attribute[] { null }); } catch (ArgumentNullException) { caught++; }
-                try { var a = attributes[typeof(ReadOnlyAttribute)]; } catch (PlatformNotSupportedException) { caught++; }
-                try { var a = attributes[typeof(ReadOnlyAttribute)]; } catch (PlatformNotSupportedException) { caught++; }
+                // An attribute the collection lacks is the type's default, once found.
+                if (!ReferenceEquals(attributes[typeof(ReadOnlyAttribute)], ReadOnlyAttribute.Default) ||
+                    !ReferenceEquals(attributes[typeof(ReadOnlyAttribute)], ReadOnlyAttribute.Default)) return 11;
                 var custom = new CustomCollection(new Attribute[] { DesignOnlyAttribute.Yes });
                 if (custom.Count != 1 || custom[0] != DesignOnlyAttribute.Yes || custom[typeof(DesignOnlyAttribute)] != DesignOnlyAttribute.Yes) return 10;
                 try { custom.Default(null); } catch (ArgumentNullException) { caught++; }
-                try { custom.Default(typeof(ReadOnlyAttribute)); } catch (PlatformNotSupportedException) { caught++; }
-                return caught == 8 ? input + 1 : 9;
+                if (!ReferenceEquals(custom.Default(typeof(ReadOnlyAttribute)), ReadOnlyAttribute.Default) ||
+                    custom.Default(typeof(EditorBrowsableAttribute)) != null) return 12;
+                // Desktop finds this assembly's attribute types' defaults by reflection; NetWasm cannot see their members.
+                try { custom.Default(typeof(DerivedDisplay)); } catch (PlatformNotSupportedException) { caught++; }
+                return caught == 6 ? input + 1 : 9;
             }
             private sealed class CustomCollection : AttributeCollection
             {

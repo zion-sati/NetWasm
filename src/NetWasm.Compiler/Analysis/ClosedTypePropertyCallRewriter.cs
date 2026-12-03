@@ -89,7 +89,8 @@ internal sealed class ClosedTypePropertyCallRewriter(
             "get_IsPrimitive" => type.Shape switch
             {
                 CliTypeShape.Primitive => PrimitiveNames.Contains(type.CanonicalName),
-                CliTypeShape.Named => PrimitiveNames.Contains(type.FullName ?? string.Empty),
+                // A named type always has its full name.
+                CliTypeShape.Named => PrimitiveNames.Contains(type.FullName!),
                 _ => false,
             },
             // TypedReference is byref-like, as .NET reports it.

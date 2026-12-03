@@ -181,9 +181,10 @@ public static class EntryPoint
             !Throws<ArgumentNullException>(() => new FileSystemEnumerable<string>(".", null!)) ||
             !Throws<ArgumentNullException>(() => new NamesEnumerator(null!))) return 30;
 
+        // An assembly's manifest resources are read as upstream reads them; CoreLib has no Strings.resources.
+        if (!Throws<MissingManifestResourceException>(() => new ResourceManager("Strings", typeof(object).Assembly).GetString("Greeting"))) return 31;
 #if !DESKTOP_ORACLE
-        // NetWasm boundaries: assembly and file resources and entry metadata.
-        if (!Throws<PlatformNotSupportedException>(() => new ResourceManager("Strings", typeof(object).Assembly))) return 31;
+        // NetWasm boundaries: file resources and entry metadata.
         if (!Throws<PlatformNotSupportedException>(() => ResourceManager.CreateFileBasedResourceManager("Strings", ".", null))) return 32;
         if (!Throws<PlatformNotSupportedException>(() => new ResourceReader("strings.resources")) ||
             !Throws<PlatformNotSupportedException>(() => new ResourceWriter("strings.resources")) ||

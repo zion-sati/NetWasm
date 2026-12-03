@@ -40,13 +40,17 @@ internal sealed class BlockRangeStructurer(
     }
 
     // A protected block's continuation, whose code may lie before its entry as well as after it (a bottom-tested loop's
-    // body before its condition): never a whole protected block or handler, so its blocks are structured as they come.
-    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end) =>
-        InOwnLabelScope(state, () => _structuredControlFlow.Build(state,
-            state.Graph.GetBlockAtOffset(entry).Index,
+    // body before its condition): never a whole protected block or handler, so its blocks are structured as they come,
+    // from those its entry reaches in the range.
+    public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+    {
+        var entryBlock = state.Graph.GetBlockAtOffset(entry).Index;
+        return InOwnLabelScope(state, () => _structuredControlFlow.Build(state,
+            entryBlock,
             stop: null,
-            BlocksStarting.Between(state.Graph, start, end),
+            BlocksStarting.ReachedBetween(state.Graph, entryBlock, start, end),
             new HashSet<int>()));
+    }
 
     // A range is emitted as an exception region's body, apart from the code around it.
     private static StructuredSequenceDraft InOwnLabelScope(

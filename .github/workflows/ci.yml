@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    # A validate/** branch runs CI and the release preview's validation
-    # (validation.yml) on its tree before its pull request is opened.
+    # A validate/** branch runs CI and the release preview's validation and
+    # coverage (validation.yml, coverage.yml) on its tree before its pull request
+    # is opened.
     branches: [main, 'validate/**']
   pull_request:
 

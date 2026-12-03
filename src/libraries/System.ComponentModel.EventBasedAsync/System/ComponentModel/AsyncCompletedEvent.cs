@@ -20,11 +20,11 @@ namespace System.ComponentModel
         {
             if (Error != null)
             {
-                throw new TargetInvocationException("An exception occurred during the operation, making the result invalid.  Check InnerException for exception details.", Error);
+                throw new TargetInvocationException(SR.Async_ExceptionOccurred, Error);
             }
             else if (Cancelled)
             {
-                throw new InvalidOperationException("Operation has been cancelled.");
+                throw new InvalidOperationException(SR.Async_OperationCancelled);
             }
         }
 

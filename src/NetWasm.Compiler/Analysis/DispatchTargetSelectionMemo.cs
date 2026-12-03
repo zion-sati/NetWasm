@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 
@@ -54,7 +55,7 @@ internal sealed class DispatchTargetSelectionMemo
         {
             return false;
         }
-        if (!entry.Indexes.TryGetValue(new BoundKey(bound), out var indexes))
+        if (!entry.Indexes.TryGetValue(Key(bound), out var indexes))
         {
             return false;
         }
@@ -73,10 +74,22 @@ internal sealed class DispatchTargetSelectionMemo
             !ReferenceEquals(ImmutableCollectionsMarshal.AsArray(entry.Targets),
                 ImmutableCollectionsMarshal.AsArray(slotTargets)))
         {
-            entry = new SlotSelections(slotTargets, new Dictionary<BoundKey, int[]?>());
+            entry = new SlotSelections(slotTargets, new Dictionary<string, int[]?>(StringComparer.Ordinal));
             _current[slot] = entry;
         }
-        entry.Indexes[new BoundKey(bound)] = Indexes(slotTargets, selection);
+        entry.Indexes[Key(bound)] = Indexes(slotTargets, selection);
+    }
+
+    // Verifying: a reused selection is the one selecting afresh gives, target for target.
+    internal static void Confirm(DispatchSlot slot, CliTypeIdentity? bound, ImmutableArray<DispatchTargetModel> fresh,
+        ImmutableArray<DispatchTargetModel> reused)
+    {
+        if (!fresh.SequenceEqual(reused))
+        {
+            throw new InvalidOperationException(
+                $"a reused dispatch target selection differs from a fresh one: {slot.Operation} " +
+                $"{slot.Declaration}, bound {bound?.CanonicalName ?? "none"}");
+        }
     }
 
     // The selected targets' positions in the slot use's list; null when the selection is the whole list. The
@@ -121,10 +134,6 @@ internal sealed class DispatchTargetSelectionMemo
     // identify both.
     private static bool SameTargets(ImmutableArray<DispatchTargetModel> left, ImmutableArray<DispatchTargetModel> right)
     {
-        if (left.IsDefault || right.IsDefault)
-        {
-            return left.IsDefault == right.IsDefault;
-        }
         if (left.Length != right.Length)
         {
             return false;
@@ -146,13 +155,8 @@ internal sealed class DispatchTargetSelectionMemo
         return true;
     }
 
-    private sealed record SlotSelections(ImmutableArray<DispatchTargetModel> Targets, Dictionary<BoundKey, int[]?> Indexes);
+    private sealed record SlotSelections(ImmutableArray<DispatchTargetModel> Targets, Dictionary<string, int[]?> Indexes);
 
-    // A bound by canonical name; an unbounded site has none.
-    private readonly record struct BoundKey(string? Name)
-    {
-        public BoundKey(CliTypeIdentity? bound) : this(bound?.CanonicalName)
-        {
-        }
-    }
+    // A bound by canonical name; an unbounded site's is the empty name, which no type has.
+    private static string Key(CliTypeIdentity? bound) => bound?.CanonicalName ?? string.Empty;
 }
