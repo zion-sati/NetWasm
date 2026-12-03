@@ -30,6 +30,8 @@ namespace System.ComponentModel
             return (obj is EditorBrowsableAttribute other) && other.State == State;
         }
 
-        public override int GetHashCode() => base.GetHashCode();
+        // NetWasm: Attribute.GetHashCode is the instance's identity (there is no field reflection to hash by), so equal
+        // attributes hash by their state, as desktop's Attribute.GetHashCode does by hashing the first non-null field.
+        public override int GetHashCode() => State.GetHashCode();
     }
 }

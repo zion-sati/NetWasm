@@ -253,7 +253,6 @@
     <Compile Include="Threading/ManualResetEventSlim.cs" />
     <Compile Include="Threading/Timer.cs" />
     <Compile Include="Threading/LazyInitializer.cs" />
-    <Compile Include="Threading/LazyThreadSafetyMode.cs" />
     <Compile Include="Threading/WaitHandle.cs" />
     <Compile Include="Threading/WaitHandleExtensions.cs" />
     <Compile Include="Microsoft/Win32/SafeHandles/SafeWaitHandle.cs" />

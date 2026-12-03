@@ -55,7 +55,8 @@ public sealed class ComponentModelContractCompilationTests
                 }
 
                 delayed.ReplaceValue(42);
-                if ((int)delayed.Value! == 42 && delayed.Equals(new DefaultValueAttribute(42)))
+                if ((int)delayed.Value! == 42 && delayed.Equals(new DefaultValueAttribute(42)) &&
+                    delayed.GetHashCode() == new DefaultValueAttribute(42).GetHashCode())
                 {
                     observed |= 2;
                 }

@@ -31,7 +31,7 @@ public sealed class LoopTwinCompilationTests
                 for (var index = 0; index < data.Length; index++)
                 {
         #line 201 "Twin.cs"
-                    total += data[index];
+                    total = total * 31 + data[index];
         #line default
                 }
                 return total;
@@ -68,7 +68,8 @@ public sealed class LoopTwinCompilationTests
 
         var compilation = NetWasmCompiler.Compile(options);
 
-        Assert.Equal(twinned, compilation.Program.Methods.Values.Any(static body => body.Method.Definition.LoopTwinOf is not null));
+        var scan = compilation.Program.Methods.Values.Single(static body => body.Method.Definition.Name == "Scan" && body.Method.Definition.LoopTwinOf is null).Method.Definition.Key;
+        Assert.Equal(twinned, compilation.Program.Methods.Values.Any(body => body.Method.Definition.LoopTwinOf == scan));
         int Execute(int input) => ExecuteWithStandardWasiNode(compilation.ApplicationModule, assets.Directory, input,
             WasmTarget.Wasm32, compilation.StaticDataEnd, ImmutableDictionary<string, string>.Empty, timeZoneAssetPath: null,
             methodSymbols: compilation.MethodSymbols!.Bytes);

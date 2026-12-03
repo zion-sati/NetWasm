@@ -55,7 +55,6 @@ namespace System
         internal static string Arg_LongerThanDestArray => UsingResourceKeys() ? "Arg_LongerThanDestArray" : "Destination array was not long enough. Check the destination index, length, and the array's lower bounds.";
         internal static string Arg_LongerThanSrcArray => UsingResourceKeys() ? "Arg_LongerThanSrcArray" : "Source array was not long enough. Check the source index, length, and the array's lower bounds.";
         internal static string Arg_LowerBoundsMustMatch => UsingResourceKeys() ? "Arg_LowerBoundsMustMatch" : "The arrays' lower bounds must be identical.";
-        internal static string Arg_MemberInfoNotFound => UsingResourceKeys() ? "Arg_MemberInfoNotFound" : "A MemberInfo that matches '{0}' could not be found.";
         internal static string Arg_MethodAccessException => UsingResourceKeys() ? "Arg_MethodAccessException" : "Attempt to access the method failed.";
         internal static string Arg_MissingFieldException => UsingResourceKeys() ? "Arg_MissingFieldException" : "Attempted to access a non-existing field.";
         internal static string Arg_MissingMemberException => UsingResourceKeys() ? "Arg_MissingMemberException" : "Attempted to access a missing member.";

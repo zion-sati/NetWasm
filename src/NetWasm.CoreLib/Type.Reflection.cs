@@ -598,24 +598,12 @@ public partial class Type : IReflect
 
     public virtual MemberInfo[] GetMembers(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
 
+    // Desktop finds the member by walking GetMembers; NetWasm has no member lookup on a run-time type.
     public virtual MemberInfo GetMemberWithSameMetadataDefinitionAs(MemberInfo member)
     {
         ArgumentNullException.ThrowIfNull(member);
-
-        const BindingFlags all = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance;
-        foreach (MemberInfo myMemberInfo in GetMembers(all))
-        {
-            if (myMemberInfo.HasSameMetadataDefinitionAs(member))
-            {
-                return myMemberInfo;
-            }
-        }
-
-        throw CreateGetMemberWithSameMetadataDefinitionAsNotFoundException(member);
+        throw UnsupportedMemberLookup();
     }
-
-    private protected static ArgumentException CreateGetMemberWithSameMetadataDefinitionAsNotFoundException(MemberInfo member) =>
-        new ArgumentException(SR.Format(SR.Arg_MemberInfoNotFound, member.Name), nameof(member));
 
     public MethodInfo? GetMethod(string name) => GetMethod(name, DefaultLookup);
 

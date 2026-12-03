@@ -2805,9 +2805,13 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             ManagedExecutableCompletionShape.Synchronous, "-S", "inherit-network,allow-ip-name-lookup,http,tls",
             "--env", $"HTTP_PORT={port}", "--dir", work + "::/work");
         stop.Cancel();
-        listener.Stop();
+        // Close once, not Stop and then Dispose: on Linux, Dispose after Stop binds the port again to remove the
+        // prefixes, and its "Address already in use" would replace the assertion that says what failed.
+        listener.Close();
+        // Bounded: a server stuck reading a request must not turn a failure into a hang.
+        var serverFailure = await Record.ExceptionAsync(() => server.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
-        Assert.True(exitCode == 0, $"exit code {exitCode}: {error}\n{output}");
+        Assert.True(exitCode == 0, $"exit code {exitCode}: {error}\n{output}\nserver: {serverFailure}");
         Assert.Equal(
             "send: 200 GET /get\n" +
             "post: POST /post posted body\n" +

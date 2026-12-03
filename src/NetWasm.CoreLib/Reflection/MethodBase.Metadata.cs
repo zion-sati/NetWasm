@@ -8,8 +8,6 @@ namespace System.Reflection;
 
 public abstract partial class MethodBase
 {
-    internal virtual ReadOnlySpan<ParameterInfo> GetParametersAsSpan() { return GetParameters(); }
-
     public virtual MethodBody? GetMethodBody() => throw new PlatformNotSupportedException(
         "Runtime managed method bodies are not deployed on NetWasm.");
     public virtual MethodAttributes Attributes => throw UnsupportedMetadata();
