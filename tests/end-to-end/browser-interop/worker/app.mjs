@@ -53,6 +53,13 @@ try {
       checkPayload(await rejection(() => first[operation](kind)), supplied);
     }
   }
+  // A null stored message stays null in the payload, and the public error
+  // falls back to the type's name.
+  document.body.dataset.testCase = "failWithoutMessage";
+  const bare = await rejection(() => first.failWithoutMessage());
+  check(bare.managed?.message === null, "A null managed message was not kept.");
+  check(bare.managed?.typeName === "System.Exception", "Managed exception type was lost.");
+  check(bare.message === "System.Exception", "A null message did not fall back to the type name.");
   const overlapping = await Promise.all([
     rejection(() => first.failTask(3)),
     rejection(() => second.failValueTask(4)),

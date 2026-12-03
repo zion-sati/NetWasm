@@ -4,7 +4,9 @@
 namespace NetWasm.Compiler.Tests.Correctness;
 
 // Instance fields no reachable code writes read as their default, through this, as desktop reads them; fields written
-// anywhere (a constructor the program runs, a store through a reference, a derived class) keep their values; and objects
+// anywhere (a constructor the program runs, a store through a reference, a derived class) keep their values, as do
+// fields written only through their address (Volatile.Write, Interlocked.Exchange and CompareExchange,
+// LazyInitializer, an out or ref argument, a ref local, a ref return, a member of a struct field); and objects
 // whose fields the runtime or the compiler fills (strings, exceptions) are left alone. A throwing UTF8Encoding still
 // throws on invalid bytes, and Encoding.UTF8 still replaces them. A null receiver still throws NullReferenceException.
 // A field one generic instantiation writes (directly, through a derived class's code, or from outside) keeps its values
@@ -19,7 +21,7 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
             "UnwrittenInstanceFieldCorpus",
             "NetWasm.Correctness.UnwrittenInstanceFields",
             Source,
-            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13])
+            [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14])
         {
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
@@ -109,6 +111,42 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
                 public int B;
             }
 
+            public sealed class ByAddress
+            {
+                private int _volatile;
+                private object? _exchanged;
+                private string? _lazy;
+                private int _out;
+                private int _byRef;
+                private int _refLocal;
+                private int _refReturn;
+                private int _compared;
+                private Pair _pair;
+
+                public void Fill(int input)
+                {
+                    Volatile.Write(ref _volatile, input + 1);
+                    Interlocked.Exchange(ref _exchanged, "x");
+                    LazyInitializer.EnsureInitialized(ref _lazy, () => "lazy");
+                    Produce(out _out, input);
+                    Store(ref _byRef, input * 3);
+                    ref var local = ref _refLocal;
+                    local = input + 4;
+                    Slot() = input + 5;
+                    Interlocked.CompareExchange(ref _compared, input + 6, 0);
+                    _pair.A = input + 7;
+                }
+
+                public int Read() => _volatile + (_exchanged is null ? 0 : 10) + (_lazy?.Length ?? 0) * 100 +
+                    _out * 1000 + _byRef + _refLocal * 3 + _refReturn * 5 + _compared * 7 + _pair.A * 11;
+
+                private ref int Slot() => ref _refReturn;
+
+                private static void Produce(out int value, int input) => value = input + 2;
+
+                private static void Store(ref int target, int value) => target = value;
+            }
+
             public sealed class Failure : Exception
             {
                 private int _code;
@@ -137,6 +175,7 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
                     12 => ReadOutside(input > 100 ? new Plain() : null),
                     13 => MemoryMarshal.Cast<int, Pair>(new[] { input, input * 2 })[0].A * 100 +
                         MemoryMarshal.Cast<int, Pair>(new[] { input, input * 2 })[0].B,
+                    14 => ByAddressRead(input),
                     _ => input > 100 ? new Settings(true, 5).Describe() : new Settings().Describe() + 1,
                 };
 
@@ -150,6 +189,13 @@ public sealed class UnwrittenInstanceFieldCorpusTests(CorrectnessTestRunner runn
                     derived.AddTwice();
                     derived.AddTwice();
                     return written.Count * 1000 + poked.Count * 100 + derived.Count * 10 + new Slot<byte>().Count;
+                }
+
+                private static int ByAddressRead(int input)
+                {
+                    var filled = new ByAddress();
+                    filled.Fill(input);
+                    return filled.Read();
                 }
 
                 private static int ReadOutside(Plain? plain)
