@@ -511,7 +511,11 @@ with `JSException`; the build binds a library's static web asset modules for
 its `ImportAsync` calls, as [libraries built for the browser](#libraries-built-for-the-browser)
 describes. `JSHost.DotnetInstance` and .NET's generated binding types
 (`JSFunctionBinding`, `JSMarshalerType`, `JSMarshalerArgument`) throw
-`PlatformNotSupportedException`.
+`PlatformNotSupportedException`. Without a JavaScript host, as in a WASI
+component, `JSHost.GlobalThis`, `JSHost.ImportAsync` and `JSObject`'s property
+members throw `PlatformNotSupportedException` too, as on .NET's platforms
+without a browser, so a component can reach them without importing anything
+from the JavaScript host.
 
 ### Libraries built for the browser
 

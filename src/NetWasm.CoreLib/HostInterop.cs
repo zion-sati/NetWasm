@@ -39,7 +39,7 @@ namespace System.Runtime.InteropServices.JavaScript
                     return _combinedStackTrace;
                 }
                 var bs = base.StackTrace;
-                if (_error == null)
+                if (_error == null || !NetWasmHost.IsJavaScriptHost)
                 {
                     return bs;
                 }
@@ -66,7 +66,7 @@ namespace System.Runtime.InteropServices.JavaScript
         public override bool Equals(object? obj) =>
             obj is JSException other && (other._error == null
                 ? _error == null
-                : _error != null && JSHostError.Same(other._error.Handle, _error.Handle));
+                : _error != null && NetWasmHost.IsJavaScriptHost && JSHostError.Same(other._error.Handle, _error.Handle));
 
         public override int GetHashCode() =>
             _error == null ? base.GetHashCode() : base.GetHashCode() * _error.Handle;
@@ -101,84 +101,140 @@ namespace System.Runtime.InteropServices.JavaScript
 
         public bool HasProperty(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.Has(this, propertyName);
         }
 
         public string GetTypeOfProperty(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.TypeOf(this, propertyName);
         }
 
         public bool GetPropertyAsBoolean(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.GetBoolean(this, propertyName);
         }
 
         public int GetPropertyAsInt32(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.GetInt32(this, propertyName);
         }
 
         public double GetPropertyAsDouble(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.GetDouble(this, propertyName);
         }
 
         public string? GetPropertyAsString(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.GetString(this, propertyName);
         }
 
         public JSObject? GetPropertyAsJSObject(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.GetObject(this, propertyName);
         }
 
         public byte[]? GetPropertyAsByteArray(string propertyName)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             return JSObjectProperty.GetBytes(this, propertyName);
         }
 
         public void SetProperty(string propertyName, bool value)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             JSObjectProperty.SetBoolean(this, propertyName, value);
         }
 
         public void SetProperty(string propertyName, int value)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             JSObjectProperty.SetInt32(this, propertyName, value);
         }
 
         public void SetProperty(string propertyName, double value)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             JSObjectProperty.SetDouble(this, propertyName, value);
         }
 
         public void SetProperty(string propertyName, string? value)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             JSObjectProperty.SetString(this, propertyName, value);
         }
 
         public void SetProperty(string propertyName, JSObject? value)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             JSObjectProperty.SetObject(this, propertyName, value);
         }
 
         public void SetProperty(string propertyName, byte[]? value)
         {
+            if (!NetWasmHost.IsJavaScriptHost)
+            {
+                throw new PlatformNotSupportedException(JSBindingSupport.NoHostMessage);
+            }
             AssertNotDisposed();
             JSObjectProperty.SetBytes(this, propertyName, value);
         }
