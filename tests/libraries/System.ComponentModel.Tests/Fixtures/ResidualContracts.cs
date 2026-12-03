@@ -61,7 +61,14 @@ public static class EntryPoint
     {
         // UTF-7 encodes direct, optional and shifted characters as RFC 2152 describes.
         Encoding utf7 = Encoding.UTF7;
-        if (utf7.CodePage != 65000 || utf7.WebName != "utf-7" || utf7.EncodingName != "Unicode (UTF-7)" || !utf7.IsReadOnly) return 1;
+#if DESKTOP_ORACLE
+        const string Utf7Name = "Unicode (UTF-7)";
+#else
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key,
+        // and EncodingName reads one, as upstream's does.
+        const string Utf7Name = "Globalization_cp_65000";
+#endif
+        if (utf7.CodePage != 65000 || utf7.WebName != "utf-7" || utf7.EncodingName != Utf7Name || !utf7.IsReadOnly) return 1;
         if (!ReferenceEquals(utf7, Encoding.UTF7) || !utf7.Equals(new UTF7Encoding()) || utf7.Equals(new UTF7Encoding(true))) return 2;
         if (utf7.GetHashCode() != new UTF7Encoding().GetHashCode() || utf7.GetPreamble().Length != 0) return 3;
         string text = "Hi Mom -☺-!";

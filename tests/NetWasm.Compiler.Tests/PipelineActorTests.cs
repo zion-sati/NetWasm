@@ -42,7 +42,8 @@ public sealed class PipelineActorTests
             var parameters = constructor.GetParameters();
             for (var index = 0; index < parameters.Length; index++)
             {
-                if (parameters[index].ParameterType.IsValueType)
+                // A value, or an optional collaborator whose default is null (such as the step recorder), may be left out.
+                if (parameters[index].ParameterType.IsValueType || parameters[index] is { HasDefaultValue: true, DefaultValue: null })
                 {
                     continue;
                 }

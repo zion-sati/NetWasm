@@ -24,6 +24,31 @@
     <Error Condition="'$(AssemblyOriginatorKeyFile)' == '' OR !Exists('$(AssemblyOriginatorKeyFile)')"
            Text="StrongNameKeyId '$(StrongNameKeyId)' names no upstream public key." />
   </Target>
+  <!-- The UseSystemResourceKeys substitutions upstream generates for every library with string resources: under the
+       switch, each SR class's UsingResourceKeys answers true, so its members answer with their resource keys, and the
+       compiler folds it either way. The SR classes are the SR.cs files the library compiles, each named by its
+       namespace. -->
+  <Target Name="NetWasmLibraryResourceKeySubstitutions" BeforeTargets="AssignTargetPaths">
+    <ItemGroup>
+      <_NetWasmStringResourceClass Include="@(Compile)" Condition="'%(Filename)%(Extension)' == 'SR.cs'">
+        <TypeName>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('%(FullPath)')), '(?ms)\A.*?^namespace\s+([\w.]+).*\z', '$1')).SR</TypeName>
+      </_NetWasmStringResourceClass>
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_NetWasmStringResourceClass)' != ''">
+      <_NetWasmStringResourceStubs>@(_NetWasmStringResourceClass->'    &lt;type fullname="%(TypeName)"&gt;%0A      &lt;method signature="System.Boolean UsingResourceKeys()" body="stub" value="{Value}" /&gt;%0A      &lt;method signature="System.Boolean GetUsingResourceKeysSwitchValue()" body="stub" value="{Value}" /&gt;%0A    &lt;/type&gt;', '%0A')</_NetWasmStringResourceStubs>
+      <_NetWasmStringResourceStubsTrue>$(_NetWasmStringResourceStubs.Replace('{Value}', 'true'))</_NetWasmStringResourceStubsTrue>
+      <_NetWasmStringResourceStubsFalse>$(_NetWasmStringResourceStubs.Replace('{Value}', 'false'))</_NetWasmStringResourceStubsFalse>
+      <_NetWasmResourceKeyTemplate>$([System.IO.File]::ReadAllText('$(NetWasmLibrariesRoot)ILLink.Substitutions.Resources.template'))</_NetWasmResourceKeyTemplate>
+      <_NetWasmResourceKeySubstitutions>$(_NetWasmResourceKeyTemplate.Replace('{AssemblyName}', '$(AssemblyName)').Replace('{SRTypes:true}', '$(_NetWasmStringResourceStubsTrue)').Replace('{SRTypes:false}', '$(_NetWasmStringResourceStubsFalse)'))</_NetWasmResourceKeySubstitutions>
+      <_NetWasmResourceKeySubstitutionsFile>$(IntermediateOutputPath)ILLink.Substitutions.xml</_NetWasmResourceKeySubstitutionsFile>
+    </PropertyGroup>
+    <WriteLinesToFile Condition="'@(_NetWasmStringResourceClass)' != ''" File="$(_NetWasmResourceKeySubstitutionsFile)"
+                      Lines="$([MSBuild]::Escape($(_NetWasmResourceKeySubstitutions)))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <ItemGroup Condition="'@(_NetWasmStringResourceClass)' != ''">
+      <EmbeddedResource Include="$(_NetWasmResourceKeySubstitutionsFile)" LogicalName="ILLink.Substitutions.xml" />
+      <FileWrites Include="$(_NetWasmResourceKeySubstitutionsFile)" />
+    </ItemGroup>
+  </Target>
   <PropertyGroup Condition="'$(CLSCompliant)' == 'false'">
     <DefineConstants>$(DefineConstants);NETWASM_CLS_NONCOMPLIANT</DefineConstants>
   </PropertyGroup>

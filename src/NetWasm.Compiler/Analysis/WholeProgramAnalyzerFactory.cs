@@ -434,7 +434,8 @@ internal sealed class WholeProgramAnalyzerFactory(
             memory,
             reachabilityRoundObserver);
         if (optimizationSettings.UnwrittenStaticFieldFolding == UnwrittenStaticFieldFoldingPolicy.WholeProgram)
-            reduced = new WrittenFieldRecordingClosureBuilder(reduced, new FieldWriteCollector(fieldRepository));
+            reduced = new WrittenFieldRecordingClosureBuilder(reduced, new FieldWriteCollector(fieldRepository),
+                new InstantiationFieldWriteCollector(fieldRepository));
         // The queries the reductions leave to their run-time paths are known once the program settles.
         reduced = new Attributes.UnplannedAttributeQueryClosureBuilder(reduced, parts.UnplannedAttributeQueries);
         if (reportsReceiverFlow || receiverFlowAuditFailure is not null)

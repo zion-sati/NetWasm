@@ -7,61 +7,146 @@ namespace System
 {
     internal static partial class SR
     {
-        internal const string ConvertInvalidPrimitive = "{0} is not a valid value for {1}.";
+        private static readonly bool s_usingResourceKeys = GetUsingResourceKeysSwitchValue();
 
-        internal static string Format(string resourceFormat, object? p1) => string.Format(resourceFormat, p1);
+        // This method is a target of ILLink substitution.
+        private static bool GetUsingResourceKeysSwitchValue() => AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out bool usingResourceKeys) ? usingResourceKeys : false;
 
-        internal static string Format(string resourceFormat, object? p1, object? p2) => string.Format(resourceFormat, p1, p2);
+        // This method is used to decide if we need to append the exception message parameters to the message when calling SR.Format.
+        // by default it returns the value of System.Resources.UseSystemResourceKeys AppContext switch or false if not specified.
+        // Native code generators can replace the value this returns based on user input at the time of native code generation.
+        // The trimming tools are also capable of replacing the value of this method when the application is being trimmed.
+        internal static bool UsingResourceKeys() => s_usingResourceKeys;
 
-        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3) => string.Format(resourceFormat, p1, p2, p3);
+        internal static string Format(string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
 
-        internal static string Format(string resourceFormat, params object?[]? args) =>
-            args is null ? resourceFormat : string.Format(resourceFormat, args);
+            return string.Format(resourceFormat, p1);
+        }
 
-        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args) =>
-            args is null ? resourceFormat : string.Format(provider, resourceFormat, args);
-        internal const string InvalidColor = "Color '{0}' is not valid.";
-        internal const string ComponentResourceManagerReflectionNotSupported = "Applying resources to properties through reflection is not supported on NetWasm. Site the component in design mode to apply resources through its property descriptors.";
-        internal const string CultureInfoConverterDefaultCultureString = "(Default)";
-        internal const string CultureInfoConverterInvalidCulture = "The {0} culture cannot be converted to a CultureInfo object on this computer.";
+        internal static string Format(string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
 
-        // Upstream SR answers from the System.Resources.UseSystemResourceKeys switch.
-        internal static bool UsingResourceKeys() =>
-            AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out bool usingResourceKeys) && usingResourceKeys;
-        internal const string CollectionConverterText = "(Collection)";
-        internal const string InvalidArgumentValue = "Value of '{0}' cannot be empty.";
-        internal const string BinaryFormatterMessage = "BinaryFormatter serialization is obsolete and should not be used. See https://aka.ms/binaryformatter for more information.";
-        internal const string PlatformNotSupported_LicenseBinaryFormatter = "BinaryFormatter license serialization is not available on this NetWasm platform.";
-        internal const string InvalidNullArgument = "Null is not a valid value for {0}.";
-        internal const string MemberRelationshipService_RelationshipNotSupported = "Relationships between {0}.{1} and {2}.{3} are not supported.";
-        internal const string ErrorInvalidServiceInstance = "The service instance must derive from or implement {0}.";
-        internal const string ErrorServiceExists = "The service {0} already exists in the service container.";
-        internal const string LicFileProviderFileNotSupported = "Reading license files next to the component assembly is not supported on NetWasm. Supply the license key through the license context.";
-        internal const string LicMgrActivationNotSupported = "Creating a licensed component from a type chosen at run time is not supported on NetWasm.";
-        internal const string LicMgrAlreadyLocked = "The CurrentContext property of the LicenseManager is already locked by another user.";
-        internal const string LicMgrContextCannotBeChanged = "The CurrentContext property of the LicenseManager is currently locked and cannot be changed.";
-        internal const string LicMgrDifferentUser = "The CurrentContext property of the LicenseManager can only be unlocked with the same contextUser.";
-        internal const string LicMgrProviderDiscoveryNotSupported = "Discovering a type's LicenseProviderAttribute is not supported on NetWasm. Call the license provider directly.";
-        internal const string MaskedTextProviderInvalidCharError = "The specified character value is not allowed for this property.";
-        internal const string MaskedTextProviderMaskInvalidChar = "The specified mask contains invalid characters.";
-        internal const string MaskedTextProviderPasswordAndPromptCharError = "The PasswordChar and PromptChar values cannot be the same.";
-        internal const string NullableConverterBadCtorArg = "The specified type is not a nullable type.";
-        internal const string NullableConverterInstanceDescriptorNotSupported = "Converting a nullable value to an InstanceDescriptor needs constructor metadata, which is not supported on NetWasm.";
-        internal const string TypeDescriptorMetadataDiscoveryNotSupported = "Discovering members and attributes of a type is not supported on NetWasm. Register a TypeDescriptionProvider or implement ICustomTypeDescriptor to describe the type.";
-        internal const string TypeDescriptorTypeActivationNotSupported = "Constructing a type chosen at run time is not supported on NetWasm. Supply instances through a TypeDescriptionProvider.";
-        internal const string ComObjectDescriptorsNotSupported = "COM object type descriptor functionality has been disabled in the app configuration and is not supported.";
-        internal const string ConvertToException = "'{0}' is unable to convert '{1}' to '{2}'.";
-        internal const string CustomTypeProviderNotImplemented = "Custom type providers must implement member {0}.";
-        internal const string TypeDescriptorAlreadyAssociated = "The primary and secondary objects are already associated with each other.";
-        internal const string TypeDescriptorArgsCountMismatch = "The number of elements in the Type and Object arrays must match.";
-        internal const string TypeDescriptorExpectedElementType = "Expected types in the collection to be of type {0}.";
-        internal const string TypeDescriptorProviderError = "The type description provider {0} has returned null from {1} which is illegal.";
-        internal const string TypeDescriptorReflectedDescriptorNotSupported = "Creating reflected member descriptors and designers is not supported on NetWasm.";
-        internal const string TypeDescriptorSameAssociation = "Cannot create an association when the primary and secondary objects are the same.";
-        internal const string TypeDescriptorTypeEnumerationNotSupported = "Refreshing the types of a module or assembly is not supported on NetWasm.";
-        internal const string TypeIsNotRegistered = "The type {0} is not registered. Call 'TypeDescriptor.RegisterType()' to register the type.";
-        internal const string PropertyValueInvalidEntry = "IDictionary parameter contains at least one entry that is not valid. Ensure all values are consistent with the object's properties.";
-        internal const string TextParseFailedFormat = "Text \"{0}\" cannot be parsed. The expected text format is \"{1}\".";
-        internal const string ExtendedProtectionPolicyInstanceDescriptorNotSupported = "Converting an ExtendedProtectionPolicy to an InstanceDescriptor needs constructor metadata, which is not supported on NetWasm.";
+            return string.Format(resourceFormat, p1, p2);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(provider, resourceFormat, p1);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(provider, resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string ConvertInvalidPrimitive => UsingResourceKeys() ? "ConvertInvalidPrimitive" : "{0} is not a valid value for {1}.";
+        internal static string InvalidColor => UsingResourceKeys() ? "InvalidColor" : "Color '{0}' is not valid.";
+        internal static string ComponentResourceManagerReflectionNotSupported => UsingResourceKeys() ? "ComponentResourceManagerReflectionNotSupported" : "Applying resources to properties through reflection is not supported on NetWasm. Site the component in design mode to apply resources through its property descriptors.";
+        internal static string CultureInfoConverterDefaultCultureString => UsingResourceKeys() ? "CultureInfoConverterDefaultCultureString" : "(Default)";
+        internal static string CultureInfoConverterInvalidCulture => UsingResourceKeys() ? "CultureInfoConverterInvalidCulture" : "The {0} culture cannot be converted to a CultureInfo object on this computer.";
+        internal static string CollectionConverterText => UsingResourceKeys() ? "CollectionConverterText" : "(Collection)";
+        internal static string InvalidArgumentValue => UsingResourceKeys() ? "InvalidArgumentValue" : "Value of '{0}' cannot be empty.";
+        internal static string BinaryFormatterMessage => UsingResourceKeys() ? "BinaryFormatterMessage" : "BinaryFormatter serialization is obsolete and should not be used. See https://aka.ms/binaryformatter for more information.";
+        internal static string PlatformNotSupported_LicenseBinaryFormatter => UsingResourceKeys() ? "PlatformNotSupported_LicenseBinaryFormatter" : "BinaryFormatter license serialization is not available on this NetWasm platform.";
+        internal static string InvalidNullArgument => UsingResourceKeys() ? "InvalidNullArgument" : "Null is not a valid value for {0}.";
+        internal static string MemberRelationshipService_RelationshipNotSupported => UsingResourceKeys() ? "MemberRelationshipService_RelationshipNotSupported" : "Relationships between {0}.{1} and {2}.{3} are not supported.";
+        internal static string ErrorInvalidServiceInstance => UsingResourceKeys() ? "ErrorInvalidServiceInstance" : "The service instance must derive from or implement {0}.";
+        internal static string ErrorServiceExists => UsingResourceKeys() ? "ErrorServiceExists" : "The service {0} already exists in the service container.";
+        internal static string LicFileProviderFileNotSupported => UsingResourceKeys() ? "LicFileProviderFileNotSupported" : "Reading license files next to the component assembly is not supported on NetWasm. Supply the license key through the license context.";
+        internal static string LicMgrActivationNotSupported => UsingResourceKeys() ? "LicMgrActivationNotSupported" : "Creating a licensed component from a type chosen at run time is not supported on NetWasm.";
+        internal static string LicMgrAlreadyLocked => UsingResourceKeys() ? "LicMgrAlreadyLocked" : "The CurrentContext property of the LicenseManager is already locked by another user.";
+        internal static string LicMgrContextCannotBeChanged => UsingResourceKeys() ? "LicMgrContextCannotBeChanged" : "The CurrentContext property of the LicenseManager is currently locked and cannot be changed.";
+        internal static string LicMgrDifferentUser => UsingResourceKeys() ? "LicMgrDifferentUser" : "The CurrentContext property of the LicenseManager can only be unlocked with the same contextUser.";
+        internal static string LicMgrProviderDiscoveryNotSupported => UsingResourceKeys() ? "LicMgrProviderDiscoveryNotSupported" : "Discovering a type's LicenseProviderAttribute is not supported on NetWasm. Call the license provider directly.";
+        internal static string MaskedTextProviderInvalidCharError => UsingResourceKeys() ? "MaskedTextProviderInvalidCharError" : "The specified character value is not allowed for this property.";
+        internal static string MaskedTextProviderMaskInvalidChar => UsingResourceKeys() ? "MaskedTextProviderMaskInvalidChar" : "The specified mask contains invalid characters.";
+        internal static string MaskedTextProviderPasswordAndPromptCharError => UsingResourceKeys() ? "MaskedTextProviderPasswordAndPromptCharError" : "The PasswordChar and PromptChar values cannot be the same.";
+        internal static string NullableConverterBadCtorArg => UsingResourceKeys() ? "NullableConverterBadCtorArg" : "The specified type is not a nullable type.";
+        internal static string NullableConverterInstanceDescriptorNotSupported => UsingResourceKeys() ? "NullableConverterInstanceDescriptorNotSupported" : "Converting a nullable value to an InstanceDescriptor needs constructor metadata, which is not supported on NetWasm.";
+        internal static string TypeDescriptorMetadataDiscoveryNotSupported => UsingResourceKeys() ? "TypeDescriptorMetadataDiscoveryNotSupported" : "Discovering members and attributes of a type is not supported on NetWasm. Register a TypeDescriptionProvider or implement ICustomTypeDescriptor to describe the type.";
+        internal static string TypeDescriptorTypeActivationNotSupported => UsingResourceKeys() ? "TypeDescriptorTypeActivationNotSupported" : "Constructing a type chosen at run time is not supported on NetWasm. Supply instances through a TypeDescriptionProvider.";
+        internal static string ComObjectDescriptorsNotSupported => UsingResourceKeys() ? "ComObjectDescriptorsNotSupported" : "COM object type descriptor functionality has been disabled in the app configuration and is not supported.";
+        internal static string ConvertToException => UsingResourceKeys() ? "ConvertToException" : "'{0}' is unable to convert '{1}' to '{2}'.";
+        internal static string CustomTypeProviderNotImplemented => UsingResourceKeys() ? "CustomTypeProviderNotImplemented" : "Custom type providers must implement member {0}.";
+        internal static string TypeDescriptorAlreadyAssociated => UsingResourceKeys() ? "TypeDescriptorAlreadyAssociated" : "The primary and secondary objects are already associated with each other.";
+        internal static string TypeDescriptorArgsCountMismatch => UsingResourceKeys() ? "TypeDescriptorArgsCountMismatch" : "The number of elements in the Type and Object arrays must match.";
+        internal static string TypeDescriptorExpectedElementType => UsingResourceKeys() ? "TypeDescriptorExpectedElementType" : "Expected types in the collection to be of type {0}.";
+        internal static string TypeDescriptorProviderError => UsingResourceKeys() ? "TypeDescriptorProviderError" : "The type description provider {0} has returned null from {1} which is illegal.";
+        internal static string TypeDescriptorReflectedDescriptorNotSupported => UsingResourceKeys() ? "TypeDescriptorReflectedDescriptorNotSupported" : "Creating reflected member descriptors and designers is not supported on NetWasm.";
+        internal static string TypeDescriptorSameAssociation => UsingResourceKeys() ? "TypeDescriptorSameAssociation" : "Cannot create an association when the primary and secondary objects are the same.";
+        internal static string TypeDescriptorTypeEnumerationNotSupported => UsingResourceKeys() ? "TypeDescriptorTypeEnumerationNotSupported" : "Refreshing the types of a module or assembly is not supported on NetWasm.";
+        internal static string TypeIsNotRegistered => UsingResourceKeys() ? "TypeIsNotRegistered" : "The type {0} is not registered. Call 'TypeDescriptor.RegisterType()' to register the type.";
+        internal static string PropertyValueInvalidEntry => UsingResourceKeys() ? "PropertyValueInvalidEntry" : "IDictionary parameter contains at least one entry that is not valid. Ensure all values are consistent with the object's properties.";
+        internal static string TextParseFailedFormat => UsingResourceKeys() ? "TextParseFailedFormat" : "Text \"{0}\" cannot be parsed. The expected text format is \"{1}\".";
+        internal static string ExtendedProtectionPolicyInstanceDescriptorNotSupported => UsingResourceKeys() ? "ExtendedProtectionPolicyInstanceDescriptorNotSupported" : "Converting an ExtendedProtectionPolicy to an InstanceDescriptor needs constructor metadata, which is not supported on NetWasm.";
     }
 }

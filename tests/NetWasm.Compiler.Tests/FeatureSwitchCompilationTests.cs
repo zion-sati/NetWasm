@@ -194,6 +194,63 @@ public sealed class FeatureSwitchCompilationTests
         Assert.False(Reaches(result, "GetUsingResourceKeysSwitchValue"));
     }
 
+    // The libraries' messages follow the switch as CoreLib's do: each library embeds the substitutions upstream generates
+    // for its SR classes, System.SR or one in the library's own namespace, so the switch folds there too, and the program
+    // carries only the string it reads.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void LibraryMessagesFollowTheResourceKeysSwitch(bool? usingKeys)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("LibraryResourceKeysFixture", """
+            using System;
+            using System.Linq;
+            namespace LibraryResourceKeysFixture;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var keys = input == 0;
+                    try
+                    {
+                        _ = Array.Empty<int>().First();
+                        return 1;
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        // System.Linq's key, NoElements, or its text, Sequence contains no elements, told apart by
+                        // length and first letter so the program holds neither string.
+                        if (e.Message.Length != (keys ? 10 : 29) || e.Message[0] != (keys ? 'N' : 'S'))
+                            return 2;
+                    }
+                    // System.Transactions.SR, outside namespace System: TransactionAborted or The transaction has aborted.
+                    var aborted = new System.Transactions.TransactionAbortedException().Message;
+                    if (aborted.Length != (keys ? 18 : 28) || aborted[1] != (keys ? 'r' : 'h'))
+                        return 3;
+                    return 42;
+                }
+            }
+            """);
+        var options = new CompilerOptions(assembly, [.. TestAssets.WithFrameworkReferences(assembly, [assets.CoreLib])],
+            "LibraryResourceKeysFixture.EntryPoint", "Run", []);
+        if (usingKeys is { } value)
+            options = options with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", value) };
+
+        var result = NetWasmCompiler.Compile(options);
+
+        var keys = usingKeys == true;
+        Assert.Equal(42, ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, keys ? 0 : 1, WasmTarget.Wasm32, result.StaticDataEnd));
+        Assert.Equal(keys, Contains(result, "NoElements"));
+        Assert.Equal(!keys, Contains(result, "Sequence contains no elements"));
+        Assert.Equal(keys, Contains(result, "TransactionAborted"));
+        Assert.Equal(!keys, Contains(result, "The transaction has aborted."));
+        Assert.False(Reaches(result, "GetUsingResourceKeysSwitchValue"));
+    }
+
     private static bool Contains(CompilationResult result, string text) =>
         result.ApplicationModule.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes(text)) >= 0;
 

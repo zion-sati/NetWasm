@@ -30,7 +30,8 @@ public static class EntryPoint
     static bool Unsupported(Action action)
     {
         try { action(); return false; }
-        catch (PlatformNotSupportedException ex) { return ex.Message == "System.IO.FileSystem.Watcher is not supported on this platform."; }
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key.
+        catch (PlatformNotSupportedException ex) { return ex.Message == "FileSystemWatcher_PlatformNotSupported"; }
     }
 #endif
 

@@ -54,9 +54,14 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
     private sealed record Expectation(string Source, StructuredBlockId Expected, StructuredSuccessor Actual,
         StructuredBlockId? Counter);
 
+    // What a switch table's cases and default reach, against the blocks its decoded chain leaves for.
+    private sealed record SwitchExpectation(StructuredBlockId Head, ImmutableHashSet<StructuredBlockId> Expected,
+        ImmutableArray<StructuredSuccessor> Actual, StructuredBlockId? Counter);
+
     private sealed class Walk(StructuredMethod method)
     {
         private readonly List<Expectation> _expectations = [];
+        private readonly List<SwitchExpectation> _switches = [];
         private readonly List<string> _dropped = [];
         private readonly Dictionary<StructuredExceptionGroupId, StructuredSuccessor> _groups = [];
 
@@ -69,6 +74,16 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
                 {
                     _dropped.Add($"{expectation.Source} reaches {(reached is { } block ? $"block {block.Value}" : "nothing")} " +
                         $"instead of block {expectation.Expected.Value}");
+                }
+            }
+            foreach (var table in _switches)
+            {
+                var reached = table.Actual.Select(actual => StructuredSuccessor.Resolve(actual, table.Counter)).ToHashSet();
+                if (!reached.SetEquals(table.Expected.Select(target => (StructuredBlockId?)target)))
+                {
+                    _dropped.Add($"switch at block {table.Head.Value} reaches " +
+                        $"[{string.Join(", ", reached.Select(block => block?.Value.ToString(CultureInfo.InvariantCulture) ?? "nothing").Order(StringComparer.Ordinal))}] " +
+                        $"instead of [{string.Join(", ", table.Expected.Select(block => block.Value).Order())}]");
                 }
             }
             return _dropped;
@@ -166,24 +181,21 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
         }
 
         // The table's targets, each the enclosing labeled block's continuation, are the blocks the decoded cases'
-        // tests (the head and the chain) leave the chain for.
+        // tests (the head and the chain) leave the chain for. The tests only go forward from the head, so a test's edge
+        // back to the head is a case's: the case continues a loop whose header is the switch. A case's label may be such
+        // a loop's start, known only once the walk has passed the loop, so the cases resolve after the walk.
         private void Switch(StructuredSwitch table, Context context)
         {
-            var chain = table.Chain.Select(occurrence => occurrence.Block).Prepend(table.Head.Block).ToHashSet();
+            var head = table.Head.Block;
+            var chain = table.Chain.Select(occurrence => occurrence.Block).Prepend(head).ToHashSet();
             var expected = chain
                 .SelectMany(block => Targets(method.Blocks[block].Exit))
-                .Where(target => !chain.Contains(target))
-                .ToHashSet();
-            var reached = table.Cases.Append(table.Default)
-                .Select(target => StructuredSuccessor.Resolve(
-                    context.Labels.GetValueOrDefault(target, StructuredSuccessor.Unreachable), context.Counter))
-                .ToHashSet();
-            if (!reached.SetEquals(expected.Select(target => (StructuredBlockId?)target)))
-            {
-                _dropped.Add($"switch at block {table.Head.Block.Value} reaches " +
-                    $"[{string.Join(", ", reached.Select(block => block?.Value.ToString(CultureInfo.InvariantCulture) ?? "nothing").Order(StringComparer.Ordinal))}] " +
-                    $"instead of [{string.Join(", ", expected.Select(block => block.Value).Order())}]");
-            }
+                .Where(target => target == head || !chain.Contains(target))
+                .ToImmutableHashSet();
+            _switches.Add(new(head, expected,
+                [.. table.Cases.Append(table.Default)
+                    .Select(target => context.Labels.GetValueOrDefault(target, StructuredSuccessor.Unreachable))],
+                context.Counter));
         }
 
         // A dispatcher block sets the program counter to its successor (each arm's, for a condition) and loops; the

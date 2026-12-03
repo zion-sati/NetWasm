@@ -284,6 +284,46 @@ public sealed class SwitchTableStructuringTests
         Assert.Null(Assert.Single(Descendants(method.Body).OfType<StructuredLoop>()).Condition);
     }
 
+    // XmlTextReaderImpl.ReadAsync's shape: in a loop whose header is the switch, a case or the default with no code
+    // of its own (an arm whose Debug.Fail a release build leaves out) branches straight back to the header, so the table
+    // reaches the head itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACaseThatBranchesStraightBackToTheHeaderIsOneTable(bool defaultLoops)
+    {
+        var il = new Il { MaxStack = 3 };
+        il.Label("head");
+        il.Emit(CilOperation.LoadLocal, new CilOperand.Index(0));
+        Switch(il, [.. Enumerable.Range(0, 20).Select(index => index is 3 or 11 ? "head" : $"t{index}")]);
+        if (defaultLoops)
+        {
+            il.Emit(CilOperation.Branch, "head");
+        }
+        else
+        {
+            Return(il, -1);
+        }
+        for (var index = 0; index < 20; index++)
+        {
+            if (index is 3 or 11)
+            {
+                continue;
+            }
+            il.Label($"t{index}");
+            if (index % 4 == 0)
+            {
+                Return(il, index);
+                continue;
+            }
+            Assign(il, (index * 7 + 3) % 20, "head");
+        }
+
+        var method = Structurize(il.Body());
+
+        Assert.Single(Descendants(method.Body).OfType<StructuredSwitch>());
+    }
+
     // In a loop, a case that continues branches past the code after the switch to the loop's increment, which the
     // others reach through that code: two labels, the join's inside the increment's. A case may also leave the loop
     // through code of its own. Code after the switch entered from before it keeps the chain.

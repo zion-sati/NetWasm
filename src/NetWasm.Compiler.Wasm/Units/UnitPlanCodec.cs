@@ -40,8 +40,9 @@ internal sealed record UnitStackTraces(
 /// What a compile's whole-program analysis found that a method analyzed alone needs: the
 /// allocated types its dispatch and type tests resolve against, every method's identity,
 /// and the by-ref effects of methods that have any, with the methods each by-ref analysis
-/// read effects from; and, where the unwritten-field fold ran, the static fields reachable code
-/// writes, outside which a method analyzed alone would read a field a full compile folds.
+/// read effects from; and, where the unwritten-field folds ran, the fields reachable code writes
+/// and the instance fields' writes by instantiation, outside which a method analyzed alone would
+/// read a field a full compile folds.
 /// </summary>
 internal sealed record UnitProgramFacts(
     ImmutableArray<CliTypeIdentity> AllocatedTypes,
@@ -49,7 +50,18 @@ internal sealed record UnitProgramFacts(
     ImmutableArray<string> ConstructedMethods,
     IReadOnlyDictionary<string, ManagedByRefMethodEffects> ByRefEffects,
     IReadOnlyDictionary<string, ImmutableArray<string>> ByRefCallees,
-    ImmutableHashSet<EntityKey>? WrittenFields = null);
+    UnitFieldWrites? FieldWrites = null);
+
+/// <summary>
+/// The writes the unwritten-field folds folded by: every field written (<see cref="Written"/>), and
+/// the instance fields written in every instantiation, in some, and in the closed instantiations
+/// named by canonical name.
+/// </summary>
+internal sealed record UnitFieldWrites(
+    ImmutableHashSet<EntityKey> Written,
+    ImmutableHashSet<EntityKey> InstanceEverywhere,
+    ImmutableHashSet<EntityKey> InstanceSomeInstantiation,
+    ImmutableHashSet<string> InstanceInstantiations);
 
 /// <summary>The runtime object offsets a compile laid out, as its plans keep them.</summary>
 internal sealed record UnitRuntimeObjectLayout(
@@ -76,7 +88,7 @@ internal sealed record UnitRuntimeObjectLayout(
 internal static class UnitPlanCodec
 {
     private const uint Magic = 0x4C504E4E; // "NNPL"
-    private const int Version = 21;
+    private const int Version = 22;
 
     public static byte[] Encode(InstructionModuleTarget target, IRuntimeObjectLayout runtimeObjects, UnitProgramFacts program)
     {
@@ -284,15 +296,14 @@ internal static class UnitPlanCodec
             writer.Int(callees.Length);
             foreach (var callee in callees) writer.String(callee);
         }
-        writer.Bool(program.WrittenFields is not null);
-        if (program.WrittenFields is { } written)
+        writer.Bool(program.FieldWrites is not null);
+        if (program.FieldWrites is { } writes)
         {
-            writer.Int(written.Count);
-            foreach (var field in written.OrderBy(key => key.Assembly.Name, StringComparer.Ordinal)
-                .ThenBy(key => key.MetadataToken))
-            {
-                writer.Entity(field);
-            }
+            Entities(writer, writes.Written);
+            Entities(writer, writes.InstanceEverywhere);
+            Entities(writer, writes.InstanceSomeInstantiation);
+            writer.Int(writes.InstanceInstantiations.Count);
+            foreach (var instantiation in writes.InstanceInstantiations.Order(StringComparer.Ordinal)) writer.String(instantiation);
         }
     }
 
@@ -330,15 +341,18 @@ internal static class UnitPlanCodec
             for (var callee = 0; callee < calleeCount; callee++) list.Add(reader.String()!);
             callees.Add(identity, list.MoveToImmutable());
         }
-        ImmutableHashSet<EntityKey>? writtenStaticFields = null;
+        UnitFieldWrites? fieldWrites = null;
         if (reader.Bool())
         {
+            var written = Entities(reader);
+            var everywhere = Entities(reader);
+            var some = Entities(reader);
             count = reader.Int();
-            var written = ImmutableHashSet.CreateBuilder<EntityKey>();
-            for (var index = 0; index < count; index++) written.Add(reader.Entity());
-            writtenStaticFields = written.ToImmutable();
+            var instantiations = ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+            for (var index = 0; index < count; index++) instantiations.Add(reader.String()!);
+            fieldWrites = new(written, everywhere, some, instantiations.ToImmutable());
         }
-        return new(allocated.MoveToImmutable(), direct, constructed.MoveToImmutable(), effects, callees, writtenStaticFields);
+        return new(allocated.MoveToImmutable(), direct, constructed.MoveToImmutable(), effects, callees, fieldWrites);
     }
 
     private static void Arguments(UnitModelWriter writer, ImmutableHashSet<int> arguments)

@@ -9,6 +9,7 @@ using System;
 using System.Drawing;
 using System.Numerics;
 namespace DrawingFixture;
+
 public static class EntryPoint
 {
     static bool Throws<T>(Action action) where T : Exception
@@ -23,7 +24,13 @@ public static class EntryPoint
         if (custom.A != 255 || custom.R != 10 || custom.G != 20 || custom.B != 30 || custom.ToArgb() != unchecked((int)0xFF0A141E)) return 1;
         if (Color.FromArgb(0x7F112233).A != 0x7F || Color.FromArgb(128, custom).ToArgb() != unchecked((int)0x800A141E)) return 2;
         try { Color.FromArgb(256, 0, 0); return 3; }
+#if DESKTOP_ORACLE
         catch (ArgumentException e) { if (!e.Message.Contains("'red'") || !e.Message.Contains("256")) return 4; }
+#else
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key,
+        // followed by its arguments.
+        catch (ArgumentException e) { if (e.Message != "InvalidEx2BoundArgument, red, 256, 0, 255") return 4; }
+#endif
         if (!Throws<ArgumentException>(() => Color.FromArgb(-1, custom))) return 5;
 
         // Names, flags, equality and formatting.

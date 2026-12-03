@@ -156,47 +156,22 @@ internal sealed class EarlyCutoffEmitter(
             return Declined(obstacle);
         }
 
-        // A method analyzed alone keeps its loads of static fields, which a full compile folds where nothing writes the
-        // field: an edited method reading such a field compiles in full. (An edit adding or removing a write changes its
-        // contribution, which declined above.)
-        if (plans.Program.WrittenFields is { } written)
+        // A method analyzed alone keeps its loads of fields a full compile reads as their defaults (a static field nothing
+        // writes, an instance field of a class nothing writes in the instantiation the load names): an edited method
+        // reading such a field compiles in full. (An edit adding or removing a write changes its contribution, which
+        // declined above.)
+        if (plans.Program.FieldWrites is { } writes)
         {
             var foldable = typeDefinitionResolvers.Create(metadata);
+            var instanceWrites = new Analysis.Constants.InstantiationFieldWrites(
+                writes.InstanceEverywhere, writes.InstanceSomeInstantiation, writes.InstanceInstantiations);
             foreach (var method in analyzed.Methods)
             {
-                var loads = method.Body.Body.Instructions;
-                for (var index = 0; index < loads.Length; index++)
+                if (Analysis.Constants.FoldedFieldReads.First(method.Body.Body.Instructions, writes.Written, instanceWrites,
+                    fields, types, foldable) is { } field)
                 {
-                    if (loads[index].Operation != CilOperation.LoadStaticField ||
-                        index > 0 && loads[index - 1].Operation == CilOperation.Volatile)
-                    {
-                        continue;
-                    }
-                    var field = fields.GetField(CilOperands.FieldKey(loads[index].Operand));
-                    if (!written.Contains(field.Key) &&
-                        Analysis.Constants.StaticFieldConstantLoads.HoldsFoldableDefault(field, foldable))
-                    {
-                        return Declined($"{method.Method.CanonicalName} reads {symbols.Format(field.DeclaringType)}.{field.Name}, " +
-                            "which nothing wrote in the last compile, so a full compile folds it");
-                    }
-                }
-
-                // The same for an instance field read through this, which the instance fold folds (counted wherever
-                // its type has a constant load: the fold's other conditions only decline less).
-                for (var index = 1; index < loads.Length; index++)
-                {
-                    if (loads[index].Operation != CilOperation.LoadField ||
-                        loads[index - 1] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 0 } })
-                    {
-                        continue;
-                    }
-                    var field = fields.GetField(CilOperands.FieldKey(loads[index].Operand));
-                    if (!field.IsStatic && !written.Contains(field.Key) &&
-                        Analysis.Constants.StaticFieldConstantLoads.Storage(field.SignatureType, foldable) is not null)
-                    {
-                        return Declined($"{method.Method.CanonicalName} reads {symbols.Format(field.DeclaringType)}.{field.Name}, " +
-                            "which nothing wrote in the last compile, so a full compile folds it");
-                    }
+                    return Declined($"{method.Method.CanonicalName} reads {symbols.Format(field.DeclaringType)}.{field.Name}, " +
+                        "which nothing wrote in the last compile, so a full compile folds it");
                 }
             }
         }

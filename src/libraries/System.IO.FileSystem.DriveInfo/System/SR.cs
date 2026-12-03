@@ -7,20 +7,109 @@ namespace System
 {
     internal static partial class SR
     {
-        internal const string IO_DriveNotFound = "Could not find the drive. The drive might not be ready or might not be mapped.";
-        internal const string Arg_InvalidDriveChars = "Illegal characters in drive name '{0}'.";
-        internal const string Arg_MustBeNonEmptyDriveName = "Drive name must not be empty.";
+        private static readonly bool s_usingResourceKeys = GetUsingResourceKeysSwitchValue();
 
-        internal static string Format(string resourceFormat, object? p1) => string.Format(resourceFormat, p1);
+        // This method is a target of ILLink substitution.
+        private static bool GetUsingResourceKeysSwitchValue() => AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out bool usingResourceKeys) ? usingResourceKeys : false;
 
-        internal static string Format(string resourceFormat, object? p1, object? p2) => string.Format(resourceFormat, p1, p2);
+        // This method is used to decide if we need to append the exception message parameters to the message when calling SR.Format.
+        // by default it returns the value of System.Resources.UseSystemResourceKeys AppContext switch or false if not specified.
+        // Native code generators can replace the value this returns based on user input at the time of native code generation.
+        // The trimming tools are also capable of replacing the value of this method when the application is being trimmed.
+        internal static bool UsingResourceKeys() => s_usingResourceKeys;
 
-        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3) => string.Format(resourceFormat, p1, p2, p3);
+        internal static string Format(string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
 
-        internal static string Format(string resourceFormat, params object?[]? args) =>
-            args is null ? resourceFormat : string.Format(resourceFormat, args);
+            return string.Format(resourceFormat, p1);
+        }
 
-        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args) =>
-            args is null ? resourceFormat : string.Format(provider, resourceFormat, args);
+        internal static string Format(string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(resourceFormat, p1, p2);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(provider, resourceFormat, p1);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(provider, resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string IO_DriveNotFound => UsingResourceKeys() ? "IO_DriveNotFound" : "Could not find the drive. The drive might not be ready or might not be mapped.";
+        internal static string Arg_InvalidDriveChars => UsingResourceKeys() ? "Arg_InvalidDriveChars" : "Illegal characters in drive name '{0}'.";
+        internal static string Arg_MustBeNonEmptyDriveName => UsingResourceKeys() ? "Arg_MustBeNonEmptyDriveName" : "Drive name must not be empty.";
     }
 }

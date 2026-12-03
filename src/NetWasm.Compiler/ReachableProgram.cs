@@ -33,10 +33,9 @@ public sealed record ReachableProgram(
     internal ImmutableDictionary<EntityKey, ImmutableStack<CompilerDependencyStep>> ImportDependencyPaths { get; init; } =
         ImmutableDictionary<EntityKey, ImmutableStack<CompilerDependencyStep>>.Empty;
 
-    // The fields (static and instance) reachable code writes, where the unwritten-field folds ran: every load of any
-    // other field that holds a foldable default reads that default. A later compile's early cutoff declines an edited
-    // method that reads a field outside it. Null where the folds did not run.
-    internal ImmutableHashSet<EntityKey>? WrittenFields { get; init; }
+    // The writes the unwritten-field folds read every other field's loads as their defaults by, where they ran. A later
+    // compile's early cutoff declines an edited method that reads a field they folded. Null where the folds did not run.
+    internal Analysis.Constants.ProgramFieldWrites? FieldWrites { get; init; }
 
     public ImmutableHashSet<EnumMetadataRequirement> EnumMetadataRequirements { get; init; } = [];
 

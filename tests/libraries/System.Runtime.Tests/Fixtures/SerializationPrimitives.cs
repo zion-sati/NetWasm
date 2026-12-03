@@ -202,7 +202,13 @@ public static class EntryPoint
         try { member.Order = -1; return 7; }
         catch (InvalidDataContractException ex)
         {
-            if (ex.Message != "Property 'Order' in DataMemberAttribute attribute cannot be a negative number." || member.Order != 0) return 8;
+#if DESKTOP_ORACLE
+            const string Negative = "Property 'Order' in DataMemberAttribute attribute cannot be a negative number.";
+#else
+            // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key.
+            const string Negative = "OrderCannotBeNegative";
+#endif
+            if (ex.Message != Negative || member.Order != 0) return 8;
         }
         var enumMember = new EnumMemberAttribute();
         if (enumMember.IsValueSetExplicitly) return 9;
@@ -223,10 +229,10 @@ public static class EntryPoint
         var error = new InvalidDataContractException("bad", inner);
         if (error.Message != "bad" || !ReferenceEquals(error.InnerException, inner)) return 16;
         if (new InvalidDataContractException("only").InnerException != null || new InvalidDataContractException().InnerException != null) return 17;
-        #if !DESKTOP_ORACLE
+#if !DESKTOP_ORACLE
         try { _ = new BrokenContract(null, default); return 18; }
         catch (PlatformNotSupportedException) { }
-        #endif
+#endif
         var order = new Order { Id = 1, Total = 2m, Cache = "c" };
         return order.Id == 1 && Status.Open != Status.Closed && new Lines().Count == 0 ? 0 : 19;
     }
@@ -332,8 +338,14 @@ public static class EntryPoint
         if (!ReferenceEquals(formatter.Next(out id), b) || id != 2) return 5;
         if (formatter.Next(out id) != null || id != 0) return 6;
         formatter.Smuggle(new Line());
+#if DESKTOP_ORACLE
+        const string NoId = "Object has never been assigned an objectID.";
+#else
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key.
+        const string NoId = "Serialization_NoID";
+#endif
         try { formatter.Next(out id); return 7; }
-        catch (SerializationException ex) { if (ex.Message != "Object has never been assigned an objectID.") return 8; }
+        catch (SerializationException ex) { if (ex.Message != NoId) return 8; }
         if (formatter.Ids.HasId(a, out _) != 1) return 9;
         IFormatter contract = formatter;
         var context = new StreamingContext(StreamingContextStates.Remoting);
@@ -405,7 +417,7 @@ public static class EntryPoint
         var payload = new Line();
         wrapper.GetObjectData(payload, null, default);
         if (!ReferenceEquals(wrapper.SetObjectData(payload, null, default, null), payload) || inner.Calls != 11) return 3;
-        #if !DESKTOP_ORACLE
+#if !DESKTOP_ORACLE
         var caught = 0;
         try { FormatterServices.GetSerializableMembers(typeof(Order)); } catch (PlatformNotSupportedException) { caught++; }
         try { FormatterServices.GetSerializableMembers(typeof(Order), default); } catch (PlatformNotSupportedException) { caught++; }
@@ -413,7 +425,7 @@ public static class EntryPoint
         try { FormatterServices.PopulateObjectMembers(payload, new System.Reflection.MemberInfo[0], new object[0]); } catch (PlatformNotSupportedException) { caught++; }
         try { FormatterServices.GetTypeFromAssembly(null, "SerializationPrimitivesFixture.Order"); } catch (PlatformNotSupportedException) { caught++; }
         if (caught != 5) return 4;
-        #endif
+#endif
         return 0;
     }
 
@@ -429,7 +441,7 @@ public static class EntryPoint
         var serialization = new SerializationObjectManager(new StreamingContext(StreamingContextStates.All));
         serialization.RaiseOnSerializedEvent();
         serialization.RaiseOnSerializedEvent();
-        #if !DESKTOP_ORACLE
+#if !DESKTOP_ORACLE
         var caught = 0;
         var callbacks = new Callbacks();
         try { serialization.RegisterObject(callbacks); } catch (PlatformNotSupportedException) { caught++; }
@@ -446,7 +458,7 @@ public static class EntryPoint
         try { manager.RaiseOnDeserializingEvent(callbacks); } catch (PlatformNotSupportedException) { caught++; }
         if (caught != 11 || Callbacks.Calls != 0 || manager.GetObject(1) != null) return 4;
         manager.RaiseDeserializationEvent();
-        #endif
+#endif
         return 0;
     }
 

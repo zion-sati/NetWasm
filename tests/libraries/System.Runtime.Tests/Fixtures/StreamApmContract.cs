@@ -44,7 +44,7 @@ public static class EntryPoint
         IAsyncResult read = stream.BeginRead(buffer, 0, 4, r => { if (ReferenceEquals(r.AsyncState, state)) calls++; }, state);
         if (stream.EndRead(read) != 2 || buffer[0] != 42 || buffer[1] != 7) return 3;
 #if !DESKTOP_ORACLE
-        // The callbacks ran when the inlined read and write completed.
+        // A Begin call given a callback queues its write or read; EndWrite and EndRead ran it, and the callback with it.
         if (calls != 2) return 4;
 #endif
 

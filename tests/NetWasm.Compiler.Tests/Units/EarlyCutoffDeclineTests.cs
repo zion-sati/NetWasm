@@ -318,6 +318,86 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
+    // An instance field nothing writes, read through a receiver other than this: a full compile reads it as its
+    // default. With written, a store gives it a value, so nothing folds.
+    private static string ReceiverRead(bool written) => $$"""
+        public sealed class Box { public int Count; public int Seen; }
+        public static class EntryPoint
+        {
+            private static Box Value = null!;
+
+            public static int Run(int input)
+            {
+                Value = new Box();
+                Value.Seen = input;
+                {{(written ? "Value.Count = input + 4;" : "")}}
+                return Scaled(input) + Value.Seen;
+            }
+
+            private static int Scaled(int value) => value * 2 + Value.Count;
+        }
+        """;
+
+    // The same field of two instantiations, written only in Box<string>: a full compile reads Box<int>'s as its default.
+    // With written, Box<int>'s is written too.
+    private static string InstantiationRead(bool written) => $$"""
+        public sealed class Box<T> { public int Count; }
+        public static class EntryPoint
+        {
+            private static Box<int> Numbers = null!;
+            private static Box<string> Names = null!;
+
+            public static int Run(int input)
+            {
+                Numbers = new Box<int>();
+                Names = new Box<string>();
+                Names.Count = input;
+                {{(written ? "Numbers.Count = input + 4;" : "")}}
+                return Scaled(input) + Names.Count;
+            }
+
+            private static int Scaled(int value) => value * 2 + Numbers.Count;
+        }
+        """;
+
+    // InstantiationRead's program with Scaled first, so its read names Box<int>.Count before Run does whichever
+    // instantiation Run writes: moving the write keeps every token.
+    private static string WriteMoved(bool moved) => $$"""
+        public sealed class Box<T> { public int Count; }
+        public static class EntryPoint
+        {
+            private static Box<int> Numbers = null!;
+            private static Box<string> Names = null!;
+
+            private static int Scaled(int value) => value * 2 + Numbers.Count;
+
+            public static int Run(int input)
+            {
+                Numbers = new Box<int>();
+                Names = new Box<string>();
+                {{(moved ? "Numbers" : "Names")}}.Count = input;
+                return Scaled(input) + Names.Count;
+            }
+        }
+        """;
+
+    // A struct's field nothing names in a store: a struct is written whole, so no read of it folds.
+    private const string StructRead = """
+        public struct Pair { public int Count; public int Seen; }
+        public static class EntryPoint
+        {
+            private static Pair Value;
+
+            public static int Run(int input)
+            {
+                Value = new Pair { Seen = input };
+                return Scaled(input) + Value.Seen;
+            }
+
+            private static int Scaled(int value) => value * 2 + Value.Count;
+        }
+        """;
+
     public static TheoryData<string, string, string, string> Declines => new()
     {
         // The edit writes the field the last compile folded every load of; a generic type's field is named without its
@@ -355,7 +435,55 @@ public sealed class EarlyCutoffDeclineTests
             "has no instance of its own to analyze alone" },
         { "native", Native, Native.Replace("Add(input, 1)", "Add(input, 2)", StringComparison.Ordinal),
             "the last compile's plans cannot be replayed" },
+        // The edited method, analyzed alone, keeps a load of an instance field a full compile reads as its default:
+        // through a receiver other than this, and in the one instantiation of the field nothing writes.
+        { "folded receiver read", ReceiverRead(false), ReceiverRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal),
+            "Count, which nothing wrote in the last compile" },
+        { "folded instantiation read", InstantiationRead(false),
+            InstantiationRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal),
+            "Count, which nothing wrote in the last compile" },
+        // A write moved to the instantiation an unedited method reads, which the last compile folded there.
+        { "write moved to the folded instantiation", WriteMoved(false), WriteMoved(true),
+            "[UnitCutoff]EntryPoint::0x06000003 changed what it adds to the program" },
     };
+
+    // The same edits where nothing folds the read: the field is written, in the instantiation read, or a struct's.
+    public static TheoryData<string, string, string> FieldReadsServed => new()
+    {
+        { "written receiver read", ReceiverRead(true), ReceiverRead(true).Replace("value * 2", "value * 3", StringComparison.Ordinal) },
+        { "written instantiation read", InstantiationRead(true),
+            InstantiationRead(true).Replace("value * 2", "value * 3", StringComparison.Ordinal) },
+        { "struct read", StructRead, StructRead.Replace("value * 2", "value * 3", StringComparison.Ordinal) },
+    };
+
+    // With the unwritten-field folds off, a compile's plans record no writes, and the settings are not the ones the
+    // cutoff proves its method-local analysis for, so the next compile is a full one.
+    [Fact]
+    public void WithTheFoldsOffThePlansRecordNoWritesAndTheCutoffDeclines()
+    {
+        using var assets = TestAssets.Create();
+        var overrides = new NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationOverrides(
+            UnwrittenStaticFieldFolding: NetWasm.Compiler.ComponentModel.Optimization.ManagedUnwrittenStaticFieldFolding.Disabled);
+
+        var report = Compile(assets, ReceiverRead(false),
+            ReceiverRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal), _ => { },
+            options => options with { OptimizationOverrides = overrides });
+
+        Assert.True(report.Contains("early cutoff: declined (managed optimizations analyze across methods)",
+            StringComparison.Ordinal), report);
+    }
+
+    [Theory]
+    [MemberData(nameof(FieldReadsServed))]
+    public void AnEditedReadNothingFoldsIsServed(string name, string first, string second)
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, first, second, _ => { });
+
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions", StringComparison.Ordinal),
+            $"{name}: {report}");
+    }
 
     [Theory]
     [MemberData(nameof(Declines))]

@@ -3,7 +3,11 @@
 // Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 // NetWasm adaptation: ReadWriteTask starts through Task.StartFromFactory, NetWasm's equivalent of setting
 // m_taskScheduler and calling ScheduleAndStart. RuntimeFeature.IsMultithreadingSupported is false, so APM and the
-// XxxAsync paths serialize with the semaphore taken asynchronously, as upstream's single-threaded builds do.
+// XxxAsync paths serialize with the semaphore taken asynchronously, as upstream's single-threaded builds do. With
+// multithreading off, the Read or Write behind the XxxAsync methods and behind a BeginRead or BeginWrite given no
+// callback, and FlushAsync's Flush, run in place rather than as work queued for the thread pool (AsyncOverSync); a Begin
+// call with a callback still queues, so the callback runs after the call returned. Synchronized returns the stream
+// itself, as upstream's TextWriter.Synchronized does.
 // NullStream's BeginRead completes with Task.FromResult(0) rather than a Task<int>.s_defaultResultTask static, which every
 // Task<T> instantiation would carry. HasOverriddenBeginEndRead and HasOverriddenBeginEndWrite, runtime intrinsics on Mono and
 // native AOT, compare delegate targets instead (Stream.NetWasm.cs). ReadAtLeastAsyncCore uses the default ValueTask builder: CoreLib's AsyncMethodBuilder attribute applies to types only,
@@ -197,9 +201,9 @@ namespace System.IO
         public Task FlushAsync() => FlushAsync(CancellationToken.None);
 
         public virtual Task FlushAsync(CancellationToken cancellationToken) =>
-            Task.Factory.StartNew(
+            AsyncOverSync.Run(
                 static state => ((Stream)state!).Flush(), this,
-                cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
+                cancellationToken);
 
         [Obsolete("CreateWaitHandle has been deprecated. Use the ManualResetEvent(false) constructor instead.")]
         protected virtual WaitHandle CreateWaitHandle() => new ManualResetEvent(false);
@@ -585,7 +589,13 @@ namespace System.IO
             // Internally, we're able to directly call ScheduleAndStart rather than Start, avoiding
             // two interlocked operations.  However, if ReadWriteTask is ever changed to use
             // a cancellation token, this should be changed to use Start.
-            readWriteTask.StartFromFactory(TaskScheduler.Default);
+            // NetWasm: with multithreading off there is no thread pool to run the Read or Write on, so the default
+            // scheduler runs it in place, unless BeginRead or BeginWrite was given a callback. Desktop runs that callback
+            // after the Begin call returned, and a callback that begins the next read or write relies on it: run in
+            // place, such a loop would nest once per call.
+            readWriteTask.StartFromFactory(
+                TaskScheduler.Default,
+                tryInline: !RuntimeFeature.IsMultithreadingSupported && !readWriteTask.HasCallback);
         }
 
         private void FinishTrackingAsyncOperation(ReadWriteTask task)
@@ -650,6 +660,9 @@ namespace System.IO
             internal readonly int _count;
             private AsyncCallback? _callback;
             private ExecutionContext? _context;
+
+            // Whether a Begin call gave a callback that has not run yet.
+            internal bool HasCallback => _callback is not null;
 
             internal void ClearBeginState() // Used to allow the args to Read/Write to be made available for GC
             {
@@ -936,7 +949,8 @@ namespace System.IO
         public static Stream Synchronized(Stream stream)
         {
             ArgumentNullException.ThrowIfNull(stream);
-            return stream as SyncStream ?? new SyncStream(stream);
+            // NetWasm: as TextWriter.Synchronized, a stream needs no synchronized wrapper while multithreading is off.
+            return !RuntimeFeature.IsMultithreadingSupported ? stream : stream as SyncStream ?? new SyncStream(stream);
         }
 
         [Obsolete("Do not call or override this method.")]

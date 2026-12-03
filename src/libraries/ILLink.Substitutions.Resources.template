@@ -1,0 +1,18 @@
+<!-- Licensed to the .NET Foundation under one or more agreements.
+     The .NET Foundation licenses this file to you under the MIT license.
+     Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce eng/ILLink.Substitutions.Resources.template.
+     NetWasm: Directory.Build.targets fills it in for each library and embeds it as ILLink.Substitutions.xml, which the
+     compiler applies as ILLink does. {SRTypes:true} and {SRTypes:false} stand for a type element for each SR class the
+     library compiles, where upstream names only System.SR: a library CoreLib grants its internals keeps its SR in its
+     own namespace, beside CoreLib's System.SR. The libraries carry no resource blob, so the resource line is left out,
+     and the false block is also the default (featuredefault), as in CoreLib's copy: a switch the project leaves unset
+     answers false at build time, so the run-time lookup is folded away as well. -->
+<linker>
+  <!-- System.Resources.UseSystemResourceKeys removes resource strings and instead uses the resource key as the exception message -->
+  <assembly fullname="{AssemblyName}" feature="System.Resources.UseSystemResourceKeys" featurevalue="true">
+{SRTypes:true}
+  </assembly>
+  <assembly fullname="{AssemblyName}" feature="System.Resources.UseSystemResourceKeys" featurevalue="false" featuredefault="true">
+{SRTypes:false}
+  </assembly>
+</linker>

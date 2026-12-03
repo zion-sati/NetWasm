@@ -103,13 +103,22 @@ public static class EntryPoint
         var plain = new TransactionException("plain", inner);
         if (plain.Message != "plain" || !ReferenceEquals(plain.InnerException, inner) || plain is not SystemException) return 10;
         if (new TransactionException(null).InnerException != null || plain.HResult != unchecked((int)0x80131501)) return 11;
-        if (new TransactionAbortedException().Message != "The transaction has aborted."
-            || new TransactionAbortedException(null).Message != "The transaction has aborted."
+#if DESKTOP_ORACLE
+        const string Aborted = "The transaction has aborted.", InDoubt = "The transaction is in doubt.";
+        const string Communication = "Communication with the underlying transaction manager has failed.";
+        const string Promotion = "There was an error promoting the transaction to a distributed transaction.";
+#else
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key.
+        const string Aborted = "TransactionAborted", InDoubt = "TransactionIndoubt";
+        const string Communication = "TransactionManagerCommunicationException", Promotion = "PromotionFailed";
+#endif
+        if (new TransactionAbortedException().Message != Aborted
+            || new TransactionAbortedException(null).Message != Aborted
             || new TransactionAbortedException(null, inner).InnerException != inner) return 12;
-        if (new TransactionInDoubtException().Message != "The transaction is in doubt."
+        if (new TransactionInDoubtException().Message != InDoubt
             || new TransactionInDoubtException("x").Message != "x") return 13;
-        if (new TransactionManagerCommunicationException(null).Message != "Communication with the underlying transaction manager has failed.") return 14;
-        if (new TransactionPromotionException().Message != "There was an error promoting the transaction to a distributed transaction."
+        if (new TransactionManagerCommunicationException(null).Message != Communication) return 14;
+        if (new TransactionPromotionException().Message != Promotion
             || new TransactionPromotionException("p", inner).InnerException != inner) return 15;
         TransactionException derived = new TransactionAbortedException();
         if (derived is not TransactionException || new TransactionPromotionException() is not TransactionException) return 16;

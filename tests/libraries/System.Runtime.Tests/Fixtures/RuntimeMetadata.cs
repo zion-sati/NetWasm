@@ -73,7 +73,13 @@ public static class EntryPoint
         if (new NeutralResourcesLanguageAttribute("de", UltimateResourceFallbackLocation.Satellite).Location != UltimateResourceFallbackLocation.Satellite) return 10;
         try { _ = new NeutralResourcesLanguageAttribute(null!); return 11; } catch (ArgumentNullException e) { if (e.ParamName != "cultureName") return 11; }
         try { _ = new NeutralResourcesLanguageAttribute("en", (UltimateResourceFallbackLocation)5); return 12; }
+#if DESKTOP_ORACLE
         catch (ArgumentException e) { if (e.ParamName != null || !e.Message.Contains("\"5\"")) return 12; }
+#else
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key,
+        // followed by its argument.
+        catch (ArgumentException e) { if (e.ParamName != null || e.Message != "Arg_InvalidNeutralResourcesLanguage_FallbackLoc, 5") return 12; }
+#endif
         if (new SatelliteContractVersionAttribute("2.0.0.0").Version != "2.0.0.0") return 13;
         try { _ = new SatelliteContractVersionAttribute(null!); return 14; } catch (ArgumentNullException e) { if (e.ParamName != "version") return 14; }
 

@@ -342,5 +342,8 @@ internal sealed class CompilationEmissionBuilder(
                 !pair.Value.ReturnedArgumentAliases.IsEmpty)
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
         program.ManagedByRefEffects.Callees,
-        program.WrittenFields);
+        program.FieldWrites is { } writes
+            ? new UnitFieldWrites(writes.Written, writes.Instances.Everywhere, writes.Instances.SomeInstantiation,
+                writes.Instances.Instantiations)
+            : null);
 }
