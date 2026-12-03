@@ -87,6 +87,10 @@ public static class WorkerExports
         throw new FormatException(Message(messageKind));
     }
 
+    // The message a FormatException keeps when given none: its type's default, as on desktop .NET.
+    [JSExport("defaultFormatMessage")]
+    public static string DefaultFormatMessage() => new FormatException(null).Message;
+
     private static string? Message(int kind) => kind switch
     {
         0 => "",

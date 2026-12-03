@@ -16,7 +16,7 @@ async function rejection(call) {
 const result = document.querySelector("#result");
 const debug = new URL(location.href).searchParams.get("profile") === "Debug";
 function checkPayload(error, message) {
-  check(error.message === (message ?? "System.FormatException"), "Managed failure message was lost.");
+  check(error.message === message, "Managed failure message was lost.");
   check(error.managed?.message === message, "Managed payload message was lost.");
   check(error.managed?.typeId > 0, "Managed exception type was lost.");
   check(error.managed?.typeName === "System.FormatException", "Managed exception type was lost.");
@@ -42,12 +42,14 @@ try {
   const error = await rejection(() => first.fail());
   document.body.dataset.testCase = "fail";
   checkPayload(error, "worker-probe");
+  // A FormatException given no message keeps its type's default, as on
+  // desktop .NET; the transport carries it like any other, and an explicitly
+  // empty message stays empty.
+  const defaultMessage = await first.defaultFormatMessage();
+  check(typeof defaultMessage === "string" && defaultMessage.length > 0, "Default message mismatch.");
   for (const operation of ["failTask", "failValueTask", "failValueTaskResult"]) {
-    for (const [kind, supplied] of [[0, ""], [1, "Unicode Ω 😀"], [2, "call-specific"], [5, null]]) {
+    for (const [kind, supplied] of [[0, ""], [1, "Unicode Ω 😀"], [2, "call-specific"], [5, defaultMessage]]) {
       document.body.dataset.testCase = `${operation}-${kind}`;
-      // Transport preserves the stored nullable message, not the managed
-      // Message getter's synthesized default. Null uses the mapped type name
-      // for the public error; an explicitly empty message stays empty.
       checkPayload(await rejection(() => first[operation](kind)), supplied);
     }
   }

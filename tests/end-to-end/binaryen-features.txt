@@ -1,0 +1,12 @@
+# The Binaryen features the compiler links and optimizes NetWasm modules with (ComponentCoreModuleMergeRunner and
+# ComponentCoreModuleOptimizer): end-to-end runners that call wasm-merge or wasm-opt themselves read them from here, so
+# they accept what the compiler's own link writes. A line starting with a target applies to that target only.
+# ComponentOperationRunnerTests checks this file against the merge runner's arguments.
+--enable-multimemory
+--enable-exception-handling
+--enable-reference-types
+--enable-multivalue
+--enable-bulk-memory
+--enable-nontrapping-float-to-int
+--enable-simd
+wasm64 --enable-memory64
