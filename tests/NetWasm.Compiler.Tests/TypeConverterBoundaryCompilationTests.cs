@@ -55,8 +55,9 @@ public sealed class TypeConverterBoundaryCompilationTests
                 item.Value = 8; if (property.CanResetValue(item)) return 3;
                 property.ResetValue(item); if (item.Value != 7) return 4;
                 if (property.Resolve(null) != null || property.Resolve("") != null) return 5;
+                // The property type's converter comes from TypeDescriptor, as on desktop.
+                if (property.Converter is not Int32Converter) return 6;
                 var caught = 0;
-                try { var result = property.Converter; } catch (PlatformNotSupportedException e) { if (!string.IsNullOrEmpty(e.Message)) caught++; }
                 try { property.GetChildProperties(); } catch (PlatformNotSupportedException) { caught++; }
                 try { property.GetChildProperties(new Attribute[0]); } catch (PlatformNotSupportedException) { caught++; }
                 try { property.GetChildProperties(item); } catch (PlatformNotSupportedException) { caught++; }
@@ -67,7 +68,7 @@ public sealed class TypeConverterBoundaryCompilationTests
                 try { property.Target(typeof(Item), item); } catch (PlatformNotSupportedException) { caught++; }
                 try { property.Target(null, item); } catch (ArgumentNullException e) { if (e.ParamName == "type") caught++; }
                 try { property.Target(typeof(Item), null); } catch (ArgumentNullException e) { if (e.ParamName == "instance") caught++; }
-                return caught == 11 ? input + 1 : 100 + caught;
+                return caught == 10 ? input + 1 : 100 + caught;
             }
         }
         """;
