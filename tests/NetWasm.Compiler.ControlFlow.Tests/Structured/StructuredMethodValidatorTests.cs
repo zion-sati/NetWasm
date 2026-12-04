@@ -886,17 +886,29 @@ public sealed class StructuredMethodValidatorTests
 
     // A group laid out in two forms (as built, and without its own continuation dispatcher inside an enclosing one)
     // shares its nested groups between them: a nested group's parent is one form, and reached from the other it is
-    // consistent too, as the forms share a try range. A parent with another try range is not.
+    // consistent too, as the forms share a try range. A parent with another try range (offset or length) is not. The
+    // protected block starts at offset 1, inside every form's range.
     [Theory]
-    [InlineData(4, true)]
-    [InlineData(3, false)]
-    public void ExceptionContractTakesTheFormsOfAGroupAsOneParent(int otherTryLength, bool valid)
+    [InlineData(0, 4, true)]
+    [InlineData(0, 3, false)]
+    [InlineData(1, 4, false)]
+    public void ExceptionContractTakesTheFormsOfAGroupAsOneParent(int otherTryOffset, int otherTryLength, bool valid)
     {
         var method = SimpleMethod();
+        method = method with
+        {
+            Blocks = method.Blocks.SetItem(method.EntryBlock, method.Blocks[method.EntryBlock] with { StartOffset = 1 }),
+        };
         var built = RootedGroup(method) with { TryOffset = 0, TryLength = 4 };
-        var nested = RootedGroup(method) with { Id = new(2), Parent = built.Id, TryOffset = 0, TryLength = 1 };
+        var nested = RootedGroup(method) with { Id = new(2), Parent = built.Id, TryOffset = 1, TryLength = 1 };
         built = built with { ProtectedParts = [new New.StructuredNestedExceptionGroup(nested.Id)] };
-        var form = built with { Id = new(1), TryLength = otherTryLength, ContinuationJoinBlock = method.EntryBlock };
+        var form = built with
+        {
+            Id = new(1),
+            TryOffset = otherTryOffset,
+            TryLength = otherTryLength,
+            ContinuationJoinBlock = method.EntryBlock,
+        };
         var candidate = method with
         {
             Body = new([new New.StructuredExceptionRegion(built.Id, null), new New.StructuredExceptionRegion(form.Id, null)]),
