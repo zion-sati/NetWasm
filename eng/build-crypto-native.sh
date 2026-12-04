@@ -88,7 +88,7 @@ openssl_disabled=(no-argon2 no-aria no-bf no-blake2 no-camellia no-cast no-cmac 
     # The generated headers first, in a make of their own: one make given both goals may compile sources before
     # the headers they include exist. getconf counts the cores where nproc is missing (macOS).
     { make build_generated && make -j"$(getconf _NPROCESSORS_ONLN)" libcrypto.a; } >"$work/build.log" 2>&1 ||
-        { tail -50 "$work/build.log" >&2; exit 1; }
+        { cat "$work/build.log" >&2; exit 1; }
 )
 
 mkdir "$work/members"

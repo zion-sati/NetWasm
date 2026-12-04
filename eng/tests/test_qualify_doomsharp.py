@@ -66,5 +66,21 @@ class ChecksumTests(unittest.TestCase):
         self.assertEqual([], MODULE.checksums("Unhandled exception.\n"))
 
 
+class FailedBuildTests(unittest.TestCase):
+    def test_a_failed_build_names_its_whole_log(self) -> None:
+        output = "TASK : error NW1011: the compiler failed with System.NullReferenceException: no object\n   at A.B()\n"
+        with tempfile.TemporaryDirectory() as directory:
+            bench = Path(directory) / "Bench"
+            bench.mkdir()
+            run = MODULE.run
+            MODULE.run = lambda command, cwd, environment: MODULE.subprocess.CompletedProcess(command, 1, output, "")
+            try:
+                failure = MODULE.qualify(bench, "O0", "Compact", "0", {})
+            finally:
+                MODULE.run = run
+            kept = Path(directory) / "Bench-O0-Compact" / "build.log"
+            self.assertEqual(f"build failed (whole log {kept}):\n    " + output.splitlines()[0] + "\n      at A.B()", failure)
+            self.assertEqual(output, kept.read_text())
+
 if __name__ == "__main__":
     unittest.main()

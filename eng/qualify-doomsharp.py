@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,16 @@ import re
 import shutil
 import subprocess
 import sys
+
+
+_FAILURES_PATH = Path(__file__).with_name("build-failures.py")
+_FAILURES_SPEC = importlib.util.spec_from_file_location("netwasm_build_failures", _FAILURES_PATH)
+if _FAILURES_SPEC is None or _FAILURES_SPEC.loader is None:
+    raise RuntimeError("cannot load the shared build failure reporting")
+_FAILURES = importlib.util.module_from_spec(_FAILURES_SPEC)
+_FAILURES_SPEC.loader.exec_module(_FAILURES)
+build_errors = _FAILURES.build_errors
+kept_log = _FAILURES.kept_log
 
 PRESETS = ("O0", "O1", "O2", "O3", "Os", "Oz")
 COLLECTORS = ("NetWasm", "NetWasmGen", "Compact")
@@ -58,17 +69,18 @@ def qualify(bench: Path, preset: str, collector: str, expected: str, environment
     build = run(["dotnet", "build", "DoomBench.csproj", "-c", "Release", "--disable-build-servers", "-nologo",
                  *properties], project, environment)
     if build.returncode != 0:
-        errors = sorted({line.strip() for line in build.stdout.splitlines() if ": error " in line})
-        return "build failed:\n    " + "\n    ".join(errors[:10] or [build.stdout[-2000:]])
+        log = kept_log(project / "build.log", build.stdout + build.stderr)
+        return f"build failed (whole log {log}):\n    " + build_errors(build.stdout)
     executed = run(["dotnet", "run", "--project", "DoomBench.csproj", "-c", "Release", "--no-build",
                     "--disable-build-servers", *properties, "--", str(FRAMES), str(BATCHES)], project, environment)
     try:
         rendered = checksums(executed.stdout)
     except ValueError as error:
-        return str(error)
+        return f"{error}\nwhole log {kept_log(project / 'run.log', executed.stdout + executed.stderr)}"
     if executed.returncode != 0 or len(rendered) != BATCHES or any(value != expected for value in rendered):
+        log = kept_log(project / "run.log", executed.stdout + executed.stderr)
         return (f"exit {executed.returncode}, checksums {rendered}, expected {expected} in each of {BATCHES}\n"
-                f"{executed.stdout[-2000:]}{executed.stderr[-2000:]}")
+                f"{executed.stdout[-2000:]}{executed.stderr[-2000:]}\nwhole log {log}")
     shutil.rmtree(project)
     return None
 

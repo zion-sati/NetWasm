@@ -9,8 +9,6 @@ System.ComponentModel.Annotations	extra-member	M:System.ComponentModel.DataAnnot
 System.ComponentModel.Annotations	extra-member	M:System.ComponentModel.DataAnnotations.CustomValidationAttribute.get_TypeId	
 System.ComponentModel.Annotations	extra-member	P:System.ComponentModel.DataAnnotations.CustomValidationAttribute.RequiresValidationContext	
 System.ComponentModel.Annotations	extra-member	P:System.ComponentModel.DataAnnotations.CustomValidationAttribute.TypeId	
-System.ComponentModel.TypeConverter	missing-member	M:System.ComponentModel.PropertyDescriptor.get_ConverterFromRegisteredType	
-System.ComponentModel.TypeConverter	missing-member	P:System.ComponentModel.PropertyDescriptor.ConverterFromRegisteredType	
 System.Data.Common	missing-member	M:System.Data.Common.DbConnection.CreateBatch	
 System.Data.Common	missing-member	M:System.Data.Common.DbConnection.CreateDbBatch	
 System.Data.Common	missing-member	M:System.Data.Common.DbConnection.GetSchemaAsync(System.String,System.String[],System.Threading.CancellationToken)	

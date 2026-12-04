@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,16 @@ import sys
 import tempfile
 from typing import NamedTuple
 from xml.sax.saxutils import escape as xml_escape
+
+
+_FAILURES_PATH = Path(__file__).with_name("build-failures.py")
+_FAILURES_SPEC = importlib.util.spec_from_file_location("netwasm_build_failures", _FAILURES_PATH)
+if _FAILURES_SPEC is None or _FAILURES_SPEC.loader is None:
+    raise RuntimeError("cannot load the shared build failure reporting")
+_FAILURES = importlib.util.module_from_spec(_FAILURES_SPEC)
+_FAILURES_SPEC.loader.exec_module(_FAILURES)
+build_errors = _FAILURES.build_errors
+kept_log = _FAILURES.kept_log
 
 SYSTEMS = Path(__file__).resolve().parent / "open-source-suts"
 TARGETS = ("wasm32", "wasm64")
@@ -157,7 +168,10 @@ def run(command: list[str], cwd: Path, environment: dict[str, str]) -> Run:
                                    timeout=TIMEOUT_SECONDS, check=False)
         return Run(completed.returncode, completed.stdout, completed.stdout + completed.stderr)
     except subprocess.TimeoutExpired as error:
-        return Run("timeout", "", f"timed out after {TIMEOUT_SECONDS} s\n{error.stdout or ''}")
+        # A timeout leaves what the process had written undecoded.
+        partial = "".join(part.decode(errors="replace") if isinstance(part, bytes) else part
+                          for part in (error.stdout or "", error.stderr or ""))
+        return Run("timeout", "", f"timed out after {TIMEOUT_SECONDS} s\n{partial}")
 
 
 def difference(expected: str, actual: str) -> str:
@@ -169,10 +183,6 @@ def difference(expected: str, actual: str) -> str:
     number = min(len(expected_lines), len(actual_lines)) + 1
     return f"line {number}: desktop has {len(expected_lines)} lines, NetWasm {len(actual_lines)}"
 
-
-def build_errors(log: str) -> str:
-    errors = sorted({line.strip() for line in log.splitlines() if ": error " in line})
-    return "\n    ".join(errors[:10] or [log[-2000:]])
 
 
 def portable(environment: dict[str, str]) -> dict[str, str]:
@@ -187,7 +197,8 @@ def desktop(system: Path, root: Path, environment: dict[str, str]) -> list[Run] 
     build = run(["dotnet", "build", str(project_path), "-c", "Release", "--disable-build-servers", "-nologo"],
                 root, environment)
     if build.exit_code != 0:
-        return "desktop build failed:\n    " + build_errors(build.log)
+        log = kept_log(project_path.parent / "build.log", build.log)
+        return f"desktop build failed (whole log {log}):\n    " + build_errors(build.log)
     runs: list[Run] = []
     for variant in (environment, portable(environment)):
         executed = run(["dotnet", "run", "--project", str(project_path), "-c", "Release", "--no-build",
@@ -220,11 +231,15 @@ def qualify(system: Path, target: str, expected: list[Run], root: Path,
         build = run(["dotnet", "build", str(project_path), "-c", configuration, "--disable-build-servers", "-nologo",
                      *properties], root, environment)
         if build.exit_code != 0:
-            results[cell] = "build failed:\n    " + build_errors(build.log)
+            log = kept_log(project_path.parent / f"build-{configuration}.log", build.log)
+            results[cell] = f"build failed (whole log {log}):\n    " + build_errors(build.log)
             continue
         executed = run(["dotnet", "run", "--project", str(project_path), "-c", configuration, "--no-build",
                         "--disable-build-servers", *properties], root, environment)
-        results[cell] = outcome(executed, expected)
+        failure = outcome(executed, expected)
+        if failure is not None:
+            failure += f"\n    whole log {kept_log(project_path.parent / f'run-{configuration}.log', executed.log)}"
+        results[cell] = failure
     return results
 
 
@@ -257,8 +272,9 @@ def main() -> int:
             failures[(system.name, "desktop")] = baseline
         elif silent := next((reference for reference in baseline
                              if reference.exit_code == "timeout" or not reference.stdout), None):
-            failures[(system.name, "desktop")] = f"desktop .NET printed nothing (exit {silent.exit_code}):\n" \
-                                                 f"{silent.log[-2000:]}"
+            log = kept_log(root / system.name / "desktop" / "run.log", silent.log)
+            failures[(system.name, "desktop")] = f"desktop .NET printed nothing (exit {silent.exit_code}, " \
+                                                 f"whole log {log}):\n{silent.log[-2000:]}"
         else:
             expected[system.name] = baseline
     cells = [(system, target) for system in systems if system.name in expected for target in TARGETS]
