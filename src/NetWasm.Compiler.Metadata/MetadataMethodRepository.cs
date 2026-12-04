@@ -13,8 +13,10 @@ internal sealed class MetadataMethodRepository(
     public MethodDefinitionModel GetMethod(EntityKey key)
     {
         availability.Validate();
-        return methods.TryGetValue(key, out var method)
-            ? method
+        if (methods.TryGetValue(key, out var method)) return method;
+        // A loop twin has no metadata row: its definition is made from its method's (LoopTwins).
+        return LoopTwins.IsTwin(key) && methods.TryGetValue(LoopTwins.Original(key), out var original) && LoopTwins.Twins(original)
+            ? LoopTwins.Definition(original)
             : throw MissingEntity(key);
     }
 

@@ -42,10 +42,9 @@ public sealed class CilOperandsTests
     }
 
     [Fact]
-    public void ABranchOrASwitchNamesItsTargets()
+    public void ABranchNamesItsTarget()
     {
         Assert.Equal([7], CilOperands.BranchTargets(new CilOperand.BranchTarget(7)));
-        Assert.Equal([3, 9], CilOperands.BranchTargets(new CilOperand.SwitchTargets([3, 9])));
         Assert.Empty(CilOperands.BranchTargets(new CilOperand.Index(1)));
     }
 }

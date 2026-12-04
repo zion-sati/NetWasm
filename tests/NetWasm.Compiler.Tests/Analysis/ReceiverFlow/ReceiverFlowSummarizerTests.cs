@@ -23,6 +23,8 @@ public sealed class ReceiverFlowSummarizerTests
     private static readonly CliTypeIdentity Helpers =
         CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Runtime.CompilerServices", "AsyncHelpers", false);
 
+    // A copy from a local's address, and from a by-reference parameter's, flows from what those locations hold; a copy
+    // from an array element's address, which has no node, is bounded.
     [Fact]
     public void AReferenceCopiedBetweenAddressesFlowsAndOneFromAnUnknownAddressIsBounded()
     {
@@ -34,11 +36,20 @@ public sealed class ReceiverFlowSummarizerTests
             (I(3, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
             (I(4, CilOperation.LoadArgument, new CilOperand.Index(0)), [Address]),
             (I(5, CilOperation.CopyObject, copy), [Address, Address]),
-            (I(6, CilOperation.LoadNull), []),
-            (I(7, CilOperation.Return), [Reference]));
+            (I(6, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(7, CilOperation.LoadNull), [Address]),
+            (I(8, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Address, Reference]),
+            (I(9, CilOperation.LoadArrayElementAddress, copy), [Address, Reference, CliValueKind.I4]),
+            (I(10, CilOperation.CopyObject, copy), [Address, Address]),
+            (I(11, CilOperation.LoadNull), []),
+            (I(12, CilOperation.Return), [Reference]));
 
         Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Local, Key.Index: 1 } &&
             edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node
+        {
+            Key: { Kind: FlowNodeKind.ReferentRead, Index: 0, Slot: (int)ReferentVariable.Parameter },
+        } && edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
         Assert.Contains(summary.Edges, edge => Cause(edge) == "copy from an address of unknown origin");
     }
 
@@ -173,6 +184,123 @@ public sealed class ReceiverFlowSummarizerTests
             (I(17, CilOperation.Return), [Reference]));
 
         Assert.Contains(summary.Edges, edge => Cause(edge) == "unmodeled stack effect");
+    }
+
+    // The address of a ref local or of a by-reference parameter lets code the analysis does not follow point it
+    // elsewhere: its reads are bounded by the element type.
+    [Fact]
+    public void TheAddressOfARefLocalOrByReferenceParameterBoundsItsReads()
+    {
+        var local = Summarize(Method("RefLocal", 1, true, Object), [ObjectReference], _ => null,
+            (I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Pop), [Address]),
+            (I(2, CilOperation.LoadNull), []),
+            (I(3, CilOperation.Return), [Reference]));
+        var parameter = Summarize(Method("RefParameter", 2, true, Object, ObjectReference), [], _ => null,
+            (I(0, CilOperation.LoadArgumentAddress, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Pop), [Address]),
+            (I(2, CilOperation.LoadNull), []),
+            (I(3, CilOperation.Return), [Reference]));
+
+        Assert.Contains(local.Edges, edge => Cause(edge) == "address of a ref local taken");
+        Assert.Contains(parameter.Edges, edge => Cause(edge) == "address of a by-reference parameter taken");
+    }
+
+    // An address a block leaves for its successor after an instruction whose effect is not known, or at a stack height
+    // the successor's entry does not have, is of unknown origin there; so is a reference at a height that differs.
+    [Fact]
+    public void AJoinTheBlockCannotMatchBoundsWhatItCarries()
+    {
+        var unknown = Summarize(Method("UnknownAddress", 1, true, Object, Object), [Object], _ => null,
+            (I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadArgument, new CilOperand.Index(0)), [Address]),
+            (I(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)), [Address, Reference]),
+            (I(3, CilOperation.Call, new CilOperand.None()), [Address]),
+            (I(4, CilOperation.Pop), [Address]),
+            (I(5, CilOperation.LoadNull), []),
+            (I(6, CilOperation.Return), [Reference]));
+        var addressHeight = Summarize(Method("AddressHeight", 1, true, Object), [Object], _ => null,
+            (I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), [Address]),
+            (I(2, CilOperation.Branch, new CilOperand.BranchTarget(3)), [Address, Address]),
+            (I(3, CilOperation.Pop), [Address]),
+            (I(4, CilOperation.LoadNull), []),
+            (I(5, CilOperation.Return), [Reference]));
+        var referenceHeight = Summarize(Method("ReferenceHeight", 1, true, Object), [], _ => null,
+            (I(0, CilOperation.LoadNull), []),
+            (I(1, CilOperation.LoadNull), [Reference]),
+            (I(2, CilOperation.Branch, new CilOperand.BranchTarget(3)), [Reference, Reference]),
+            (I(3, CilOperation.Return), [Reference]));
+
+        Assert.Contains(unknown.Edges, edge => Cause(edge) == "address at a join of unknown origin");
+        Assert.Contains(addressHeight.Edges, edge => Cause(edge) == "address at a join of unknown origin");
+        Assert.Contains(referenceHeight.Edges, edge => Cause(edge) == "stack height differs at a join");
+    }
+
+    // A compare-and-branch takes its two operands, so what is under them still flows on.
+    [Fact]
+    public void AnUnsignedCompareAndBranchTakesItsOperands()
+    {
+        var summary = Summarize(Method("Compare", 1, true, Object, Object), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Reference]),
+            (I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), [Reference, CliValueKind.I4]),
+            (I(3, CilOperation.BranchIfLessThanOrEqualUnsigned, new CilOperand.BranchTarget(4)),
+                [Reference, CliValueKind.I4, CliValueKind.I4]),
+            (I(4, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.Parameter } &&
+            edge.Target.Kind == FlowNodeKind.Return);
+        Assert.DoesNotContain(summary.Edges, edge => edge.Source is FlowSource.Top);
+    }
+
+    // A constrained call on a reference type reads the receiver through its address; an address the summary does not
+    // know (an array element's) gives a receiver bounded by the constrained type.
+    [Fact]
+    public void AConstrainedCallThroughAnAddressOfUnknownOriginIsBounded()
+    {
+        var callee = Method("Describe", 2, false, Object);
+        var array = new CilOperand.TypeIdentity(Object);
+        var summary = Summarize(Method("Constrained", 1, true, Object), [], instruction => instruction.Offset == 4 ? callee : null,
+            (I(0, CilOperation.LoadNull), []),
+            (I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Reference]),
+            (I(2, CilOperation.LoadArrayElementAddress, array), [Reference, CliValueKind.I4]),
+            (I(3, CilOperation.Constrained, new CilOperand.TypeIdentity(Object)), [Address]),
+            (I(4, CilOperation.CallVirtual, new CilOperand.MethodInstance(callee)), [Address]),
+            (I(5, CilOperation.Return), [Reference]));
+
+        Assert.Contains(summary.Edges, edge => Cause(edge) == "constrained call through an address of unknown origin");
+    }
+
+    [Fact]
+    public void TheFactoryAndTheFingerprinterRejectMissingServices()
+    {
+        var calls = new Calls(static _ => null);
+        var typeOperands = new TypeOperands();
+        var fields = new NoFields();
+        var delegates = new NoDelegates();
+        var siteKeys = new SiteKeys();
+        var runtimeFields = new NoRuntimeFields();
+        var reflectionObjects = new NoReflectionObjects();
+
+        Assert.Throws<ArgumentNullException>("calls", () => new ReceiverFlowSummarizerFactory(
+            null!, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects));
+        Assert.Throws<ArgumentNullException>("typeOperands", () => new ReceiverFlowSummarizerFactory(
+            calls, null!, fields, delegates, siteKeys, runtimeFields, reflectionObjects));
+        Assert.Throws<ArgumentNullException>("fields", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, null!, delegates, siteKeys, runtimeFields, reflectionObjects));
+        Assert.Throws<ArgumentNullException>("delegates", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, null!, siteKeys, runtimeFields, reflectionObjects));
+        Assert.Throws<ArgumentNullException>("siteKeys", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, delegates, null!, runtimeFields, reflectionObjects));
+        Assert.Throws<ArgumentNullException>("runtimeFields", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, delegates, siteKeys, null!, reflectionObjects));
+        Assert.Throws<ArgumentNullException>("reflectionObjects", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, null!));
+        var factory = new ReceiverFlowSummarizerFactory(calls, typeOperands, fields, delegates, siteKeys, runtimeFields,
+            reflectionObjects);
+        Assert.Throws<ArgumentNullException>("isDispatchSite", () => factory.Create(null!));
+        Assert.Throws<ArgumentNullException>("summarizers", () => new ReceiverFlowFingerprinter(null!));
     }
 
     private static string? Cause(FlowEdge edge) => edge.Source is FlowSource.Top top ? top.Bound.Cause : null;

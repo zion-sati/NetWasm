@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
@@ -14,6 +15,7 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal sealed class ParallelManagedDefinitionSetAppender(
     IManagedBodyBatchEmitterFactory batches,
+    ICompiledUnitPreparer preparer,
     ICompiledUnitCapturer units) : IManagedDefinitionSetAppender
 {
     public void Append(IList<WasmFunctionDefinition> functions,
@@ -42,6 +44,7 @@ internal sealed class ParallelManagedDefinitionSetAppender(
             functions.Add(result.Function);
             filterEnvironments[result.EnvironmentKey] = result.Environment;
             emissions.Add(result.Record);
-        });
+        }, (start, results) => preparer.Prepare(
+            [.. results.Select((result, offset) => (orderedMethods[start + offset].Identity.CanonicalName, result))]));
     }
 }

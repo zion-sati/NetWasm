@@ -62,7 +62,17 @@ namespace System.Linq
         }
     }
 
+    public interface ILookup<TKey, TElement> : IEnumerable<IGrouping<TKey, TElement>>
+    {
+        int Count { get; }
+
+        IEnumerable<TElement> this[TKey key] { get; }
+
+        bool Contains(TKey key);
+    }
+
     [DebuggerDisplay("Count = {Count}")]
+    [DebuggerTypeProxy(typeof(SystemLinq_LookupDebugView<,>))]
     public partial class Lookup<TKey, TElement> : ILookup<TKey, TElement>
     {
         private readonly IEqualityComparer<TKey> _comparer;
@@ -306,6 +316,7 @@ namespace System.Linq
     }
 
     [DebuggerDisplay("Count = 0")]
+    [DebuggerTypeProxy(typeof(SystemLinq_LookupDebugView<,>))]
     internal sealed class EmptyLookup<TKey, TElement> : ILookup<TKey, TElement>, ICollection<IGrouping<TKey, TElement>>, IReadOnlyCollection<IGrouping<TKey, TElement>>
     {
         public static readonly EmptyLookup<TKey, TElement> Instance = new();

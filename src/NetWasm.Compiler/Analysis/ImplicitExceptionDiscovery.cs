@@ -17,8 +17,11 @@ internal sealed class ImplicitExceptionDiscovery(
     IImplicitExceptionDiscovery
 {
     public ImmutableArray<ReachabilityExceptionRequirement> Discover(
+        CilMethodBody body,
         CilInstruction instruction)
     {
+        ArgumentNullException.ThrowIfNull(body);
+        ArgumentNullException.ThrowIfNull(instruction);
         var requirements = ImmutableArray.CreateBuilder<ReachabilityExceptionRequirement>();
         switch (instruction.Operation)
         {
@@ -106,6 +109,20 @@ internal sealed class ImplicitExceptionDiscovery(
                 break;
             case CilOperation.StoreArrayElementReference:
             case CilOperation.StoreArrayElement:
+                requirements.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));
+                requirements.Add(new(
+                    ManagedExceptionKind.IndexOutOfRange,
+                    "System.IndexOutOfRangeException"));
+                // Only a reference store is checked against the array's element type, and not one the array store
+                // proof finds exact. A stelem of a type not known to be a value type may store references.
+                if (instruction.Operand is not CilOperand.TypeIdentity { Value.IsValueType: true } &&
+                    body.ArrayStoreProof?.ProvesExact(body.Instructions, instruction) != true)
+                {
+                    requirements.Add(new(
+                        ManagedExceptionKind.ArrayTypeMismatch,
+                        "System.ArrayTypeMismatchException"));
+                }
+                break;
             case CilOperation.StoreRectangularArrayElement:
             case CilOperation.LoadRectangularArrayElementAddress:
                 requirements.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));
@@ -175,7 +192,15 @@ internal sealed class ImplicitExceptionDiscovery(
                 requirements.AddRange(runtimeIntrinsics.Discover(called));
                 break;
         }
-        return requirements.Distinct().ToImmutableArray();
+        // A division, DivRem call, checked operation or checked conversion whose operands the body's integer check
+        // proof keeps in range is emitted without that check (IntegerCheckEliminator), so it throws nothing.
+        var proof = body.IntegerCheckProof;
+        return requirements.Where(requirement => requirement.Kind switch
+            {
+                ManagedExceptionKind.DivideByZero => proof?.ProvesNonZeroDivisor(body.Instructions, instruction) != true,
+                ManagedExceptionKind.Overflow => proof?.ProvesNoOverflow(body.Instructions, instruction) != true,
+                _ => true,
+            }).Distinct().ToImmutableArray();
 
         MethodDefinitionModel? ResolveCalledMethod(CilOperand operand) => operand switch
         {

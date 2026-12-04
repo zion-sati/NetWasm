@@ -71,38 +71,26 @@ public static class Monitor
         TryEnter(obj, MillisecondsTimeoutFromTimeSpan(timeout), ref lockTaken);
     }
 
+    // Not inlined, so the compiler finds every call of it (MonitorOwnershipFactProgramReducer): an exit its caller's own
+    // entry does not provably precede can find its object not entered, and throws then.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static void Exit(object obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
-        var state = s_locks;
-        if (state is null)
-            throw new SynchronizationLockException();
-
-        LockState? previous = null;
-        while (state is not null)
-        {
-            if (!ReferenceEquals(state.Target, obj))
-            {
-                previous = state;
-                state = state.Next;
-                continue;
-            }
-
-            if (--state.RecursionCount == 0)
-            {
-                if (previous is null)
-                    s_locks = state.Next;
-                else
-                    previous.Next = state.Next;
-                state.Target = null;
-                state.Next = null;
-            }
-            return;
-        }
-
-        throw new SynchronizationLockException();
+        Release(obj);
     }
 
+    // The exit of a lock statement, and of an Enter of a method's argument that precedes it on every path through a
+    // method without loops: the compiler calls it in place of Exit there (MonitorExitPairingRewriter), as the caller
+    // holds the monitor. It finds its object entered.
+    internal static void ExitHeld(object obj)
+    {
+        ArgumentNullException.ThrowIfNull(obj);
+        Release(obj);
+    }
+
+    // Not inlined, so the compiler finds every call of it, through Wait, Pulse and PulseAll too.
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool IsEntered(object obj)
     {
         ArgumentNullException.ThrowIfNull(obj);
@@ -146,8 +134,17 @@ public static class Monitor
             throw new SynchronizationLockException();
     }
 
+    // Whether the program can observe which objects are entered: true, which the compiler folds to false once nothing
+    // reachable calls Exit or IsEntered (MonitorOwnershipFactProgramReducer). Then every exit is one its caller's entry
+    // precedes, so it finds its object entered, and nothing asks; entering and exiting only check their arguments, and the
+    // list of entered objects goes. A call, so the compiler finds it after it has inlined small calls.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static bool OwnershipObserved() => true;
+
     private static void Acquire(object obj)
     {
+        if (!OwnershipObserved())
+            return;
         for (var state = s_locks; state is not null; state = state.Next)
         {
             if (!ReferenceEquals(state.Target, obj))
@@ -157,6 +154,34 @@ public static class Monitor
         }
 
         s_locks = new LockState(obj, s_locks);
+    }
+
+    private static void Release(object obj)
+    {
+        if (!OwnershipObserved())
+            return;
+        LockState? previous = null;
+        for (var state = s_locks; state is not null; state = state.Next)
+        {
+            if (!ReferenceEquals(state.Target, obj))
+            {
+                previous = state;
+                continue;
+            }
+
+            if (--state.RecursionCount == 0)
+            {
+                if (previous is null)
+                    s_locks = state.Next;
+                else
+                    previous.Next = state.Next;
+                state.Target = null;
+                state.Next = null;
+            }
+            return;
+        }
+
+        throw new SynchronizationLockException();
     }
 
     private static int MillisecondsTimeoutFromTimeSpan(TimeSpan timeout)

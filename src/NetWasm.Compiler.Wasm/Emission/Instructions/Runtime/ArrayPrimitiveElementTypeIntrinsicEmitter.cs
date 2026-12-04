@@ -20,7 +20,8 @@ internal sealed class ArrayPrimitiveElementTypeIntrinsicEmitter(
     ITypeLayoutProvider types,
     IRuntimeObjectLayout objects,
     IArrayReceiverValidator receivers,
-    IKeyedDispatchEmitter keyedDispatch) : IRuntimeIntrinsicEmitter
+    IKeyedDispatchEmitter keyedDispatch,
+    ITypeDefinitionResolver definitions) : IRuntimeIntrinsicEmitter
 {
     private const int ElementTypeClass = 0x12;
 
@@ -64,8 +65,9 @@ internal sealed class ArrayPrimitiveElementTypeIntrinsicEmitter(
         keyedDispatch.Emit(code, KeyedDispatch.Of(element, false, cases, () => { }));
     }
 
-    // CorElementType of a primitive, or of an enum's underlying primitive.
-    private static int? Kind(CliTypeIdentity type) => (type.StackStorageType ?? type).CanonicalName switch
+    // CorElementType of a primitive, or of an enum's underlying primitive (from its definition where the identity
+    // lacks it: a constructed array's element can be an enum decoded from another assembly's reference).
+    private int? Kind(CliTypeIdentity type) => (StackStorageTypes.Of(type, definitions) ?? type).CanonicalName switch
     {
         "primitive:bool" => 0x02,
         "primitive:char" => 0x03,

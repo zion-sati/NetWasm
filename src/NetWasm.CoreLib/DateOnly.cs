@@ -1,145 +1,281 @@
-// Adapted from dotnet/runtime System.Private.CoreLib DateOnly.
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/DateOnly.cs
+// NetWasm: the parameterless ToString keeps InvariantDateTimeDefaults while no culture is set.
 
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using System.Runtime.InteropServices;
+using System.Numerics;
+using System.Runtime.Versioning;
 
 namespace System
 {
-    public readonly struct DateOnly : IComparable, IComparable<DateOnly>, IEquatable<DateOnly>,
-        IFormattable, IParsable<DateOnly>, ISpanFormattable, ISpanParsable<DateOnly>,
-        IUtf8SpanFormattable
+    /// <summary>
+    /// Represents dates with values ranging from January 1, 0001 Anno Domini (Common Era) through December 31, 9999 A.D. (C.E.) in the Gregorian calendar.
+    /// </summary>
+    public readonly struct DateOnly
+        : IComparable,
+          IComparable<DateOnly>,
+          IEquatable<DateOnly>,
+          ISpanFormattable,
+          ISpanParsable<DateOnly>,
+          IUtf8SpanFormattable
     {
         private readonly uint _dayNumber;
 
-        public DateOnly(int year, int month, int day) =>
-            _dayNumber = (uint)GregorianDateMath.DateToDayNumber(year, month, day);
+        // Maps to Jan 1st year 1
+        private const int MinDayNumber = 0;
 
-        private DateOnly(uint dayNumber) => _dayNumber = dayNumber;
+        // Maps to December 31 year 9999.
+        private const int MaxDayNumber = DateTime.DaysTo10000 - 1;
 
         private static uint DayNumberFromDateTime(DateTime dt) => (uint)((ulong)dt.Ticks / TimeSpan.TicksPerDay);
 
-        internal DateTime GetEquivalentDateTime() => new DateTime(_dayNumber * TimeSpan.TicksPerDay);
+        internal DateTime GetEquivalentDateTime() => DateTime.CreateUnchecked(_dayNumber * TimeSpan.TicksPerDay);
 
-        public static DateOnly MinValue { get { return new(0); } }
-        public static DateOnly MaxValue { get { return new((uint)GregorianDateMath.DaysTo10000 - 1); } }
-        public int DayNumber { get { return (int)_dayNumber; } }
-        public int Year { get { GetParts(out var year, out _, out _); return year; } }
-        public int Month { get { GetParts(out _, out var month, out _); return month; } }
-        public int Day { get { GetParts(out _, out _, out var day); return day; } }
-        public DayOfWeek DayOfWeek { get { return (DayOfWeek)((_dayNumber + 1) % 7); } }
-        public int DayOfYear
+        private DateOnly(uint dayNumber)
         {
-            get
-            {
-                return (int)(_dayNumber - (uint)GregorianDateMath.DateToDayNumber(Year, 1, 1) + 1);
-            }
+            Debug.Assert(dayNumber <= MaxDayNumber);
+            _dayNumber = dayNumber;
         }
 
-        public DateOnly AddDays(int value)
-        {
-            var dayNumber = _dayNumber + (uint)value;
-            if (dayNumber >= GregorianDateMath.DaysTo10000)
-            {
-                throw new ArgumentOutOfRangeException(nameof(value));
-            }
-            return new DateOnly(dayNumber);
-        }
+        /// <summary>
+        /// Gets the earliest possible date that can be created.
+        /// </summary>
+        public static DateOnly MinValue => new DateOnly(MinDayNumber);
 
-        public DateOnly AddMonths(int value)
-        {
-            if (value < -120000 || value > 120000)
-            {
-                throw new ArgumentOutOfRangeException("months");
-            }
-            var year = Year;
-            var month = Month;
-            var totalMonths = (year - 1) * 12 + month - 1 + value;
-            if (totalMonths < 0 || totalMonths >= 9999 * 12)
-            {
-                throw new ArgumentOutOfRangeException("months");
-            }
-            year = totalMonths / 12 + 1;
-            month = totalMonths % 12 + 1;
-            var day = Day;
-            var daysInMonth = DaysInMonth(year, month);
-            if (day > daysInMonth)
-            {
-                day = daysInMonth;
-            }
-            return new DateOnly(year, month, day);
-        }
+        /// <summary>
+        /// Gets the latest possible date that can be created.
+        /// </summary>
+        public static DateOnly MaxValue => new DateOnly(MaxDayNumber);
 
-        public DateOnly AddYears(int value)
-        {
-            if (value < -10000 || value > 10000)
-            {
-                throw new ArgumentOutOfRangeException(nameof(value));
-            }
-            try
-            {
-                return AddMonths(value * 12);
-            }
-            catch (ArgumentOutOfRangeException)
-            {
-                throw new ArgumentOutOfRangeException(nameof(value));
-            }
-        }
+        /// <summary>
+        /// Creates a new instance of the DateOnly structure to the specified year, month, and day.
+        /// </summary>
+        /// <param name="year">The year (1 through 9999).</param>
+        /// <param name="month">The month (1 through 12).</param>
+        /// <param name="day">The day (1 through the number of days in <paramref name="month" />).</param>
+        public DateOnly(int year, int month, int day) => _dayNumber = DayNumberFromDateTime(new DateTime(year, month, day));
 
+        /// <summary>
+        /// Creates a new instance of the DateOnly structure to the specified year, month, and day for the specified calendar.
+        /// </summary>
+        /// <param name="year">The year (1 through the number of years in calendar).</param>
+        /// <param name="month">The month (1 through the number of months in calendar).</param>
+        /// <param name="day">The day (1 through the number of days in <paramref name="month"/>).</param>
+        /// <param name="calendar">The calendar that is used to interpret year, month, and day.<paramref name="month"/>.</param>
+        public DateOnly(int year, int month, int day, Calendar calendar) => _dayNumber = DayNumberFromDateTime(new DateTime(year, month, day, calendar));
+
+        /// <summary>
+        /// Creates a new instance of the DateOnly structure to the specified number of days.
+        /// </summary>
+        /// <param name="dayNumber">The number of days since January 1, 0001 in the Proleptic Gregorian calendar.</param>
         public static DateOnly FromDayNumber(int dayNumber)
         {
-            if ((uint)dayNumber >= GregorianDateMath.DaysTo10000)
+            if ((uint)dayNumber > MaxDayNumber)
             {
-                throw new ArgumentOutOfRangeException(nameof(dayNumber), dayNumber, null);
+                ThrowHelper.ThrowArgumentOutOfRange_DayNumber(dayNumber);
             }
+
             return new DateOnly((uint)dayNumber);
         }
 
-        public static int DaysInMonth(int year, int month)
-        {
-            var first = GregorianDateMath.DateToDayNumber(year, month, 1);
-            var next = month == 12 && year == 9999
-                ? GregorianDateMath.DaysTo10000
-                : month == 12
-                ? GregorianDateMath.DateToDayNumber(year + 1, 1, 1)
-                : GregorianDateMath.DateToDayNumber(year, month + 1, 1);
-            return next - first;
-        }
+        /// <summary>
+        /// Gets the year component of the date represented by this instance.
+        /// </summary>
+        public int Year => GetEquivalentDateTime().Year;
 
-        public static bool IsLeapYear(int year) => GregorianDateMath.IsLeapYear(year);
-        public static DateOnly FromDateTime(DateTime dateTime) =>
-            new((uint)(dateTime.Ticks / TimeSpan.TicksPerDay));
-        public DateTime ToDateTime(TimeOnly time) => new(
-            checked((long)_dayNumber * TimeSpan.TicksPerDay + time.Ticks));
-        public DateTime ToDateTime(TimeOnly time, DateTimeKind kind)
+        /// <summary>
+        /// Gets the month component of the date represented by this instance.
+        /// </summary>
+        public int Month => GetEquivalentDateTime().Month;
+
+        /// <summary>
+        /// Gets the day component of the date represented by this instance.
+        /// </summary>
+        public int Day => GetEquivalentDateTime().Day;
+
+        /// <summary>
+        /// Gets the day of the week represented by this instance.
+        /// </summary>
+        public DayOfWeek DayOfWeek => (DayOfWeek)((_dayNumber + 1) % 7);
+
+        /// <summary>
+        /// Gets the day of the year represented by this instance.
+        /// </summary>
+        public int DayOfYear => GetEquivalentDateTime().DayOfYear;
+
+        /// <summary>
+        /// Gets the number of days since January 1, 0001 in the Proleptic Gregorian calendar represented by this instance.
+        /// </summary>
+        public int DayNumber => (int)_dayNumber;
+
+        /// <summary>
+        /// Adds the specified number of days to the value of this instance.
+        /// </summary>
+        /// <param name="value">The number of days to add. To subtract days, specify a negative number.</param>
+        /// <returns>An instance whose value is the sum of the date represented by this instance and the number of days represented by value.</returns>
+        /// <exception cref="ArgumentOutOfRangeException">
+        /// Thrown if the resulting value would be greater than <see cref="MaxValue"/>.
+        /// </exception>
+        public DateOnly AddDays(int value)
         {
-            if ((uint)kind > (uint)DateTimeKind.Local)
+            uint newDayNumber = _dayNumber + (uint)value;
+            if (newDayNumber > MaxDayNumber)
             {
-                throw new ArgumentException(null, nameof(kind));
+                ThrowOutOfRange();
             }
 
-            return new DateTime(
-                checked((long)_dayNumber * TimeSpan.TicksPerDay + time.Ticks), kind);
+            return new DateOnly(newDayNumber);
+
+            static void ThrowOutOfRange() => throw new ArgumentOutOfRangeException(nameof(value), SR.ArgumentOutOfRange_AddValue);
         }
+
+        /// <summary>
+        /// Adds the specified number of months to the value of this instance.
+        /// </summary>
+        /// <param name="value">A number of months. The months parameter can be negative or positive.</param>
+        /// <returns>An object whose value is the sum of the date represented by this instance and months.</returns>
+        public DateOnly AddMonths(int value) => new DateOnly(DayNumberFromDateTime(GetEquivalentDateTime().AddMonths(value)));
+
+        /// <summary>
+        /// Adds the specified number of years to the value of this instance.
+        /// </summary>
+        /// <param name="value">A number of years. The value parameter can be negative or positive.</param>
+        /// <returns>An object whose value is the sum of the date represented by this instance and the number of years represented by value.</returns>
+        public DateOnly AddYears(int value) => new DateOnly(DayNumberFromDateTime(GetEquivalentDateTime().AddYears(value)));
+
+        /// <summary>
+        /// Determines whether two specified instances of DateOnly are equal.
+        /// </summary>
+        /// <param name="left">The first object to compare.</param>
+        /// <param name="right">The second object to compare.</param>
+        /// <returns>true if left and right represent the same date; otherwise, false.</returns>
+        public static bool operator ==(DateOnly left, DateOnly right) => left._dayNumber == right._dayNumber;
+
+        /// <summary>
+        /// Determines whether two specified instances of DateOnly are not equal.
+        /// </summary>
+        /// <param name="left">The first object to compare.</param>
+        /// <param name="right">The second object to compare.</param>
+        /// <returns>true if left and right do not represent the same date; otherwise, false.</returns>
+        public static bool operator !=(DateOnly left, DateOnly right) => left._dayNumber != right._dayNumber;
+
+        /// <summary>
+        /// Determines whether one specified DateOnly is later than another specified DateOnly.
+        /// </summary>
+        /// <param name="left">The first object to compare.</param>
+        /// <param name="right">The second object to compare.</param>
+        /// <returns>true if left is later than right; otherwise, false.</returns>
+        public static bool operator >(DateOnly left, DateOnly right) => left._dayNumber > right._dayNumber;
+
+        /// <summary>
+        /// Determines whether one specified DateOnly represents a date that is the same as or later than another specified DateOnly.
+        /// </summary>
+        /// <param name="left">The first object to compare.</param>
+        /// <param name="right">The second object to compare.</param>
+        /// <returns>true if left is the same as or later than right; otherwise, false.</returns>
+        public static bool operator >=(DateOnly left, DateOnly right) => left._dayNumber >= right._dayNumber;
+
+        /// <summary>
+        /// Determines whether one specified DateOnly is earlier than another specified DateOnly.
+        /// </summary>
+        /// <param name="left">The first object to compare.</param>
+        /// <param name="right">The second object to compare.</param>
+        /// <returns>true if left is earlier than right; otherwise, false.</returns>
+        public static bool operator <(DateOnly left, DateOnly right) => left._dayNumber < right._dayNumber;
+
+        /// <summary>
+        /// Determines whether one specified DateOnly represents a date that is the same as or earlier than another specified DateOnly.
+        /// </summary>
+        /// <param name="left">The first object to compare.</param>
+        /// <param name="right">The second object to compare.</param>
+        /// <returns>true if left is the same as or earlier than right; otherwise, false.</returns>
+        public static bool operator <=(DateOnly left, DateOnly right) => left._dayNumber <= right._dayNumber;
+
+        /// <summary>
+        /// Deconstructs <see cref="DateOnly"/> by <see cref="Year"/>, <see cref="Month"/> and <see cref="Day"/>.
+        /// </summary>
+        /// <param name="year">
+        /// Deconstructed parameter for <see cref="Year"/>.
+        /// </param>
+        /// <param name="month">
+        /// Deconstructed parameter for <see cref="Month"/>.
+        /// </param>
+        /// <param name="day">
+        /// Deconstructed parameter for <see cref="Day"/>.
+        /// </param>
+        [EditorBrowsable(EditorBrowsableState.Never)]
+        public void Deconstruct(out int year, out int month, out int day)
+            => GetEquivalentDateTime().GetDate(out year, out month, out day);
+
+        /// <summary>
+        /// Returns a DateTime that is set to the date of this DateOnly instance and the time of specified input time.
+        /// </summary>
+        /// <param name="time">The time of the day.</param>
+        /// <returns>The DateTime instance composed of the date of the current DateOnly instance and the time specified by the input time.</returns>
+        public DateTime ToDateTime(TimeOnly time) => DateTime.CreateUnchecked(_dayNumber * TimeSpan.TicksPerDay + time.Ticks);
+
+        /// <summary>
+        /// Returns a DateTime instance with the specified input kind that is set to the date of this DateOnly instance and the time of specified input time.
+        /// </summary>
+        /// <param name="time">The time of the day.</param>
+        /// <param name="kind">One of the enumeration values that indicates whether ticks specifies a local time, Coordinated Universal Time (UTC), or neither.</param>
+        /// <returns>The DateTime instance composed of the date of the current DateOnly instance and the time specified by the input time.</returns>
+        public DateTime ToDateTime(TimeOnly time, DateTimeKind kind) => DateTime.SpecifyKind(ToDateTime(time), kind);
+
+        /// <summary>
+        /// Returns a DateOnly instance that is set to the date part of the specified dateTime.
+        /// </summary>
+        /// <param name="dateTime">The DateTime instance.</param>
+        /// <returns>The DateOnly instance composed of the date part of the specified input time dateTime instance.</returns>
+        public static DateOnly FromDateTime(DateTime dateTime) => new DateOnly(DayNumberFromDateTime(dateTime));
+
+        /// <summary>
+        /// Compares the value of this instance to a specified DateOnly value and returns an integer that indicates whether this instance is earlier than, the same as, or later than the specified DateTime value.
+        /// </summary>
+        /// <param name="value">The object to compare to the current instance.</param>
+        /// <returns>Less than zero if this instance is earlier than value. Greater than zero if this instance is later than value. Zero if this instance is the same as value.</returns>
         public int CompareTo(DateOnly value) => _dayNumber.CompareTo(value._dayNumber);
-        public int CompareTo(object? value) => value is null
-            ? 1
-            : value is DateOnly other
-                ? CompareTo(other)
-                : throw new ArgumentException();
+
+        /// <summary>
+        /// Compares the value of this instance to a specified object that contains a specified DateOnly value, and returns an integer that indicates whether this instance is earlier than, the same as, or later than the specified DateOnly value.
+        /// </summary>
+        /// <param name="value">A boxed object to compare, or null.</param>
+        /// <returns>Less than zero if this instance is earlier than value. Greater than zero if this instance is later than value. Zero if this instance is the same as value.</returns>
+        public int CompareTo(object? value)
+        {
+            if (value == null) return 1;
+            if (value is not DateOnly dateOnly)
+            {
+                throw new ArgumentException(SR.Arg_MustBeDateOnly);
+            }
+
+            return CompareTo(dateOnly);
+        }
+
+        /// <summary>
+        /// Returns a value indicating whether the value of this instance is equal to the value of the specified DateOnly instance.
+        /// </summary>
+        /// <param name="value">The object to compare to this instance.</param>
+        /// <returns>true if the value parameter equals the value of this instance; otherwise, false.</returns>
         public bool Equals(DateOnly value) => _dayNumber == value._dayNumber;
-        public override bool Equals([NotNullWhen(true)] object? value) =>
-            value is DateOnly other && Equals(other);
+
+        /// <summary>
+        /// Returns a value indicating whether this instance is equal to a specified object.
+        /// </summary>
+        /// <param name="value">The object to compare to this instance.</param>
+        /// <returns>true if value is an instance of DateOnly and equals the value of this instance; otherwise, false.</returns>
+        public override bool Equals([NotNullWhen(true)] object? value) => value is DateOnly dateOnly && _dayNumber == dateOnly._dayNumber;
+
+        /// <summary>
+        /// Returns the hash code for this instance.
+        /// </summary>
+        /// <returns>A 32-bit signed integer hash code.</returns>
         public override int GetHashCode() => (int)_dayNumber;
 
-        [EditorBrowsable(EditorBrowsableState.Never)]
-        public void Deconstruct(out int year, out int month, out int day) =>
-            GetParts(out year, out month, out day);
-        // Text members ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
         private const ParseFlags ParseFlagsDateMask = ParseFlags.HaveHour | ParseFlags.HaveMinute | ParseFlags.HaveSecond | ParseFlags.HaveTime | ParseFlags.TimeZoneUsed |
                                                       ParseFlags.TimeZoneUtc | ParseFlags.CaptureOffset | ParseFlags.UtcSortPattern;
 
@@ -644,11 +780,15 @@ namespace System
         /// The DateOnly object will be formatted in short form.
         /// </summary>
         /// <returns>A string that contains the short date string representation of the current DateOnly object.</returns>
+#if NETWASM
         // NetWasm: see InvariantDateTimeDefaults.
         public override string ToString() =>
             DateTimeFormatInfo.s_currentInfo is null
                 ? InvariantDateTimeDefaults.ShortDate(GetEquivalentDateTime())
                 : DateTimeFormat.Format(GetEquivalentDateTime(), "d", null);
+#else
+        public override string ToString() => DateTimeFormat.Format(GetEquivalentDateTime(), "d", null);
+#endif
 
         /// <summary>
         /// Converts the value of the current DateOnly object to its equivalent string representation using the specified format and the formatting conventions of the current culture.
@@ -774,27 +914,5 @@ namespace System
 
         /// <inheritdoc cref="ISpanParsable{TSelf}.TryParse(ReadOnlySpan{char}, IFormatProvider?, out TSelf)" />
         public static bool TryParse(ReadOnlySpan<char> s, IFormatProvider? provider, out DateOnly result) => TryParse(s, provider, DateTimeStyles.None, out result);
-
-        public static bool operator ==(DateOnly left, DateOnly right) => left.Equals(right);
-        public static bool operator !=(DateOnly left, DateOnly right) => !left.Equals(right);
-        public static bool operator <(DateOnly left, DateOnly right) => left._dayNumber < right._dayNumber;
-        public static bool operator <=(DateOnly left, DateOnly right) => left._dayNumber <= right._dayNumber;
-        public static bool operator >(DateOnly left, DateOnly right) => left._dayNumber > right._dayNumber;
-        public static bool operator >=(DateOnly left, DateOnly right) => left._dayNumber >= right._dayNumber;
-
-        private void GetParts(out int year, out int month, out int day) =>
-            GregorianDateMath.GetDateParts((int)_dayNumber, out year, out month, out day);
-
-    }
-
-    public enum DayOfWeek
-    {
-        Sunday,
-        Monday,
-        Tuesday,
-        Wednesday,
-        Thursday,
-        Friday,
-        Saturday,
     }
 }

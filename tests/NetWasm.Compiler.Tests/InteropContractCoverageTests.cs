@@ -654,7 +654,7 @@ public sealed class InteropContractCoverageTests
     [Fact]
     public void HostInteropManifestBuilderBuildsEmptyTargetManifestsAndRejectsNulls()
     {
-        var builder = new HostInteropManifestBuilder();
+        var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder());
         var program = ValidationTestData.Program();
         var exports = ImmutableArray<ProgramExport>.Empty;
 
@@ -686,7 +686,7 @@ public sealed class InteropContractCoverageTests
     [Fact]
     public void HostInteropManifestBuilderCoversCallbacksAsyncResultsAndUnsupportedTypes()
     {
-        var builder = new HostInteropManifestBuilder();
+        var builder = new HostInteropManifestBuilder(new JSHostModuleImportFinder());
         var taskImport = Method(
             "task",
             30,

@@ -125,7 +125,7 @@ public sealed class CilStackTypesTests
             Instruction(CilOperation.Pop),                                                // 10: caught exception
             Instruction(CilOperation.Leave, new CilOperand.BranchTarget(12)),            // 11
             Instruction(CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),           // 12
-            Instruction(CilOperation.Switch, new CilOperand.SwitchTargets([14])),        // 13
+            Instruction(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(14)),     // 13
             Instruction(CilOperation.Return),                                             // 14
         ]) with
         {

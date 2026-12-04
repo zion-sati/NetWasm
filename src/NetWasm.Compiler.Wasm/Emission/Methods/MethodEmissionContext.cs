@@ -49,6 +49,10 @@ internal sealed record MethodEmissionContext(
 
     public bool RecordOriginalBlockOwnership { get; init; } = true;
 
+    // A loop twin runs in the frame of the method that calls it (LoopTwins), whose stack trace id it records its
+    // locations under: it enters and leaves no frame of its own.
+    public bool JoinsCallerStackTraceFrame { get; init; }
+
     // Which loops test their condition before entry and at the bottom of each iteration.
     public LoopRotationPolicy LoopRotation { get; init; }
 
@@ -103,6 +107,9 @@ internal sealed record MethodEmissionContext(
 
     // The returns, by offset, of an argument in place, which return its parameters.
     public ImmutableDictionary<int, int> ReturnedFieldArguments { get; init; } = ImmutableDictionary<int, int>.Empty;
+
+    // The stlocs, by offset, that store an argument in place into a value local, which write its parameters.
+    public ImmutableDictionary<int, int> StoredFieldArguments { get; init; } = ImmutableDictionary<int, int>.Empty;
 
     // Struct temporaries passed to calls from lanes of their own, and those lanes by temporary.
     public ArgumentLanePlan ArgumentLanes { get; init; } = ArgumentLanePlan.Empty;
@@ -161,9 +168,10 @@ internal sealed record MethodEmissionContext(
     public ImmutableDictionary<int, int> AnchorLocals { get; init; } = [];
     public ImmutableDictionary<RootSource, int> AuthoritativeRootSlots { get; init; } = [];
     public ValueFrameReferenceMap ValueFrameReferences { get; init; } = ValueFrameReferenceMap.Empty;
-    public ImmutableDictionary<(int Offset, bool ConstructorCall), ImmutableHashSet<int>> RootClearElisions
-    { get; init; } = [];
-    public ImmutableDictionary<int, ImmutableHashSet<int>> RootValueElisions { get; init; } = [];
+    public IReadOnlyDictionary<(int Offset, bool ConstructorCall), RootSlotSet> RootClearElisions { get; init; } =
+        ImmutableDictionary<(int Offset, bool ConstructorCall), RootSlotSet>.Empty;
+    public IReadOnlyDictionary<int, RootSlotSet> RootValueElisions { get; init; } =
+        ImmutableDictionary<int, RootSlotSet>.Empty;
 
     // Whether the method zeroes its root frame on entry, so every slot holds null until written.
     public bool RootFrameStartsZeroed { get; init; }

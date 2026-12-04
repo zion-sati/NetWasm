@@ -1,80 +1,36 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-//
-// This internal formatting contract is retained from the pinned Microsoft
-// CoreLib source so scalar formatting can share char and UTF-8 paths.
-// Pinned upstream runtime commit: deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/IUtfChar.cs
 
-using System.Buffers;
-using System.Diagnostics;
-using System.Runtime.CompilerServices;
-using System.Runtime.InteropServices;
-using System.Text;
+using System.Numerics;
 
-namespace System;
-
-internal interface IUtfChar<TSelf> : IEquatable<TSelf>
-    where TSelf : unmanaged, IUtfChar<TSelf>
+namespace System
 {
-    static abstract TSelf CastFrom(byte value);
-    static abstract TSelf CastFrom(char value);
-    static abstract TSelf CastFrom(int value);
-    static abstract TSelf CastFrom(uint value);
-    static abstract TSelf CastFrom(ulong value);
-    static abstract uint CastToUInt32(TSelf value);
-}
+    // NOTE: This is a workaround for current inlining limitations of some backend code generators.
+    // We would prefer to not have this interface at all and instead just use TChar.CreateTruncuating.
+    // Once inlining is improved on these hot code paths in formatting, we can remove this interface.
 
-internal readonly struct Utf16Char(char value) : IUtfChar<Utf16Char>
-{
-    public static Utf16Char CastFrom(byte value) => new((char)value);
-    public static Utf16Char CastFrom(char value) => new(value);
-    public static Utf16Char CastFrom(int value) => new((char)value);
-    public static Utf16Char CastFrom(uint value) => new((char)value);
-    public static Utf16Char CastFrom(ulong value) => new((char)value);
-    private readonly char _value = value;
-    public static uint CastToUInt32(Utf16Char value) => value._value;
-    public bool Equals(Utf16Char other) => _value == other._value;
-}
-
-internal readonly struct Utf8Char(byte value) : IUtfChar<Utf8Char>
-{
-    public static Utf8Char CastFrom(byte value) => new(value);
-    public static Utf8Char CastFrom(char value) => new((byte)value);
-    public static Utf8Char CastFrom(int value) => new((byte)value);
-    public static Utf8Char CastFrom(uint value) => new((byte)value);
-    public static Utf8Char CastFrom(ulong value) => new((byte)value);
-    private readonly byte _value = value;
-    public static uint CastToUInt32(Utf8Char value) => value._value;
-    public bool Equals(Utf8Char other) => _value == other._value;
-}
-
-internal static partial class Number
-{
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static bool IsWhiteSpace<TChar>(this ReadOnlySpan<TChar> span, out int elementsConsumed)
-        where TChar : unmanaged, IUtfChar<TChar>
+    /// <summary>Internal interface used to unify char and byte in formatting operations.</summary>
+    internal interface IUtfChar<TSelf> :
+        IBinaryInteger<TSelf>
+        where TSelf : unmanaged, IUtfChar<TSelf>
     {
-        var consumed = 0;
-        while (consumed < span.Length)
-        {
-            if (DecodeFromUtfChar(span[consumed..], out var rune, out var runeConsumed) != OperationStatus.Done ||
-                !Rune.IsWhiteSpace(rune))
-            {
-                elementsConsumed = consumed;
-                return false;
-            }
+        /// <summary>Casts the specified value to this type.</summary>
+        public static abstract TSelf CastFrom(byte value);
 
-            consumed += runeConsumed;
-        }
+        /// <summary>Casts the specified value to this type.</summary>
+        public static abstract TSelf CastFrom(char value);
 
-        elementsConsumed = consumed;
-        return true;
+        /// <summary>Casts the specified value to this type.</summary>
+        public static abstract TSelf CastFrom(int value);
+
+        /// <summary>Casts the specified value to this type.</summary>
+        public static abstract TSelf CastFrom(uint value);
+
+        /// <summary>Casts the specified value to this type.</summary>
+        public static abstract TSelf CastFrom(ulong value);
+
+        /// <summary>Casts a value of this type to an UInt32.</summary>
+        public static abstract uint CastToUInt32(TSelf value);
     }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static OperationStatus DecodeFromUtfChar<TChar>(ReadOnlySpan<TChar> span, out Rune result, out int elementsConsumed)
-        where TChar : unmanaged, IUtfChar<TChar> =>
-        typeof(TChar) == typeof(Utf8Char)
-            ? Rune.DecodeFromUtf8(MemoryMarshal.Cast<TChar, byte>(span), out result, out elementsConsumed)
-            : Rune.DecodeFromUtf16(MemoryMarshal.Cast<TChar, char>(span), out result, out elementsConsumed);
 }

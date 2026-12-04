@@ -106,13 +106,6 @@ internal sealed class CilLiveness
             if (FallsThrough(instruction.Operation) && position + 1 < count) next.Add(position + 1);
             if (instruction.Operand is CilOperand.BranchTarget branch && positions.TryGetValue(branch.Offset, out var target))
                 next.Add(target);
-            if (instruction.Operand is CilOperand.SwitchTargets table)
-            {
-                foreach (var offset in table.Offsets)
-                {
-                    if (positions.TryGetValue(offset, out var arm)) next.Add(arm);
-                }
-            }
             if (instruction.Operation == CilOperation.EndFinally) next.Add(leaveSink);
         }
         AddFilterEnds(body, positions, successors);

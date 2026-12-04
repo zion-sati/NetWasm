@@ -258,5 +258,8 @@ public sealed class ManagedIoCompatibilityCorpusTests(CorrectnessTestRunner runn
             CaptureCompilerDiagnostics = true,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
+            // Path.GetRelativePath and GetFullPath resolve a relative input against the working directory, as an
+            // application's do, so the program reads the platform world's working directory.
+            PlatformWorld = true,
         });
 }

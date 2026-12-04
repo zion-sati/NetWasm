@@ -18,6 +18,8 @@ internal static class GarbageCollectionServiceCollectionExtensions
             CalleeArgumentRootingClassifierFactory>();
         services.AddSingleton<IRuntimeAllocationSafepointClassifier,
             RuntimeAllocationSafepointClassifier>();
+        services.AddSingleton<ICollectionReturnPathAnalyzer,
+            CollectionReturnPathAnalyzer>();
         return services;
     }
 }

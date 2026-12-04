@@ -1,5 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Buffers/Text/FormattingHelpers.CountDigits.Int128.cs
 
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
@@ -9,15 +10,9 @@ namespace System.Buffers.Text
     internal static partial class FormattingHelpers
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static int CountHexDigits(UInt128 value)
-        {
-            // The number of hex digits is log16(value) + 1, or log2(value) / 4 + 1
-            return ((int)UInt128.Log2(value) >> 2) + 1;
-        }
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int CountDigits(UInt128 value)
         {
-            var upper = value.Upper;
+            ulong upper = value.Upper;
 
             // 1e19 is    8AC7_2304_89E8_0000
             // 1e20 is  5_6BC7_5E2D_6310_0000
@@ -30,7 +25,7 @@ namespace System.Buffers.Text
             }
 
             // We have more than 1e19, so we have at least 20 digits
-            var digits = 20;
+            int digits = 20;
 
             if (upper > 5)
             {
@@ -53,6 +48,13 @@ namespace System.Buffers.Text
             }
 
             return digits;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static int CountHexDigits(UInt128 value)
+        {
+            // The number of hex digits is log16(value) + 1, or log2(value) / 4 + 1
+            return ((int)UInt128.Log2(value) >> 2) + 1;
         }
     }
 }

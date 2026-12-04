@@ -20,6 +20,7 @@ internal static class PipelineServiceCollectionExtensions
             OperatingSystem.IsBrowser(), Environment.ProcessorCount));
         services.AddSingleton<IIndexedWorkExecutor, IndexedWorkExecutor>();
         services.AddSingleton<IComponentExportMerger, ComponentExportMerger>();
+        services.AddSingleton<IJsonEnumMemberNameValidator, JsonEnumMemberNameValidator>();
         services.AddSingleton<IComponentReachabilityValidator,
             ComponentReachabilityValidator>();
         services.AddSingleton<IPlainCoreModuleValidator, PlainCoreModuleValidator>();
@@ -27,6 +28,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IDeclinedJavaScriptBindingReporter, DeclinedJavaScriptBindingReporter>();
         services.AddSingleton<IMissingMemberReporter, MissingMemberReporter>();
         services.AddSingleton<IUnplannedAttributeQueryReporter, UnplannedAttributeQueryReporter>();
+        services.AddSingleton<IGenericRecursionReporter, GenericRecursionReporter>();
         services.AddSingleton<IMissingMemberBodyReaderFactory, MissingMemberBodyReaderFactory>();
         services.AddSingleton<INativeImportBinderFactory, NativeImportBinderFactory>();
         services.AddSingleton<INativeVariadicCallPlannerFactory, NativeVariadicCallPlannerFactory>();

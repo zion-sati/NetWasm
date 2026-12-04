@@ -229,10 +229,6 @@ internal static class StateMachineShapes
             case CilOperation.Pop:
                 taken = false;
                 break;
-            case CilOperation.Switch when next.Operand is CilOperand.SwitchTargets table:
-                taken = (uint)value < (uint)table.Offsets.Length;
-                if (taken == true) target = new CilOperand.BranchTarget(table.Offsets[value]);
-                break;
             case CilOperation.LoadInt32 when next.Operand is CilOperand.ConstantI4 { Value: var constant } && Present(at + 1):
                 var test = instructions[at + 1];
                 end = at + 2;
@@ -345,9 +341,6 @@ internal static class StateMachineShapes
             case CilOperation.Pop:
                 outcome = Outcome.Never;
                 break;
-            case CilOperation.Switch when next.Operand is CilOperand.SwitchTargets table:
-                outcome = Table(states, start, table);
-                break;
             case CilOperation.LoadInt32 when next.Operand is CilOperand.ConstantI4 { Value: var constant } && Present(at + 1):
                 if (Compare(instructions, at + 1, states, start, constant, Present) is not { } compared) return StateFold.Unmatched;
                 outcome = compared;
@@ -376,23 +369,6 @@ internal static class StateMachineShapes
         if (equal && states.Count > 1) return Outcome.Either;
         var result = equal == taken;
         return result ? Outcome.Always(target) : Outcome.Never;
-    }
-
-    // A switch on the shifted state: a state below its table's length takes that case, the rest fall through. Only the
-    // table's entries are looked up.
-    private static Outcome Table(StateSet states, int start, CilOperand.SwitchTargets table)
-    {
-        var matched = 0;
-        int? target = null;
-        for (var position = 0; position < table.Offsets.Length; position++)
-        {
-            if (!states.Contains(unchecked(position + start))) continue;
-            matched++;
-            if (target is null) target = table.Offsets[position];
-            else if (target != table.Offsets[position]) return Outcome.Either;
-        }
-        if (matched == 0) return Outcome.Never;
-        return matched == states.Count ? Outcome.Always(new CilOperand.BranchTarget(target!.Value)) : Outcome.Either;
     }
 
     // A comparison of the shifted state with a constant: the same outcome for every state, or not; for the decoder's
@@ -704,9 +680,6 @@ internal static class StateMachineShapes
                 case CilBodyElement.Branch branch:
                     pending.Push(at[branch.Target]);
                     if (branch.Operation is CilOperation.Branch or CilOperation.Leave) continue;
-                    break;
-                case CilBodyElement.Switch table:
-                    foreach (var target in table.Targets) pending.Push(at[target]);
                     break;
                 case CilBodyElement.Instruction
                 {

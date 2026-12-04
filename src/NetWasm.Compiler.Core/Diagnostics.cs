@@ -44,6 +44,13 @@ public enum DiagnosticCode
     // only at run time, its target is a member other than a type, or a delegate, a function pointer or a method handle
     // hides its arguments.
     UnplannedAttributeQuery = 1019,
+    // An attribute the program depends on can be read only through member reflection, which NetWasm does not have: a
+    // [JsonStringEnumMemberName] on an enum the program serializes would be ignored, so the build fails, naming the
+    // enum and the field.
+    UnreadableMemberAttribute = 1020,
+    // A warning: a method instance's generic instantiation grows through its own code past the generic cycle cutoff, so
+    // it is not compiled and calling it throws TypeLoadException, as Native AOT's IL3054.
+    GenericRecursion = 1021,
     GenericExpansion = 2001,
 }
 

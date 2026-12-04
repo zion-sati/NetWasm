@@ -134,7 +134,7 @@ public sealed class ManagedFunctionSetAppenderTests
     {
         var fixture = new Fixture();
         var appender = new ParallelManagedDefinitionSetAppender(
-            new ThrowingBatchFactory(), NoUnits());
+            new ThrowingBatchFactory(), NoPreparation(), NoUnits());
 
         appender.Append(fixture.Functions, fixture.Environments,
             fixture.Emissions, [],
@@ -152,7 +152,7 @@ public sealed class ManagedFunctionSetAppenderTests
     {
         var fixture = new Fixture();
         var appender = new ParallelConstructedMethodSetAppender(
-            new ThrowingBatchFactory(), NoUnits());
+            new ThrowingBatchFactory(), NoPreparation(), NoUnits());
 
         appender.Append(fixture.Functions, fixture.Environments,
             fixture.Emissions, [],
@@ -233,6 +233,9 @@ public sealed class ManagedFunctionSetAppenderTests
         public IManagedBodyBatchEmitter Create() =>
             throw new InvalidOperationException("An empty set must not create a batch.");
     }
+
+    private static NetWasm.Compiler.Wasm.Units.CompiledUnitPreparer NoPreparation() =>
+        new(new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null));
 
     private static NetWasm.Compiler.Wasm.Units.CompiledUnitCapturer NoUnits() =>
         new NetWasm.Compiler.Wasm.Units.CompiledUnitCapturer(

@@ -33,9 +33,10 @@ public sealed class CilLivenessTests
         Assert.True(liveness.LocalLiveAfter(4, 1));
     }
 
-    // A branch back keeps what the loop reads live around it; a switch reaches each of its targets.
+    // A branch back keeps what the loop reads live around it; a conditional branch reaches its target and the next
+    // instruction.
     [Fact]
-    public void BranchesAndSwitchesCarryLiveness()
+    public void BranchesCarryLiveness()
     {
         var liveness = Liveness(Body(1,
         [
@@ -43,7 +44,7 @@ public sealed class CilLivenessTests
             I(1, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(2, CilOperation.Pop),
             I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            I(4, CilOperation.Switch, new CilOperand.SwitchTargets([0, 6])),
+            I(4, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(0)),
             I(5, CilOperation.Branch, new CilOperand.BranchTarget(0)),
             I(6, CilOperation.Return),
         ]), 0);

@@ -274,12 +274,12 @@ jobs:
           retention-days: 90
           overwrite: true
 
-  # The compiler validation (.github/workflows/validation.yml): the full suite
-  # with coverage, the GC stress sweeps, the O3 corpus, the dev-loop levels and
-  # the verified compiled-unit corpus, which a validate/** branch also runs before
-  # its pull request. It starts with the package build for a preview tag, and the
-  # release train is retained only after it passes, so a stable promotion never
-  # needs it again.
+  # The compiler validation (.github/workflows/validation.yml): the GC stress
+  # sweeps, the O3 corpus, the dev-loop levels and the verified compiled-unit
+  # corpus; and the full suite with coverage (.github/workflows/coverage.yml). A
+  # validate/** branch also runs both before its pull request. They start with
+  # the package build for a preview tag, and the release train is retained only
+  # after both pass, so a stable promotion never needs them again.
   validation:
     name: Validation
     if: contains(github.event.release.tag_name || inputs.tag, '-preview.')
@@ -287,14 +287,22 @@ jobs:
     with:
       ref: ${{ github.event.release.tag_name || inputs.tag }}
 
+  coverage:
+    name: Coverage
+    if: contains(github.event.release.tag_name || inputs.tag, '-preview.')
+    uses: ./.github/workflows/coverage.yml
+    with:
+      ref: ${{ github.event.release.tag_name || inputs.tag }}
+
   aggregate:
-    needs: [build, host-tools, validation]
+    needs: [build, host-tools, validation, coverage]
     if: >-
       ${{ always() && needs.build.result == 'success' &&
           ((needs.build.outputs.mode == 'build' && needs.host-tools.result == 'success' &&
-            needs.validation.result == 'success') ||
+            needs.validation.result == 'success' && needs.coverage.result == 'success') ||
            (needs.build.outputs.mode != 'build' && needs.host-tools.result == 'skipped' &&
-            contains(fromJSON('["success", "skipped"]'), needs.validation.result))) }}
+            contains(fromJSON('["success", "skipped"]'), needs.validation.result) &&
+            contains(fromJSON('["success", "skipped"]'), needs.coverage.result))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -399,13 +407,13 @@ jobs:
             gh release upload "$RELEASE_TAG" "$asset" --repo "$GITHUB_REPOSITORY"
           fi
       - name: Download the coverage badge
-        if: needs.validation.result == 'success'
+        if: needs.coverage.result == 'success'
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: coverage-report
           path: artifacts/coverage
       - name: Attach the coverage badge to the preview GitHub Release
-        if: needs.validation.result == 'success'
+        if: needs.coverage.result == 'success'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

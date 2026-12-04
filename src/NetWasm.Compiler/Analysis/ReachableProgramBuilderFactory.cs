@@ -17,12 +17,14 @@ internal sealed class ReachableProgramBuilderFactory(IAnalysisStepRecorder steps
         IManagedByRefEffectAnalyzer byRefEffects,
         IDelegateBindingPlanner delegateBindings,
         IObjectDispatchSharing objectDispatchSharing,
-        IDispatchSiteTargetSelector siteTargets) =>
+        IDispatchSiteTargetSelector siteTargets,
+        bool verifiesRoundReuse = false) =>
         new ReachableProgramBuilder(
             allocationCapabilities,
             byRefEffects,
             delegateBindings,
             objectDispatchSharing,
             siteTargets,
-            _steps);
+            _steps,
+            verifiesRoundReuse);
 }

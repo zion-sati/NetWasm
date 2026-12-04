@@ -220,6 +220,24 @@ internal sealed class LocalsArgumentsEmitter(
             request.Stack.RemoveAt(request.Stack.Count - 1);
             return;
         }
+        // An argument in place stored whole: its parameters go straight into the local's frame copy.
+        if (request.Context.StoredFieldArguments.TryGetValue(request.Instruction.Offset, out var stored))
+        {
+            // The planner gives no such store to a local another store path owns.
+            if (request.Context.AuthoritativeRootSlots.ContainsKey(new(RootSourceKind.Local, localIndex)) ||
+                request.Context.TransientAggregatePromotions.Plan.LocalTransferOffsets.Contains(request.Instruction.Offset) ||
+                request.Context.AddressTakenAggregatePromotions.Plan.PromotedLocals.ContainsKey(localIndex) ||
+                TryGetFilterCapture(request.Context, false, localIndex, out _))
+            {
+                throw new InvalidOperationException(
+                    $"the argument stored whole at IL_{request.Instruction.Offset:x4} goes to local {localIndex}, which another store path owns");
+            }
+            request.Stack.RemoveAt(request.Stack.Count - 1);
+            StructResults.FieldArgumentStoreEmitter.Emit(code, layouts.Target,
+                request.Context.InPlaceFieldArguments[stored], request.Context.LocalBase + localIndex,
+                request.Context.VectorScratch);
+            return;
+        }
         if (TryStoreAuthoritative(request, code, new(RootSourceKind.Local, localIndex))) return;
         var slot = request.Stack.Count - 1;
         if (request.Context.TransientAggregatePromotions.Plan.LocalTransferOffsets.Contains(

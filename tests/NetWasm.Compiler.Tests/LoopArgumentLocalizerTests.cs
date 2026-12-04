@@ -7,8 +7,8 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Tests;
 
-// An int or array argument that a loop reads, and that the method only reads, is copied into a local on entry and
-// read from it; every other argument stays as it is.
+// An int argument that a loop reads, and an array argument that a loop reads and the method only reads, is copied into a
+// local on entry and read (and an int's stores written) through it; every other argument stays as it is.
 public sealed class LoopArgumentLocalizerTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
@@ -92,7 +92,7 @@ public sealed class LoopArgumentLocalizerTests
 
     public static TheoryData<string> UntouchedShapes() =>
     [
-        "read only outside the loop", "stored by the method", "address taken", "a long", "a byte", "an object",
+        "read only outside the loop", "an array stored by the method", "address taken", "a long", "a byte", "an object",
         "no loop", "a forward branch only",
     ];
 
@@ -105,8 +105,8 @@ public sealed class LoopArgumentLocalizerTests
             "read only outside the loop" => Body(true, [Int32], [Int32], new CilBuilder()
                 .Local(CilOperation.LoadArgument, 0).Op(CilOperation.Pop)
                 .Loop(0, loop => loop.Op(CilOperation.Nop)).Return().Build()),
-            "stored by the method" => Body(true, [Int32], [Int32], new CilBuilder()
-                .Op(CilOperation.LoadInt32, 5).Local(CilOperation.StoreArgument, 0)
+            "an array stored by the method" => Body(true, [Ints], [Int32], new CilBuilder()
+                .Local(CilOperation.LoadArgument, 0).Local(CilOperation.StoreArgument, 0)
                 .Loop(0, loop => loop.Local(CilOperation.LoadArgument, 0).Op(CilOperation.Pop)).Return().Build()),
             "address taken" => Body(true, [Int32], [Int32], new CilBuilder()
                 .Local(CilOperation.LoadArgumentAddress, 0).Op(CilOperation.Pop)
@@ -128,12 +128,37 @@ public sealed class LoopArgumentLocalizerTests
         Assert.Same(body, new LoopArgumentLocalizer(enabled: true).Rewrite(body));
     }
 
+    // An int argument the loop counts down moves with its stores, as an inlined copy of the method has it in a local:
+    // `while (length >= 8) { length -= 8; }`.
+    [Fact]
+    public void AnIntArgumentTheLoopWritesMovesWithItsStores()
+    {
+        var body = Body(true, [Int32], [Int32], new CilBuilder()
+            .Branch(CilOperation.Branch, "test")
+            .Label("start")
+            .Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadInt32, 8).Op(CilOperation.Subtract)
+            .Local(CilOperation.StoreArgument, 0)
+            .Label("test").Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadInt32, 8)
+            .Branch(CilOperation.BranchIfGreaterThanOrEqualSigned, "start")
+            .Local(CilOperation.LoadArgument, 0).Return().Build());
+
+        var rewritten = new LoopArgumentLocalizer(enabled: true).Rewrite(body);
+
+        Assert.Equal([Int32, Int32], rewritten.LocalSignatureTypes);
+        Assert.Equal((CilOperation.LoadArgument, 0),
+            (rewritten.Instructions[0].Operation, ((CilOperand.Index)rewritten.Instructions[0].Operand).Value));
+        Assert.Equal(1, rewritten.Instructions.Count(static instruction =>
+            instruction.Operation is CilOperation.LoadArgument or CilOperation.StoreArgument));
+        Assert.Contains(rewritten.Instructions, static instruction => instruction is
+        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 1 } });
+    }
+
     // One argument qualifies and one does not: only the first moves.
     [Fact]
     public void OnlyTheArgumentsTheRuleCoversMove()
     {
         var body = Body(true, [Int32, Int32], [Int32], new CilBuilder()
-            .Op(CilOperation.LoadInt32, 5).Local(CilOperation.StoreArgument, 1)
+            .Local(CilOperation.LoadArgumentAddress, 1).Op(CilOperation.Pop)
             .Loop(0, loop => loop
                 .Local(CilOperation.LoadArgument, 0).Op(CilOperation.Pop)
                 .Local(CilOperation.LoadArgument, 1).Op(CilOperation.Pop)).Return().Build());

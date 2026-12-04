@@ -14,12 +14,12 @@ namespace System.Collections
 
             if (array.Rank != 1)
             {
-                throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
+                throw new ArgumentException(SR.Arg_RankMultiDimNotSupported, nameof(array));
             }
 
             if (array.GetLowerBound(0) != 0)
             {
-                throw new ArgumentException("The lower bound of target array must be zero.", nameof(array));
+                throw new ArgumentException(SR.Arg_NonZeroLowerBound, nameof(array));
             }
 
             ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -27,7 +27,7 @@ namespace System.Collections
 
             if (array.Length - index < sourceCount)
             {
-                throw new ArgumentException("Destination array is not long enough to copy all the items in the collection. Check array index and length.");
+                throw new ArgumentException(SR.Arg_ArrayPlusOffTooSmall);
             }
         }
     }

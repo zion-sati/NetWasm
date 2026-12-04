@@ -1,211 +1,245 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-//
-// Adapted from dotnet/runtime System.Private.CoreLib (commit
-// deae2e32bf0e018e09d64597b7c59b62b73bb3ce). The retained helpers implement
-// the deterministic Unix lexical path contract; ambient filesystem and current
-// directory operations are intentionally not included in NetWasm.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/Common/src/System/IO/PathInternal.cs
 
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 
-namespace System.IO;
-
-internal static class PathInternal
+namespace System.IO
 {
-    internal const char DirectorySeparatorChar = '/';
-    internal const char AltDirectorySeparatorChar = '/';
-    internal const char VolumeSeparatorChar = '/';
-    internal const char PathSeparator = ':';
-    internal const string DirectorySeparatorCharAsString = "/";
-    internal const string ParentDirectoryPrefix = @"../";
-    internal const string DirectorySeparators = DirectorySeparatorCharAsString;
-    internal static ReadOnlySpan<byte> Utf8DirectorySeparators => "/"u8;
-
-    // A WASI host's file system is case-sensitive, as Linux's is.
-    internal static bool IsCaseSensitive => true;
-
-    internal static StringComparison StringComparison => StringComparison.Ordinal;
-
-    internal static string EnsureTrailingSeparator(string path) =>
-        EndsInDirectorySeparator(path.AsSpan()) ? path : path + DirectorySeparatorCharAsString;
-
-    internal static int GetRootLength(ReadOnlySpan<char> path) =>
-        path.Length > 0 && IsDirectorySeparator(path[0]) ? 1 : 0;
-
-    internal static bool IsDirectorySeparator(char character) => character == DirectorySeparatorChar;
-
-    internal static bool StartsWithDirectorySeparator(ReadOnlySpan<char> path) =>
-        path.Length > 0 && IsDirectorySeparator(path[0]);
-
-    internal static bool IsRoot(ReadOnlySpan<char> path) => path.Length == GetRootLength(path);
-
-    internal static bool IsPartiallyQualified(ReadOnlySpan<char> path) => !Path.IsPathRooted(path);
-
-    internal static bool IsEffectivelyEmpty(string? path) => string.IsNullOrEmpty(path);
-
-    internal static bool IsEffectivelyEmpty(ReadOnlySpan<char> path) => path.IsEmpty;
-
-    internal static bool EndsInDirectorySeparator([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? path) =>
-        !string.IsNullOrEmpty(path) && IsDirectorySeparator(path![^1]);
-
-    internal static bool EndsInDirectorySeparator(ReadOnlySpan<char> path) =>
-        path.Length > 0 && IsDirectorySeparator(path[^1]);
-
-    internal static string? TrimEndingDirectorySeparator(
-        [System.Diagnostics.CodeAnalysis.NotNullIfNotNull(nameof(path))] string? path) =>
-        EndsInDirectorySeparator(path) && !IsRoot(path!.AsSpan()) ? path.Substring(0, path.Length - 1) : path;
-
-    internal static ReadOnlySpan<char> TrimEndingDirectorySeparator(ReadOnlySpan<char> path) =>
-        EndsInDirectorySeparator(path) && !IsRoot(path) ? path.Slice(0, path.Length - 1) : path;
-
-    internal static string? NormalizeDirectorySeparators(string? path)
+    /// <summary>Contains internal path helpers that are shared between many projects.</summary>
+    internal static partial class PathInternal
     {
-        if (string.IsNullOrEmpty(path))
+        /// <summary>
+        /// Returns true if the path starts in a directory separator.
+        /// </summary>
+        internal static bool StartsWithDirectorySeparator(ReadOnlySpan<char> path) => path.Length > 0 && IsDirectorySeparator(path[0]);
+
+        internal static string EnsureTrailingSeparator(string path)
+            => EndsInDirectorySeparator(path.AsSpan()) ? path : path + DirectorySeparatorCharAsString;
+
+        internal static bool IsRoot(ReadOnlySpan<char> path)
+            => path.Length == GetRootLength(path);
+
+        /// <summary>
+        /// Get the common path length from the start of the string.
+        /// </summary>
+        internal static int GetCommonPathLength(string first, string second, bool ignoreCase)
         {
-            return path;
+            int commonChars = EqualStartingCharacterCount(first, second, ignoreCase: ignoreCase);
+
+            // If nothing matches
+            if (commonChars == 0)
+                return commonChars;
+
+            // Or we're a full string and equal length or match to a separator
+            if (commonChars == first.Length
+                && (commonChars == second.Length || IsDirectorySeparator(second[commonChars])))
+                return commonChars;
+
+            if (commonChars == second.Length && IsDirectorySeparator(first[commonChars]))
+                return commonChars;
+
+            // It's possible we matched somewhere in the middle of a segment e.g. C:\Foodie and C:\Foobar.
+            while (commonChars > 0 && !IsDirectorySeparator(first[commonChars - 1]))
+                commonChars--;
+
+            return commonChars;
         }
 
-        var normalized = true;
-        for (var index = 1; index < path!.Length; index++)
+        /// <summary>
+        /// Gets the count of common characters from the left optionally ignoring case
+        /// </summary>
+        internal static int EqualStartingCharacterCount(string? first, string? second, bool ignoreCase)
         {
-            if (IsDirectorySeparator(path[index]) && IsDirectorySeparator(path[index - 1]))
+            if (string.IsNullOrEmpty(first) || string.IsNullOrEmpty(second))
             {
-                normalized = false;
-                break;
-            }
-        }
-
-        if (normalized)
-        {
-            return path;
-        }
-
-        var builder = new StringBuilder(path.Length);
-        for (var index = 0; index < path.Length; index++)
-        {
-            if (IsDirectorySeparator(path[index]) && index > 0 && IsDirectorySeparator(path[index - 1]))
-            {
-                continue;
+                return 0;
             }
 
-            builder.Append(path[index]);
-        }
-
-        return builder.ToString();
-    }
-
-    internal static bool AreRootsEqual(string first, string second) =>
-        GetRootLength(first.AsSpan()) == GetRootLength(second.AsSpan());
-
-    internal static int GetCommonPathLength(string first, string second)
-    {
-        var commonLength = 0;
-        var maximum = Math.Min(first.Length, second.Length);
-        while (commonLength < maximum && first[commonLength] == second[commonLength])
-        {
-            commonLength++;
-        }
-
-        if (commonLength == 0)
-        {
-            return 0;
-        }
-
-        if (commonLength == first.Length &&
-            (commonLength == second.Length || IsDirectorySeparator(second[commonLength])))
-        {
-            return commonLength;
-        }
-
-        if (commonLength == second.Length && IsDirectorySeparator(first[commonLength]))
-        {
-            return commonLength;
-        }
-
-        // Do not treat a shared prefix in the middle of a segment as a common path.
-        while (commonLength > 0 && !IsDirectorySeparator(first[commonLength - 1]))
-        {
-            commonLength--;
-        }
-
-        return commonLength;
-    }
-
-    internal static string RemoveRelativeSegments(string path, int rootLength)
-    {
-        var builder = new ValueStringBuilder(stackalloc char[260]);
-        if (RemoveRelativeSegments(path.AsSpan(), rootLength, ref builder))
-        {
-            path = builder.ToString();
-        }
-        else
-        {
-            builder.Dispose();
-        }
-
-        return path;
-    }
-
-    private static bool RemoveRelativeSegments(
-        ReadOnlySpan<char> path,
-        int rootLength,
-        ref ValueStringBuilder builder)
-    {
-        var skip = rootLength;
-        if (IsDirectorySeparator(path[skip - 1]))
-            skip--;
-
-        if (skip > 0)
-            builder.Append(path[..skip]);
-
-        for (var index = skip; index < path.Length; index++)
-        {
-            var character = path[index];
-            if (IsDirectorySeparator(character) && index + 1 < path.Length)
+            int commonLength = first.AsSpan().CommonPrefixLength(second);
+            if (ignoreCase)
             {
-                if (IsDirectorySeparator(path[index + 1]))
-                    continue;
-
-                if ((index + 2 == path.Length || IsDirectorySeparator(path[index + 2])) &&
-                    path[index + 1] == '.')
+                for (; (uint)commonLength < (uint)first.Length; commonLength++)
                 {
-                    index++;
-                    continue;
-                }
-
-                if (index + 2 < path.Length &&
-                    (index + 3 == path.Length || IsDirectorySeparator(path[index + 3])) &&
-                    path[index + 1] == '.' && path[index + 2] == '.')
-                {
-                    var segment = builder.Length - 1;
-                    for (; segment >= skip; segment--)
+                    if (commonLength >= second.Length ||
+                        char.ToUpperInvariant(first[commonLength]) != char.ToUpperInvariant(second[commonLength]))
                     {
-                        if (IsDirectorySeparator(builder[segment]))
-                        {
-                            builder.Length = index + 3 >= path.Length && segment == skip
-                                ? segment + 1
-                                : segment;
-                            break;
-                        }
+                        break;
+                    }
+                }
+            }
+            return commonLength;
+        }
+
+        /// <summary>
+        /// Returns true if the two paths have the same root
+        /// </summary>
+        internal static bool AreRootsEqual(string? first, string? second, StringComparison comparisonType)
+        {
+            int firstRootLength = GetRootLength(first.AsSpan());
+            int secondRootLength = GetRootLength(second.AsSpan());
+
+            return firstRootLength == secondRootLength
+                && string.Compare(
+                    strA: first,
+                    indexA: 0,
+                    strB: second,
+                    indexB: 0,
+                    length: firstRootLength,
+                    comparisonType: comparisonType) == 0;
+        }
+
+        /// <summary>
+        /// Try to remove relative segments from the given path (without combining with a root).
+        /// </summary>
+        /// <param name="path">Input path</param>
+        /// <param name="rootLength">The length of the root of the given path</param>
+        internal static unsafe string RemoveRelativeSegments(string path, int rootLength)
+        {
+            var sb = new ValueStringBuilder(stackalloc char[260 /* PathInternal.MaxShortPath */]);
+
+            if (RemoveRelativeSegments(path.AsSpan(), rootLength, ref sb))
+            {
+                path = sb.ToString();
+            }
+
+            sb.Dispose();
+            return path;
+        }
+
+        /// <summary>
+        /// Try to remove relative segments from the given path (without combining with a root).
+        /// </summary>
+        /// <param name="path">Input path</param>
+        /// <param name="rootLength">The length of the root of the given path</param>
+        /// <param name="sb">String builder that will store the result</param>
+        /// <returns>"true" if the path was modified</returns>
+        internal static bool RemoveRelativeSegments(ReadOnlySpan<char> path, int rootLength, ref ValueStringBuilder sb)
+        {
+            Debug.Assert(rootLength > 0);
+            bool flippedSeparator = false;
+
+            int skip = rootLength;
+            // We treat "\.." , "\." and "\\" as a relative segment. We want to collapse the first separator past the root presuming
+            // the root actually ends in a separator. Otherwise the first segment for RemoveRelativeSegments
+            // in cases like "\\?\C:\.\" and "\\?\C:\..\", the first segment after the root will be ".\" and "..\" which is not considered as a relative segment and hence not be removed.
+            if (IsDirectorySeparator(path[skip - 1]))
+                skip--;
+
+            // Remove "//", "/./", and "/../" from the path by copying each character to the output,
+            // except the ones we're removing, such that the builder contains the normalized path
+            // at the end.
+            if (skip > 0)
+            {
+                sb.Append(path.Slice(0, skip));
+            }
+
+            for (int i = skip; i < path.Length; i++)
+            {
+                char c = path[i];
+
+                if (IsDirectorySeparator(c) && i + 1 < path.Length)
+                {
+                    // Skip this character if it's a directory separator and if the next character is, too,
+                    // e.g. "parent//child" => "parent/child"
+                    if (IsDirectorySeparator(path[i + 1]))
+                    {
+                        continue;
                     }
 
-                    if (segment < skip)
-                        builder.Length = skip;
+                    // Skip this character and the next if it's referring to the current directory,
+                    // e.g. "parent/./child" => "parent/child"
+                    if ((i + 2 == path.Length || IsDirectorySeparator(path[i + 2])) &&
+                        path[i + 1] == '.')
+                    {
+                        i++;
+                        continue;
+                    }
 
-                    index += 2;
-                    continue;
+                    // Skip this character and the next two if it's referring to the parent directory,
+                    // e.g. "parent/child/../grandchild" => "parent/grandchild"
+                    if (i + 2 < path.Length &&
+                        (i + 3 == path.Length || IsDirectorySeparator(path[i + 3])) &&
+                        path[i + 1] == '.' && path[i + 2] == '.')
+                    {
+                        // Unwind back to the last slash (and if there isn't one, clear out everything).
+                        int s;
+                        for (s = sb.Length - 1; s >= skip; s--)
+                        {
+                            if (IsDirectorySeparator(sb[s]))
+                            {
+                                sb.Length = (i + 3 >= path.Length && s == skip) ? s + 1 : s; // to avoid removing the complete "\tmp\" segment in cases like \\?\C:\tmp\..\, C:\tmp\..
+                                break;
+                            }
+                        }
+                        if (s < skip)
+                        {
+                            sb.Length = skip;
+                        }
+
+                        i += 2;
+                        continue;
+                    }
                 }
+
+                // Normalize the directory separator if needed
+                if (c != DirectorySeparatorChar && c == AltDirectorySeparatorChar)
+                {
+                    c = DirectorySeparatorChar;
+                    flippedSeparator = true;
+                }
+
+                sb.Append(c);
             }
 
-            builder.Append(character);
+            // If we haven't changed the source path, return the original
+            if (!flippedSeparator && sb.Length == path.Length)
+            {
+                return false;
+            }
+
+            // We may have eaten the trailing separator from the root when we started and not replaced it
+            if (skip != rootLength && sb.Length < rootLength)
+            {
+                sb.Append(path[rootLength - 1]);
+            }
+
+            return true;
         }
 
-        if (builder.Length == path.Length)
-            return false;
+        /// <summary>
+        /// Trims one trailing directory separator beyond the root of the path.
+        /// </summary>
+        [return: NotNullIfNotNull(nameof(path))]
+        internal static string? TrimEndingDirectorySeparator(string? path) =>
+            EndsInDirectorySeparator(path) && !IsRoot(path.AsSpan()) ?
+                path.Substring(0, path.Length - 1) :
+                path;
 
-        if (skip != rootLength && builder.Length < rootLength)
-            builder.Append(path[rootLength - 1]);
+        /// <summary>
+        /// Returns true if the path ends in a directory separator.
+        /// </summary>
+        internal static bool EndsInDirectorySeparator([NotNullWhen(true)] string? path) =>
+              !string.IsNullOrEmpty(path) && IsDirectorySeparator(path[^1]);
 
-        return true;
+        /// <summary>
+        /// Trims one trailing directory separator beyond the root of the path.
+        /// </summary>
+        internal static ReadOnlySpan<char> TrimEndingDirectorySeparator(ReadOnlySpan<char> path) =>
+            EndsInDirectorySeparator(path) && !IsRoot(path) ?
+                path.Slice(0, path.Length - 1) :
+                path;
+
+        /// <summary>
+        /// Returns true if the path ends in a directory separator.
+        /// </summary>
+        internal static bool EndsInDirectorySeparator(ReadOnlySpan<char> path) =>
+            path.Length > 0 && IsDirectorySeparator(path[^1]);
+
+        internal static string GetLinkTargetFullPath(string path, string pathToTarget)
+            => IsPartiallyQualified(pathToTarget.AsSpan()) ?
+                Path.Join(Path.GetDirectoryName(path.AsSpan()), pathToTarget.AsSpan()) : pathToTarget;
     }
 }

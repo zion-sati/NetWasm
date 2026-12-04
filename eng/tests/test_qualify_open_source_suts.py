@@ -76,6 +76,7 @@ class ProjectTests(unittest.TestCase):
             self.assertIn('<PackageReference Include="Sep" Version="0.18.0" />', text)
             self.assertIn("<AssemblyName>OpenSourceSut.sep</AssemblyName>", text)
             self.assertIn("<InvariantGlobalization>true</InvariantGlobalization>", text)
+            self.assertIn("<UseSystemResourceKeys>false</UseSystemResourceKeys>", text)
             self.assertIn("<NuGetAudit>false</NuGetAudit>", text)
 
     def test_the_system_properties_join_the_property_group_escaped(self) -> None:
@@ -145,10 +146,25 @@ class DifferenceTests(unittest.TestCase):
     def test_names_a_missing_tail(self) -> None:
         self.assertEqual("line 2: desktop has 2 lines, NetWasm 1", MODULE.difference("a\nb\n", "a\n"))
 
-    def test_collects_distinct_build_errors(self) -> None:
-        log = "x.cs(1,1): error CS1: one\nx.cs(1,1): error CS1: one\nwarning\n"
-        self.assertEqual("x.cs(1,1): error CS1: one", MODULE.build_errors(log))
 
+class FailedCellTests(unittest.TestCase):
+    def test_a_failed_build_names_its_whole_log(self) -> None:
+        log = ("TASK : error NW1011: the compiler failed with System.NullReferenceException: no object\n"
+               "   at A.B()\n  NetWasm: done\n")
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "system" / "wasm32" / "system.csproj"
+            stage, run = MODULE.stage, MODULE.run
+            MODULE.stage = lambda system, target_directory, netwasm: project
+            MODULE.run = lambda command, cwd, environment: MODULE.Run(1, "", log)
+            try:
+                results = MODULE.qualify(Path("system"), "wasm32", [], Path(directory), {})
+            finally:
+                MODULE.stage, MODULE.run = stage, run
+            kept = project.parent / "build-Release.log"
+            self.assertIn(f"build failed (whole log {kept}):", results["wasm32 Release"])
+            self.assertTrue(results["wasm32 Release"].endswith(
+                "TASK : error NW1011: the compiler failed with System.NullReferenceException: no object\n      at A.B()"))
+            self.assertEqual(log, kept.read_text())
 
 if __name__ == "__main__":
     unittest.main()

@@ -10,7 +10,9 @@ namespace NetWasm.Compiler.Diagnostics;
 internal interface IAnalysisStepRecorder
 {
     // Runs one step of the whole-program analysis and returns what it returns. When the diagnostic log takes debug
-    // entries, the step's entry gives its time, the bytes every thread allocated while it ran and the memory after it;
+    // entries, the step's entry gives its time, the CPU time every thread spent in it (the process's, so more than the
+    // time where workers ran side by side), how long the GC paused the program during it, the bytes every thread
+    // allocated while it ran and the memory after it;
     // at trace level a second entry gives the heap still live after a full collection, one collection per step, which
     // a timing run leaves off.
     T Record<T>(string step, Func<T> run);
@@ -49,19 +51,13 @@ internal static class AnalysisStepRecorderExtensions
 
 // The diagnostic log's account of where a large compile spends its time and memory, step by step: what a build that
 // runs out of memory, or never seems to finish, needs its log to show.
-internal sealed class LoggingAnalysisStepRecorder(
+internal sealed partial class LoggingAnalysisStepRecorder(
     ILogger<LoggingAnalysisStepRecorder> logger,
     ICompilerMemoryReader memory) : IAnalysisStepRecorder
 {
     private const double Megabyte = 1024d * 1024;
     private const double Gigabyte = 1024d * 1024 * 1024;
 
-    private static readonly Action<ILogger, string, double, double, double, double, double, Exception?> LogStep =
-        LoggerMessage.Define<string, double, double, double, double, double>(
-            LogLevel.Debug,
-            new EventId(4320, "AnalysisStep"),
-            "Analysis step {Step}: {Milliseconds:F0} ms, {Allocated:F0} MB allocated; {WorkingSet:F2} GB working set, " +
-            "{ManagedHeap:F2} GB managed heap, {Committed:F2} GB committed");
     private static readonly Action<ILogger, string, double, Exception?> LogLiveHeap =
         LoggerMessage.Define<string, double>(
             LogLevel.Trace,
@@ -78,17 +74,31 @@ internal sealed class LoggingAnalysisStepRecorder(
         ArgumentNullException.ThrowIfNull(run);
         if (!_logger.IsEnabled(LogLevel.Debug)) return run();
         var allocated = GC.GetTotalAllocatedBytes(precise: false);
+        var cpu = Environment.CpuUsage.TotalTime;
+        var paused = GC.GetTotalPauseDuration();
         var started = Stopwatch.GetTimestamp();
         var result = run();
         var elapsed = Stopwatch.GetElapsedTime(started);
+        cpu = Environment.CpuUsage.TotalTime - cpu;
+        paused = GC.GetTotalPauseDuration() - paused;
         allocated = GC.GetTotalAllocatedBytes(precise: false) - allocated;
         var after = _memory.Read();
-        LogStep(_logger, step, elapsed.TotalMilliseconds, allocated / Megabyte, after.WorkingSet / Gigabyte,
-            after.ManagedHeap / Gigabyte, after.Committed / Gigabyte, null);
+        LogStep(_logger, step, elapsed.TotalMilliseconds, cpu.TotalMilliseconds, paused.TotalMilliseconds,
+            allocated / Megabyte, after.WorkingSet / Gigabyte, after.ManagedHeap / Gigabyte, after.Committed / Gigabyte);
         if (_logger.IsEnabled(LogLevel.Trace))
         {
             LogLiveHeap(_logger, step, GC.GetTotalMemory(forceFullCollection: true) / Gigabyte, null);
         }
         return result;
     }
+
+    [LoggerMessage(
+        EventId = 4320,
+        EventName = "AnalysisStep",
+        Level = LogLevel.Debug,
+        Message = "Analysis step {Step}: {Milliseconds:F0} ms, {CpuMilliseconds:F0} ms CPU, {PausedMilliseconds:F0} ms " +
+            "GC pause, {Allocated:F0} MB allocated; {WorkingSet:F2} GB working set, {ManagedHeap:F2} GB managed heap, " +
+            "{Committed:F2} GB committed")]
+    private static partial void LogStep(ILogger logger, string step, double milliseconds, double cpuMilliseconds,
+        double pausedMilliseconds, double allocated, double workingSet, double managedHeap, double committed);
 }

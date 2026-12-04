@@ -157,6 +157,12 @@ internal interface ICompiledUnitSymbolBinder
         System.Collections.Generic.IEnumerable<StructuredMethod> methods);
 }
 
+internal interface ICompiledUnitPreparer
+{
+    // Readies the units of emissions about to be captured in this order (their answers encoded on all cores).
+    void Prepare(IReadOnlyList<(string Identity, ManagedBodyEmission Emission)> emissions);
+}
+
 internal interface ICompiledUnitCapturer
 {
     // Keeps a method's emission as a unit when it can be rebound and validated later.
@@ -190,6 +196,22 @@ internal sealed class CompiledUnitSymbolBinder(
         state.FunctionIndices = UnitFunctionIndices.Write(functions, imports.Count);
         state.Program = new(() => UnitQueryArguments.Of(state.Bodies.Values),
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+}
+
+internal sealed class CompiledUnitPreparer(CompiledUnitState state) : ICompiledUnitPreparer
+{
+    public void Prepare(IReadOnlyList<(string Identity, ManagedBodyEmission Emission)> emissions)
+    {
+        ArgumentNullException.ThrowIfNull(emissions);
+        if (state.Directory is null) return;
+        var units = new List<(string Identity, ImmutableArray<UnitDependency> Dependencies)>(emissions.Count);
+        foreach (var (identity, emission) in emissions)
+        {
+            // Those the capturer keeps: emitted, not restored, and without a filter environment.
+            if (emission.Unit is null && emission.Environment.IsEmpty) units.Add((identity, emission.Dependencies));
+        }
+        state.EmittedSegments.Prepare(units);
     }
 }
 
@@ -436,6 +458,17 @@ internal sealed class EmittedUnitSegments(
             Count++;
             _identities.Add(unit.Identity);
             Write(unit);
+        }
+    }
+
+    // Readies the last segment for the units about to be added (UnitSegmentWriter.Prepare); a segment started while
+    // they are added encodes their answers itself.
+    internal void Prepare(IReadOnlyList<(string Identity, ImmutableArray<UnitDependency> Dependencies)> units)
+    {
+        ArgumentNullException.ThrowIfNull(units);
+        lock (_gate)
+        {
+            _writers[^1].Prepare(units);
         }
     }
 

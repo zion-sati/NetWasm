@@ -87,6 +87,18 @@ public static class WorkerExports
         throw new FormatException(Message(messageKind));
     }
 
+    // An Exception given no message keeps none, as on desktop .NET.
+    [JSExport("failWithoutMessage")]
+    public static async Task FailWithoutMessage()
+    {
+        await Task.Yield();
+        throw new Exception(null);
+    }
+
+    // The message a FormatException keeps when given none: its type's default, as on desktop .NET.
+    [JSExport("defaultFormatMessage")]
+    public static string DefaultFormatMessage() => new FormatException(null).Message;
+
     private static string? Message(int kind) => kind switch
     {
         0 => "",

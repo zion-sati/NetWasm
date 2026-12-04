@@ -10,7 +10,10 @@ namespace NetWasm.Compiler.Tests.Units;
 
 // A method's contribution is a set: an edit that only reorders what a body names keeps it.
 // Discovery order then changes, and nothing the whole program derives may follow it, or the
-// early cutoff would patch a module that differs elsewhere.
+// early cutoff would patch a module that differs elsewhere. The allocations go into fields: with
+// every virtual call dispatched by receiver flow, reordering them between locals renumbers the
+// locals (declared in their new order), which changes what the method gives the flow, and the
+// cutoff declines it.
 public sealed class EarlyCutoffPremiseTests
 {
     private const string Types = """
@@ -43,36 +46,42 @@ public sealed class EarlyCutoffPremiseTests
         const string First = Types + """
             public static class EntryPoint
             {
+                private static Shape A = null!, B = null!, C = null!;
+
                 public static int Run(int input)
                 {
-                    Shape a = new Square();
-                    Shape b = new Circle();
-                    Shape c = new Line();
-                    return Uses.Sum(a) + Uses.Sum(b) + Uses.Sum(c);
+                    A = new Square();
+                    B = new Circle();
+                    C = new Line();
+                    return Uses.Sum(A) + Uses.Sum(B) + Uses.Sum(C);
                 }
             }
             """;
         const string Second = Types + """
             public static class EntryPoint
             {
+                private static Shape A = null!, B = null!, C = null!;
+
                 public static int Run(int input)
                 {
-                    Shape c = new Line();
-                    Shape b = new Circle();
-                    Shape a = new Square();
-                    return Uses.Sum(a) + Uses.Sum(b) + Uses.Sum(c);
+                    C = new Line();
+                    B = new Circle();
+                    A = new Square();
+                    return Uses.Sum(A) + Uses.Sum(B) + Uses.Sum(C);
                 }
             }
             """;
         const string LaterFirst = Types + """
             public static class Make
             {
+                private static Shape A = null!, B = null!, C = null!;
+
                 public static Shape All(int input)
                 {
-                    Shape a = new Square();
-                    Shape b = new Circle();
-                    Shape c = new Line();
-                    return input == 0 ? a : input == 1 ? b : c;
+                    A = new Square();
+                    B = new Circle();
+                    C = new Line();
+                    return input == 0 ? A : input == 1 ? B : C;
                 }
             }
             public static class EntryPoint
@@ -83,8 +92,8 @@ public sealed class EarlyCutoffPremiseTests
         var first = declarationFirst ? LaterFirst : First;
         var second = declarationFirst
             ? System.Text.RegularExpressions.Regex.Replace(LaterFirst,
-                @"Shape a = new Square\(\);(\s+)Shape b = new Circle\(\);(\s+)Shape c = new Line\(\);",
-                "Shape c = new Line();$1Shape b = new Circle();$2Shape a = new Square();")
+                @"A = new Square\(\);(\s+)B = new Circle\(\);(\s+)C = new Line\(\);",
+                "C = new Line();$1B = new Circle();$2A = new Square();")
             : Second;
         Assert.NotEqual(first, second);
         _ = NetWasmCompiler.Compile(Options(first));

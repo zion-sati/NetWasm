@@ -26,12 +26,36 @@ public sealed class ConstantOperandReaderTests
     {
         var reader = AsReader(Operands(new MethodFacts()));
 
-        Assert.Equal(3, reader.MaximumLength);
+        Assert.Equal(4, reader.MaximumLength);
         Assert.Equal(new ScalarConstant.Int32(-7), reader.Read([Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(-7))]));
         Assert.Equal(new ScalarConstant.Null(), reader.Read([Instruction(0, CilOperation.LoadNull)]));
         Assert.Equal(new ScalarConstant.String("Admin"), reader.Read([Instruction(0, CilOperation.LoadString, new CilOperand.UserString("Admin"))]));
         Assert.Null(reader.Read([Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0))]));
         Assert.Null(reader.Read([]));
+    }
+
+    // A select of two literals on a literal condition is the literal it picks; a select of anything else is no literal.
+    [Theory]
+    [InlineData(1, 4)]
+    [InlineData(0, 5)]
+    [InlineData(1, null)]
+    [InlineData(0, null)]
+    public void ReadsTheLiteralALiteralSelectPicks(int condition, int? expected)
+    {
+        var reader = AsReader(Operands(new MethodFacts()));
+        CilInstruction other = expected is null
+            ? Instruction(1, CilOperation.LoadArgument, new CilOperand.Index(0))
+            : Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(5));
+
+        var read = reader.Read(
+        [
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(4)),
+            other,
+            Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(condition)),
+            Instruction(3, CilOperation.Select),
+        ]);
+
+        Assert.Equal(expected is { } value ? new ScalarConstant.Int32(value) : null, read);
     }
 
     [Fact]

@@ -139,7 +139,7 @@ public sealed class DebugInformationWasmtimeTests
         using var process = Process.Start(start) ?? throw new InvalidOperationException("LLDB did not start.");
         var output = process.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
         var error = process.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
-        await process.WaitForExitAsync(TestContext.Current.CancellationToken);
+        await ProcessExits.WithinLimit(process, "lldb running wasmtime on " + component);
         var session = await output + await error;
 
         Assert.Contains("stop reason = breakpoint 1.1", session, StringComparison.Ordinal);

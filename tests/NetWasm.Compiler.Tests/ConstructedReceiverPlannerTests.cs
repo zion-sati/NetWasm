@@ -187,6 +187,76 @@ public sealed class ConstructedReceiverPlannerTests
         Assert.DoesNotContain(9, plan);
     }
 
+    // A receiver pushed before an argument with branches in it, as an inlined range check leaves, reaches the access
+    // after them with the origin it had: the new object its block stored, or a load that a store in a dominating
+    // block precedes.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReceiverCarriedAcrossItsArgumentsBranchesKeepsItsProof(bool storedByTheLoadingBlock)
+    {
+        // newobj; stloc.0; [br next;] ldloc.0; ldarg.1; brfalse a; ldc.i4 1; br b; a: ldc.i4 2; b: stfld; ret
+        (CilOperation, CilOperand)[] prefix = storedByTheLoadingBlock
+            ? [(CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.StoreLocal, new CilOperand.Index(0))]
+            : [(CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.StoreLocal, new CilOperand.Index(0)),
+                (CilOperation.Branch, new CilOperand.BranchTarget(3))];
+        var start = prefix.Length;
+        (CilOperation, CilOperand)[] code = [.. prefix,
+            (CilOperation.LoadLocal, new CilOperand.Index(0)), (CilOperation.LoadArgument, new CilOperand.Index(1)),
+            (CilOperation.BranchIfFalse, new CilOperand.BranchTarget(start + 5)), (CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            (CilOperation.Branch, new CilOperand.BranchTarget(start + 6)), (CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            (CilOperation.StoreField, Field), (CilOperation.Return, None)];
+        ImmutableArray<CliValueKind>[] prefixStacks = storedByTheLoadingBlock ? [[], [Reference]] : [[], [Reference], []];
+        ImmutableArray<CliValueKind>[] stacks = [.. prefixStacks,
+            [], [Reference], [Reference, Integer], [Reference], [Reference, Integer], [Reference], [Reference, Integer], []];
+
+        Assert.Contains(start + 6, Plan(Flow(code, stacks), thisIsNonNull: false));
+    }
+
+    // A value loaded before the slot's one store and carried past it still holds what the slot held before: the store
+    // makes it unknown, though its block dominates the access.
+    [Fact]
+    public void AValueLoadedBeforeAStoreOnItsWayIsNotProven()
+    {
+        // ldloc.0; br 2; newobj; stloc.0; br 5; ldfld; pop; ret
+        var flow = Flow([(CilOperation.LoadLocal, new CilOperand.Index(0)), (CilOperation.Branch, new CilOperand.BranchTarget(2)),
+            (CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.StoreLocal, new CilOperand.Index(0)),
+            (CilOperation.Branch, new CilOperand.BranchTarget(5)), (CilOperation.LoadField, Field), (CilOperation.Pop, None),
+            (CilOperation.Return, None)],
+            [[], [Reference], [Reference], [Reference, Reference], [Reference], [Reference], [Integer], []]);
+
+        Assert.DoesNotContain(5, Plan(flow, thisIsNonNull: false));
+    }
+
+    // Where branches join, a value is proven only when every predecessor left a proven one in its place.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AJoinProvesOnlyWhatEveryPredecessorAgreesOn(bool bothConstruct)
+    {
+        // ldarg.1; brfalse 4; newobj; br 5; newobj or ldnull; ldfld; pop; ret
+        var flow = Flow([(CilOperation.LoadArgument, new CilOperand.Index(1)), (CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
+            (CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.Branch, new CilOperand.BranchTarget(5)),
+            bothConstruct ? (CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)) : (CilOperation.LoadNull, None),
+            (CilOperation.LoadField, Field), (CilOperation.Pop, None), (CilOperation.Return, None)],
+            [[], [Integer], [], [Reference], [], [Reference], [Integer], []]);
+
+        Assert.Equal(bothConstruct, Plan(flow, thisIsNonNull: false).Contains(5));
+    }
+
+    // A loop's back edge reaches its header after the header is planned, so a value the header's stack carries is unknown.
+    [Fact]
+    public void ABackEdgeLeavesTheStackUnknown()
+    {
+        // newobj; br 2; ldarg.1; brtrue 2; ldfld; pop; ret
+        var flow = Flow([(CilOperation.NewObject, new CilOperand.MethodInstance(Constructor)), (CilOperation.Branch, new CilOperand.BranchTarget(2)),
+            (CilOperation.LoadArgument, new CilOperand.Index(1)), (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(2)),
+            (CilOperation.LoadField, Field), (CilOperation.Pop, None), (CilOperation.Return, None)],
+            [[], [Reference], [Reference], [Reference, Integer], [Reference], [Integer], []]);
+
+        Assert.DoesNotContain(4, Plan(flow, thisIsNonNull: false));
+    }
+
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {

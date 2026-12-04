@@ -7,9 +7,110 @@ namespace System
 {
     internal static partial class SR
     {
-        internal const string InvalidOperation_IncompleteAsyncOperation = "The asynchronous operation has not completed.";
-        internal const string InvalidOperation_IncorrectToken = "The result of the operation was already consumed and may not be used again.";
-        internal const string InvalidOperation_MultipleContinuations = "Another continuation was already registered.";
-        internal const string ChannelClosedException_DefaultMessage = "The channel has been closed.";
+        private static readonly bool s_usingResourceKeys = GetUsingResourceKeysSwitchValue();
+
+        // This method is a target of ILLink substitution.
+        private static bool GetUsingResourceKeysSwitchValue() => AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out bool usingResourceKeys) ? usingResourceKeys : false;
+
+        // This method is used to decide if we need to append the exception message parameters to the message when calling SR.Format.
+        // by default it returns the value of System.Resources.UseSystemResourceKeys AppContext switch or false if not specified.
+        // Native code generators can replace the value this returns based on user input at the time of native code generation.
+        // The trimming tools are also capable of replacing the value of this method when the application is being trimmed.
+        internal static bool UsingResourceKeys() => s_usingResourceKeys;
+
+        internal static string Format(string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(resourceFormat, p1);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(resourceFormat, p1, p2);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(provider, resourceFormat, p1);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(provider, resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string InvalidOperation_IncompleteAsyncOperation => UsingResourceKeys() ? "InvalidOperation_IncompleteAsyncOperation" : "The asynchronous operation has not completed.";
+        internal static string InvalidOperation_IncorrectToken => UsingResourceKeys() ? "InvalidOperation_IncorrectToken" : "The result of the operation was already consumed and may not be used again.";
+        internal static string InvalidOperation_MultipleContinuations => UsingResourceKeys() ? "InvalidOperation_MultipleContinuations" : "Another continuation was already registered.";
+        internal static string ChannelClosedException_DefaultMessage => UsingResourceKeys() ? "ChannelClosedException_DefaultMessage" : "The channel has been closed.";
     }
 }

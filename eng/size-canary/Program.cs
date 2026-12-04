@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Immutable;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler;
@@ -39,7 +40,11 @@ if (args is ["compile", var repository, var input, var application, var layout,
         WitWorld: "netwasm:platform@1.0.0/platform",
         EntryMethodToken: entry.MetadataToken,
         EntryPointKind: CompilerEntryPointKind.ManagedExecutable,
-        StructuredDiagnostics: structuredDiagnostics));
+        StructuredDiagnostics: structuredDiagnostics)
+    {
+        // The NetWasm SDK's default, which every SDK build passes: messages answer with their resource keys.
+        FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", true),
+    });
     if (result.MethodSymbols is not null)
     {
         throw new InvalidOperationException(

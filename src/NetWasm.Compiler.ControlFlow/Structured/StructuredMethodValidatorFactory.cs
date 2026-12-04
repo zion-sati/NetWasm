@@ -10,5 +10,6 @@ public sealed class StructuredMethodValidatorFactory : IStructuredMethodValidato
         new StructuredBlockOwnershipValidator(),
         new StructuredTargetValidator(),
         new StructuredExceptionValidator(),
-        new StructuredStackContractValidator());
+        new StructuredStackContractValidator(),
+        new StructuredEdgeValidator());
 }

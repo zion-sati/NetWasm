@@ -122,8 +122,8 @@ public sealed class ReceiverFlowSourceKindCompilationTests
         { "Cast", true, 1 },
         // Both arms of a conditional reach the join.
         { "Join", true, 2 },
-        // An address passed out may be written where the analysis does not see.
-        { "OutParameter", false, 3 },
+        // What the callee stores through an out parameter reaches the caller's local.
+        { "OutParameter", true, 1 },
     };
 
     [Theory]

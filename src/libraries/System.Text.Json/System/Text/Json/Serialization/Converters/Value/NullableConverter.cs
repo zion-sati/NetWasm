@@ -107,5 +107,7 @@ namespace System.Text.Json.Serialization.Converters
             }
         }
 
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling numberHandling) =>
+            _elementConverter.GetSupportedJsonValueTypes(numberHandling);
     }
 }

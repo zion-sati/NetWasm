@@ -23,9 +23,9 @@ public sealed class GenericCycleSessionFactoryTests
     private static readonly MethodDefinitionModel Other = Definition(0x06000002, "Other");
 
     [Fact]
-    public void GrowthAlongAChainIsCutAtTheLimit()
+    public void GrowthAlongAChainIsCutPastTheLimit()
     {
-        var session = Cutoff(limit: 2).Create();
+        var session = Cutoff(limit: 1).Create();
 
         Assert.Null(session.Admit(Instance(Grow, 0), []));
         Assert.Null(session.Admit(Instance(Grow, 1), [Name(Grow, 0)]));
@@ -35,15 +35,75 @@ public sealed class GenericCycleSessionFactoryTests
         Assert.Equal(Name(Grow, 2), body.MethodInstance!.CanonicalName);
         Assert.Equal([CilOperation.LoadString, CilOperation.NewObject, CilOperation.Throw],
             body.Instructions.Select(instruction => instruction.Operation));
-        Assert.Contains(Name(Grow, 2), ((CilOperand.UserString)body.Instructions[0].Operand).Value);
+        // Named as a user reads it: the type and method, C#'s primitive names, no assemblies.
+        const string Readable = "Fixtures.Box`1<Fixtures.Box`1<Fixtures.Box`1<int>>>.Grow";
+        Assert.Contains($"'{Readable}'", ((CilOperand.UserString)body.Instructions[0].Operand).Value);
         Assert.Equal(ExceptionConstructor, ((CilOperand.MethodInstance)body.Instructions[1].Operand).Value.Definition.Key);
         Assert.Equal(1, body.MaxStack);
+        // The body is marked for NW1021, which reports it at build time.
+        Assert.Equal(Readable, body.GenericRecursion!.Method);
+        Assert.Equal(((CilOperand.UserString)body.Instructions[0].Operand).Value, body.GenericRecursion.Message);
+    }
+
+    // Each primitive by C#'s name, as Native AOT's IL3054 names it.
+    [Theory]
+    [InlineData("i1", "sbyte")]
+    [InlineData("u1", "byte")]
+    [InlineData("i2", "short")]
+    [InlineData("u2", "ushort")]
+    [InlineData("i4", "int")]
+    [InlineData("u4", "uint")]
+    [InlineData("i8", "long")]
+    [InlineData("u8", "ulong")]
+    [InlineData("f4", "float")]
+    [InlineData("f8", "double")]
+    [InlineData("nativeint", "nint")]
+    [InlineData("nativeuint", "nuint")]
+    [InlineData("bool", "bool")]
+    [InlineData("char", "char")]
+    public void TheCutMethodNamesEachPrimitiveAsCSharpDoes(string primitive, string name)
+    {
+        // Each with the stack kind the compiler gives it: identities compare by name.
+        var kind = primitive switch
+        {
+            "i8" or "u8" => CliValueKind.I8,
+            "f4" => CliValueKind.F4,
+            "f8" => CliValueKind.F8,
+            "nativeint" or "nativeuint" => CliValueKind.NativeInt,
+            _ => CliValueKind.I4,
+        };
+
+        Assert.Equal($"Fixtures.Box`1<Fixtures.Box`1<{name}>>.Grow", CutName(CliTypeIdentity.Primitive(primitive, kind)));
+    }
+
+    // Arrays keep their brackets and the assemblies go; the method's own type arguments follow its name. A '[' no ']'
+    // closes is part of a name, as IL allows.
+    [Fact]
+    public void TheCutMethodKeepsArraysAndItsTypeArgumentsAndDropsAssemblies()
+    {
+        Assert.Equal("Fixtures.Box`1<Fixtures.Box`1<int[]>>.Grow<long[,], System.Exception[*], float>",
+            CutName(CliTypeIdentity.SzArray(Int), CliTypeIdentity.Array(Long, 2), CliTypeIdentity.Array(Exception, 1),
+                CliTypeIdentity.FromStackKind(CliValueKind.F4)));
+        Assert.Equal("Fixtures.Box`1<Fixtures.Box`1<Fixtures.Odd[Name>>.Grow",
+            CutName(CliTypeIdentity.Named(Assembly, "Fixtures", "Odd[Name", false)));
+    }
+
+    // Grow on Box<Box<argument>> after Box<argument> under a limit of none: the name its cut body reports.
+    private static string CutName(CliTypeIdentity argument, params CliTypeIdentity[] methodArguments)
+    {
+        var session = Cutoff(limit: 0).Create();
+        var first = new MethodInstanceModel(Grow, CliTypeIdentity.GenericInstantiation(BoxDefinition, [argument]),
+            [.. methodArguments], Signature);
+        session.Admit(first, []);
+        var grown = new MethodInstanceModel(Grow, CliTypeIdentity.GenericInstantiation(BoxDefinition,
+            [CliTypeIdentity.GenericInstantiation(BoxDefinition, [argument])]), [.. methodArguments], Signature);
+        return session.Admit(grown, [first.CanonicalName])!.GenericRecursion!.Method;
     }
 
     [Fact]
     public void GrowthCountsThroughOtherMethodsOnTheChain()
     {
-        var session = Cutoff(limit: 1).Create();
+        var session = Cutoff(limit: 0).Create();
 
         session.Admit(Instance(Grow, 0), []);
         session.Admit(Instance(Other, 1), [Name(Grow, 0)]);
@@ -54,7 +114,7 @@ public sealed class GenericCycleSessionFactoryTests
     [Fact]
     public void AChainThatDoesNotGrowIsNeverCut()
     {
-        var session = Cutoff(limit: 1).Create();
+        var session = Cutoff(limit: 0).Create();
 
         session.Admit(Instance(Grow, 2), []);
         // The same size, then a smaller one: neither is growth.
@@ -68,7 +128,7 @@ public sealed class GenericCycleSessionFactoryTests
     {
         // An async ValueTask<int> method awaiting an async ValueTask<T[]> one reaches the builder's Start again with a
         // larger instantiation; it is not built from the earlier one, so it is not growth.
-        var session = Cutoff(limit: 1, breadth: 1).Create();
+        var session = Cutoff(limit: 0, breadth: 1).Create();
         session.Admit(Instance(Grow, 0), []);
 
         Assert.Null(session.Admit(new(Grow, Box(Box(Long)), [], Signature), [Name(Grow, 0)]));
@@ -82,7 +142,7 @@ public sealed class GenericCycleSessionFactoryTests
     {
         // As PLINQ's Join builds ConcatKey<Pair<A, B>, C> from ConcatKey<A, B>: the earlier argument is not contained,
         // but its generic part is.
-        var session = Cutoff(limit: 1).Create();
+        var session = Cutoff(limit: 0).Create();
         var earlier = new MethodInstanceModel(Grow, Box(Pair(Box(Int), Long)), [], Signature);
         session.Admit(earlier, []);
 
@@ -101,7 +161,7 @@ public sealed class GenericCycleSessionFactoryTests
     [Fact]
     public void AnInstantiationTheCodeWritesOutIsNeverCut()
     {
-        var session = Cutoff(limit: 1, breadth: 1).Create();
+        var session = Cutoff(limit: 0, breadth: 1).Create();
 
         session.Admit(Instance(Other, 0), []);
 
@@ -112,7 +172,7 @@ public sealed class GenericCycleSessionFactoryTests
     [Fact]
     public void BreadthLimitsTheGrownInstancesOfADefinition()
     {
-        var session = Cutoff(limit: 9, breadth: 2).Create();
+        var session = Cutoff(limit: 8, breadth: 2).Create();
         session.Admit(Instance(Grow, 0), []);
         session.Admit(Instance(Grow, 0, extra: true), []);
 
@@ -216,7 +276,7 @@ public sealed class GenericCycleSessionFactoryTests
     [Fact]
     public void TheRouteWithTheMostGrowthCounts()
     {
-        var session = Cutoff(limit: 2).Create();
+        var session = Cutoff(limit: 1).Create();
         session.Admit(Instance(Grow, 0), []);
         session.Admit(Instance(Grow, 1), [Name(Grow, 0)]);
         session.Admit(Instance(Other, 0), []);
@@ -228,7 +288,7 @@ public sealed class GenericCycleSessionFactoryTests
     [Fact]
     public void SessionsAreIndependent()
     {
-        var cutoff = Cutoff(limit: 1);
+        var cutoff = Cutoff(limit: 0);
         var first = cutoff.Create();
         first.Admit(Instance(Grow, 0), []);
 
@@ -244,9 +304,9 @@ public sealed class GenericCycleSessionFactoryTests
         Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, null!, types, types));
         Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, types, null!, types));
         Assert.Throws<ArgumentNullException>(() => new GenericCycleSessionFactory(types, types, types, types, null!));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, types, limit: 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, types, limit: -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new GenericCycleSessionFactory(types, types, types, types, types, breadth: 0));
-        var session = Cutoff(limit: 1).Create();
+        var session = Cutoff(limit: 0).Create();
         Assert.Throws<ArgumentNullException>(() => session.Admit(null!, []));
         Assert.Throws<ArgumentNullException>(() => session.Admit(Instance(Grow, 0), null!));
     }
@@ -263,8 +323,9 @@ public sealed class GenericCycleSessionFactoryTests
         return new(types, types, types, types, types, limit, breadth);
     }
 
+    // A definition with IL of its own (a body address), as the code-naming rule reads; Types gives the body.
     private static MethodDefinitionModel Definition(int token, string name) =>
-        new(new EntityKey(Assembly, token), new EntityKey(Assembly, 0x02000001), name, false, Signature, 0);
+        new(new EntityKey(Assembly, token), new EntityKey(Assembly, 0x02000001), name, false, Signature, 0x2050 + token);
 
     // The definition on Box<...<int>...>, nested depth + 1 times; extra puts long in place of int, another instance
     // of the same size.
@@ -299,8 +360,8 @@ public sealed class GenericCycleSessionFactoryTests
             new(ExceptionConstructor, ExceptionType, ".ctor", false, ConstructorSignature, 0);
 
         public TypeDefinitionModel FindType(string fullName) =>
-            fullName == "System.NotSupportedException"
-                ? new(ExceptionType, "System", "NotSupportedException", false, [], [ExceptionConstructor])
+            fullName == "System.TypeLoadException"
+                ? new(ExceptionType, "System", "TypeLoadException", false, [], [ExceptionConstructor])
                 : throw new InvalidOperationException(fullName);
 
         public MethodDefinitionModel GetMethod(EntityKey key) =>
@@ -309,7 +370,7 @@ public sealed class GenericCycleSessionFactoryTests
         public MethodInstanceModel ResolveMethodInstance(AssemblyIdentity source, int metadataToken,
             string methodDisplayName, int ilOffset, CliGenericContext? genericContext = null) =>
             metadataToken == ExceptionConstructor.MetadataToken
-                ? new(Constructor, CliTypeIdentity.Named(Assembly, "System", "NotSupportedException", false), [],
+                ? new(Constructor, CliTypeIdentity.Named(Assembly, "System", "TypeLoadException", false), [],
                     ConstructorSignature)
                 : throw new InvalidOperationException(methodDisplayName);
 

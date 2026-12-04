@@ -39,6 +39,7 @@
     <Compile Include="System/IO/Pipelines/StreamPipeWriter.cs" />
     <Compile Include="System/IO/Pipelines/StreamPipeWriterOptions.cs" />
     <Compile Include="System/IO/Pipelines/ThrowHelper.cs" />
+    <Compile Include="System/SR.cs" />
     <ProjectReference Include="../System.Memory/System.Memory.csproj" />
   </ItemGroup>
 </Project>

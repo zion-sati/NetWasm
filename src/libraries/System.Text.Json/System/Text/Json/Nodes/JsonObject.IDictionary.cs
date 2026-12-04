@@ -268,9 +268,7 @@ namespace System.Text.Json.Nodes
                 if (exchangedDictionary is null)
                 {
                     // We won the race and published our dictionary
-                    // NetWasm executes JSON DOM mutation on one reactor; publishing
-                    // the materialized dictionary before clearing the lazy element
-                    // is sufficient and avoids requiring a cross-thread fence.
+                    // Ensure _jsonElement is written to after _dictionary
                     _jsonElement = null;
                     dictionary = newDictionary;
                 }
@@ -303,6 +301,7 @@ namespace System.Text.Json.Nodes
             // however the order of read/write operations guarantees that that's only
             // possible if the value of _dictionary is non-null.
             jsonElement = _jsonElement;
+            Interlocked.MemoryBarrier();
             dictionary = _dictionary;
         }
     }

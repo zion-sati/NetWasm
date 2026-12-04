@@ -122,7 +122,7 @@ public static class EntryPoint
         if ((int)SelectionTypes.Replace != 0x2 || (int)SelectionTypes.Primary != 0x10 || (int)ViewTechnology.Default != 2 || (int)HelpContextType.Window != 1 || (int)HelpKeywordType.GeneralKeyword != 1) return 18;
         var help = new HelpKeywordAttribute(typeof(Part));
         // The keyword is the type's FullName, which reads the type's ID where a program carries no type names (issue 225).
-        if (help.HelpKeyword != typeof(Part).FullName || HelpKeywordAttribute.Default.HelpKeyword != null || !HelpKeywordAttribute.Default.IsDefaultAttribute() || !help.Equals(new HelpKeywordAttribute(typeof(Part).FullName))) return 19;
+        if (help.HelpKeyword != typeof(Part).FullName || HelpKeywordAttribute.Default.HelpKeyword != null || !HelpKeywordAttribute.Default.IsDefaultAttribute() || !help.Equals(new HelpKeywordAttribute(typeof(Part).FullName)) || help.GetHashCode() != new HelpKeywordAttribute(typeof(Part).FullName).GetHashCode() || HelpKeywordAttribute.Default.GetHashCode() != new HelpKeywordAttribute().GetHashCode()) return 19;
         var root = new RootDesignerSerializerAttribute("S", "B", true);
         if (root.SerializerTypeName != "S" || root.SerializerBaseTypeName != "B" || !root.Reloadable) return 20;
         if (new DefaultSerializationProviderAttribute("P").ProviderTypeName != "P") return 21;
@@ -155,7 +155,7 @@ public static class EntryPoint
         if (clone.ToString() != mask.ToString() || clone.Mask != mask.Mask) return 33;
         if (!mask.Replace('9', 1) || mask.ToString(true, true) != "(923) 456-789_" && mask.ToString(true, true) != "(923) 456-789") return 34;
         if (mask.VerifyString("12a", out int at, out hint) || at != 3 || hint != MaskedTextResultHint.DigitExpected) return 35;
-        if (!Throws<ArgumentException>(() => new MaskedTextProvider("") )) return 36;
+        if (!Throws<ArgumentException>(() => new MaskedTextProvider(""))) return 36;
         if ((int)MaskedTextResultHint.UnavailableEditPosition != -53 || (int)MaskedTextResultHint.PositionOutOfRange != -55 || MaskedTextProvider.InvalidIndex != -1) return 37;
 
         // System.Timers.Timer state.

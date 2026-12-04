@@ -3,19 +3,12 @@
 
 using System.Diagnostics;
 using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
     internal sealed class JsonValueConverter : JsonConverter<JsonValue?>
     {
-        public JsonValueConverter()
-        {
-            // NetWasm intentionally does not identify framework converters by reflection.
-            // This converter is part of this assembly's built-in converter set.
-            IsInternalConverter = true;
-            CanUseDirectReadOrWrite = true;
-        }
-
         public override void Write(Utf8JsonWriter writer, JsonValue? value, JsonSerializerOptions options)
         {
             if (value is null)
@@ -53,5 +46,6 @@ namespace System.Text.Json.Serialization.Converters
             return JsonValueOfJsonPrimitive.CreatePrimitiveValue(ref reader, options);
         }
 
+        internal override JsonSchema? GetSchema(JsonNumberHandling _) => JsonSchema.CreateTrueSchema();
     }
 }

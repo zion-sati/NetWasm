@@ -33,10 +33,6 @@ internal sealed class CilLoopHeads
             if (CilLiveness.FallsThrough(instruction.Operation) && position + 1 < instructions.Length)
                 edges.Add((instructions[position + 1].Offset, instruction.Offset));
             if (instruction.Operand is CilOperand.BranchTarget branch) edges.Add((branch.Offset, instruction.Offset));
-            if (instruction.Operand is CilOperand.SwitchTargets table)
-            {
-                foreach (var offset in table.Offsets) edges.Add((offset, instruction.Offset));
-            }
         }
         _edges = [.. edges.OrderBy(edge => edge.Target)];
         _handlerEntries =

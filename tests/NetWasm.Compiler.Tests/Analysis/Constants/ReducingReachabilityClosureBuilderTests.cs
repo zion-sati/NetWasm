@@ -23,7 +23,7 @@ public sealed class ReducingReachabilityClosureBuilderTests
         var reducer = new QueueReducer([rewritten, ImmutableDictionary<string, CilMethodBody>.Empty]);
         var steps = new RecordingAnalysisSteps();
         var memory = new CountingMemoryReleaser();
-        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory));
+        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory, UntrackedRounds.Instance));
 
         Assert.Same(program, builder.Build(null, [new("entry", body.Method.Definition.Key)],
             suppliedState ? roots : null, suppliedState ? rewritten : null));
@@ -50,10 +50,10 @@ public sealed class ReducingReachabilityClosureBuilderTests
         var steps = UnrecordedAnalysisSteps.Instance;
         var memory = new CountingMemoryReleaser();
         Assert.Throws<ArgumentNullException>(() =>
-            new ReducingReachabilityClosureBuilder(null!, reducer, steps, memory));
+            new ReducingReachabilityClosureBuilder(null!, reducer, steps, memory, UntrackedRounds.Instance));
         Assert.Throws<ArgumentNullException>(() =>
-            new ReducingReachabilityClosureBuilder(inner, null!, steps, memory));
-        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory));
+            new ReducingReachabilityClosureBuilder(inner, null!, steps, memory, UntrackedRounds.Instance));
+        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, steps, memory, UntrackedRounds.Instance));
 
         Assert.Throws<ArgumentNullException>(() => builder.Build(null, null!));
         Assert.Empty(inner.Inputs);

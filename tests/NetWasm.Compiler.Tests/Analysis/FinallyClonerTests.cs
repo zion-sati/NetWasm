@@ -13,7 +13,8 @@ public sealed class FinallyClonerTests
 
     // int x; try { x = 1; } finally { x = 2; } return x;
     // The leave goes to a copy of the handler placed after it, whose endfinally goes on to the target, and the handler
-    // becomes a fault: it runs only when an exception leaves the block.
+    // becomes a fault: it runs only when an exception leaves the block. The target loads a local and returns, so the
+    // copy ends in that load and return instead of a branch to them.
     [Fact]
     public void ALeaveRunsACopyOfTheFinallyAndTheHandlerBecomesAFault()
     {
@@ -39,17 +40,20 @@ public sealed class FinallyClonerTests
                 (CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
                 (CilOperation.StoreLocal, new CilOperand.Index(0)),
                 (CilOperation.EndFinally, new CilOperand.None()),
-                // The copy: its endfinally goes to its exit, which branches to the target (it leaves no block).
+                // The copy: its endfinally goes to its exit, the target's load and return.
                 (CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
                 (CilOperation.StoreLocal, new CilOperand.Index(0)),
                 (CilOperation.Branch, new CilOperand.BranchTarget(9)),
-                (CilOperation.Branch, new CilOperand.BranchTarget(10)),
+                (CilOperation.LoadLocal, new CilOperand.Index(0)),
+                (CilOperation.Return, new CilOperand.None()),
                 (CilOperation.LoadLocal, new CilOperand.Index(0)),
                 (CilOperation.Return, new CilOperand.None()),
             ],
             result.Instructions.Select(instruction => (instruction.Operation, instruction.Operand)));
-        // A copy reports the handler's source offsets, so its lines and stack frames are the finally's.
+        // A copy reports the handler's source offsets, so its lines and stack frames are the finally's, and its return
+        // the target's.
         Assert.Equal(3, result.Instructions[6].SourceOffset);
+        Assert.Equal(6, result.Instructions[9].SourceOffset);
     }
 
     // try { if (c) leave A; leave B; } finally { x = 2; }: one copy per target.
@@ -66,9 +70,10 @@ public sealed class FinallyClonerTests
             I(5, CilOperation.StoreLocal, new CilOperand.Index(0)),
             I(6, CilOperation.EndFinally),
             I(7, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
-            I(8, CilOperation.Return),
+            I(8, CilOperation.Pop),
             I(9, CilOperation.LoadInt32, new CilOperand.ConstantI4(9)),
-            I(10, CilOperation.Return));
+            I(10, CilOperation.Pop),
+            I(11, CilOperation.Return));
 
         var result = new FinallyCloner(64).Rewrite(body);
 
@@ -86,7 +91,8 @@ public sealed class FinallyClonerTests
     }
 
     // try { try { leave T; } finally { x = 1; } } finally { x = 2; }: the leave runs the inner copy, which leaves for
-    // the outer copy (it exits the outer block), which goes to the target. The inner copy stays inside the outer block.
+    // the outer copy (it exits the outer block), which returns as the target does. The inner copy stays inside the outer
+    // block, and it goes on to the outer copy, not to the return, which would skip the outer finally.
     [Fact]
     public void ALeaveOutOfNestedFinallysRunsTheirCopiesInTurn()
     {
@@ -114,34 +120,52 @@ public sealed class FinallyClonerTests
         Assert.True(outer.TryOffset <= 4 && outer.TryOffset + outer.TryLength > 7);
         Assert.Equal((CilOperation.Leave, (CilOperand)new CilOperand.BranchTarget(12)),
             (result.Instructions[8].Operation, result.Instructions[8].Operand));
-        Assert.Equal((CilOperation.Branch, (CilOperand)new CilOperand.BranchTarget(16)),
-            (result.Instructions[15].Operation, result.Instructions[15].Operand));
-        Assert.Equal(CilOperation.LoadLocal, result.Instructions[16].Operation);
+        Assert.Equal((CilOperation.Branch, (CilOperand)new CilOperand.BranchTarget(15)),
+            (result.Instructions[14].Operation, result.Instructions[14].Operand));
+        Assert.Equal([CilOperation.LoadLocal, CilOperation.Return, CilOperation.LoadLocal, CilOperation.Return],
+            result.Instructions[15..].Select(instruction => instruction.Operation));
     }
 
-    // A switch before the protected block keeps its targets, moved like a branch's past the copy placed after the
-    // handler: switch (x) { } try { x = 1; } finally { x = 2; } return x;
+    // try { if (c) leave R; leave N; } finally { x = 2; } with R: ldarg.0; ret before N: the copy for R ends in R's
+    // load and return, and comes after N's, so the protected block's first continuation goes on into N.
     [Fact]
-    public void ASwitchsTargetsMovePastTheCopies()
+    public void ACopyThatReturnsEndsInTheReturnAndComesAfterTheOthers()
     {
         var body = Body(
-            [Region(CilExceptionRegionKind.Finally, 2, 3, 5, 3)],
+            [Region(CilExceptionRegionKind.Finally, 0, 4, 4, 3)],
             I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(1, CilOperation.Switch, new CilOperand.SwitchTargets([8])),
-            I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
-            I(3, CilOperation.StoreLocal, new CilOperand.Index(0)),
-            I(4, CilOperation.Leave, new CilOperand.BranchTarget(8)),
-            I(5, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
-            I(6, CilOperation.StoreLocal, new CilOperand.Index(0)),
-            I(7, CilOperation.EndFinally),
-            I(8, CilOperation.LoadLocal, new CilOperand.Index(0)),
-            I(9, CilOperation.Return));
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(3)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(7)),
+            I(3, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(5, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(6, CilOperation.EndFinally),
+            I(7, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(8, CilOperation.Return),
+            I(9, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(10, CilOperation.Pop),
+            I(11, CilOperation.LoadInt32, new CilOperand.ConstantI4(9)),
+            I(12, CilOperation.Return));
 
         var result = new FinallyCloner(64).Rewrite(body);
 
-        Assert.Equal(CilExceptionRegionKind.Fault, Assert.Single(result.ExceptionRegions).Kind);
-        // The copy (three instructions) and its exit sit at 8 to 11, so the load the switch reaches moves to 12.
-        Assert.Equal([12], ((CilOperand.SwitchTargets)result.Instructions[1].Operand).Offsets);
+        // N's copy at 7 (three instructions and a branch to N, at 18), R's at 11 (three, then R's load and return); the
+        // originals follow from 16.
+        Assert.Equal(new CilOperand.BranchTarget(11), result.Instructions[2].Operand);
+        Assert.Equal(new CilOperand.BranchTarget(7), result.Instructions[3].Operand);
+        Assert.Equal((CilOperation.Branch, (CilOperand)new CilOperand.BranchTarget(18)),
+            (result.Instructions[10].Operation, result.Instructions[10].Operand));
+        Assert.Equal(
+            [
+                (CilOperation.LoadInt32, (CilOperand)new CilOperand.ConstantI4(2)),
+                (CilOperation.StoreLocal, new CilOperand.Index(0)),
+                (CilOperation.Branch, new CilOperand.BranchTarget(14)),
+                (CilOperation.LoadArgument, new CilOperand.Index(0)),
+                (CilOperation.Return, new CilOperand.None()),
+            ],
+            result.Instructions[11..16].Select(instruction => (instruction.Operation, instruction.Operand)));
+        Assert.Equal((CilOperation.LoadLocal, (CilOperand)new CilOperand.Index(0)),
+            (result.Instructions[18].Operation, result.Instructions[18].Operand));
     }
 
     // A handler over the budget, a handler holding a protected block, and a budget of 0 keep the finally.

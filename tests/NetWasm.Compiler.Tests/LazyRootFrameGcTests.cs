@@ -11,7 +11,8 @@ namespace NetWasm.Compiler.Tests;
 // landing pad rewinds the frame arenas to the block's marks, which pops a frame entered inside the block, slots and all.
 // So a root published in a try and used by its handler after a collection, in a catch and in a finally, must be held by
 // a frame that predates the block; a root a handler publishes first must stay held after the try; a frame popped by the
-// rewind must not be written again (the exception's cell is entered in its place); and a thousand throwing calls, plain
+// rewind must not be written again (the exception's cell is entered in its place); a frame a loop enters before it
+// begins must hold what its passes publish; and a thousand throwing calls, plain
 // and async (awaited directly and called normally), must leave no frame behind that keeps what they published alive. Each collection is followed by garbage that reuses freed memory, so a holder collected too early
 // reads back wrong.
 public sealed class LazyRootFrameGcTests(CorrectnessTestRunner runner)
@@ -216,6 +217,41 @@ public sealed class LazyRootFrameGcTests(CorrectnessTestRunner runner)
                 return made?.Value ?? -1;
             }
 
+            // A frame the loop enters before it begins, since its passes publish: each pass's holder is read by a handler
+            // inside the loop after a collection, after a recursive call (whose frame must be its own) and by an inner
+            // loop that collects; the early return skips the loop.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int InLoop(int value, int depth)
+            {
+                if (s_fast) return value;
+                var total = 0;
+                for (var pass = 0; pass < 3; pass++)
+                {
+                    var keep = new Holder(value + pass);
+                    try
+                    {
+                        Use(keep);
+                        ThrowNow();
+                        Use(keep);
+                    }
+                    catch (InvalidOperationException)
+                    {
+                        Collect();
+                        Churn();
+                        total += keep.Value - pass;
+                    }
+                    if (depth > 0 && InLoop(value, depth - 1) != value) return -2;
+                    for (var inner = 0; inner < 2; inner++)
+                    {
+                        Use(keep);
+                        Collect();
+                        Churn();
+                        if (keep.Value != value + pass) return -1;
+                    }
+                }
+                return total / 3;
+            }
+
             // Publishes a holder, throws past it and collects in its handler; nothing it published may outlive it.
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static void Leaky(WeakReference[] weak, int value)
@@ -272,6 +308,7 @@ public sealed class LazyRootFrameGcTests(CorrectnessTestRunner runner)
                 if (PopsInTry(input) != input) return 17;
                 if (ArrayInCatch(input) != input) return 18;
                 if (CatchRethrown(input) != input) return 19;
+                if (InLoop(input, 2) != input) return 20;
                 var weak = new WeakReference[2];
                 for (var index = 0; index < 1000; index++) Leaky(weak, index);
                 for (var index = 0; index < 1000; index++)

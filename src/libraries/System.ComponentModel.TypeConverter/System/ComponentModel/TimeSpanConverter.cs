@@ -48,7 +48,7 @@ namespace System.ComponentModel
                 }
                 catch (FormatException e)
                 {
-                    throw new FormatException(string.Format("{0} is not a valid value for {1}.", (string)value, nameof(TimeSpan)), e);
+                    throw new FormatException(SR.Format(SR.ConvertInvalidPrimitive, (string)value, nameof(TimeSpan)), e);
                 }
             }
 

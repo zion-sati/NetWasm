@@ -117,6 +117,14 @@ internal sealed record CorpusFixture(
 
     public bool RequiresReactor { get; init; }
 
+    // Compiles under the platform world, as every application does, without running as a reactor: a fixture whose code
+    // reaches a host interface (a clock, the local time zone) does so in an application too.
+    public bool PlatformWorld { get; init; }
+
+    // The feature switches the NetWasm compile folds, as a project's Trim="true" RuntimeHostConfigurationOption items
+    // are: a fixture that models what an SDK project compiles passes the SDK's defaults it depends on.
+    public ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
+
     public string DesktopEntryMethod { get; init; } = "Run";
 
     public string WasmEntryMethod { get; init; } = "Run";

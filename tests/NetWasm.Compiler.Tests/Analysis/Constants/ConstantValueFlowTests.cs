@@ -217,6 +217,33 @@ public sealed class ConstantValueFlowTests
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
+    // An array allocated with a constant length is known by its length, through a reference local, so its ldlen is that
+    // int32 (converted or not), as an inlined array enumerator's bound is the length of `new T[0]`. An unknown length, or
+    // an int32 local given the array, knows nothing.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void AnArrayOfAKnownLengthGivesItsLengthToLdlen(bool constantLength, bool known)
+    {
+        var body = Locals(
+            constantLength
+                ? Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0))
+                : Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.NewArray, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4))),
+            Instruction(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(4, CilOperation.LoadArrayLength),
+            Instruction(5, CilOperation.ConvertInt32),
+            Instruction(6, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(7, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(8, CilOperation.Return));
+
+        var facts = Solve(body);
+
+        Assert.Equal(known, facts.TryGetValue(3, out var array) && array == KnownConstant.ArrayOfLength(0));
+        Assert.Equal(known, facts.TryGetValue(7, out var length) && length == KnownConstant.Int32(0));
+    }
+
     private static CilMethodBody Locals(params CilInstruction[] instructions) =>
         new(Method().Definition, 4, [CliValueKind.ManagedReference, CliValueKind.I4], [.. instructions]);
 

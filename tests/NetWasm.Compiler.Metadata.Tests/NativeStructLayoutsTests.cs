@@ -142,8 +142,11 @@ public sealed class NativeStructLayoutsTests
         var complex = source.Add("Complex", fields: [("B", Bool, null)], complex: true);
         var foreign = CliTypeIdentity.Named(new AssemblyIdentity("Other"), "Other", "Foreign", true);
         var holder = source.Add("Holder", fields: [("B", Bool, null), ("F", foreign, null)]);
+        // A struct holding one of these has no layout either.
+        var holdsAuto = source.Add("HoldsAuto", fields: [("B", Bool, null), ("A", auto, null)]);
+        var holdsVariant = source.Add("HoldsVariant", fields: [("V", variant, null)]);
 
-        Assert.All(new[] { text, variant, wideChar, auto, complex, foreign, holder },
+        Assert.All(new[] { text, variant, wideChar, auto, complex, foreign, holder, holdsAuto, holdsVariant },
             type => Assert.Null(NativeStructLayouts.Plan(type, source, 4)));
     }
 

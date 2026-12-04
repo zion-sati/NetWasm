@@ -230,7 +230,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         var reduced = fixture.Reduce();
 
         Assert.Equal([fixture.Name], reduced.Keys);
-        Assert.Same(fixture.Output, reduced[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
         Assert.True(fixture.RuntimeTypes!.SetEquals([Holder, Plain]));
         Assert.Equal([2, 4], fixture.Requests.Select(request => request.FirstLocal));
         Assert.Equal([ReducerFixture.Argument, null], fixture.Requests.Select(request => request.NullArgumentName));
@@ -257,7 +257,7 @@ public sealed class RuntimeTypeAttributeQueryTests
         fixture.Cases = [new(Plain, Found(AttributeQueryOperation.IsDefined))];
         var reduced = fixture.Reduce();
 
-        Assert.Same(fixture.Output, reduced[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
         Assert.All(fixture.Lowered, body => Assert.Same(fixture.Body, body));
         Assert.Equal(3, fixture.Lowered.Count);
     }
@@ -268,13 +268,22 @@ public sealed class RuntimeTypeAttributeQueryTests
     public void ALaterBuildLowersTheBodyAsReadAgain()
     {
         var fixture = new ReducerFixture();
-        Assert.Same(fixture.Output, fixture.Reduce()[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
         fixture.Current = fixture.Output;
         Assert.Empty(fixture.Reduce());
 
         fixture.Current = fixture.Body;
 
-        Assert.Same(fixture.Output, fixture.Reduce()[fixture.Name]);
+        AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
+    }
+
+    // The reducer's rewrite, folded, and marked for the optimizer: an answer of no attributes is an empty array that only
+    // inlining its enumerator lets a foreach over it go.
+    private static void AssertOptimizedAgain(CilMethodBody folded, CilMethodBody reduced)
+    {
+        Assert.Equal(folded.Instructions, reduced.Instructions);
+        Assert.False(folded.OptimizesAgain);
+        Assert.True(reduced.OptimizesAgain);
     }
 
     [Theory]
@@ -460,7 +469,13 @@ public sealed class RuntimeTypeAttributeQueryTests
 
         internal RuntimeTypeAttributeQueryReducer Create() => _reducer ??= new(this, this, this, this, this,
             new RuntimeTypeAttributeQueryAcceptor(this, this), this, this,
-            this, Ambiguity, NullReference, ArgumentNull);
+            this, Ambiguity, NullReference, ArgumentNull, new PassThrough());
+
+        // These tests read the lowering itself; the folding after it is the specializer's own.
+        private sealed class PassThrough : IMethodRewriteRule
+        {
+            public CilMethodBody Rewrite(CilMethodBody body) => body;
+        }
 
         // The fixture's queries take run-time Types, which the compile-time answer never sees.
         public AttributeQueryAnswer Answer(AttributeQueryCall call, ImmutableArray<AttributeValueProof> stack, int firstLocal) =>

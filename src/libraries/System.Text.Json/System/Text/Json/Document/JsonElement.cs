@@ -1257,6 +1257,11 @@ namespace System.Text.Json
         /// </remarks>
         public static bool DeepEquals(JsonElement element1, JsonElement element2)
         {
+            if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+            {
+                ThrowHelper.ThrowInsufficientExecutionStackException_JsonElementDeepEqualsInsufficientExecutionStack();
+            }
+
             element1.CheckValidInstance();
             element2.CheckValidInstance();
 

@@ -157,8 +157,8 @@ internal sealed class RootMapInvariantValidator(
             methods,
             Lookups.Of(program.DispatchCallSites),
             typeClassifier);
-        var allocatingMethods = Lookups.Of(program.AllocatingMethods);
-        var allocatingConstructedMethods = Lookups.Of(program.ConstructedAllocatingMethods);
+        var allocatingMethods = Lookups.Of(program.ReturnsAfterCollectingMethods);
+        var allocatingConstructedMethods = Lookups.Of(program.ConstructedReturnsAfterCollectingMethods);
         var graph = method.ControlFlow.Graph;
         foreach (var block in graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index)))
         {

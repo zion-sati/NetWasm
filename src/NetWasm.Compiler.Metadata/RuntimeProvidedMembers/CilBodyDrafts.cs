@@ -34,8 +34,6 @@ internal static class CilBodyDrafts
             CilBodyElement element = (instruction.Operation, instruction.Operand) switch
             {
                 (_, CilOperand.BranchTarget target) => new CilBodyElement.Branch(instruction.Operation, labels[target.Offset]),
-                (_, CilOperand.SwitchTargets targets) =>
-                    new CilBodyElement.Switch([.. targets.Offsets.Select(offset => labels[offset])]),
                 (CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress,
                     CilOperand.Index index) => new CilBodyElement.LocalInstruction(instruction.Operation, locals[index.Value]),
                 _ => new CilBodyElement.Instruction(instruction.Operation, instruction.Operand),

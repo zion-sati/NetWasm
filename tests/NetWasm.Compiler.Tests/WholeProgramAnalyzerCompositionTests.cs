@@ -28,10 +28,12 @@ namespace NetWasm.Compiler.Tests;
 public sealed class WholeProgramAnalyzerCompositionTests
 {
     [Fact]
-    public void AllocationCapabilityAnalyzerFactoryRejectsMissingSafepointClassifier()
+    public void AllocationCapabilityAnalyzerFactoryRejectsMissingCollaborators()
     {
         Assert.Throws<ArgumentNullException>(() =>
-            new AllocationCapabilityAnalyzerFactory(null!));
+            new AllocationCapabilityAnalyzerFactory(null!, new CollectionReturnPathAnalyzer()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new AllocationCapabilityAnalyzerFactory(new RuntimeAllocationSafepointClassifier(), null!));
     }
 
     [Fact]
@@ -198,7 +200,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             builders,
             new ReachabilityLedgerFactory(),
             new AllocationCapabilityAnalyzerFactory(
-                new RuntimeAllocationSafepointClassifier()),
+                new RuntimeAllocationSafepointClassifier(), new CollectionReturnPathAnalyzer()),
             new ManagedByRefEffectAnalyzerFactory(new IndexedWorkExecutor(), new CompilerParallelism(1)),
             new BaseTypeResolverFactory(),
             new DelegateMethodClassifierFactory(),
@@ -210,6 +212,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             new RecordingReachabilityClosureObserver(),
             new ReachabilityProgressReporter(
                 new CompilerTestLogger<ReachabilityProgressReporter>(), TimeProvider.System),
+            NetWasm.Compiler.Analysis.Constants.UntrackedRounds.Instance,
             typeClassifiers,
             new ControlFlowGraphBuilderFactory(),
             UnrecordedAnalysisSteps.Instance,
@@ -480,7 +483,8 @@ public sealed class WholeProgramAnalyzerCompositionTests
             ITypeDefinitionResolver typeDefinitions,
             ITypeIdentityResolver identities,
             IImplementedInterfaceResolver interfaces,
-            IBaseTypeResolver baseTypes)
+            IBaseTypeResolver baseTypes,
+            TypeNumbering numbering)
         {
             Called = true;
             return new TestTypeRelationshipClassifier();
@@ -560,7 +564,8 @@ public sealed class WholeProgramAnalyzerCompositionTests
             IManagedByRefEffectAnalyzer byRefEffects,
             IDelegateBindingPlanner delegateBindings,
             IObjectDispatchSharing objectDispatchSharing,
-            IDispatchSiteTargetSelector siteTargets)
+            IDispatchSiteTargetSelector siteTargets,
+            bool verifiesRoundReuse = false)
         {
             Called = true;
             return new ReachableProgramBuilder(
@@ -569,7 +574,8 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 delegateBindings,
                 objectDispatchSharing,
                 siteTargets,
-                UnrecordedAnalysisSteps.Instance);
+                UnrecordedAnalysisSteps.Instance,
+                verifiesRoundReuse);
         }
     }
 

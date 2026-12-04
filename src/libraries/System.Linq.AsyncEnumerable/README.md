@@ -1,10 +1,7 @@
-# NetWasm.System.Linq.AsyncEnumerable
+# System.Linq.AsyncEnumerable
 
-`NetWasm.System.Linq.AsyncEnumerable` supplies the
-`System.Linq.AsyncEnumerable` assembly for the `netwasm0.1` profile. It is an
-independently versioned ported-library package for applications that opt into
-the NetWasm asynchronous LINQ surface.
-
-The package carries the `NetWasm,Version=v0.1` asset and transitively supplies
-the `System.Linq` support package required by its implementation. The package
-targets only `netwasm0.1`.
+`System.Linq.AsyncEnumerable` is part of NetWasm.App, the framework every
+`net10.0-netwasm` project (and the deprecated `netwasm0.1`) references, so a
+project uses it with no package reference. It is built from this directory into
+the NetWasm.App.Ref and NetWasm.App.Runtime packs and keeps .NET's
+`System.Linq.AsyncEnumerable` assembly identity.

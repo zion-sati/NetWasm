@@ -1,11 +1,11 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-//
-// Adapted from dotnet/runtime System.Private.CoreLib (commit
-// deae2e32bf0e018e09d64597b7c59b62b73bb3ce). Task/ValueTask writes use
-// the platform scheduler.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/IO/TextWriter.cs
+// NetWasm: the base async methods run the synchronous call through AsyncOverSync, which runs it in place when
+// multithreading is off instead of queuing it for the thread pool.
 
 using System.Buffers;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -16,23 +16,46 @@ using System.Threading.Tasks;
 
 namespace System.IO
 {
+    // This abstract base class represents a writer that can write a sequential
+    // stream of characters. A subclass must minimally implement the
+    // Write(char) method.
+    //
+    // This class is intended for character output, not bytes.
+    // There are methods on the Stream class for writing bytes.
     public abstract partial class TextWriter : MarshalByRefObject, IDisposable, IAsyncDisposable
     {
         public static readonly TextWriter Null = new NullTextWriter();
 
-        private const string NewLineConst = "\n";
-        private static readonly char[] s_coreNewLine = NewLineConst.ToCharArray();
+        // We don't want to allocate on every TextWriter creation, so cache the char array.
+        private static readonly char[] s_coreNewLine = Environment.NewLineConst.ToCharArray();
+
+        // s_coreNewLine will be ['\r', '\n'] on Windows and ['\n'] on Unix. This is the opposite, lazily created/cached.
         private static char[]? s_otherCoreNewLine;
 
+        /// <summary>
+        /// This is the 'NewLine' property expressed as a char[].
+        /// It is exposed to subclasses as a protected field for read-only
+        /// purposes.  You should only modify it by using the 'NewLine' property.
+        /// In particular you should never modify the elements of the array
+        /// as they are shared among many instances of TextWriter.
+        /// </summary>
         protected char[] CoreNewLine = s_coreNewLine;
-        private string _coreNewLineStr = NewLineConst;
+        private string CoreNewLineStr = Environment.NewLineConst;
+
+        // Can be null - if so, ask for the Thread's CurrentCulture every time.
         private readonly IFormatProvider? _internalFormatProvider;
 
-        protected TextWriter() { }
-        protected TextWriter(IFormatProvider? formatProvider) => _internalFormatProvider = formatProvider;
+        protected TextWriter()
+        {
+        }
 
-        public virtual IFormatProvider FormatProvider =>
-            _internalFormatProvider ?? CultureInfo.CurrentCulture;
+        protected TextWriter(IFormatProvider? formatProvider)
+        {
+            _internalFormatProvider = formatProvider;
+        }
+
+        public virtual IFormatProvider FormatProvider
+            => _internalFormatProvider ?? CultureInfo.CurrentCulture;
 
         public virtual void Close()
         {
@@ -40,7 +63,9 @@ namespace System.IO
             GC.SuppressFinalize(this);
         }
 
-        protected virtual void Dispose(bool disposing) { }
+        protected virtual void Dispose(bool disposing)
+        {
+        }
 
         public void Dispose()
         {
@@ -55,78 +80,123 @@ namespace System.IO
                 Dispose();
                 return default;
             }
-            catch (Exception exception)
+            catch (Exception exc)
             {
-                return ValueTask.FromException(exception);
+                return ValueTask.FromException(exc);
             }
         }
 
-        public virtual void Flush() { }
+        // Clears all buffers for this TextWriter and causes any buffered data to be
+        // written to the underlying device. This default method is empty, but
+        // descendant classes can override the method to provide the appropriate
+        // functionality.
+        public virtual void Flush()
+        {
+        }
 
-        public abstract Encoding Encoding { get; }
+        public abstract Encoding Encoding
+        {
+            get;
+        }
 
+        /// <summary>
+        /// Returns the line terminator string used by this TextWriter. The default line
+        /// terminator string is Environment.NewLine, which is platform specific.
+        /// On Windows this is a carriage return followed by a line feed ("\r\n").
+        /// On OSX and Linux this is a line feed ("\n").
+        /// </summary>
+        /// <remarks>
+        /// The line terminator string is written to the text stream whenever one of the
+        /// WriteLine methods are called. In order for text written by
+        /// the TextWriter to be readable by a TextReader, only one of the following line
+        /// terminator strings should be used: "\r", "\n", or "\r\n".
+        /// </remarks>
         [AllowNull]
         public virtual string NewLine
         {
-            get => _coreNewLineStr;
+            get => CoreNewLineStr;
             set
             {
-                value ??= NewLineConst;
-                if (_coreNewLineStr == value)
+                value ??= Environment.NewLineConst;
+
+                if (CoreNewLineStr != value)
                 {
-                    return;
+                    CoreNewLineStr = value;
+                    CoreNewLine =
+                        value == Environment.NewLineConst ? s_coreNewLine : // current OS default
+                        Environment.NewLineConst == "\r\n" && value == "\n" ? (s_otherCoreNewLine ??= ['\n']) : // other OS default
+                        Environment.NewLineConst == "\n" && value == "\r\n" ? (s_otherCoreNewLine ??= ['\r', '\n']) : // other OS default
+                        value.ToCharArray(); // unknown
                 }
 
-                _coreNewLineStr = value;
-                CoreNewLine = value == NewLineConst
-                    ? s_coreNewLine
-                    : NewLineConst == "\r\n" && value == "\n"
-                        ? s_otherCoreNewLine ??= ['\n']
-                        : NewLineConst == "\n" && value == "\r\n"
-                            ? s_otherCoreNewLine ??= ['\r', '\n']
-                            : value.ToCharArray();
+                Debug.Assert(CoreNewLineStr == new string(CoreNewLine));
             }
         }
 
-        public virtual void Write(char value) { }
-
-        public virtual void Write(Text.Rune value)
+        // Writes a character to the text stream. This default method is empty,
+        // but descendant classes can override the method to provide the
+        // appropriate functionality.
+        //
+        public virtual void Write(char value)
         {
-            Span<char> chars = stackalloc char[2];
-            var length = value.EncodeToUtf16(chars);
-            Write(chars[..length]);
         }
 
+        /// <summary>
+        /// Writes a rune to the text stream.
+        /// </summary>
+        /// <param name="value">The rune to write to the text stream.</param>
+        public virtual unsafe void Write(Rune value)
+        {
+            // Convert value to span
+            ReadOnlySpan<char> valueChars = value.AsSpan(stackalloc char[Rune.MaxUtf16CharsPerRune]);
+
+            // Write span
+            Write(valueChars[0]);
+            if (valueChars.Length > 1)
+            {
+                Write(valueChars[1]);
+            }
+        }
+
+        // Writes a character array to the text stream. This default method calls
+        // Write(char) for each of the characters in the character array.
+        // If the character array is null, nothing is written.
+        //
         public virtual void Write(char[]? buffer)
         {
-            if (buffer is not null)
+            if (buffer != null)
             {
                 Write(buffer, 0, buffer.Length);
             }
         }
 
+        // Writes a range of a character array to the text stream. This method will
+        // write count characters of data into this TextWriter from the
+        // buffer character array starting at position index.
+        //
         public virtual void Write(char[] buffer, int index, int count)
         {
             ArgumentNullException.ThrowIfNull(buffer);
+
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             if (buffer.Length - index < count)
             {
-                throw new ArgumentException("Offset and length were out of bounds for the array.");
+                throw new ArgumentException(SR.Argument_InvalidOffLen);
             }
 
-            for (var offset = 0; offset < count; offset++)
-            {
-                Write(buffer[index + offset]);
-            }
+            for (int i = 0; i < count; i++) Write(buffer[index + i]);
         }
 
+        // Writes a span of characters to the text stream.
+        //
         public virtual void Write(ReadOnlySpan<char> buffer)
         {
-            var array = ArrayPool<char>.Shared.Rent(buffer.Length);
+            char[] array = ArrayPool<char>.Shared.Rent(buffer.Length);
+
             try
             {
-                buffer.CopyTo(array);
+                buffer.CopyTo(new Span<char>(array));
                 Write(array, 0, buffer.Length);
             }
             finally
@@ -135,72 +205,222 @@ namespace System.IO
             }
         }
 
-        public virtual void Write(bool value) => Write(value ? "True" : "False");
-        public virtual void Write(int value) => Write(value.ToString(FormatProvider));
-        public virtual void Write(uint value) => Write(value.ToString(FormatProvider));
-        public virtual void Write(long value) => Write(value.ToString(FormatProvider));
-        public virtual void Write(ulong value) => Write(value.ToString(FormatProvider));
-        public virtual void Write(float value) => Write(value.ToString(FormatProvider));
-        public virtual void Write(double value) => Write(value.ToString(FormatProvider));
-        public virtual void Write(decimal value) => Write(value.ToString(FormatProvider));
+        // Writes the text representation of a boolean to the text stream. This
+        // method outputs either bool.TrueString or bool.FalseString.
+        //
+        public virtual void Write(bool value)
+        {
+            Write(value ? "True" : "False");
+        }
 
+        // Writes the text representation of an integer to the text stream. The
+        // text representation of the given value is produced by calling the
+        // int.ToString() method.
+        //
+        public virtual void Write(int value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        // Writes the text representation of an integer to the text stream. The
+        // text representation of the given value is produced by calling the
+        // uint.ToString() method.
+        //
+        [CLSCompliant(false)]
+        public virtual void Write(uint value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        // Writes the text representation of a long to the text stream. The
+        // text representation of the given value is produced by calling the
+        // long.ToString() method.
+        //
+        public virtual void Write(long value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        // Writes the text representation of an unsigned long to the text
+        // stream. The text representation of the given value is produced
+        // by calling the ulong.ToString() method.
+        //
+        [CLSCompliant(false)]
+        public virtual void Write(ulong value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        // Writes the text representation of a float to the text stream. The
+        // text representation of the given value is produced by calling the
+        // float.ToString(float) method.
+        //
+        public virtual void Write(float value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        // Writes the text representation of a double to the text stream. The
+        // text representation of the given value is produced by calling the
+        // double.ToString(double) method.
+        //
+        public virtual void Write(double value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        public virtual void Write(decimal value)
+        {
+            Write(value.ToString(FormatProvider));
+        }
+
+        // Writes a string to the text stream. If the given string is null, nothing
+        // is written to the text stream.
+        //
         public virtual void Write(string? value)
         {
-            if (value is not null)
+            if (value != null)
             {
                 Write(value.ToCharArray());
             }
         }
 
+        // Writes the text representation of an object to the text stream. If the
+        // given object is null, nothing is written to the text stream.
+        // Otherwise, the object's ToString method is called to produce the
+        // string representation, and the resulting string is then written to the
+        // output stream.
+        //
         public virtual void Write(object? value)
         {
-            if (value is IFormattable formattable)
+            if (value != null)
             {
-                Write(formattable.ToString(null, FormatProvider));
-            }
-            else if (value is not null)
-            {
-                Write(value.ToString());
+                if (value is IFormattable f)
+                {
+                    Write(f.ToString(null, FormatProvider));
+                }
+                else
+                    Write(value.ToString());
             }
         }
 
-        public virtual void Write(Text.StringBuilder? value)
+        /// <summary>
+        /// Equivalent to Write(stringBuilder.ToString()) however it uses the
+        /// StringBuilder.GetChunks() method to avoid creating the intermediate string
+        /// </summary>
+        /// <param name="value">The string (as a StringBuilder) to write to the stream</param>
+        public virtual void Write(StringBuilder? value)
         {
-            if (value is not null)
+            if (value != null)
             {
                 foreach (ReadOnlyMemory<char> chunk in value.GetChunks())
-                {
                     Write(chunk.Span);
-                }
             }
         }
 
-        public virtual void Write(string format, object? arg0) => Write(string.Format(FormatProvider, format, arg0));
-        public virtual void Write(string format, object? arg0, object? arg1) => Write(string.Format(FormatProvider, format, arg0, arg1));
-        public virtual void Write(string format, object? arg0, object? arg1, object? arg2) => Write(string.Format(FormatProvider, format, arg0, arg1, arg2));
-        public virtual void Write(string format, params object?[] arg) => Write(string.Format(FormatProvider, format, arg));
-        public virtual void Write(string format, params ReadOnlySpan<object?> arg) => Write(string.Format(FormatProvider, format, arg));
-
-        public virtual void WriteLine() => Write(CoreNewLine);
-        public virtual void WriteLine(char value) { Write(value); WriteLine(); }
-
-        public virtual void WriteLine(Text.Rune value)
+        // Writes out a formatted string.  Uses the same semantics as
+        // string.Format.
+        //
+        public virtual void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0)
         {
-            Span<char> chars = stackalloc char[2];
-            var length = value.EncodeToUtf16(chars);
-            Write(chars[..length]);
+            Write(string.Format(FormatProvider, format, arg0));
+        }
+
+        // Writes out a formatted string.  Uses the same semantics as
+        // string.Format.
+        //
+        public virtual void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1)
+        {
+            Write(string.Format(FormatProvider, format, arg0, arg1));
+        }
+
+        // Writes out a formatted string.  Uses the same semantics as
+        // string.Format.
+        //
+        public virtual void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1, object? arg2)
+        {
+            Write(string.Format(FormatProvider, format, arg0, arg1, arg2));
+        }
+
+        // Writes out a formatted string.  Uses the same semantics as
+        // string.Format.
+        //
+        public virtual void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params object?[] arg)
+        {
+            Write(string.Format(FormatProvider, format, arg));
+        }
+
+        /// <summary>
+        /// Writes a formatted string to the text stream, using the same semantics as <see cref="string.Format(string, ReadOnlySpan{object?})"/>.
+        /// </summary>
+        /// <param name="format">A composite format string.</param>
+        /// <param name="arg">An object span that contains zero or more objects to format and write.</param>
+        public virtual void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params ReadOnlySpan<object?> arg)
+        {
+            Write(string.Format(FormatProvider, format, arg));
+        }
+
+        // Writes a line terminator to the text stream. The default line terminator
+        // is Environment.NewLine, but this value can be changed by setting the NewLine property.
+        //
+        public virtual void WriteLine()
+        {
+            Write(CoreNewLine);
+        }
+
+        // Writes a character followed by a line terminator to the text stream.
+        //
+        public virtual void WriteLine(char value)
+        {
+            Write(value);
             WriteLine();
         }
 
-        public virtual void WriteLine(char[]? buffer) { Write(buffer); WriteLine(); }
-        public virtual void WriteLine(char[] buffer, int index, int count) { Write(buffer, index, count); WriteLine(); }
+        /// <summary>
+        /// Writes a rune followed by a line terminator to the text stream.
+        /// </summary>
+        /// <param name="value">The rune to write to the text stream.</param>
+        public virtual unsafe void WriteLine(Rune value)
+        {
+            // Convert value to span
+            ReadOnlySpan<char> valueChars = value.AsSpan(stackalloc char[Rune.MaxUtf16CharsPerRune]);
+
+            if (valueChars.Length > 1)
+            {
+                Write(valueChars[0]);
+                WriteLine(valueChars[1]);
+            }
+            else
+            {
+                WriteLine(valueChars[0]);
+            }
+        }
+
+        // Writes an array of characters followed by a line terminator to the text
+        // stream.
+        //
+        public virtual void WriteLine(char[]? buffer)
+        {
+            Write(buffer);
+            WriteLine();
+        }
+
+        // Writes a range of a character array followed by a line terminator to the
+        // text stream.
+        //
+        public virtual void WriteLine(char[] buffer, int index, int count)
+        {
+            Write(buffer, index, count);
+            WriteLine();
+        }
 
         public virtual void WriteLine(ReadOnlySpan<char> buffer)
         {
-            var array = ArrayPool<char>.Shared.Rent(buffer.Length);
+            char[] array = ArrayPool<char>.Shared.Rent(buffer.Length);
+
             try
             {
-                buffer.CopyTo(array);
+                buffer.CopyTo(new Span<char>(array));
                 WriteLine(array, 0, buffer.Length);
             }
             finally
@@ -209,148 +429,330 @@ namespace System.IO
             }
         }
 
-        public virtual void WriteLine(bool value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(int value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(uint value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(long value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(ulong value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(float value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(double value) { Write(value); WriteLine(); }
-        public virtual void WriteLine(decimal value) { Write(value); WriteLine(); }
+        // Writes the text representation of a boolean followed by a line
+        // terminator to the text stream.
+        //
+        public virtual void WriteLine(bool value)
+        {
+            Write(value);
+            WriteLine();
+        }
 
+        // Writes the text representation of an integer followed by a line
+        // terminator to the text stream.
+        //
+        public virtual void WriteLine(int value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        // Writes the text representation of an unsigned integer followed by
+        // a line terminator to the text stream.
+        //
+        [CLSCompliant(false)]
+        public virtual void WriteLine(uint value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        // Writes the text representation of a long followed by a line terminator
+        // to the text stream.
+        //
+        public virtual void WriteLine(long value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        // Writes the text representation of an unsigned long followed by
+        // a line terminator to the text stream.
+        //
+        [CLSCompliant(false)]
+        public virtual void WriteLine(ulong value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        // Writes the text representation of a float followed by a line terminator
+        // to the text stream.
+        //
+        public virtual void WriteLine(float value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        // Writes the text representation of a double followed by a line terminator
+        // to the text stream.
+        //
+        public virtual void WriteLine(double value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        public virtual void WriteLine(decimal value)
+        {
+            Write(value);
+            WriteLine();
+        }
+
+        // Writes a string followed by a line terminator to the text stream.
+        //
         public virtual void WriteLine(string? value)
         {
-            if (value is not null)
+            if (value != null)
             {
                 Write(value);
             }
-
-            Write(_coreNewLineStr);
+            Write(CoreNewLineStr);
         }
 
-        public virtual void WriteLine(Text.StringBuilder? value) { Write(value); WriteLine(); }
+        /// <summary>
+        /// Equivalent to WriteLine(stringBuilder.ToString()) however it uses the
+        /// StringBuilder.GetChunks() method to avoid creating the intermediate string
+        /// </summary>
+        public virtual void WriteLine(StringBuilder? value)
+        {
+            Write(value);
+            WriteLine();
+        }
 
+        // Writes the text representation of an object followed by a line
+        // terminator to the text stream.
+        //
         public virtual void WriteLine(object? value)
         {
-            if (value is IFormattable formattable)
-            {
-                WriteLine(formattable.ToString(null, FormatProvider));
-            }
-            else if (value is not null)
-            {
-                WriteLine(value.ToString());
-            }
-            else
+            if (value == null)
             {
                 WriteLine();
             }
+            else
+            {
+                // Call WriteLine(value.ToString), not Write(Object), WriteLine().
+                // This makes calls to WriteLine(Object) atomic.
+                if (value is IFormattable f)
+                {
+                    WriteLine(f.ToString(null, FormatProvider));
+                }
+                else
+                {
+                    WriteLine(value.ToString());
+                }
+            }
         }
 
-        public virtual void WriteLine(string format, object? arg0) => WriteLine(string.Format(FormatProvider, format, arg0));
-        public virtual void WriteLine(string format, object? arg0, object? arg1) => WriteLine(string.Format(FormatProvider, format, arg0, arg1));
-        public virtual void WriteLine(string format, object? arg0, object? arg1, object? arg2) => WriteLine(string.Format(FormatProvider, format, arg0, arg1, arg2));
-        public virtual void WriteLine(string format, params object?[] arg) => WriteLine(string.Format(FormatProvider, format, arg));
-        public virtual void WriteLine(string format, params ReadOnlySpan<object?> arg) => WriteLine(string.Format(FormatProvider, format, arg));
-
-        public virtual Task WriteAsync(char value) =>
-            ScheduleAsync(static state => state.Writer.Write(state.Value), new WriteValue(this, value), CancellationToken.None);
-
-        public virtual Task WriteAsync(Text.Rune value)
+        // Writes out a formatted string and a new line.  Uses the same
+        // semantics as string.Format.
+        //
+        public virtual void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0)
         {
-            Span<char> chars = stackalloc char[2];
-            if (value.EncodeToUtf16(chars) == 1)
-                return WriteAsync(chars[0]);
+            WriteLine(string.Format(FormatProvider, format, arg0));
+        }
 
-            return ScheduleAsync(static state =>
+        // Writes out a formatted string and a new line.  Uses the same
+        // semantics as string.Format.
+        //
+        public virtual void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1)
+        {
+            WriteLine(string.Format(FormatProvider, format, arg0, arg1));
+        }
+
+        // Writes out a formatted string and a new line.  Uses the same
+        // semantics as string.Format.
+        //
+        public virtual void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1, object? arg2)
+        {
+            WriteLine(string.Format(FormatProvider, format, arg0, arg1, arg2));
+        }
+
+        // Writes out a formatted string and a new line.  Uses the same
+        // semantics as string.Format.
+        //
+        public virtual void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params object?[] arg)
+        {
+            WriteLine(string.Format(FormatProvider, format, arg));
+        }
+
+        /// <summary>
+        /// Writes out a formatted string and a new line to the text stream, using the same semantics as <see cref="string.Format(string, ReadOnlySpan{object?})"/>.
+        /// </summary>
+        /// <param name="format">A composite format string.</param>
+        /// <param name="arg">An object span that contains zero or more objects to format and write.</param>
+        public virtual void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params ReadOnlySpan<object?> arg)
+        {
+            WriteLine(string.Format(FormatProvider, format, arg));
+        }
+
+        #region Task based Async APIs
+        public virtual Task WriteAsync(char value) =>
+            AsyncOverSync.Run(static state =>
             {
-                state.Writer.Write(state.First);
-                state.Writer.Write(state.Second);
-            }, new WriteSurrogatePair(this, chars[0], chars[1]), CancellationToken.None);
+                var t = (TupleSlim<TextWriter, char>)state!;
+                t.Item1.Write(t.Item2);
+            }, new TupleSlim<TextWriter, char>(this, value), CancellationToken.None);
+
+        /// <summary>
+        /// Writes a rune to the text stream asynchronously.
+        /// </summary>
+        /// <param name="value">The rune to write to the text stream.</param>
+        /// <returns>A task that represents the asynchronous write operation.</returns>
+        public virtual unsafe Task WriteAsync(Rune value)
+        {
+            ReadOnlySpan<char> valueChars = value.AsSpan(stackalloc char[Rune.MaxUtf16CharsPerRune]);
+
+            if (valueChars.Length > 1)
+            {
+                return AsyncOverSync.Run(static state =>
+                {
+                    var t = (TupleSlim<TextWriter, char, char>)state!;
+                    t.Item1.Write(t.Item2);
+                    t.Item1.Write(t.Item3);
+                }, new TupleSlim<TextWriter, char, char>(this, valueChars[0], valueChars[1]), CancellationToken.None);
+            }
+
+            return WriteAsync(valueChars[0]);
         }
 
         public virtual Task WriteAsync(string? value) =>
-            ScheduleAsync(static state => state.Writer.Write(state.Value), new WriteString(this, value), CancellationToken.None);
+            AsyncOverSync.Run(static state =>
+            {
+                var t = (TupleSlim<TextWriter, string?>)state!;
+                t.Item1.Write(t.Item2);
+            }, new TupleSlim<TextWriter, string?>(this, value), CancellationToken.None);
 
+        /// <summary>
+        /// Writes a string to the text stream asynchronously.
+        /// </summary>
+        /// <param name="value">The string to write. If <paramref name="value"/> is <see langword="null"/>, nothing is written.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None"/>.</param>
+        /// <returns>A task that represents the asynchronous write operation.</returns>
         public Task WriteAsync(string? value, CancellationToken cancellationToken) =>
             WriteAsync(value.AsMemory(), cancellationToken);
 
-        public virtual Task WriteAsync(Text.StringBuilder? value, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Equivalent to WriteAsync(stringBuilder.ToString()) however it uses the
+        /// StringBuilder.GetChunks() method to avoid creating the intermediate string
+        /// </summary>
+        /// <param name="value">The string (as a StringBuilder) to write to the stream</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+        public virtual Task WriteAsync(StringBuilder? value, CancellationToken cancellationToken = default)
         {
-            return cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
-                value is null ? Task.CompletedTask : WriteAsyncCore(value, cancellationToken);
+            return
+                cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
+                value == null ? Task.CompletedTask :
+                WriteAsyncCore(value, cancellationToken);
 
-            async Task WriteAsyncCore(Text.StringBuilder builder, CancellationToken token)
+            async Task WriteAsyncCore(StringBuilder sb, CancellationToken ct)
             {
-                foreach (var chunk in builder.GetChunks())
-                    await WriteAsync(chunk, token).ConfigureAwait(false);
+                foreach (ReadOnlyMemory<char> chunk in sb.GetChunks())
+                {
+                    await WriteAsync(chunk, ct).ConfigureAwait(false);
+                }
             }
         }
 
-        public Task WriteAsync(char[]? buffer) =>
-            buffer is null
-                ? Task.CompletedTask
-                : WriteAsync(buffer, 0, buffer.Length);
+        public Task WriteAsync(char[]? buffer)
+        {
+            if (buffer == null)
+            {
+                return Task.CompletedTask;
+            }
+
+            return WriteAsync(buffer, 0, buffer.Length);
+        }
 
         public virtual Task WriteAsync(char[] buffer, int index, int count) =>
-            ScheduleAsync(
-                static state => state.Writer.Write(state.Buffer, state.Index, state.Count),
-                new WriteArray(this, buffer, index, count),
-                CancellationToken.None);
-
-        public virtual Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                return Task.FromCanceled(cancellationToken);
-
-            if (MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array))
+            AsyncOverSync.Run(static state =>
             {
-                return WriteAsync(array.Array!, array.Offset, array.Count);
-            }
+                var t = (TupleSlim<TextWriter, char[], int, int>)state!;
+                t.Item1.Write(t.Item2, t.Item3, t.Item4);
+            }, new TupleSlim<TextWriter, char[], int, int>(this, buffer, index, count), CancellationToken.None);
 
-            return ScheduleAsync(
-                static state => state.Writer.Write(state.Memory.Span),
-                new WriteMemory(this, buffer),
-                cancellationToken);
-        }
+        public virtual Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
+            cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
+            MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array) ?
+                WriteAsync(array.Array!, array.Offset, array.Count) :
+                AsyncOverSync.Run(static state =>
+                {
+                    var t = (TupleSlim<TextWriter, ReadOnlyMemory<char>>)state!;
+                    t.Item1.Write(t.Item2.Span);
+                }, new TupleSlim<TextWriter, ReadOnlyMemory<char>>(this, buffer), cancellationToken);
 
         public virtual Task WriteLineAsync(char value) =>
-            ScheduleAsync(static state => state.Writer.WriteLine(state.Value), new WriteValue(this, value), CancellationToken.None);
-
-        public virtual Task WriteLineAsync(Text.Rune value)
-        {
-            Span<char> chars = stackalloc char[2];
-            if (value.EncodeToUtf16(chars) == 1)
-                return WriteLineAsync(chars[0]);
-
-            return ScheduleAsync(static state =>
+            AsyncOverSync.Run(static state =>
             {
-                state.Writer.Write(state.First);
-                state.Writer.WriteLine(state.Second);
-            }, new WriteSurrogatePair(this, chars[0], chars[1]), CancellationToken.None);
+                var t = (TupleSlim<TextWriter, char>)state!;
+                t.Item1.WriteLine(t.Item2);
+            }, new TupleSlim<TextWriter, char>(this, value), CancellationToken.None);
+
+        /// <summary>
+        /// Writes a rune followed by a line terminator to the text stream asynchronously.
+        /// </summary>
+        /// <param name="value">The rune to write to the text stream.</param>
+        /// <returns>A task that represents the asynchronous write operation.</returns>
+        public virtual unsafe Task WriteLineAsync(Rune value)
+        {
+            ReadOnlySpan<char> valueChars = value.AsSpan(stackalloc char[Rune.MaxUtf16CharsPerRune]);
+
+            if (valueChars.Length > 1)
+            {
+                return AsyncOverSync.Run(static state =>
+                {
+                    var t = (TupleSlim<TextWriter, char, char>)state!;
+                    t.Item1.Write(t.Item2);
+                    t.Item1.WriteLine(t.Item3);
+                }, new TupleSlim<TextWriter, char, char>(this, valueChars[0], valueChars[1]), CancellationToken.None);
+            }
+
+            return WriteLineAsync(valueChars[0]);
         }
 
         public virtual Task WriteLineAsync(string? value) =>
-            ScheduleAsync(static state => state.Writer.WriteLine(state.Value), new WriteString(this, value), CancellationToken.None);
+            AsyncOverSync.Run(static state =>
+            {
+                var t = (TupleSlim<TextWriter, string?>)state!;
+                t.Item1.WriteLine(t.Item2);
+            }, new TupleSlim<TextWriter, string?>(this, value), CancellationToken.None);
 
+        /// <summary>
+        /// Writes a string followed by a line terminator to the text stream asynchronously.
+        /// </summary>
+        /// <param name="value">The string to write. If <paramref name="value"/> is <see langword="null"/>, only the line terminator is written.</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None"/>.</param>
+        /// <returns>A task that represents the asynchronous write operation.</returns>
         public Task WriteLineAsync(string? value, CancellationToken cancellationToken) =>
             WriteLineAsync(value.AsMemory(), cancellationToken);
 
-        public virtual Task WriteLineAsync(Text.StringBuilder? value, CancellationToken cancellationToken = default)
+        /// <summary>
+        /// Equivalent to WriteLineAsync(stringBuilder.ToString()) however it uses the
+        /// StringBuilder.GetChunks() method to avoid creating the intermediate string
+        /// </summary>
+        /// <param name="value">The string (as a StringBuilder) to write to the stream</param>
+        /// <param name="cancellationToken">The token to monitor for cancellation requests.</param>
+        public virtual Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
         {
-            return cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
-                value is null ? WriteAsync(CoreNewLine, cancellationToken) : WriteLineAsyncCore(value, cancellationToken);
+            return
+                cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
+                value == null ? WriteAsync(CoreNewLine, cancellationToken) :
+                WriteLineAsyncCore(value, cancellationToken);
 
-            async Task WriteLineAsyncCore(Text.StringBuilder builder, CancellationToken token)
+            async Task WriteLineAsyncCore(StringBuilder sb, CancellationToken ct)
             {
-                foreach (var chunk in builder.GetChunks())
-                    await WriteAsync(chunk, token).ConfigureAwait(false);
-                await WriteAsync(CoreNewLine, token).ConfigureAwait(false);
+                foreach (ReadOnlyMemory<char> chunk in sb.GetChunks())
+                {
+                    await WriteAsync(chunk, ct).ConfigureAwait(false);
+                }
+                await WriteAsync(CoreNewLine, ct).ConfigureAwait(false);
             }
         }
 
         public Task WriteLineAsync(char[]? buffer)
         {
-            if (buffer is null)
+            if (buffer == null)
             {
                 return WriteLineAsync();
             }
@@ -359,117 +761,71 @@ namespace System.IO
         }
 
         public virtual Task WriteLineAsync(char[] buffer, int index, int count) =>
-            ScheduleAsync(
-                static state => state.Writer.WriteLine(state.Buffer, state.Index, state.Count),
-                new WriteArray(this, buffer, index, count),
-                CancellationToken.None);
-
-        public virtual Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
-        {
-            if (cancellationToken.IsCancellationRequested)
-                return Task.FromCanceled(cancellationToken);
-
-            if (MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array))
+            AsyncOverSync.Run(static state =>
             {
-                return WriteLineAsync(array.Array!, array.Offset, array.Count);
-            }
+                var t = (TupleSlim<TextWriter, char[], int, int>)state!;
+                t.Item1.WriteLine(t.Item2, t.Item3, t.Item4);
+            }, new TupleSlim<TextWriter, char[], int, int>(this, buffer, index, count), CancellationToken.None);
 
-            return ScheduleAsync(
-                static state => state.Writer.WriteLine(state.Memory.Span),
-                new WriteMemory(this, buffer),
-                cancellationToken);
+        public virtual Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
+            cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
+            MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array) ?
+                WriteLineAsync(array.Array!, array.Offset, array.Count) :
+                AsyncOverSync.Run(static state =>
+                {
+                    var t = (TupleSlim<TextWriter, ReadOnlyMemory<char>>)state!;
+                    t.Item1.WriteLine(t.Item2.Span);
+                }, new TupleSlim<TextWriter, ReadOnlyMemory<char>>(this, buffer), cancellationToken);
+
+        public virtual Task WriteLineAsync()
+        {
+            return WriteAsync(CoreNewLine);
         }
 
-        public virtual Task WriteLineAsync() =>
-            WriteAsync(CoreNewLine);
-
+        /// <summary>
+        /// Writes a line terminator to the text stream asynchronously.
+        /// </summary>
+        /// <param name="cancellationToken">The token to monitor for cancellation requests. The default value is <see cref="CancellationToken.None"/>.</param>
+        /// <returns>A task that represents the asynchronous write operation.</returns>
         public Task WriteLineAsync(CancellationToken cancellationToken) =>
             WriteAsync(CoreNewLine, cancellationToken);
 
-        public virtual Task FlushAsync() =>
-            ScheduleAsync(static writer => writer.Flush(), this, CancellationToken.None);
+        public virtual Task FlushAsync()
+        {
+            return AsyncOverSync.Run(static state => ((TextWriter)state!).Flush(), this,
+                CancellationToken.None);
+        }
 
+        /// <summary>
+        /// Asynchronously clears all buffers for the current writer and causes any buffered data to
+        /// be written to the underlying device.
+        /// </summary>
+        /// <param name="cancellationToken">The <see cref="CancellationToken"/> to monitor for cancellation requests.</param>
+        /// <returns>A <see cref="Task"/> that represents the asynchronous flush operation.</returns>
+        /// <exception cref="ObjectDisposedException">The text writer is disposed.</exception>
+        /// <exception cref="InvalidOperationException">The writer is currently in use by a previous write operation.</exception>
         public virtual Task FlushAsync(CancellationToken cancellationToken) =>
-            cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : FlushAsync();
-
-        public static TextWriter Synchronized(TextWriter writer)
-        {
-            ArgumentNullException.ThrowIfNull(writer);
-            return !RuntimeFeature.IsMultithreadingSupported || writer is SyncTextWriter
-                ? writer
-                : new SyncTextWriter(writer);
-        }
-
-        private static Task ScheduleAsync<TState>(
-            Action<TState> operation,
-            TState state,
-            CancellationToken cancellationToken)
-        {
-            var task = new Task(() => operation(state), cancellationToken, TaskCreationOptions.DenyChildAttach);
-            if (!task.IsCompleted)
-                task.Start(TaskScheduler.Default);
-            return task;
-        }
-
-        private sealed class WriteValue
-        {
-            internal WriteValue(TextWriter writer, char value) { Writer = writer; Value = value; }
-            internal TextWriter Writer { get; }
-            internal char Value { get; }
-        }
-
-        private sealed class WriteSurrogatePair
-        {
-            internal WriteSurrogatePair(TextWriter writer, char first, char second)
-            {
-                Writer = writer;
-                First = first;
-                Second = second;
-            }
-            internal TextWriter Writer { get; }
-            internal char First { get; }
-            internal char Second { get; }
-        }
-
-        private sealed class WriteString
-        {
-            internal WriteString(TextWriter writer, string? value) { Writer = writer; Value = value; }
-            internal TextWriter Writer { get; }
-            internal string? Value { get; }
-        }
-
-        private sealed class WriteArray
-        {
-            internal WriteArray(TextWriter writer, char[] buffer, int index, int count)
-            {
-                Writer = writer;
-                Buffer = buffer;
-                Index = index;
-                Count = count;
-            }
-
-            internal TextWriter Writer { get; }
-            internal char[] Buffer { get; }
-            internal int Index { get; }
-            internal int Count { get; }
-        }
-
-        private sealed class WriteMemory
-        {
-            internal WriteMemory(TextWriter writer, ReadOnlyMemory<char> memory) { Writer = writer; Memory = memory; }
-            internal TextWriter Writer { get; }
-            internal ReadOnlyMemory<char> Memory { get; }
-        }
+            cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
+            FlushAsync();
+        #endregion
 
         private sealed class NullTextWriter : TextWriter
         {
-            public override IFormatProvider FormatProvider => null!;
+            internal NullTextWriter() { }
+
+            public override IFormatProvider FormatProvider => CultureInfo.InvariantCulture;
             public override Encoding Encoding => Encoding.Unicode;
             [AllowNull]
             public override string NewLine { get => base.NewLine; set { } }
+
+            // To avoid all unnecessary overhead in the base, override all Flush/Write methods as pure nops.
+
             public override void Flush() { }
+            public override Task FlushAsync() => Task.CompletedTask;
+            public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
             public override void Write(char value) { }
-            public override void Write(Text.Rune value) { }
+            public override void Write(Rune value) { }
             public override void Write(char[]? buffer) { }
             public override void Write(char[] buffer, int index, int count) { }
             public override void Write(ReadOnlySpan<char> buffer) { }
@@ -483,15 +839,21 @@ namespace System.IO
             public override void Write(decimal value) { }
             public override void Write(string? value) { }
             public override void Write(object? value) { }
-            public override void Write(Text.StringBuilder? value) { }
-            public override void Write(string format, object? arg0) { }
-            public override void Write(string format, object? arg0, object? arg1) { }
-            public override void Write(string format, object? arg0, object? arg1, object? arg2) { }
-            public override void Write(string format, params object?[] arg) { }
-            public override void Write(string format, params ReadOnlySpan<object?> arg) { }
+            public override void Write(StringBuilder? value) { }
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0) { }
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1) { }
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1, object? arg2) { }
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params object?[] arg) { }
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params ReadOnlySpan<object?> arg) { }
+            public override Task WriteAsync(char value) => Task.CompletedTask;
+            public override Task WriteAsync(Rune value) => Task.CompletedTask;
+            public override Task WriteAsync(string? value) => Task.CompletedTask;
+            public override Task WriteAsync(StringBuilder? value, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public override Task WriteAsync(char[] buffer, int index, int count) => Task.CompletedTask;
+            public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) => Task.CompletedTask;
             public override void WriteLine() { }
             public override void WriteLine(char value) { }
-            public override void WriteLine(Text.Rune value) { }
+            public override void WriteLine(Rune value) { }
             public override void WriteLine(char[]? buffer) { }
             public override void WriteLine(char[] buffer, int index, int count) { }
             public override void WriteLine(ReadOnlySpan<char> buffer) { }
@@ -504,117 +866,336 @@ namespace System.IO
             public override void WriteLine(double value) { }
             public override void WriteLine(decimal value) { }
             public override void WriteLine(string? value) { }
-            public override void WriteLine(Text.StringBuilder? value) { }
+            public override void WriteLine(StringBuilder? value) { }
             public override void WriteLine(object? value) { }
-            public override void WriteLine(string format, object? arg0) { }
-            public override void WriteLine(string format, object? arg0, object? arg1) { }
-            public override void WriteLine(string format, object? arg0, object? arg1, object? arg2) { }
-            public override void WriteLine(string format, params object?[] arg) { }
-            public override void WriteLine(string format, params ReadOnlySpan<object?> arg) { }
-
-            public override Task WriteAsync(char value) => Task.CompletedTask;
-            public override Task WriteAsync(Text.Rune value) => Task.CompletedTask;
-            public override Task WriteAsync(string? value) => Task.CompletedTask;
-            public override Task WriteAsync(Text.StringBuilder? value, CancellationToken cancellationToken = default) => Task.CompletedTask;
-            public override Task WriteAsync(char[] buffer, int index, int count) => Task.CompletedTask;
-            public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0) { }
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1) { }
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1, object? arg2) { }
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params object?[] arg) { }
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params ReadOnlySpan<object?> arg) { }
             public override Task WriteLineAsync(char value) => Task.CompletedTask;
-            public override Task WriteLineAsync(Text.Rune value) => Task.CompletedTask;
+            public override Task WriteLineAsync(Rune value) => Task.CompletedTask;
             public override Task WriteLineAsync(string? value) => Task.CompletedTask;
-            public override Task WriteLineAsync(Text.StringBuilder? value, CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default) => Task.CompletedTask;
             public override Task WriteLineAsync(char[] buffer, int index, int count) => Task.CompletedTask;
             public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) => Task.CompletedTask;
             public override Task WriteLineAsync() => Task.CompletedTask;
-            public override Task FlushAsync() => Task.CompletedTask;
-            public override Task FlushAsync(CancellationToken cancellationToken) =>
-                cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : Task.CompletedTask;
         }
 
-        internal sealed class SyncTextWriter : TextWriter
+        public static TextWriter Synchronized(TextWriter writer)
         {
-            private readonly TextWriter _writer;
-            internal SyncTextWriter(TextWriter writer) => _writer = writer;
-            public override Encoding Encoding => _writer.Encoding;
-            public override IFormatProvider FormatProvider => _writer.FormatProvider;
+            ArgumentNullException.ThrowIfNull(writer);
+
+            return !RuntimeFeature.IsMultithreadingSupported || writer is SyncTextWriter
+                    ? writer
+                    : new SyncTextWriter(writer);
+        }
+
+        internal sealed class SyncTextWriter : TextWriter, IDisposable
+        {
+            private readonly TextWriter _out;
+
+            internal SyncTextWriter(TextWriter t)
+            {
+                _out = t;
+            }
+
+            public override Encoding Encoding => _out.Encoding;
+
+            public override IFormatProvider FormatProvider => _out.FormatProvider;
+
             [AllowNull]
-            public override string NewLine { [MethodImpl(MethodImplOptions.Synchronized)] get => _writer.NewLine; [MethodImpl(MethodImplOptions.Synchronized)] set => _writer.NewLine = value; }
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Close() => _writer.Close();
-            [MethodImpl(MethodImplOptions.Synchronized)] protected override void Dispose(bool disposing) { if (disposing) ((IDisposable)_writer).Dispose(); }
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Flush() => _writer.Flush();
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(char value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(Text.Rune value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(char[]? value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(char[] value, int index, int count) => _writer.Write(value, index, count);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(ReadOnlySpan<char> value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(bool value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(int value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(uint value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(long value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(ulong value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(float value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(double value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(decimal value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(string? value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(object? value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(Text.StringBuilder? value) => _writer.Write(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(string format, object? arg0) => _writer.Write(format, arg0);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(string format, object? arg0, object? arg1) => _writer.Write(format, arg0, arg1);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(string format, object? arg0, object? arg1, object? arg2) => _writer.Write(format, arg0, arg1, arg2);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(string format, params object?[] arg) => _writer.Write(format, arg);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void Write(string format, params ReadOnlySpan<object?> arg) => _writer.Write(format, arg);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine() => _writer.WriteLine();
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(char value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(Text.Rune value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(char[]? value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(char[] value, int index, int count) => _writer.WriteLine(value, index, count);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(ReadOnlySpan<char> value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(bool value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(int value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(uint value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(long value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(ulong value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(float value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(double value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(decimal value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(string? value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(Text.StringBuilder? value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(object? value) => _writer.WriteLine(value);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(string format, object? arg0) => _writer.WriteLine(format, arg0);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(string format, object? arg0, object? arg1) => _writer.WriteLine(format, arg0, arg1);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(string format, object? arg0, object? arg1, object? arg2) => _writer.WriteLine(format, arg0, arg1, arg2);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(string format, params object?[] arg) => _writer.WriteLine(format, arg);
-            [MethodImpl(MethodImplOptions.Synchronized)] public override void WriteLine(string format, params ReadOnlySpan<object?> arg) => _writer.WriteLine(format, arg);
+            public override string NewLine
+            {
+                [MethodImpl(MethodImplOptions.Synchronized)]
+                get => _out.NewLine;
+                [MethodImpl(MethodImplOptions.Synchronized)]
+                set => _out.NewLine = value;
+            }
 
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteAsync(char value) => Task.FromResult(WriteAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteAsync(Text.Rune value) => Task.FromResult(WriteAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteAsync(string? value) => Task.FromResult(WriteAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteAsync(Text.StringBuilder? value, CancellationToken cancellationToken = default) => Task.FromResult(WriteAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteAsync(char[] buffer, int index, int count) => Task.FromResult(WriteAndReturn(buffer, index, count));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteAsync(ReadOnlyMemory<char> value, CancellationToken cancellationToken = default) => Task.FromResult(WriteAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync(char value) => Task.FromResult(WriteLineAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync(Text.Rune value) => Task.FromResult(WriteLineAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync(string? value) => Task.FromResult(WriteLineAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync(Text.StringBuilder? value, CancellationToken cancellationToken = default) => Task.FromResult(WriteLineAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync(char[] buffer, int index, int count) => Task.FromResult(WriteLineAndReturn(buffer, index, count));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync(ReadOnlyMemory<char> value, CancellationToken cancellationToken = default) => Task.FromResult(WriteLineAndReturn(value));
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task WriteLineAsync() => Task.FromResult(WriteLineAndReturn());
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task FlushAsync() => Task.FromResult(FlushAndReturn());
-            [MethodImpl(MethodImplOptions.Synchronized)] public override Task FlushAsync(CancellationToken cancellationToken) => cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) : Task.FromResult(FlushAndReturn());
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Close() => _out.Close();
 
-            private bool WriteAndReturn(char value) { _writer.Write(value); return true; }
-            private bool WriteAndReturn(Text.Rune value) { _writer.Write(value); return true; }
-            private bool WriteAndReturn(string? value) { _writer.Write(value); return true; }
-            private bool WriteAndReturn(Text.StringBuilder? value) { _writer.Write(value); return true; }
-            private bool WriteAndReturn(char[] value, int index, int count) { _writer.Write(value, index, count); return true; }
-            private bool WriteAndReturn(ReadOnlyMemory<char> value) { _writer.Write(value.Span); return true; }
-            private bool WriteLineAndReturn(char value) { _writer.WriteLine(value); return true; }
-            private bool WriteLineAndReturn(Text.Rune value) { _writer.WriteLine(value); return true; }
-            private bool WriteLineAndReturn(string? value) { _writer.WriteLine(value); return true; }
-            private bool WriteLineAndReturn(Text.StringBuilder? value) { _writer.WriteLine(value); return true; }
-            private bool WriteLineAndReturn(char[] value, int index, int count) { _writer.WriteLine(value, index, count); return true; }
-            private bool WriteLineAndReturn(ReadOnlyMemory<char> value) { _writer.WriteLine(value.Span); return true; }
-            private bool WriteLineAndReturn() { _writer.WriteLine(); return true; }
-            private bool FlushAndReturn() { _writer.Flush(); return true; }
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            protected override void Dispose(bool disposing)
+            {
+                // Explicitly pick up a potentially methodimpl'ed Dispose
+                if (disposing)
+                    ((IDisposable)_out).Dispose();
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Flush() => _out.Flush();
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(char value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(Rune value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(char[]? buffer) => _out.Write(buffer);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(char[] buffer, int index, int count) => _out.Write(buffer, index, count);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(ReadOnlySpan<char> buffer) => _out.Write(buffer);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(bool value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(int value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(uint value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(long value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(ulong value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(float value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(double value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(decimal value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(string? value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(StringBuilder? value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write(object? value) => _out.Write(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0) => _out.Write(format, arg0);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1) => _out.Write(format, arg0, arg1);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1, object? arg2) => _out.Write(format, arg0, arg1, arg2);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object?[] arg) => _out.Write(format, arg);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void Write([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params ReadOnlySpan<object?> arg) => _out.Write(format, arg);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine() => _out.WriteLine();
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(char value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(Rune value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(decimal value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(char[]? buffer) => _out.WriteLine(buffer);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(char[] buffer, int index, int count) => _out.WriteLine(buffer, index, count);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(ReadOnlySpan<char> buffer) => _out.WriteLine(buffer);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(bool value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(int value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(uint value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(long value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(ulong value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(float value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(double value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(string? value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(StringBuilder? value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine(object? value) => _out.WriteLine(value);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0) => _out.WriteLine(format, arg0);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1) => _out.WriteLine(format, arg0, arg1);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object? arg0, object? arg1, object? arg2) => _out.WriteLine(format, arg0, arg1, arg2);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, object?[] arg) => _out.WriteLine(format, arg);
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override void WriteLine([StringSyntax(StringSyntaxAttribute.CompositeFormat)] string format, params ReadOnlySpan<object?> arg) => _out.WriteLine(format, arg);
+
+            //
+            // On SyncTextWriter all APIs should run synchronously, even the async ones.
+            //
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override ValueTask DisposeAsync()
+            {
+                Dispose();
+                return default;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteAsync(char value)
+            {
+                Write(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteAsync(Rune value)
+            {
+                Write(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteAsync(string? value)
+            {
+                Write(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteAsync(StringBuilder? value, CancellationToken cancellationToken = default)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return Task.FromCanceled(cancellationToken);
+                }
+
+                Write(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteAsync(char[] buffer, int index, int count)
+            {
+                Write(buffer, index, count);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return Task.FromCanceled(cancellationToken);
+                }
+
+                Write(buffer.Span);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return Task.FromCanceled(cancellationToken);
+                }
+
+                WriteLine(buffer.Span);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync(char value)
+            {
+                WriteLine(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync(Rune value)
+            {
+                WriteLine(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync()
+            {
+                WriteLine();
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync(string? value)
+            {
+                WriteLine(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return Task.FromCanceled(cancellationToken);
+                }
+
+                WriteLine(value);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task WriteLineAsync(char[] buffer, int index, int count)
+            {
+                WriteLine(buffer, index, count);
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task FlushAsync()
+            {
+                Flush();
+                return Task.CompletedTask;
+            }
+
+            [MethodImpl(MethodImplOptions.Synchronized)]
+            public override Task FlushAsync(CancellationToken cancellationToken)
+            {
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    return Task.FromCanceled(cancellationToken);
+                }
+
+                Flush();
+                return Task.CompletedTask;
+            }
         }
     }
 }

@@ -7,62 +7,154 @@ namespace System.IO.Pipes
 {
     internal static class SR
     {
-        internal const string ArgumentOutOfRange_DirectionModeInOutOrInOut =
+        private static readonly bool s_usingResourceKeys = GetUsingResourceKeysSwitchValue();
+
+        // This method is a target of ILLink substitution.
+        private static bool GetUsingResourceKeysSwitchValue() => AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out bool usingResourceKeys) ? usingResourceKeys : false;
+
+        // This method is used to decide if we need to append the exception message parameters to the message when calling SR.Format.
+        // by default it returns the value of System.Resources.UseSystemResourceKeys AppContext switch or false if not specified.
+        // Native code generators can replace the value this returns based on user input at the time of native code generation.
+        // The trimming tools are also capable of replacing the value of this method when the application is being trimmed.
+        internal static bool UsingResourceKeys() => s_usingResourceKeys;
+
+        internal static string Format(string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(resourceFormat, p1);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(resourceFormat, p1, p2);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(provider, resourceFormat, p1);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(provider, resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string ArgumentOutOfRange_DirectionModeInOutOrInOut => UsingResourceKeys() ? "ArgumentOutOfRange_DirectionModeInOutOrInOut" :
             "For named pipes, the pipe direction can be PipeDirection.In, PipeDirection.Out or PipeDirection.InOut. For anonymous pipes, the pipe direction can be PipeDirection.In or PipeDirection.Out.";
-        internal const string ArgumentOutOfRange_HandleInheritabilityNoneOrInheritable =
+        internal static string ArgumentOutOfRange_HandleInheritabilityNoneOrInheritable => UsingResourceKeys() ? "ArgumentOutOfRange_HandleInheritabilityNoneOrInheritable" :
             "HandleInheritability.None or HandleInheritability.Inheritable required.";
-        internal const string ArgumentOutOfRange_ImpersonationInvalid =
+        internal static string ArgumentOutOfRange_ImpersonationInvalid => UsingResourceKeys() ? "ArgumentOutOfRange_ImpersonationInvalid" :
             "TokenImpersonationLevel.None, TokenImpersonationLevel.Anonymous, TokenImpersonationLevel.Identification, TokenImpersonationLevel.Impersonation or TokenImpersonationLevel.Delegation required.";
-        internal const string ArgumentOutOfRange_MaxNumServerInstances =
+        internal static string ArgumentOutOfRange_MaxNumServerInstances => UsingResourceKeys() ? "ArgumentOutOfRange_MaxNumServerInstances" :
             "maxNumberOfServerInstances must either be a value between 1 and 254, or NamedPipeServerStream.MaxAllowedServerInstances (to obtain the maximum number allowed by system resources).";
-        internal const string ArgumentOutOfRange_OptionsInvalid =
+        internal static string ArgumentOutOfRange_OptionsInvalid => UsingResourceKeys() ? "ArgumentOutOfRange_OptionsInvalid" :
             "options contains an invalid flag.";
-        internal const string ArgumentOutOfRange_TransmissionModeByteOrMsg =
+        internal static string ArgumentOutOfRange_TransmissionModeByteOrMsg => UsingResourceKeys() ? "ArgumentOutOfRange_TransmissionModeByteOrMsg" :
             "For named pipes, transmission mode can be TransmissionMode.Byte or PipeTransmissionMode.Message. For anonymous pipes, transmission mode can be TransmissionMode.Byte.";
-        internal const string Argument_EmptyServerName =
+        internal static string Argument_EmptyServerName => UsingResourceKeys() ? "Argument_EmptyServerName" :
             "serverName cannot be an empty string.  Use \\\\\\\".\\\\\\\" for current machine.";
-        internal const string Argument_InvalidHandle =
+        internal static string Argument_InvalidHandle => UsingResourceKeys() ? "Argument_InvalidHandle" :
             "Handle has been disposed or is invalid.";
-        internal const string IO_EOF_ReadBeyondEOF =
+        internal static string IO_EOF_ReadBeyondEOF => UsingResourceKeys() ? "IO_EOF_ReadBeyondEOF" :
             "Unable to read beyond the end of the stream.";
-        internal const string IO_OperationAborted_Unexpected =
+        internal static string IO_OperationAborted_Unexpected => UsingResourceKeys() ? "IO_OperationAborted_Unexpected" :
             "IO operation was aborted unexpectedly.";
-        internal const string IO_PipeBroken =
+        internal static string IO_PipeBroken => UsingResourceKeys() ? "IO_PipeBroken" :
             "Pipe is broken.";
-        internal const string InvalidOperation_PipeAlreadyConnected =
+        internal static string InvalidOperation_PipeAlreadyConnected => UsingResourceKeys() ? "InvalidOperation_PipeAlreadyConnected" :
             "Already in a connected state.";
-        internal const string InvalidOperation_PipeAlreadyDisconnected =
+        internal static string InvalidOperation_PipeAlreadyDisconnected => UsingResourceKeys() ? "InvalidOperation_PipeAlreadyDisconnected" :
             "Already in a disconnected state.";
-        internal const string InvalidOperation_PipeDisconnected =
+        internal static string InvalidOperation_PipeDisconnected => UsingResourceKeys() ? "InvalidOperation_PipeDisconnected" :
             "Pipe is in a disconnected state.";
-        internal const string InvalidOperation_PipeHandleNotSet =
+        internal static string InvalidOperation_PipeHandleNotSet => UsingResourceKeys() ? "InvalidOperation_PipeHandleNotSet" :
             "Pipe handle has not been set.  Did your PipeStream implementation call InitializeHandle?";
-        internal const string InvalidOperation_PipeNotYetConnected =
+        internal static string InvalidOperation_PipeNotYetConnected => UsingResourceKeys() ? "InvalidOperation_PipeNotYetConnected" :
             "Pipe hasn't been connected yet.";
-        internal const string InvalidOperation_PipeReadModeNotMessage =
+        internal static string InvalidOperation_PipeReadModeNotMessage => UsingResourceKeys() ? "InvalidOperation_PipeReadModeNotMessage" :
             "ReadMode is not of PipeTransmissionMode.Message.";
-        internal const string NotSupported_AnonymousPipeMessagesNotSupported =
+        internal static string NotSupported_AnonymousPipeMessagesNotSupported => UsingResourceKeys() ? "NotSupported_AnonymousPipeMessagesNotSupported" :
             "Anonymous pipes do not support PipeTransmissionMode.Message ReadMode.";
-        internal const string NotSupported_AnonymousPipeUnidirectional =
+        internal static string NotSupported_AnonymousPipeUnidirectional => UsingResourceKeys() ? "NotSupported_AnonymousPipeUnidirectional" :
             "Anonymous pipes can only be in one direction.";
-        internal const string NotSupported_UnreadableStream =
+        internal static string NotSupported_UnreadableStream => UsingResourceKeys() ? "NotSupported_UnreadableStream" :
             "Stream does not support reading.";
-        internal const string NotSupported_UnseekableStream =
+        internal static string NotSupported_UnseekableStream => UsingResourceKeys() ? "NotSupported_UnseekableStream" :
             "Stream does not support seeking.";
-        internal const string NotSupported_UnwritableStream =
+        internal static string NotSupported_UnwritableStream => UsingResourceKeys() ? "NotSupported_UnwritableStream" :
             "Stream does not support writing.";
-        internal const string ObjectDisposed_PipeClosed =
+        internal static string ObjectDisposed_PipeClosed => UsingResourceKeys() ? "ObjectDisposed_PipeClosed" :
             "Cannot access a closed pipe.";
-        internal const string Pipes_PlatformNotSupported =
+        internal static string Pipes_PlatformNotSupported => UsingResourceKeys() ? "Pipes_PlatformNotSupported" :
             "System.IO.Pipes is not supported on this platform.";
-
-        internal static string Format(string format, object? arg0) =>
-            string.Format(format, arg0);
-
-        internal static string Format(string format, object? arg0, object? arg1) =>
-            string.Format(format, arg0, arg1);
-
-        internal static string Format(string format, object? arg0, object? arg1, object? arg2) =>
-            string.Format(format, arg0, arg1, arg2);
     }
 }

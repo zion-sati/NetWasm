@@ -9,8 +9,10 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // argument in place from its parameters where it only reads its fields, forwards it whole to a call or returns it, and
 // keeps a frame copy otherwise; struct locals, call results and temporaries built for a call stay in lanes. Against
 // desktop .NET: arguments through static, instance, virtual, interface, delegate and generic calls and constructors,
-// one past the field limit, nested ones, a callee writing its copy and one taking a reference; reference fields of
-// arguments read in place after allocations, so collections meet them; values forwarded and returned whole; lanes
+// one past the field limit, nested ones, a callee writing its copy and one taking a reference, arguments stored whole
+// into locals whose addresses are taken (decimal compares among them), whole array elements passed to calls;
+// reference fields of arguments read in place after allocations, so collections meet them; values forwarded and
+// returned whole; lanes
 // carrying negative short and sbyte fields out of a method with several returns inside a lock, and a value task
 // whose source's token passes 32,767 on the way; spans; MemoryStream's asynchronous reads and writes; a GetType()
 // guard; a virtual call that only a null receiver can reach; and an exception filter reading a struct argument and a
@@ -93,6 +95,8 @@ public sealed class StructConventionDifferentialTests(CorrectnessTestRunner runn
             public override int Measure(Pair p, Wide w) => base.Measure(p, w) * 2;
         }
 
+        public sealed class ElementHolder { public int Index; }
+
         public sealed class Holder
         {
             public readonly int Sum;
@@ -171,6 +175,103 @@ public sealed class StructConventionDifferentialTests(CorrectnessTestRunner runn
             {
                 w.A += 7;
                 return (int)w.A;
+            }
+
+            // Each argument stored whole into a local whose address is taken: the local is a frame copy the store
+            // fills from the parameters; writing the local leaves the argument, and writing the argument after the
+            // store leaves the local. Collections, and a recursive call, run between the store and the reads.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Stored(Pair p, Wide w, decimal d, int depth)
+            {
+                Kept.Add(new byte[48]);
+                var copy = p;
+                var wide = w;
+                var inner = depth > 0 ? Stored(Make(depth + 40), new Wide { A = depth, B = 0.5, C = 9 }, d * 3, depth - 1) : 0;
+                Kept.Add(new byte[48]);
+                var total = inner + ByRef(ref wide) + (int)wide.A + (int)w.A + wide.C - w.C;
+                total += Touch(ref copy) + copy.Name.Length + ((int[])copy.Box)[1] + copy.N + p.N;
+                var e = d;
+                total += Comparer<decimal>.Default.Compare(e, d) + Comparer<decimal>.Default.Compare(d, e + 1) * 3 +
+                    decimal.Compare(e - 1, d) * 5 + (int)(e * 2);
+                return total;
+            }
+
+            // Whole array elements passed to calls that take them by their fields: a field read between the load and
+            // the call, an interface, a virtual and a delegate call; a call between that writes the element; callees
+            // that write the array or their parameter; and one that collects and recurses before reading.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Elements(int input)
+            {
+                var pairs = new Pair[4];
+                var wides = new Wide[4];
+                for (var j = 0; j < pairs.Length; j++)
+                {
+                    pairs[j] = Make(j + input);
+                    wides[j] = new Wide { A = j * 7, B = j + 0.25, C = (byte)(j + 1) };
+                }
+                var holder = new ElementHolder { Index = 1 };
+                IMeasure[] measures = { new Measurer(), new Doubled() };
+                Func<Pair, Wide, int> measure = (p, w) => p.N * 3 + (int)w.B + w.C;
+                var total = TakeElement(pairs[input & 3], holder.Index);
+                total += TakeElement(pairs[holder.Index], Overwrite(pairs, holder.Index)) * 7;
+                total += measures[input & 1].Measure(pairs[2], wides[input & 3]) * 11;
+                total += measure(pairs[3], wides[1]) * 13;
+                total += WriteArray(pairs, 0, pairs[0]) * 17;
+                total += (WriteParameter(pairs[2]) + pairs[2].N + pairs[2].Name.Length) * 19;
+                total += Collect(pairs[holder.Index], wides[2], input % 3) * 23;
+                return total + pairs[0].N + pairs[1].N + pairs[1].Name.Length;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int TakeElement(Pair p, int k) => p.N * 5 + p.Name.Length + ((int[])p.Box)[0] + k;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Overwrite(Pair[] pairs, int i)
+            {
+                pairs[i] = Make(100 + i);
+                return i;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int WriteArray(Pair[] pairs, int i, Pair p)
+            {
+                pairs[i] = Make(200);
+                Kept.Add(new byte[64]);
+                return p.N + p.Name.Length + ((int[])p.Box)[1];
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int WriteParameter(Pair p)
+            {
+                p.N += 1000;
+                p.Name = "w";
+                return p.N + p.Name.Length;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Collect(Pair p, Wide w, int depth)
+            {
+                Kept.Add(new byte[48]);
+                GC.Collect();
+                var inner = depth > 0 ? Collect(Make(depth + 50), w, depth - 1) : 0;
+                Kept.Add(new byte[48]);
+                return inner + p.Name.Length + ((int[])p.Box)[1] + p.N + (int)w.A + w.C;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int StoredThenWritten(Pair p)
+            {
+                var copy = p;
+                p.N += 100;
+                p.Name = "changed";
+                return Touch(ref copy) + copy.N * 3 + copy.Name.Length + p.N + p.Name.Length;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Touch(ref Pair p)
+            {
+                p.N++;
+                return p.N;
             }
 
             [MethodImpl(MethodImplOptions.NoInlining)]
@@ -266,6 +367,8 @@ public sealed class StructConventionDifferentialTests(CorrectnessTestRunner runn
                     Mark(Mutate(w) + (int)w.A + w.C);
                     Mark(ByRef(ref w) + (int)w.A);
                     Mark(Recurse(p, input % 3));
+                    Mark(Stored(p, w, (i - 2) * 1.25m + input, input % 3));
+                    Mark(StoredThenWritten(p));
                     Mark(Identity(p).N + Identity(w).C);
                     Mark(measures[i & 1].Measure(p, w) + measure(p, w));
                     Mark(new Holder(p, w).Sum + new Built(p, i).First.N);
@@ -283,6 +386,7 @@ public sealed class StructConventionDifferentialTests(CorrectnessTestRunner runn
                 catch (NullReferenceException) { Mark(99); }
                 Mark(typeof(MemoryStream) == new MemoryStream().GetType() ? 3 : 4);
                 Mark(Filtered(Make(input), input));
+                Mark(Elements(input));
                 return unchecked(_trace * 31 + Kept.Count);
             }
         }

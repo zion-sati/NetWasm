@@ -1,27 +1,60 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime DefaultInterpolatedStringHandler.cs at commit
-// deae2e32bf0e018e09d64597b7c59b62b73bb3ce. Enums format through their
-// ISpanFormattable implementation, as Enum.TryFormatUnconstrained does.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Runtime/CompilerServices/DefaultInterpolatedStringHandler.cs
+// NetWasm: AppendFormatted<T>(T) writes the primitive numbers without a format through Number.TryFormatWithoutFormat,
+// which reaches no format string parser (StringBuilder's AppendInterpolatedStringHandler does the same).
 
 using System.Buffers;
+using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.InteropServices;
 
 namespace System.Runtime.CompilerServices
 {
-    /// <summary>Provides the compiler's default interpolated string handler.</summary>
+    /// <summary>Provides a handler used by the language compiler to process interpolated strings into <see cref="string"/> instances.</summary>
     [InterpolatedStringHandler]
     public ref struct DefaultInterpolatedStringHandler
     {
-        private const int GuessedLengthPerHole = 11;
-        private const int MinimumArrayPoolLength = 256;
-        private const int MaximumLength = 0x3FFFFFDF;
+        // Implementation note:
+        // As this type lives in CompilerServices and is only intended to be targeted by the compiler,
+        // public APIs eschew argument validation logic in a variety of places, e.g. allowing a null input
+        // when one isn't expected to produce a NullReferenceException rather than an ArgumentNullException.
 
+        /// <summary>Expected average length of formatted data used for an individual interpolation expression result.</summary>
+        /// <remarks>
+        /// This is inherited from string.Format, and could be changed based on further data.
+        /// string.Format actually uses `format.Length + args.Length * 8`, but format.Length
+        /// includes the format items themselves, e.g. "{0}", and since it's rare to have double-digit
+        /// numbers of items, we bump the 8 up to 11 to account for the three extra characters in "{d}",
+        /// since the compiler-provided base length won't include the equivalent character count.
+        /// </remarks>
+        private const int GuessedLengthPerHole = 11;
+        /// <summary>Minimum size array to rent from the pool.</summary>
+        /// <remarks>Same as stack-allocation size used today by string.Format.</remarks>
+        private const int MinimumArrayPoolLength = 256;
+
+        /// <summary>Optional provider to pass to IFormattable.ToString or ISpanFormattable.TryFormat calls.</summary>
         private readonly IFormatProvider? _provider;
+        /// <summary>Array rented from the array pool and used to back <see cref="_chars"/>.</summary>
         private char[]? _arrayToReturnToPool;
+        /// <summary>The span to write into.</summary>
         private Span<char> _chars;
+        /// <summary>Position at which to write the next character.</summary>
         private int _pos;
+        /// <summary>Whether <see cref="_provider"/> provides an ICustomFormatter.</summary>
+        /// <remarks>
+        /// Custom formatters are very rare.  We want to support them, but it's ok if we make them more expensive
+        /// in order to make them as pay-for-play as possible.  So, we avoid adding another reference type field
+        /// to reduce the size of the handler and to reduce required zero'ing, by only storing whether the provider
+        /// provides a formatter, rather than actually storing the formatter.  This in turn means, if there is a
+        /// formatter, we pay for the extra interface call on each AppendFormatted that needs it.
+        /// </remarks>
         private readonly bool _hasCustomFormatter;
 
+        /// <summary>Creates a handler used to translate an interpolated string into a <see cref="string"/>.</summary>
+        /// <param name="literalLength">The number of constant characters outside of interpolation expressions in the interpolated string.</param>
+        /// <param name="formattedCount">The number of interpolation expressions in the interpolated string.</param>
+        /// <remarks>This is intended to be called only by compiler-generated code. Arguments are not validated as they'd otherwise be for members intended to be used directly.</remarks>
         public DefaultInterpolatedStringHandler(int literalLength, int formattedCount)
         {
             _provider = null;
@@ -30,6 +63,11 @@ namespace System.Runtime.CompilerServices
             _hasCustomFormatter = false;
         }
 
+        /// <summary>Creates a handler used to translate an interpolated string into a <see cref="string"/>.</summary>
+        /// <param name="literalLength">The number of constant characters outside of interpolation expressions in the interpolated string.</param>
+        /// <param name="formattedCount">The number of interpolation expressions in the interpolated string.</param>
+        /// <param name="provider">An object that supplies culture-specific formatting information.</param>
+        /// <remarks>This is intended to be called only by compiler-generated code. Arguments are not validated as they'd otherwise be for members intended to be used directly.</remarks>
         public DefaultInterpolatedStringHandler(int literalLength, int formattedCount, IFormatProvider? provider)
         {
             _provider = provider;
@@ -38,6 +76,12 @@ namespace System.Runtime.CompilerServices
             _hasCustomFormatter = provider is not null && HasCustomFormatter(provider);
         }
 
+        /// <summary>Creates a handler used to translate an interpolated string into a <see cref="string"/>.</summary>
+        /// <param name="literalLength">The number of constant characters outside of interpolation expressions in the interpolated string.</param>
+        /// <param name="formattedCount">The number of interpolation expressions in the interpolated string.</param>
+        /// <param name="provider">An object that supplies culture-specific formatting information.</param>
+        /// <param name="initialBuffer">A buffer temporarily transferred to the handler for use as part of its formatting.  Contents may be overwritten.</param>
+        /// <remarks>This is intended to be called only by compiler-generated code. Arguments are not validated as they'd otherwise be for members intended to be used directly.</remarks>
         public DefaultInterpolatedStringHandler(int literalLength, int formattedCount, IFormatProvider? provider, Span<char> initialBuffer)
         {
             _provider = provider;
@@ -47,12 +91,25 @@ namespace System.Runtime.CompilerServices
             _hasCustomFormatter = provider is not null && HasCustomFormatter(provider);
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        /// <summary>Derives a default length with which to seed the handler.</summary>
+        /// <param name="literalLength">The number of constant characters outside of interpolation expressions in the interpolated string.</param>
+        /// <param name="formattedCount">The number of interpolation expressions in the interpolated string.</param>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // becomes a constant when inputs are constant
         internal static int GetDefaultLength(int literalLength, int formattedCount) =>
             Math.Max(MinimumArrayPoolLength, literalLength + (formattedCount * GuessedLengthPerHole));
 
+        /// <summary>Gets the built <see cref="string"/>.</summary>
+        /// <returns>The built string.</returns>
         public override string ToString() => new string(Text);
 
+        /// <summary>Gets the built <see cref="string"/> and clears the handler.</summary>
+        /// <returns>The built string.</returns>
+        /// <remarks>
+        /// This releases any resources used by the handler. The method should be invoked only
+        /// once and as the last thing performed on the handler. Subsequent use is erroneous, ill-defined,
+        /// and may destabilize the process, as may using any other copies of the handler after
+        /// <see cref="ToStringAndClear" /> is called on any one of them.
+        /// </remarks>
         public string ToStringAndClear()
         {
             string result = new string(Text);
@@ -60,6 +117,13 @@ namespace System.Runtime.CompilerServices
             return result;
         }
 
+        /// <summary>Clears the handler.</summary>
+        /// <remarks>
+        /// This releases any resources used by the handler. The method should be invoked only
+        /// once and as the last thing performed on the handler. Subsequent use is erroneous, ill-defined,
+        /// and may destabilize the process, as may using any other copies of the handler after <see cref="Clear"/>
+        /// is called on any one of them.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void Clear()
         {
@@ -76,12 +140,15 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Gets a span of the characters appended to the handler.</summary>
         public ReadOnlySpan<char> Text => _chars.Slice(0, _pos);
 
+        /// <summary>Writes the specified string to the handler.</summary>
+        /// <param name="value">The string to write.</param>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public void AppendLiteral(string value)
         {
-            if (value.AsSpan().TryCopyTo(_chars.Slice(_pos)))
+            if (value.TryCopyTo(_chars.Slice(_pos)))
             {
                 _pos += value.Length;
             }
@@ -91,15 +158,91 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        #region AppendFormatted
+        // Design note:
+        // The compiler requires a AppendFormatted overload for anything that might be within an interpolation expression;
+        // if it can't find an appropriate overload, for handlers in general it'll simply fail to compile.
+        // (For target-typing to string where it uses DefaultInterpolatedStringHandler implicitly, it'll instead fall back to
+        // its other mechanisms, e.g. using string.Format.  This fallback has the benefit that if we miss a case,
+        // interpolated strings will still work, but it has the downside that a developer generally won't know
+        // if the fallback is happening and they're paying more.)
+        //
+        // At a minimum, then, we would need an overload that accepts:
+        //     (object value, int alignment = 0, string? format = null)
+        // Such an overload would provide the same expressiveness as string.Format.  However, this has several
+        // shortcomings:
+        // - Every value type in an interpolation expression would be boxed.
+        // - ReadOnlySpan<char> could not be used in interpolation expressions.
+        // - Every AppendFormatted call would have three arguments at the call site, bloating the IL further.
+        // - Every invocation would be more expensive, due to lack of specialization, every call needing to account
+        //   for alignment and format, etc.
+        //
+        // To address that, we could just have overloads for T and ReadOnlySpan<char>:
+        //     (T)
+        //     (T, int alignment)
+        //     (T, string? format)
+        //     (T, int alignment, string? format)
+        //     (ReadOnlySpan<char>)
+        //     (ReadOnlySpan<char>, int alignment)
+        //     (ReadOnlySpan<char>, string? format)
+        //     (ReadOnlySpan<char>, int alignment, string? format)
+        // but this also has shortcomings:
+        // - Some expressions that would have worked with an object overload will now force a fallback to string.Format
+        //   (or fail to compile if the handler is used in places where the fallback isn't provided), because the compiler
+        //   can't always target type to T, e.g. `b switch { true => 1, false => null }` where `b` is a bool can successfully
+        //   be passed as an argument of type `object` but not of type `T`.
+        // - Reference types get no benefit from going through the generic code paths, and actually incur some overheads
+        //   from doing so.
+        // - Nullable value types also pay a heavy price, in particular around interface checks that would generally evaporate
+        //   at compile time for value types but don't (currently) if the Nullable<T> goes through the same code paths
+        //   (see https://github.com/dotnet/runtime/issues/50915).
+        //
+        // We could try to take a more elaborate approach for DefaultInterpolatedStringHandler, since it is the most common handler
+        // and we want to minimize overheads both at runtime and in IL size, e.g. have a complete set of overloads for each of:
+        //     (T, ...) where T : struct
+        //     (T?, ...) where T : struct
+        //     (object, ...)
+        //     (ReadOnlySpan<char>, ...)
+        //     (string, ...)
+        // but this also has shortcomings, most importantly:
+        // - If you have an unconstrained T that happens to be a value type, it'll now end up getting boxed to use the object overload.
+        //   This also necessitates the T? overload, since nullable value types don't meet a T : struct constraint, so without those
+        //   they'd all map to the object overloads as well.
+        // - Any reference type with an implicit cast to ROS<char> will fail to compile due to ambiguities between the overloads. string
+        //   is one such type, hence needing dedicated overloads for it that can be bound to more tightly.
+        //
+        // A middle ground we've settled on, which is likely to be the right approach for most other handlers as well, would be the set:
+        //     (T, ...) with no constraint
+        //     (ReadOnlySpan<char>) and (ReadOnlySpan<char>, int)
+        //     (object, int alignment = 0, string? format = null)
+        //     (string) and (string, int)
+        // This would address most of the concerns, at the expense of:
+        // - Most reference types going through the generic code paths and so being a bit more expensive.
+        // - Nullable types being more expensive until https://github.com/dotnet/runtime/issues/50915 is addressed.
+        //   We could choose to add a T? where T : struct set of overloads if necessary.
+        // Strings don't require their own overloads here, but as they're expected to be very common and as we can
+        // optimize them in several ways (can copy the contents directly, don't need to do any interface checks, don't
+        // need to pay the shared generic overheads, etc.) we can add overloads specifically to optimize for them.
+        //
         // Hole values are formatted according to the following policy:
         // 1. If an IFormatProvider was supplied and it provides an ICustomFormatter, use ICustomFormatter.Format (even if the value is null).
         // 2. If the type implements ISpanFormattable, use ISpanFormattable.TryFormat.
         // 3. If the type implements IFormattable, use IFormattable.ToString.
         // 4. Otherwise, use object.ToString.
-        // For a value type, the type tests are constants and the TryFormat call
-        // binds to the type's own method without boxing.
+        // This matches the behavior of string.Format, StringBuilder.AppendFormat, etc.  The only overloads for which this doesn't
+        // apply is ReadOnlySpan<char>, which isn't supported by either string.Format nor StringBuilder.AppendFormat, but more
+        // importantly which can't be boxed to be passed to ICustomFormatter.Format.
+
+        #region AppendFormatted T
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <typeparam name="T">The type of the value to write.</typeparam>
         public void AppendFormatted<T>(T value)
         {
+            // This method could delegate to AppendFormatted with a null format, but explicitly passing
+            // default as the format to TryFormat helps to improve code quality in some cases when TryFormat is inlined,
+            // e.g. for Int32 it enables the JIT to eliminate code in the inlined method based on a length check on the format.
+
             // If there's a custom formatter, always use it.
             if (_hasCustomFormatter)
             {
@@ -112,9 +255,10 @@ namespace System.Runtime.CompilerServices
                 return;
             }
 
-            // A number without a format takes Number's format-free entry point, which writes what
-            // TryFormat writes for an empty format: NetWasm decides what is reachable before it
-            // inlines, so the empty format alone would not keep the format string parser out.
+#if NETWASM
+            // NetWasm: a number without a format takes Number's format-free entry point, which writes what TryFormat
+            // writes for an empty format. NetWasm decides what is reachable before it inlines, so the empty format
+            // below would not keep the format string parser out.
             if (Number.FormatsWithoutFormat<T>())
             {
                 int written;
@@ -127,14 +271,23 @@ namespace System.Runtime.CompilerServices
                 return;
             }
 
+#endif
+            // Check first for IFormattable, even though we'll prefer to use ISpanFormattable, as the latter
+            // requires the former.  For value types, it won't matter as the type checks devolve into
+            // JIT-time constants.  For reference types, they're more likely to implement IFormattable
+            // than they are to implement ISpanFormattable: if they don't implement either, we save an
+            // interface check over first checking for ISpanFormattable and then for IFormattable, and
+            // if it only implements IFormattable, we come out even: only if it implements both do we
+            // end up paying for an extra interface check.
             string? s;
             if (value is IFormattable)
             {
                 // If the value can format itself directly into our buffer, do so.
-                if (value is ISpanFormattable)
+
+                if (typeof(T).IsEnum)
                 {
                     int charsWritten;
-                    while (!((ISpanFormattable)value).TryFormat(_chars.Slice(_pos), out charsWritten, default, _provider))
+                    while (!Enum.TryFormatUnconstrained(value, _chars.Slice(_pos), out charsWritten))
                     {
                         Grow();
                     }
@@ -143,7 +296,19 @@ namespace System.Runtime.CompilerServices
                     return;
                 }
 
-                s = ((IFormattable)value).ToString(format: null, _provider);
+                if (value is ISpanFormattable)
+                {
+                    int charsWritten;
+                    while (!((ISpanFormattable)value).TryFormat(_chars.Slice(_pos), out charsWritten, default, _provider)) // constrained call avoiding boxing for value types
+                    {
+                        Grow();
+                    }
+
+                    _pos += charsWritten;
+                    return;
+                }
+
+                s = ((IFormattable)value).ToString(format: null, _provider); // constrained call avoiding boxing for value types
             }
             else
             {
@@ -156,6 +321,10 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <param name="format">The format string.</param>
+        /// <typeparam name="T">The type of the value to write.</typeparam>
         public void AppendFormatted<T>(T value, string? format)
         {
             // If there's a custom formatter, always use it.
@@ -170,14 +339,22 @@ namespace System.Runtime.CompilerServices
                 return;
             }
 
+            // Check first for IFormattable, even though we'll prefer to use ISpanFormattable, as the latter
+            // requires the former.  For value types, it won't matter as the type checks devolve into
+            // JIT-time constants.  For reference types, they're more likely to implement IFormattable
+            // than they are to implement ISpanFormattable: if they don't implement either, we save an
+            // interface check over first checking for ISpanFormattable and then for IFormattable, and
+            // if it only implements IFormattable, we come out even: only if it implements both do we
+            // end up paying for an extra interface check.
             string? s;
             if (value is IFormattable)
             {
                 // If the value can format itself directly into our buffer, do so.
-                if (value is ISpanFormattable)
+
+                if (typeof(T).IsEnum)
                 {
                     int charsWritten;
-                    while (!((ISpanFormattable)value).TryFormat(_chars.Slice(_pos), out charsWritten, format, _provider))
+                    while (!Enum.TryFormatUnconstrained(value, _chars.Slice(_pos), out charsWritten, format))
                     {
                         Grow();
                     }
@@ -186,7 +363,19 @@ namespace System.Runtime.CompilerServices
                     return;
                 }
 
-                s = ((IFormattable)value).ToString(format, _provider);
+                if (value is ISpanFormattable)
+                {
+                    int charsWritten;
+                    while (!((ISpanFormattable)value).TryFormat(_chars.Slice(_pos), out charsWritten, format, _provider)) // constrained call avoiding boxing for value types
+                    {
+                        Grow();
+                    }
+
+                    _pos += charsWritten;
+                    return;
+                }
+
+                s = ((IFormattable)value).ToString(format, _provider); // constrained call avoiding boxing for value types
             }
             else
             {
@@ -199,6 +388,10 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <param name="alignment">Minimum number of characters that should be written for this value.  If the value is negative, it indicates left-aligned and the required minimum is the absolute value.</param>
+        /// <typeparam name="T">The type of the value to write.</typeparam>
         public void AppendFormatted<T>(T value, int alignment)
         {
             int startingPos = _pos;
@@ -209,6 +402,11 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <param name="format">The format string.</param>
+        /// <param name="alignment">Minimum number of characters that should be written for this value.  If the value is negative, it indicates left-aligned and the required minimum is the absolute value.</param>
+        /// <typeparam name="T">The type of the value to write.</typeparam>
         public void AppendFormatted<T>(T value, int alignment, string? format)
         {
             int startingPos = _pos;
@@ -218,7 +416,11 @@ namespace System.Runtime.CompilerServices
                 AppendOrInsertAlignmentIfNeeded(startingPos, alignment);
             }
         }
+        #endregion
 
+        #region AppendFormatted ReadOnlySpan<char>
+        /// <summary>Writes the specified character span to the handler.</summary>
+        /// <param name="value">The span to write.</param>
         public void AppendFormatted(scoped ReadOnlySpan<char> value)
         {
             // Fast path for when the value fits in the current buffer
@@ -232,6 +434,10 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Writes the specified string of chars to the handler.</summary>
+        /// <param name="value">The span to write.</param>
+        /// <param name="alignment">Minimum number of characters that should be written for this value.  If the value is negative, it indicates left-aligned and the required minimum is the absolute value.</param>
+        /// <param name="format">The format string.</param>
         public void AppendFormatted(scoped ReadOnlySpan<char> value, int alignment = 0, string? format = null)
         {
             bool leftAlign = false;
@@ -267,13 +473,17 @@ namespace System.Runtime.CompilerServices
                 _pos += value.Length;
             }
         }
+        #endregion
 
+        #region AppendFormatted string
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
         public void AppendFormatted(string? value)
         {
             // Fast-path for no custom formatter and a non-null string that fits in the current destination buffer.
             if (!_hasCustomFormatter &&
                 value is not null &&
-                value.AsSpan().TryCopyTo(_chars.Slice(_pos)))
+                value.TryCopyTo(_chars.Slice(_pos)))
             {
                 _pos += value.Length;
             }
@@ -283,6 +493,12 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <remarks>
+        /// Slow path to handle a custom formatter, potentially null value,
+        /// or a string that doesn't fit in the current buffer.
+        /// </remarks>
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void AppendFormattedSlow(string? value)
         {
@@ -293,101 +509,50 @@ namespace System.Runtime.CompilerServices
             else if (value is not null)
             {
                 EnsureCapacityForAdditionalChars(value.Length);
-                value.AsSpan().CopyTo(_chars.Slice(_pos));
+                value.CopyTo(_chars.Slice(_pos));
                 _pos += value.Length;
             }
         }
 
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <param name="alignment">Minimum number of characters that should be written for this value.  If the value is negative, it indicates left-aligned and the required minimum is the absolute value.</param>
+        /// <param name="format">The format string.</param>
         public void AppendFormatted(string? value, int alignment = 0, string? format = null) =>
             // Format is meaningless for strings and doesn't make sense for someone to specify.  We have the overload
             // simply to disambiguate between ROS<char> and object, just in case someone does specify a format, as
             // string is implicitly convertible to both. Just delegate to the T-based implementation.
             AppendFormatted<string?>(value, alignment, format);
+        #endregion
 
+        #region AppendFormatted object
+        /// <summary>Writes the specified value to the handler.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <param name="alignment">Minimum number of characters that should be written for this value.  If the value is negative, it indicates left-aligned and the required minimum is the absolute value.</param>
+        /// <param name="format">The format string.</param>
         public void AppendFormatted(object? value, int alignment = 0, string? format = null) =>
             // This overload is expected to be used rarely, only if either a) something strongly typed as object is
             // formatted with both an alignment and a format, or b) the compiler is unable to target type to T. It
             // exists purely to help make cases from (b) compile. Just delegate to the T-based implementation.
             AppendFormatted<object?>(value, alignment, format);
+        #endregion
+        #endregion
 
-        // The other interpolated string handlers format their holes here. A hole
-        // without a format takes the primitive number's overload without one,
-        // which writes what ToString(null, provider) writes but reaches no
-        // format string parser or formatter: a program pays for those only when
-        // it formats with a format string.
-        internal static string FormatHole<T>(T value, IFormatProvider? provider)
+        /// <summary>Gets whether the provider provides a custom formatter.</summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)] // only used in a few hot path call sites
+        internal static bool HasCustomFormatter(IFormatProvider provider)
         {
-            if (TryFormatCustom(value, null, provider, out var custom)) return custom;
-            if (typeof(T) == typeof(int)) return ((int)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(uint)) return ((uint)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(long)) return ((long)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(ulong)) return ((ulong)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(short)) return ((short)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(ushort)) return ((ushort)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(byte)) return ((byte)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(sbyte)) return ((sbyte)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(nint)) return ((nint)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(nuint)) return ((nuint)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(float)) return ((float)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(double)) return ((double)(object)value!).ToString(provider);
-            if (typeof(T) == typeof(decimal)) return ((decimal)(object)value!).ToString(provider);
-            return FormatHole(value, null, provider);
+            Debug.Assert(provider is not null);
+            Debug.Assert(provider is not CultureInfo || provider.GetFormat(typeof(ICustomFormatter)) is null, "Expected CultureInfo to not provide a custom formatter");
+            return
+                provider.GetType() != typeof(CultureInfo) && // optimization to avoid GetFormat in the majority case
+                provider.GetFormat(typeof(ICustomFormatter)) != null;
         }
 
-        internal static string FormatHole<T>(T value, string? format, IFormatProvider? provider)
-        {
-            if (TryFormatCustom(value, format, provider, out var custom)) return custom;
-            // A string is its own text; the type test folds, so a string hole binds no IFormattable.ToString.
-            if (typeof(T) == typeof(string)) return (string?)(object?)value ?? string.Empty;
-            if (value is ISpanFormattable)
-            {
-                return FormatSpanFormattable(value, format, provider);
-            }
-            if (value is IFormattable)
-            {
-                return ((IFormattable)value).ToString(format, provider) ?? string.Empty;
-            }
-            return value?.ToString() ?? string.Empty;
-        }
-
-        // As upstream, a span-formattable value is formatted into the buffer, and each attempt works on a fresh
-        // copy of the value: a struct that changes itself while refusing a short destination formats again
-        // from the caller's state.
-        private static string FormatSpanFormattable<T>(T value, string? format, IFormatProvider? provider)
-        {
-            char[]? rented = null;
-            Span<char> buffer = stackalloc char[128];
-            while (true)
-            {
-                if (((ISpanFormattable)value!).TryFormat(buffer, out var written, format, provider))
-                {
-                    var text = new string(buffer[..written]);
-                    if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
-                    return text;
-                }
-                var length = buffer.Length * 2;
-                if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
-                rented = System.Buffers.ArrayPool<char>.Shared.Rent(length);
-                buffer = rented;
-            }
-        }
-
-        // A provider's custom formatter formats every hole, as in .NET.
-        private static bool TryFormatCustom<T>(T value, string? format, IFormatProvider? provider, out string text)
-        {
-            if (provider?.GetFormat(typeof(ICustomFormatter)) is ICustomFormatter formatter)
-            {
-                text = formatter.Format(format, value, provider) ?? string.Empty;
-                return true;
-            }
-            text = string.Empty;
-            return false;
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static bool HasCustomFormatter(IFormatProvider provider) =>
-            provider.GetFormat(typeof(ICustomFormatter)) is not null;
-
+        /// <summary>Formats the value using the custom formatter from the provider.</summary>
+        /// <param name="value">The value to write.</param>
+        /// <param name="format">The format string.</param>
+        /// <typeparam name="T">The type of the value to write.</typeparam>
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void AppendCustomFormatter<T>(T value, string? format)
         {
@@ -395,7 +560,11 @@ namespace System.Runtime.CompilerServices
             // a provider was used that supplied an ICustomFormatter which wanted to intercept the particular value.
             // We do the cast here rather than in the ctor, even though this could be executed multiple times per
             // formatting, to make the cast pay for play.
-            ICustomFormatter? formatter = (ICustomFormatter?)_provider!.GetFormat(typeof(ICustomFormatter));
+            Debug.Assert(_hasCustomFormatter);
+            Debug.Assert(_provider != null);
+
+            ICustomFormatter? formatter = (ICustomFormatter?)_provider.GetFormat(typeof(ICustomFormatter));
+            Debug.Assert(formatter != null, "An incorrectly written provider said it implemented ICustomFormatter, and then didn't");
 
             if (formatter is not null && formatter.Format(format, value, _provider) is string customFormatted)
             {
@@ -403,8 +572,14 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Handles adding any padding required for aligning a formatted value in an interpolation expression.</summary>
+        /// <param name="startingPos">The position at which the written value started.</param>
+        /// <param name="alignment">Non-zero minimum number of characters that should be written for this value.  If the value is negative, it indicates left-aligned and the required minimum is the absolute value.</param>
         private void AppendOrInsertAlignmentIfNeeded(int startingPos, int alignment)
         {
+            Debug.Assert(startingPos >= 0 && startingPos <= _pos);
+            Debug.Assert(alignment != 0);
+
             int charsWritten = _pos - startingPos;
 
             bool leftAlign = false;
@@ -433,6 +608,7 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Ensures <see cref="_chars"/> has the capacity to store <paramref name="additionalChars"/> beyond <see cref="_pos"/>.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void EnsureCapacityForAdditionalChars(int additionalChars)
         {
@@ -442,14 +618,18 @@ namespace System.Runtime.CompilerServices
             }
         }
 
+        /// <summary>Fallback for fast path in <see cref="AppendLiteral(string)"/> when there's not enough space in the destination.</summary>
+        /// <param name="value">The string to write.</param>
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void GrowThenCopyString(string value)
         {
             Grow(value.Length);
-            value.AsSpan().CopyTo(_chars.Slice(_pos));
+            value.CopyTo(_chars.Slice(_pos));
             _pos += value.Length;
         }
 
+        /// <summary>Fallback for <see cref="AppendFormatted(ReadOnlySpan{char})"/> for when not enough space exists in the current buffer.</summary>
+        /// <param name="value">The span to write.</param>
         [MethodImpl(MethodImplOptions.NoInlining)]
         private void GrowThenCopySpan(scoped ReadOnlySpan<char> value)
         {
@@ -458,6 +638,7 @@ namespace System.Runtime.CompilerServices
             _pos += value.Length;
         }
 
+        /// <summary>Grows <see cref="_chars"/> to have the capacity to store at least <paramref name="additionalChars"/> beyond <see cref="_pos"/>.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)] // keep consumers as streamlined as possible
         private void Grow(int additionalChars)
         {
@@ -465,9 +646,11 @@ namespace System.Runtime.CompilerServices
             // insufficient to store a specific number of additional characters.  Thus, we
             // need to grow to at least that new total. GrowCore will handle growing by more
             // than that if possible.
+            Debug.Assert(additionalChars > _chars.Length - _pos);
             GrowCore((uint)_pos + (uint)additionalChars);
         }
 
+        /// <summary>Grows the size of <see cref="_chars"/>.</summary>
         [MethodImpl(MethodImplOptions.NoInlining)] // keep consumers as streamlined as possible
         private void Grow()
         {
@@ -477,6 +660,7 @@ namespace System.Runtime.CompilerServices
             GrowCore((uint)_chars.Length + 1);
         }
 
+        /// <summary>Grow the size of <see cref="_chars"/> to at least the specified <paramref name="requiredMinCapacity"/>.</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)] // but reuse this grow logic directly in both of the above grow routines
         private void GrowCore(uint requiredMinCapacity)
         {
@@ -485,7 +669,7 @@ namespace System.Runtime.CompilerServices
             // ints that could technically overflow if someone tried to, for example, append a huge string to a huge string, we also clamp to int.MaxValue.
             // Even if the array creation fails in such a case, we may later fail in ToStringAndClear.
 
-            uint newCapacity = Math.Max(requiredMinCapacity, Math.Min((uint)_chars.Length * 2, MaximumLength));
+            uint newCapacity = Math.Max(requiredMinCapacity, Math.Min((uint)_chars.Length * 2, string.MaxLength));
             int arraySize = (int)Math.Clamp(newCapacity, MinimumArrayPoolLength, int.MaxValue);
 
             char[] newArray = ArrayPool<char>.Shared.Rent(arraySize);

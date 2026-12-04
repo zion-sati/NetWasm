@@ -67,15 +67,7 @@ internal static class CilStackTypes
                     CilOperation.EndFilter:
                     continue;
             }
-            switch (instruction.Operand)
-            {
-                case CilOperand.BranchTarget target:
-                    Reach(target.Offset, after);
-                    break;
-                case CilOperand.SwitchTargets targets:
-                    foreach (var target in targets.Offsets) Reach(target, after);
-                    break;
-            }
+            if (instruction.Operand is CilOperand.BranchTarget target) Reach(target.Offset, after);
             Reach(instruction.NextOffset, after);
         }
         return stacks;

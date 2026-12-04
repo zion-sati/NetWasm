@@ -101,7 +101,9 @@ namespace System.ComponentModel.Design
 
         /// <summary>
         /// </summary>
-        public override int GetHashCode() => base.GetHashCode();
+        // NetWasm: Attribute.GetHashCode is the instance's identity (there is no field reflection to hash by), so equal
+        // attributes hash by their keyword, as desktop's Attribute.GetHashCode does by hashing the first non-null field.
+        public override int GetHashCode() => HelpKeyword?.GetHashCode() ?? 0;
 
         /// <summary>
         /// Returns true if this Attribute's HelpKeyword is null.

@@ -34,7 +34,8 @@ internal interface IManagedBodyBatchEmitter : IDisposable
         IReadOnlyDictionary<EntityKey, MethodRootMap> rootMaps,
         InstructionModuleTarget target,
         IFunctionIndexResolver indices,
-        Action<int, ManagedBodyEmission> consume);
+        Action<int, ManagedBodyEmission> consume,
+        Action<int, IReadOnlyList<ManagedBodyEmission>>? prepare = null);
 
     void Emit(
         ImmutableArray<ManagedMethodIdentity> ordered,
@@ -43,7 +44,8 @@ internal interface IManagedBodyBatchEmitter : IDisposable
         IReadOnlyDictionary<string, MethodRootMap> rootMaps,
         InstructionModuleTarget target,
         IFunctionIndexResolver indices,
-        Action<int, ManagedBodyEmission> consume);
+        Action<int, ManagedBodyEmission> consume,
+        Action<int, IReadOnlyList<ManagedBodyEmission>>? prepare = null);
 }
 
 internal interface IManagedBodyBatchEmitterFactory

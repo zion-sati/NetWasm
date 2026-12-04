@@ -97,30 +97,6 @@ public sealed class StackSlotProducersTests
         Assert.Null(unknown.FindTop(0));
     }
 
-    // A switch may fall through as a conditional branch does: a walk that crosses no branch stops at it.
-    [Fact]
-    public void ASwitchStopsAWalkThatCrossesNoBranch()
-    {
-        ImmutableArray<CilInstruction> instructions =
-        [
-            Constant(0),
-            new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            new(2, 3, CilOperation.Switch, new CilOperand.SwitchTargets([4])),
-            Store(3, 0),
-            new(4, 5, CilOperation.Return, new CilOperand.None()),
-        ];
-        var producers = new StackSlotProducers(Body(instructions), new Dictionary<int, ImmutableArray<CliValueKind>>
-        {
-            [0] = [],
-            [1] = [CliValueKind.I4],
-            [2] = [CliValueKind.I4, CliValueKind.I4],
-            [3] = [CliValueKind.I4],
-            [4] = [],
-        }.ToImmutableDictionary());
-
-        Assert.Null(producers.FindTop(3, acrossBranches: false));
-    }
-
     // Past a bounds check's branch around its throw, the walk continues at the
     // branch: only it reaches the instruction after the throw. A second branch
     // or an exception region that starts there reaches it too, so the walk stops.
@@ -254,7 +230,6 @@ public sealed class StackSlotProducersTests
     // then reaches only the consumer. Any other target keeps the walk at the branch.
     [Theory]
     [InlineData("throws", 0)]
-    [InlineData("a switch", null)]
     [InlineData("a target past the body", null)]
     [InlineData("a target also fallen into", null)]
     [InlineData("a target with no stack", null)]
@@ -271,7 +246,6 @@ public sealed class StackSlotProducersTests
         // then the target's path from 5.
         var branch = target switch
         {
-            "a switch" => new CilInstruction(2, 3, CilOperation.Switch, new CilOperand.SwitchTargets([5])),
             "a target past the body" => new CilInstruction(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(50)),
             _ => new CilInstruction(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)),
         };

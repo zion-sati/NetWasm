@@ -9,5 +9,6 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 internal interface ICallArgumentConstantCollector
 {
-    ImmutableArray<ConstantCallEvaluation> Collect(ManagedMethodBody method);
+    // The calls the method makes and what each passes; a call nonNull says gives no null passes on a reference.
+    ImmutableArray<ConstantCallEvaluation> Collect(ManagedMethodBody method, NonNullCalls nonNull);
 }

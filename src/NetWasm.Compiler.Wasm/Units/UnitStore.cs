@@ -4,6 +4,7 @@
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -42,7 +43,7 @@ internal static class UnitStoreFormat
     public const uint Magic = 0x5554574E; // "NWTU"
     // Raised whenever the queries units record change, so older units, validated against
     // other queries or numbering them otherwise, are not restored.
-    public const int Version = 22;
+    public const int Version = 25;
     public const uint SegmentKind = 1;
     public const uint ManifestKind = 2;
     public const int SegmentHeaderSize = 64;
@@ -620,6 +621,9 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     private readonly UnitChunkedBuffer<byte> _records = new(1 << 20);
     private readonly HashSet<string> _identities = new(StringComparer.Ordinal);
     private readonly List<(ulong Hash, int Offset)> _entries = [];
+    // The answers Prepare encoded for the units about to be added, by query and answer, each with the unit that asks it
+    // first: the unit whose Add would encode it.
+    private Dictionary<(UnitQueryKind Kind, string Key, UnitFingerprint Answer), (string Unit, byte[]? Bytes)>? _prepared;
 
     internal int Count => _entries.Count;
 
@@ -640,15 +644,15 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         full = false;
         if (_identities.Contains(unit.Identity) || unit.Parameters.Length > ushort.MaxValue || unit.MoreResults.Length > byte.MaxValue)
             return false;
-        if (!TryKeys(unit.Dependencies, out var keys))
+        if (!TryKeys(unit.Dependencies, out var keys, out var ids))
             return false;
         var rootMapDependencies = unit.RootMap is null ? [] : unit.RootMapDependencies;
-        if (!TryKeys(rootMapDependencies, out var rootMapKeys))
+        if (!TryKeys(rootMapDependencies, out var rootMapKeys, out var rootMapIds))
             return false;
         var rootMap = unit.RootMap ?? [];
         var groupWords = GroupWords(unit.ExceptionGroups);
-        var (answerCount, answerBytes) = PendingAnswers(unit.Dependencies, keys);
-        var (rootMapAnswerCount, rootMapAnswerBytes) = PendingAnswers(rootMapDependencies, rootMapKeys);
+        var (answerCount, answerBytes) = PendingAnswers(unit.Identity, unit.Dependencies, keys, ids);
+        var (rootMapAnswerCount, rootMapAnswerBytes) = PendingAnswers(unit.Identity, rootMapDependencies, rootMapKeys, rootMapIds);
         var size = UnitStoreFormat.FixedRecordSize + UnitStoreFormat.Align8(unit.Parameters.Length + unit.MoreResults.Length) +
             (long)unit.Relocations.Length * UnitStoreFormat.RelocationSize +
             UnitStoreFormat.Align8(keys.Length * 4) + (long)unit.BlockEmissionCounts.Count * UnitStoreFormat.BlockSize +
@@ -709,7 +713,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         for (var index = 0; index < keys.Length; index++, at += 4)
         {
             BinaryPrimitives.WriteInt32LittleEndian(record[at..],
-                QueryId(unit.Dependencies[index], keys[index]));
+                ids[index] >= 0 ? ids[index] : QueryId(unit.Dependencies[index], keys[index]));
         }
         at = UnitStoreFormat.FixedRecordSize + UnitStoreFormat.Align8(unit.Parameters.Length + unit.MoreResults.Length) +
             unit.Relocations.Length * UnitStoreFormat.RelocationSize + UnitStoreFormat.Align8(keys.Length * 4);
@@ -739,7 +743,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         for (var index = 0; index < rootMapKeys.Length; index++, at += 4)
         {
             BinaryPrimitives.WriteInt32LittleEndian(record[at..],
-                QueryId(rootMapDependencies[index], rootMapKeys[index]));
+                rootMapIds[index] >= 0 ? rootMapIds[index] : QueryId(rootMapDependencies[index], rootMapKeys[index]));
         }
         _records.Advance((int)size);
         _pendingAnswers.Clear();
@@ -778,18 +782,21 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         _records.WriteTo(destination);
     }
 
-    // Each query's interned key; false when a query this segment holds answered differently.
-    private bool TryKeys(ImmutableArray<UnitDependency> dependencies, out long[] keys)
+    // Each query's interned key and, when the segment holds the query, its id (else -1), found once for the unit's
+    // checks, its pending answers and its record; false when a query this segment holds answered differently.
+    private bool TryKeys(ImmutableArray<UnitDependency> dependencies, out long[] keys, out int[] ids)
     {
         keys = new long[dependencies.Length];
+        ids = new int[dependencies.Length];
         for (var index = 0; index < keys.Length; index++)
         {
             var dependency = dependencies[index];
             keys[index] = Intern(dependency.Key);
-            if (_queryIds.TryGetValue((dependency.Kind, keys[index]), out var known) &&
-                known.Answer != dependency.Answer)
+            ids[index] = -1;
+            if (_queryIds.TryGetValue((dependency.Kind, keys[index]), out var known))
             {
-                return false;
+                if (known.Answer != dependency.Answer) return false;
+                ids[index] = known.Id;
             }
         }
         return true;
@@ -805,16 +812,24 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
 
     // The encodings of the answers the segment does not yet hold, which QueryId then writes: their
     // count and bytes, so Add can check that they fit before it writes anything.
-    private (int Count, long Bytes) PendingAnswers(ImmutableArray<UnitDependency> dependencies, long[] keys)
+    private (int Count, long Bytes) PendingAnswers(string unit, ImmutableArray<UnitDependency> dependencies, long[] keys,
+        int[] ids)
     {
         var (count, bytes) = (0, 0L);
         for (var index = 0; index < keys.Length; index++)
         {
+            if (ids[index] >= 0) continue;
             var dependency = dependencies[index];
             var query = (dependency.Kind, keys[index]);
-            if (_queryIds.ContainsKey(query) || _pendingAnswers.ContainsKey(query))
+            if (_pendingAnswers.ContainsKey(query))
                 continue;
-            var encoded = UnitAnswerCodec.Encode(dependency.Kind, dependency.Key, dependency.Value);
+            // An answer is looked up here once its first asker is added or declined, and serves no later unit, so the
+            // lookup takes it out.
+            var encoded = _prepared is not null &&
+                _prepared.Remove((dependency.Kind, dependency.Key, dependency.Answer), out var prepared) &&
+                string.Equals(prepared.Unit, unit, StringComparison.Ordinal)
+                    ? prepared.Bytes
+                    : UnitAnswerCodec.Encode(dependency.Kind, dependency.Key, dependency.Value);
             _pendingAnswers.Add(query, encoded);
             count++;
             // At most the whole answer and a tail reference, when its tail is new.
@@ -822,6 +837,44 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         }
         return (count, bytes);
     }
+
+    // Encodes, on all cores, the answers that units about to be added in this order will need and the segment does not
+    // hold, so Add takes them rather than encoding them in turn. Each is encoded from the first unit that asks it, the
+    // one whose Add would encode it: an answer's fingerprint names a type by its canonical name, while its encoding
+    // also writes the type's stack kind, so another unit's equal answer could encode differently. A unit that is not
+    // the first (the first was declined or not added) encodes its own, as before. Prepare only reads the segment.
+    internal void Prepare(IReadOnlyList<(string Identity, ImmutableArray<UnitDependency> Dependencies)> units)
+    {
+        ArgumentNullException.ThrowIfNull(units);
+        _prepared = null;
+        var first = new ConcurrentDictionary<(UnitQueryKind Kind, string Key, UnitFingerprint Answer), (int Unit, int Dependency)>();
+        NetWasm.Compiler.Core.OrderedParallel.For(units.Count, unit =>
+        {
+            var dependencies = units[unit].Dependencies;
+            if (dependencies.IsDefault) return;
+            for (var index = 0; index < dependencies.Length; index++)
+            {
+                var dependency = dependencies[index];
+                if (dependency.Value is null or UnitEncodedValue || Holds(dependency.Kind, dependency.Key)) continue;
+                first.AddOrUpdate((dependency.Kind, dependency.Key, dependency.Answer), static (_, asker) => asker,
+                    static (_, known, asker) => asker.Unit < known.Unit ? asker : known, (Unit: unit, Dependency: index));
+            }
+        });
+        var queries = first.ToArray();
+        var encoded = NetWasm.Compiler.Core.OrderedParallel.Map(queries.Length, index =>
+        {
+            var (unit, position) = queries[index].Value;
+            var dependency = units[unit].Dependencies[position];
+            return UnitAnswerCodec.Encode(dependency.Kind, dependency.Key, dependency.Value);
+        });
+        _prepared = new(queries.Length);
+        for (var index = 0; index < queries.Length; index++)
+            _prepared.Add(queries[index].Key, (units[queries[index].Value.Unit].Identity, encoded[index]));
+    }
+
+    // Whether the segment holds the query (with any answer); reads only.
+    private bool Holds(UnitQueryKind kind, string key) =>
+        _interned.TryGetValue(key, out var reference) && _queryIds.ContainsKey((kind, reference));
 
     // The characters of the unit's strings the segment may not yet hold, as an upper bound.
     private static long StringChars(CompiledUnit unit)
@@ -878,15 +931,16 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         return id;
     }
 
-    // A shared tail's place in the blob, writing it the first time.
+    // A shared tail's place in the blob, writing it the first time. It is looked up by its bytes in place: most tails
+    // are already written, and copying each to look it up allocated gigabytes.
     private long Tail(ReadOnlySpan<byte> tail)
     {
-        var bytes = tail.ToArray();
-        if (_tails.TryGetValue(bytes, out var reference))
+        var tails = _tails.GetAlternateLookup<ReadOnlySpan<byte>>();
+        if (tails.TryGetValue(tail, out var reference))
             return reference;
-        reference = UnitStoreFormat.Pack((int)_blob.WrittenCount, bytes.Length);
-        _blob.Write(bytes);
-        _tails.Add(bytes, reference);
+        reference = UnitStoreFormat.Pack((int)_blob.WrittenCount, tail.Length);
+        _blob.Write(tail);
+        tails.TryAdd(tail, reference);
         return reference;
     }
 
@@ -906,12 +960,18 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         BinaryPrimitives.WriteInt64LittleEndian(record[at..], reference);
 }
 
-/// <summary>Compares shared answer tails by their bytes.</summary>
-internal sealed class UnitTailComparer : IEqualityComparer<byte[]>
+/// <summary>Compares shared answer tails by their bytes, held or in place.</summary>
+internal sealed class UnitTailComparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
 {
     internal static UnitTailComparer Instance { get; } = new();
 
     public bool Equals(byte[]? left, byte[]? right) => left.AsSpan().SequenceEqual(right);
 
-    public int GetHashCode(byte[] bytes) => (int)XxHash3.HashToUInt64(bytes);
+    public int GetHashCode(byte[] bytes) => GetHashCode((ReadOnlySpan<byte>)bytes);
+
+    public bool Equals(ReadOnlySpan<byte> alternate, byte[] other) => alternate.SequenceEqual(other);
+
+    public int GetHashCode(ReadOnlySpan<byte> alternate) => (int)XxHash3.HashToUInt64(alternate);
+
+    public byte[] Create(ReadOnlySpan<byte> alternate) => alternate.ToArray();
 }

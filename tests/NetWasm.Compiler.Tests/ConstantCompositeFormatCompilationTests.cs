@@ -1,8 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -36,12 +38,54 @@ public sealed class ConstantCompositeFormatCompilationTests
             // Nor are these: a call to another method, and a body that starts with something other than a parameter.
             public static string Concatenated(string format, object? arg0) => string.Concat(format, arg0);
             public static string Fixed(string format, object? arg0) => string.Format("{0:N1}", arg0);
+            // Five forwarders deep, one more than the rewrite follows.
+            public static string Deep1(string format, object? arg0) => Deep2(format, arg0);
+            public static string Deep2(string format, object? arg0) => Deep3(format, arg0);
+            public static string Deep3(string format, object? arg0) => Deep4(format, arg0);
+            public static string Deep4(string format, object? arg0) => Deep5(format, arg0);
+            public static string Deep5(string format, object? arg0) => string.Format(format, arg0);
+        }
+
+        // Shaped as CoreLib's SR.Format under System.Resources.UseSystemResourceKeys: the key and its objects joined by ", ".
+        public static class Keys
+        {
+            public static string Join(string key, object? arg0) => string.Join(", ", key, arg0);
+            public static string Join(string key, object? arg0, object? arg1) => string.Join(", ", key, arg0, arg1);
+            public static string Join(string key, object? arg0, object? arg1, object? arg2) => string.Join(", ", key, arg0, arg1, arg2);
+            // Its params overload: the key, then the array joined by ", ".
+            public static string Many(string key, params object?[]? args)
+            {
+                if (args != null)
+                {
+                    return key + ", " + string.Join(", ", args);
+                }
+                return key;
+            }
+            // Not joins of keys: another separator.
+            public static string Semicolons(string key, object? arg0) => string.Join("; ", key, arg0);
+            public static string Elements(string key, params object?[]? args) => args is null ? key : key + "; " + string.Join("; ", args);
+        }
+
+        // Its ToString() and its formatted text differ: string.Join writes ToString().
+        public sealed class Both : IFormattable
+        {
+            public override string ToString() => "plain";
+            public string ToString(string? format, IFormatProvider? provider) => "formatted";
         }
 
         public sealed class IntegerFormatter : IFormatProvider, ICustomFormatter
         {
             public object? GetFormat(Type? formatType) => formatType == typeof(ICustomFormatter) ? this : null;
             public string Format(string? format, object? arg, IFormatProvider? formatProvider) => arg is int i ? "#" + i + format : null!;
+        }
+
+        // A static virtual method shaped like a forwarder, whose default body forwards and whose override does not.
+        public interface IShows { static virtual string Show(string format, object? arg0) => string.Format(format, arg0); }
+        public struct OwnShow : IShows { public static string Show(string format, object? arg0) => "own"; }
+        public struct DefaultShow : IShows { }
+        public static class Shows
+        {
+            public static string Show<T>(object? arg0) where T : IShows => T.Show("<{0}>", arg0);
         }
 
         public sealed class Formattable(int value) : IFormattable
@@ -63,6 +107,13 @@ public sealed class ConstantCompositeFormatCompilationTests
         public sealed class Plain
         {
             public override string ToString() => "pl";
+        }
+
+        // Counts the times string.Format reads it: once per hole that names it, never when no hole does.
+        public sealed class Counted
+        {
+            public static int Reads;
+            public override string ToString() => "c" + ++Reads;
         }
 
         public class Chain
@@ -159,6 +210,22 @@ public sealed class ConstantCompositeFormatCompilationTests
             ("\u00FC{0}\u20AC{0,3}\uD834\uDD1E{{", "input", [42]),
             ("[{0,2047}]|[{0,-2048}]", "input", [42]),
             ("[{0,2048}]|[{0,-2049}]", "input", [42]),
+            // Holes that are all strings, with no alignment or item format, which StringCompositeFormat writes:
+            // escaped braces around and between them, holes out of order and repeated, null, empty and long strings,
+            // an argument no hole names, and text beyond Latin-1.
+            ("{{{0}}}|}}{0}{{|{1}{0}{1}", "\"ab\", input > 0 ? \"c\" : null", ["ab", "c"]),
+            ("{2}-{1}-{0}", "\"x\", input > 50 ? \"y\" : null, new string('z', 300)", ["x", null, new string('z', 300)]),
+            ("[{0}]", "input > 0 ? string.Empty : \"n\"", [""]),
+            ("lead {1} tail", "\"unused\", \"used\"", ["unused", "used"]),
+            ("\u00FC{0}\uD834\uDD1E{0}", "input.ToString()", ["42"]),
+            ("{0}", "(string?)null", [null]),
+            // A string hole with an item format or an alignment stays TypedCompositeFormat's.
+            ("{0:X}|{0,4}|{0,-3}|", "\"s\"", ["s"]),
+            // Integer holes beside string and class holes, which StringCompositeFormat writes through ToString().
+            ("{0} at {1} of {2}", "-input, (byte)input, new Plain()", [-42, (byte)42, new Plain()]),
+            ("{0}|{1}|{2}", "long.MinValue + input, (ulong)input * 1000000000000UL, (nint)(-input)", [long.MinValue + 42, 42_000_000_000_000UL, (nint)(-42)]),
+            ("{1}<{0}>", "(short)-input, new Plain()", [(short)-42, new Plain()]),
+            ("{0}{0}|{1}", "(sbyte)-input, new Plain()", [(sbyte)-42, new Plain()]),
         ];
         var checks = new StringBuilder();
         var count = 0;
@@ -200,6 +267,10 @@ public sealed class ConstantCompositeFormatCompilationTests
             Check($"string.Format(System.Globalization.CultureInfo.InvariantCulture, {Quote(format)}, new object?[] {{ {arguments} }})", expected);
         }
         Check("((Func<object?[], string>)(parts => string.Format(\"{0}-{3}\", parts)))(new object?[] { 1, 2, 3, input })", "1-42");
+        // ToString() is read once for each hole that names its argument, and not for an argument no hole names.
+        Check("string.Format(\"{1}|{0}\", new Counted(), \"x\") + Counted.Reads", "x|c11");
+        Check("string.Format(\"{1}\", new Counted(), \"y\") + Counted.Reads", "y1");
+        Check("string.Format(\"{0}{0}\", new Counted()) + Counted.Reads", "c2c33");
         // A format the call does not alone read keeps its text for the other reader.
         checks.AppendLine("string f;");
         Check("string.Format(f = \"{0,5}|\", input) + f", "   42|{0,5}|");
@@ -310,6 +381,34 @@ public sealed class ConstantCompositeFormatCompilationTests
         }
     }
 
+    // A static virtual method answers by the type its call is constrained to, not by the interface's default body, even
+    // when that body forwards and the call passes a constant format. At O3 and Oz the constant-call evaluator reads
+    // Show<OwnShow>'s body, constrained. prefix and all, through the same rules.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void StaticVirtualFormatMethodsAnswerByTheirConstrainedType(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource(
+            "StaticVirtualFormats",
+            $$"""
+            using System;
+            {{Types}}
+            public static class EntryPoint
+            {
+                public static int Run(int input) =>
+                    (Shows.Show<OwnShow>(7) == "own" ? 1 : 0) + (Shows.Show<DefaultShow>(7) == "<7>" ? 2 : 0) +
+                    (Shows.Show<OwnShow>(input) == "own" ? 4 : 0) + (Shows.Show<DefaultShow>(input) == "<42>" ? 8 : 0);
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+
+        Assert.Equal(15, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
     // Each format here is a constant whose holes the rewrite types: none reaches string.Format's parser of composite
     // formats, and only a hole with an item format other than hexadecimal reaches its argument's format parser. A
     // format that is no constant, or one whose alignment its encoding cannot hold, keeps string.Format: the negative
@@ -331,6 +430,7 @@ public sealed class ConstantCompositeFormatCompilationTests
     [InlineData("Messages.Swapped(\"{0} {1:N2}\", input, input)", true, true)]
     [InlineData("Messages.Concatenated(\"{0:N2}\", input) + string.Format(\"{0}\", input)", false, false)]
     [InlineData("Messages.Fixed(\"{0}\", input)", false, true)]
+    [InlineData("Messages.Deep1(\"{0}\", input)", true, true)]
     public void ConstantFormatsReachOnlyTheirArgumentsFormatting(string expression, bool compositeParser, bool formatParser)
     {
         var reached = ReachedMethods($"public static int Run(int input) => ({expression}).Length;");
@@ -340,6 +440,168 @@ public sealed class ConstantCompositeFormatCompilationTests
         Assert.DoesNotContain(reached, static method => method.StartsWith("System.Number::FormatDouble", StringComparison.Ordinal) ||
             method.StartsWith("System.Number::FormatFloat", StringComparison.Ordinal) || method.StartsWith("System.Decimal", StringComparison.Ordinal));
     }
+
+    // A format whose holes are strings, ToString-only classes (each named once) or primitive integers, with no alignment
+    // or item format, given no provider and at most three arguments, is written by StringCompositeFormat without
+    // CompositeFormatBuilder; an alignment, an item format, a provider (which may carry a custom formatter), a fourth
+    // argument, a class named twice, a char or a boxed object keeps TypedCompositeFormat.
+    [Theory]
+    [InlineData("string.Format(\"String '{0}' was not recognized.\", input > 0 ? \"t\" : null)", true)]
+    [InlineData("Messages.Format(\"{1}: {0} ({2})\", \"a\", input.ToString(), new string('c', input))", true)]
+    [InlineData("string.Format(\"{{{0}}}\", (string?)null)", true)]
+    [InlineData("string.Format(\"[{0,4}]\", \"s\")", false)]
+    [InlineData("string.Format(\"[{0:x}]\", \"s\")", false)]
+    [InlineData("string.Format(System.Globalization.CultureInfo.InvariantCulture, \"[{0}]\", \"s\")", false)]
+    [InlineData("Messages.FormatMany(\"{0}{1}{2}{3}\", \"a\", \"b\", \"c\", \"d\")", false)]
+    [InlineData("string.Format(\"{0} {1}\", \"s\", input)", true)]
+    [InlineData("Messages.Format(\"{0} of {1}\", input, typeof(int))", true)]
+    [InlineData("string.Format(\"{0}|{1}|{2}\", (long)input, (nuint)input, new Plain())", true)]
+    [InlineData("string.Format(\"{0}{0}\", new Plain())", false)]
+    [InlineData("string.Format(\"{0} {1}\", 'c', \"s\")", false)]
+    [InlineData("string.Format(\"{0:X2}\", input)", false)]
+    [InlineData("string.Format(\"{0}\", (object)input)", true)]
+    [InlineData("string.Format(\"{0}\", input > 0 ? (object)input : \"s\")", false)]
+    public void StringHolesNeedNoCompositeFormatBuilder(string expression, bool stringsOnly)
+    {
+        // Which helper the call became, read from Run's own calls at O0 (no inlining hides them): CoreLib's error
+        // messages reach both helpers in most programs.
+        var calls = RunCalls($"public static int Run(int input) => ({expression}).Length;");
+
+        Assert.Equal(stringsOnly, calls.Any(static method => method.StartsWith("System.Text.StringCompositeFormat::", StringComparison.Ordinal)));
+        Assert.Equal(!stringsOnly, calls.Any(static method => method.StartsWith("System.Text.TypedCompositeFormat::", StringComparison.Ordinal)));
+        Assert.DoesNotContain("System.Text.ValueStringBuilder::AppendFormatHelper",
+            ReachedMethods($"public static int Run(int input) => ({expression}).Length;"));
+    }
+
+    // Under System.Resources.UseSystemResourceKeys (the SDK's default) CoreLib's messages are the key and each argument's
+    // ToString() joined by ", ", as desktop writes them with the switch on (the text here is desktop's): an argument
+    // check's message names its parameter and value, a format error its offset and reason, a null parameter name
+    // nothing, a value it holds as an object (a double here) its ToString(). A method shaped as SR.Format then is writes
+    // the same text whether its call is rewritten (a key with braces, a null, a class, a char, a double, an enum, a type
+    // whose formatted text is not its ToString()) or not (another separator). So does its params overload, given up to
+    // eight arguments, none, or more.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void KeyMessagesWriteAsDesktopDoes(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("KeyMessagesFixture", $$"""
+            using System;
+            {{Types}}
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    try { ArgumentOutOfRangeException.ThrowIfNegative(input - 4, "count"); return 1; }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        if (e.Message != "ArgumentOutOfRange_Generic_MustBeNonNegative, count, -1 Arg_ParamName_Name, count\nArgumentOutOfRange_ActualValue, -1") return 2;
+                    }
+                    try { _ = string.Format(input > 100 ? "{0}" : "{x}", input); return 3; }
+                    catch (FormatException e)
+                    {
+                        if (e.Message != "Format_InvalidStringWithOffsetAndReason, 1, Format_ExpectedAsciiDigit") return 4;
+                    }
+                    try { ArgumentOutOfRangeException.ThrowIfGreaterThan(input + 4L, 2L, null); return 5; }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        if (e.Message != "ArgumentOutOfRange_Generic_MustBeLessOrEqual, , 7, 2\nArgumentOutOfRange_ActualValue, 7") return 6;
+                    }
+                    if (Keys.Join("{k}", input) != "{k}, 3") return 7;
+                    if (Keys.Join("k", 'c') != "k, c") return 8;
+                    if (Keys.Semicolons("k", input) != "k; 3") return 9;
+                    if (Keys.Join("k", (string?)null, input) != "k, , 3") return 10;
+                    if (Keys.Join("k", new Plain(), (long)-input) != "k, pl, -3") return 11;
+                    if (Keys.Join("k", (object)new Both()) != "k, plain") return 12;
+                    if (Keys.Join("k", input + 0.5) != "k, 3.5") return 13;
+                    if (Keys.Join("k", (DayOfWeek)input) != "k, Wednesday") return 14;
+                    if (Keys.Join("k", (object?)null, (int?)null, (int?)input) != "k, , , 3") return 15;
+                    if (Keys.Many("k", (string?)null, input, "s", 'c') != "k, , 3, s, c") return 18;
+                    if (Keys.Many("k") != "k, ") return 19;
+                    if (Keys.Many("k", input, input + 1L, (object?)null, 2.5, "x") != "k, 3, 4, , 2.5, x") return 20;
+                    if (Keys.Many("{k}", new Both(), new Plain(), (DayOfWeek)input, input + 0.5, (object)new Both(), 'c', "s", (int?)input) !=
+                        "{k}, plain, pl, Wednesday, 3.5, plain, c, s, 3") return 21;
+                    if (Keys.Many("k", 1, 2, 3, 4, 5, 6, 7, 8, input) != "k, 1, 2, 3, 4, 5, 6, 7, 8, 3") return 22;
+                    if (Keys.Many("k", input, 'c', "s", 2.5, new Plain()) != "k, 3, c, s, 2.5, pl") return 24;
+                    if (Keys.Many("k", input, 'c', "s", 2.5, new Plain(), (long)input) != "k, 3, c, s, 2.5, pl, 3") return 25;
+                    if (Keys.Many("k", input, 'c', "s", 2.5, new Plain(), (long)input, (DayOfWeek)input) !=
+                        "k, 3, c, s, 2.5, pl, 3, Wednesday") return 26;
+                    if (Keys.Elements("k", input, 'c', "s", 2.5) != "k; 3; c; s; 2.5") return 23;
+                    try { ArgumentOutOfRangeException.ThrowIfNegative(input - 4.5, "x"); return 16; }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        if (e.Message != "ArgumentOutOfRange_Generic_MustBeNonNegative, x, -1.5 Arg_ParamName_Name, x\nArgumentOutOfRange_ActualValue, -1.5") return 17;
+                    }
+                    return 42;
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: WasmTarget.Wasm32, Optimization: optimization) with
+        { FeatureSwitches = ResourceKeys });
+
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
+    // A call of keys becomes StringCompositeFormat.Format whatever its arguments, a params one for up to eight it
+    // builds; a join by another separator, of no arguments or more than eight, or of an array C# leaves an element of
+    // unstored (a null literal), stays as it is.
+    [Theory]
+    [InlineData("Keys.Join(\"k\", input)", true)]
+    [InlineData("Keys.Join(\"{k}\", (string?)null, input)", true)]
+    [InlineData("Keys.Join(\"k\", 'c')", true)]
+    [InlineData("Keys.Join(\"k\", (object)new Both(), input + 0.5, (DayOfWeek)input)", true)]
+    [InlineData("Keys.Many(\"k\", input, \"s\", 'c', input + 0.5)", true)]
+    [InlineData("Keys.Many(\"k\", (string?)null, input, \"s\", 'c')", false)]
+    [InlineData("Keys.Many(\"{k}\", new Both(), new Plain(), (DayOfWeek)input, input + 0.5, (object)new Both(), 'c', \"s\", (int?)input)", true)]
+    [InlineData("Keys.Many(\"k\", 1, 2, 3, 4, 5, 6, 7, 8, input)", false)]
+    [InlineData("Keys.Many(\"k\")", false)]
+    [InlineData("Keys.Semicolons(\"k\", input)", false)]
+    [InlineData("Keys.Elements(\"k\", input, 'c', \"s\", 2.5)", false)]
+    public void KeyJoinsOfStringHolesBecomeStringFormats(string expression, bool rewritten)
+    {
+        var calls = RunCalls($"public static int Run(int input) => ({expression}).Length;");
+
+        Assert.Equal(rewritten, calls.Any(static method => method.StartsWith("System.Text.StringCompositeFormat::", StringComparison.Ordinal)));
+        Assert.Equal(!rewritten, calls.Any(static method => method.StartsWith("Keys::", StringComparison.Ordinal)));
+    }
+
+    // Under keys an argument check that throws writes its message, the value it was given included, without string.Join
+    // over objects: no object's ToString() is reached by dispatch, so no exception's ToString() (with its stack trace and
+    // type names) either.
+    [Fact]
+    public void KeyMessagesReachNoObjectToString()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("KeyReachFixture", """
+            using System;
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    try { ArgumentOutOfRangeException.ThrowIfNegative(input); return 1; }
+                    catch (ArgumentOutOfRangeException e) { return e.Message.Length; }
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: WasmTarget.Wasm32) with
+        { FeatureSwitches = ResourceKeys });
+
+        var reached = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
+            .Select(static body => $"{body.Method.DeclaringType.FullName}::{body.Method.Definition.Name}")
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("System.Text.StringCompositeFormat::Format", reached);
+        Assert.DoesNotContain("System.String::JoinCore", reached);
+        Assert.DoesNotContain("System.Exception::ToString", reached);
+    }
+
+    private static readonly ImmutableDictionary<string, bool> ResourceKeys =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", true);
 
     // Every call in a body of thousands is rewritten, in one pass over it.
     [Fact]
@@ -356,6 +618,32 @@ public sealed class ConstantCompositeFormatCompilationTests
 
         Assert.DoesNotContain("System.Text.ValueStringBuilder::AppendFormatHelper", reached);
         Assert.DoesNotContain("Messages::Format", reached);
+    }
+
+    // The methods Run calls, compiled at O0.
+    private static List<string> RunCalls(string run)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource(
+            "ConstantCompositeFormatProbe",
+            $$"""
+            using System;
+            {{Types}}
+            public static class EntryPoint
+            {
+                {{run}}
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32,
+            Optimization: FinalWasmOptimization.O0));
+        var body = result.Program.Methods.Values.Single(static body =>
+            body.Method.DeclaringType.FullName == "EntryPoint" && body.Method.Definition.Name == "Run");
+        return
+        [
+            .. body.Body.Instructions.Select(static instruction => instruction.Operand).OfType<CilOperand.MethodInstance>()
+                .Select(static operand => $"{operand.Value.DeclaringType.FullName}::{operand.Value.Definition.Name}"),
+        ];
     }
 
     private static List<string> ReachedMethods(string run)

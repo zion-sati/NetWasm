@@ -35,7 +35,7 @@ namespace System.Collections.ObjectModel
         {
             if (dictionaryCreationThreshold < -1)
             {
-                throw new ArgumentOutOfRangeException(nameof(dictionaryCreationThreshold), "The specified threshold for creating dictionary is out of range.");
+                throw new ArgumentOutOfRangeException(nameof(dictionaryCreationThreshold), SR.ArgumentOutOfRange_InvalidThreshold);
             }
 
             this.comparer = comparer ?? EqualityComparer<TKey>.Default;
@@ -66,7 +66,7 @@ namespace System.Collections.ObjectModel
                     return item;
                 }
 
-                throw new KeyNotFoundException(string.Format("The given key '{0}' was not present in the dictionary.", key.ToString()));
+                throw new KeyNotFoundException(SR.Format(SR.Arg_KeyNotFoundWithKey, key.ToString()));
             }
         }
 
@@ -158,7 +158,7 @@ namespace System.Collections.ObjectModel
         {
             if (!ContainsItem(item))
             {
-                throw new ArgumentException("The specified item does not exist in this KeyedCollection.", nameof(item));
+                throw new ArgumentException(SR.Argument_ItemNotExist, nameof(item));
             }
 
             TKey oldKey = GetKeyForItem(item);
@@ -249,7 +249,7 @@ namespace System.Collections.ObjectModel
             {
                 if (Contains(key))
                 {
-                    throw new ArgumentException(string.Format("An item with the same key has already been added. Key: {0}", key), nameof(key));
+                    throw new ArgumentException(SR.Format(SR.Argument_AddingDuplicate, key), nameof(key));
                 }
 
                 keyCount++;

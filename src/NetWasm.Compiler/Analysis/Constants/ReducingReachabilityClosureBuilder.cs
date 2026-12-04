@@ -14,12 +14,14 @@ internal sealed class ReducingReachabilityClosureBuilder(
     IReachabilityClosureBuilder inner,
     IReachableProgramReducer reducer,
     IAnalysisStepRecorder steps,
-    ICompilerMemoryReleaser memory) : IReachabilityClosureBuilder
+    ICompilerMemoryReleaser memory,
+    IReachabilityRoundObserver rounds) : IReachabilityClosureBuilder
 {
     private readonly IReachabilityClosureBuilder _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IReachableProgramReducer _reducer = reducer ?? throw new ArgumentNullException(nameof(reducer));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly ICompilerMemoryReleaser _memory = memory ?? throw new ArgumentNullException(nameof(memory));
+    private readonly IReachabilityRoundObserver _rounds = rounds ?? throw new ArgumentNullException(nameof(rounds));
 
     public ReachableProgram Build(MethodDefinitionModel? entryPoint, IEnumerable<ProgramExport> requestedExports,
         ReachabilityRoots? roots = null, ImmutableDictionary<string, CilMethodBody>? rewrittenBodies = null)
@@ -28,10 +30,12 @@ internal sealed class ReducingReachabilityClosureBuilder(
         var exports = requestedExports.ToArray();
         roots ??= ReachabilityRoots.Empty;
         var bodies = rewrittenBodies ?? ImmutableDictionary<string, CilMethodBody>.Empty;
+        ReachabilityRoundMethods? previous = null;
         for (var round = 1; ; round++)
         {
             var program = _steps.Record($"closure {round}", () => _inner.Build(entryPoint, exports, roots, bodies));
             var reduced = _steps.Record($"reduction {round}", () => _reducer.Reduce(program, roots));
+            previous = _rounds.Observe(round, program, reduced.Count, previous);
             if (reduced.IsEmpty) return program;
             bodies = bodies.SetItems(reduced);
             // The next round rebuilds the closure, so this one's is garbage: the collector's committed memory goes

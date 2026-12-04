@@ -1,8 +1,7 @@
-# NetWasm.System.Memory
+# System.Memory
 
-`NetWasm.System.Memory` supplies the `System.Memory` assembly for the
-`netwasm0.1` profile. It is a transitive support package for public NetWasm
-ports such as Pipelines, JSON and Hashing, rather than a broad compatibility
-claim for arbitrary desktop or `netstandard` applications.
-
-The package contains the `NetWasm,Version=v0.1` asset.
+`System.Memory` is part of NetWasm.App, the framework every `net10.0-netwasm`
+project (and the deprecated `netwasm0.1`) references, so a project uses it with
+no package reference. It is built from this directory into the NetWasm.App.Ref
+and NetWasm.App.Runtime packs and keeps .NET's `System.Memory` assembly
+identity.

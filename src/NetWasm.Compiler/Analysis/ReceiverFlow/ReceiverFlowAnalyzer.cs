@@ -30,7 +30,8 @@ internal sealed class ReceiverFlowAnalyzer(ReceiverFlowServices services) : IRec
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(roots);
         var started = Stopwatch.GetTimestamp();
-        var engine = new ReceiverFlowEngine(_services, new ReachableProgramFlowView(program, roots));
+        var engine = new ReceiverFlowEngine(_services, new ReachableProgramFlowView(program, roots),
+            IgnoredReceiverFlowSummaries.Instance);
         engine.ReachRoots();
         engine.Settle();
         var reachedOnly = engine.Precision();
@@ -39,11 +40,12 @@ internal sealed class ReceiverFlowAnalyzer(ReceiverFlowServices services) : IRec
         var flowReached = engine.ReachedCount;
         var unreached = engine.UnreachedSample(20);
         var listed = engine.ListedSites();
+        var bounded = engine.BoundedSites();
         engine.ReachEverything();
         engine.Settle();
         var everything = engine.Precision();
         return new(new ReceiverFlowReport(engine.MethodCount, flowReached, unreached, engine.Graph.NodeCount,
             engine.Graph.EdgeCount, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, reachedOnlyMilliseconds,
-            reachedOnly, everything, listed, engine.Warnings()), precise);
+            reachedOnly, everything, listed, bounded, engine.Warnings()), precise);
     }
 }

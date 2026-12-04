@@ -69,13 +69,6 @@ internal sealed class ElementwiseWalkPrefixEmitter(IVectorLoopMethodResolver met
 
         var loopStart = prefix.Count;
         code.Fold(folded);
-        // An element copy keeps the last element, as the loop leaves it.
-        foreach (var (local, copy) in walk.Copies)
-        {
-            Advance(lanes - 1);
-            code.Add(CilOperation.LoadObject, new CilOperand.TypeIdentity(copy.Type));
-            code.Add(CilOperation.StoreLocal, new CilOperand.Index(local));
-        }
         Advance(lanes);
         code.Add(CilOperation.StoreLocal, new CilOperand.Index(walk.Reference));
         Count();
@@ -85,6 +78,16 @@ internal sealed class ElementwiseWalkPrefixEmitter(IVectorLoopMethodResolver met
         Count();
         code.Constant(lanes);
         code.Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, RenumberedInstructions.Local(loopStart));
+        // An element copy keeps the last element, as the loop leaves it: the last lane of the last vector, read once
+        // the vector loop ends. It lies in the range the guard proved holds no address 0, so the read is not checked.
+        foreach (var (local, copy) in walk.Copies)
+        {
+            Advance(-1);
+            code.Add(CilOperation.Call, new CilOperand.MethodInstance(_methods.Resolve(VectorLoopMethod.NonZeroAddress,
+                ((CilOperand.MethodInstance)walk.Advance.Operand).Value.MethodArguments[0])));
+            code.Add(CilOperation.LoadObject, new CilOperand.TypeIdentity(copy.Type));
+            code.Add(CilOperation.StoreLocal, new CilOperand.Index(local));
+        }
         code.Reduce(folded);
         // Nothing left: the loop is done.
         Count();

@@ -63,11 +63,13 @@ also supplied. Both facilities are disabled by default. See
 sharing these artifacts.
 
 `-methodsymbols:<path>` is opt-in managed stack-trace instrumentation: it
-writes the names of captured managed frames to that file. It is not DWARF or
-source-level debug information. See the [support status and
-roadmap](support-status.md#managed-stack-traces). `-typesymbols:<path>` writes
-the exception types' names, which hosts read for crash reports, and
-`-typenames` names every type there and makes the program read them (see
+writes the names of captured managed frames to that file. `nwc` writes no
+DWARF itself: the SDK adds it when it links a Debug build (see
+[debug information](support-status.md#debug-information-dwarf)). See the
+[support status](support-status.md#managed-stack-traces) for the frames.
+`-typesymbols:<path>` writes the exception types' names, which hosts read for
+crash reports, and `-typenames` names every type there and makes the program
+read them (see
 [type names](support-status.md#type-names)). A program opens these files from
 `/netwasm-sidecars/` under its assembly's name with `.wasm`: one compiled from
 `App.dll` opens `App.wasm.type-symbols` and `App.wasm.method-symbols`, so name

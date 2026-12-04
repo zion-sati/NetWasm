@@ -30,8 +30,18 @@ public sealed record AssemblyInputs(string Name, InputFingerprint Content, Assem
     public InputFingerprint Shape => Detail?.Shape ?? Content;
 }
 
-/// <summary>What one analyzed method added to the whole program, and its definition.</summary>
-public readonly record struct MethodContributionRecord(string Assembly, int Token, InputFingerprint Fingerprint);
+/// <summary>
+/// What one analyzed method added to the whole program, and its definition. Where every virtual call is dispatched by
+/// receiver flow, the fingerprint covers what the method gives the flow, and FlowSites lists its dispatched calls in
+/// offset order, by which the early cutoff pairs an edited method's calls with the last compile's.
+/// </summary>
+public readonly record struct MethodContributionRecord(string Assembly, int Token, InputFingerprint Fingerprint)
+{
+    public ImmutableArray<FlowSiteRecord> FlowSites { get; init; } = [];
+}
+
+/// <summary>A dispatched call of a method: its IL offset and the method it declares it calls.</summary>
+public readonly record struct FlowSiteRecord(int Offset, string Declaration);
 
 /// <summary>The input assemblies of one compile, and what each analyzed method contributed.</summary>
 public sealed record CompilationInputs(ImmutableArray<AssemblyInputs> Assemblies)
@@ -163,7 +173,7 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
-    private const int Version = 2;
+    private const int Version = 3;
 
     public static byte[] Write(CompilationInputs inputs)
     {
@@ -195,6 +205,13 @@ public static class CompilationInputsFormat
                 writer.Write(contribution.Assembly);
                 writer.Write(contribution.Token);
                 Write(writer, contribution.Fingerprint);
+                var sites = contribution.FlowSites;
+                writer.Write(sites.Length);
+                foreach (var site in sites)
+                {
+                    writer.Write(site.Offset);
+                    writer.Write(site.Declaration);
+                }
             }
         }
         return stream.ToArray();
@@ -243,7 +260,12 @@ public static class CompilationInputsFormat
             for (var index = 0; index < contributionCount; index++)
             {
                 var name = reader.ReadString();
-                contributions[name] = new(reader.ReadString(), reader.ReadInt32(), ReadFingerprint(reader));
+                var contribution = new MethodContributionRecord(reader.ReadString(), reader.ReadInt32(), ReadFingerprint(reader));
+                var siteCount = reader.ReadInt32();
+                if (siteCount < 0) return CompilationInputs.Empty;
+                var sites = ImmutableArray.CreateBuilder<FlowSiteRecord>(siteCount);
+                for (var site = 0; site < siteCount; site++) sites.Add(new(reader.ReadInt32(), reader.ReadString()));
+                contributions[name] = contribution with { FlowSites = sites.MoveToImmutable() };
             }
             return new(assemblies.MoveToImmutable())
             {

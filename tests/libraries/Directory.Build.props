@@ -1,5 +1,5 @@
 <Project>
-  <!-- NetWasm.App's suites: TUnit projects run in two lanes, netwasm0.1 and desktop .NET 11 (the oracle), through
+  <!-- NetWasm.App's suites: TUnit projects run in two lanes, net10.0-netwasm and desktop .NET 11 (the oracle), through
        eng/test-netwasm-app.sh. They are SDK consumers, so they take the repository's determinism settings but not
        the xUnit conventions of tests/Directory.Build.props. -->
   <Import Project="../../Directory.Build.props" />
@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <IsPackable>false</IsPackable>
     <!-- NetWasm qualifies against the previous TUnit release. -->
-    <NetWasmTUnitPackageVersion>0.12.0</NetWasmTUnitPackageVersion>
+    <NetWasmTUnitPackageVersion>0.16.0</NetWasmTUnitPackageVersion>
     <!-- System.Text.Encodings.Web, System.Net.Requests and System.Net.Http grant their suites internals under
          upstream's Open key. -->
     <SignAssembly>true</SignAssembly>

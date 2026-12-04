@@ -89,6 +89,11 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
 
     private readonly int _hashCode;
 
+    // The dense number a numbering of identities (a compile's type pair memo) gave this identity, kept here so that
+    // numbering reads it without a lookup of its own. The high half names the numbering, so a number another numbering
+    // left reads as absent; one 64-bit write publishes both halves.
+    private long _number;
+
     public string CanonicalName { get; }
     public CliTypeShape Shape { get; }
     public CliValueKind StackKind { get; }
@@ -587,6 +592,19 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     public override int GetHashCode() => _hashCode;
 
     public override string ToString() => CanonicalName;
+
+    // The number the numbering (non-zero) last gave this identity, if it was the last to number it.
+    public bool TryGetNumber(int numbering, out int number)
+    {
+        var tagged = Volatile.Read(ref _number);
+        number = (int)tagged;
+        return numbering != 0 && (int)(tagged >> 32) == numbering;
+    }
+
+    // Keeps the number a numbering (non-zero) gave this identity. Equal identities that are not the same instance each
+    // keep the number, which the numbering gives them alike; the number takes no part in equality.
+    public void SetNumber(int numbering, int number) =>
+        Volatile.Write(ref _number, ((long)numbering << 32) | (uint)number);
 }
 
 public sealed record CliFunctionPointerSignature(
@@ -806,6 +824,8 @@ public sealed record MethodDefinitionModel(
     public bool PreservesBaseOverrides { get; init; }
     public bool IsAggressiveInlining { get; init; }
     public bool IsNoInlining { get; init; }
+    // MethodImplOptions.Synchronized: the method holds its object's monitor (its type's, when static) while it runs.
+    public bool IsSynchronized { get; init; }
     // StackTraceHiddenAttribute on the method or its declaring type.
     public bool IsStackTraceHidden { get; init; }
     // IntrinsicAttribute on a core library method. .NET's JIT expands the intrinsics it recognizes in place, so where
@@ -865,6 +885,10 @@ public sealed record MethodDefinitionModel(
     // An async iterator machine's DisposeAsync compiled as runtime async (IsRuntimeAsync is set too): the machine's
     // MoveNextAsync, which it awaits with the machine in dispose mode.
     public EntityKey? AsyncIteratorDisposeOf { get; init; }
+    // The method whose body this compiler-provided method runs unchanged (LoopTwins): the optimizer gave that method's
+    // loops copies without null checks behind tests that run before anything the method does, and a failed test calls
+    // this twin with the method's arguments.
+    public EntityKey? LoopTwinOf { get; init; }
     // The feature switch a getter answers ([FeatureSwitchDefinition(name)] on its property), which a project's
     // Trim="true" RuntimeHostConfigurationOption folds to a constant at its call sites.
     public string? FeatureSwitch { get; init; }
@@ -880,7 +904,7 @@ public sealed record MethodDefinitionModel(
     public bool HasManagedBody =>
         HasBody || UnsafeAccessor is not null || IsDelegateAsynchronousCall || UnboundNativeImport is not null ||
         NativeMarshallingStub is not null || RuntimeAsyncResumer is not null || RuntimeAsyncBodyOf is not null ||
-        ForwardsNativeImport is not null;
+        ForwardsNativeImport is not null || LoopTwinOf is not null;
 
     public ImmutableArray<CliValueKind> WasmParameterTypes => IsStatic
         ? Signature.ParameterTypes
@@ -902,7 +926,7 @@ public sealed record MethodInstanceModel(
     ImmutableArray<CliTypeIdentity> MethodArguments,
     MethodSignatureModel Signature)
 {
-    private readonly DerivedString<(CliTypeIdentity, int, ImmutableArray<CliTypeIdentity>)> _canonicalName = new();
+    private readonly InstanceString _canonicalName = new();
 
     // A copy made with `with` keeps its own name rather than sharing the original's.
     private MethodInstanceModel(MethodInstanceModel original)
@@ -916,11 +940,11 @@ public sealed record MethodInstanceModel(
 
     // The compiler keys its tables by this name, so it is built once per instance.
     public string CanonicalName => _canonicalName.Get(
-        (DeclaringType, Definition.Key.MetadataToken, MethodArguments),
-        static parts => $"{parts.Item1.CanonicalName}::0x{parts.Item2:x8}" +
-            (parts.Item3.IsEmpty
+        this,
+        static method => $"{method.DeclaringType.CanonicalName}::0x{method.Definition.Key.MetadataToken:x8}" +
+            (method.MethodArguments.IsEmpty
                 ? ""
-                : $"<{string.Join(',', parts.Item3.Select(type => type.CanonicalName))}>"));
+                : $"<{string.Join(',', method.MethodArguments.Select(type => type.CanonicalName))}>"));
 
     public bool IsConstructed =>
         DeclaringType.Shape is CliTypeShape.GenericInstantiation or CliTypeShape.Array ||
@@ -945,6 +969,7 @@ public sealed record MethodInstanceModel(
             Definition.IsAbstract == other.Definition.IsAbstract &
             Definition.IsAggressiveInlining == other.Definition.IsAggressiveInlining &
             Definition.IsNoInlining == other.Definition.IsNoInlining &
+            Definition.IsSynchronized == other.Definition.IsSynchronized &
             Definition.IsStackTraceHidden == other.Definition.IsStackTraceHidden &
             Definition.IsIntrinsic == other.Definition.IsIntrinsic &
             Definition.UnsafeAccessor == other.Definition.UnsafeAccessor &
@@ -956,6 +981,7 @@ public sealed record MethodInstanceModel(
             Definition.RuntimeAsyncResumer == other.Definition.RuntimeAsyncResumer &
             Definition.RuntimeAsyncBody == other.Definition.RuntimeAsyncBody &
             Definition.RuntimeAsyncBodyOf == other.Definition.RuntimeAsyncBodyOf &
+            Definition.LoopTwinOf == other.Definition.LoopTwinOf &
             StringComparer.Ordinal.Equals(Definition.FeatureSwitch, other.Definition.FeatureSwitch) &
             Definition.FeatureSwitchStubs.SequenceEqual(other.Definition.FeatureSwitchStubs) &
             (Definition.NativeCallback is null
@@ -981,7 +1007,7 @@ public sealed record FieldInstanceModel(
     CliTypeIdentity DeclaringType,
     CliTypeIdentity FieldType)
 {
-    private readonly DerivedString<(CliTypeIdentity, int)> _canonicalName = new();
+    private readonly InstanceString _canonicalName = new();
 
     private FieldInstanceModel(FieldInstanceModel original)
     {
@@ -992,8 +1018,8 @@ public sealed record FieldInstanceModel(
     }
 
     public string CanonicalName => _canonicalName.Get(
-        (DeclaringType, Definition.Key.MetadataToken),
-        static parts => $"{parts.Item1.CanonicalName}::0x{parts.Item2:x8}");
+        this,
+        static member => $"{member.DeclaringType.CanonicalName}::0x{member.Definition.Key.MetadataToken:x8}");
 
     public bool IsConstructed =>
         DeclaringType.Shape == CliTypeShape.GenericInstantiation;
@@ -1007,7 +1033,7 @@ public sealed record PropertyInstanceModel(
     MethodInstanceModel? Getter,
     MethodInstanceModel? Setter)
 {
-    private readonly DerivedString<(CliTypeIdentity, int)> _canonicalName = new();
+    private readonly InstanceString _canonicalName = new();
 
     private PropertyInstanceModel(PropertyInstanceModel original)
     {
@@ -1021,8 +1047,8 @@ public sealed record PropertyInstanceModel(
     }
 
     public string CanonicalName => _canonicalName.Get(
-        (DeclaringType, Definition.Key.MetadataToken),
-        static parts => $"{parts.Item1.CanonicalName}::0x{parts.Item2:x8}");
+        this,
+        static member => $"{member.DeclaringType.CanonicalName}::0x{member.Definition.Key.MetadataToken:x8}");
 
     public bool IsConstructed =>
         DeclaringType.Shape == CliTypeShape.GenericInstantiation;

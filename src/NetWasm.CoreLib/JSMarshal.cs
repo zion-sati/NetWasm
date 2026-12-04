@@ -367,13 +367,44 @@ namespace System.Runtime.InteropServices.JavaScript
         internal static extern long Collected();
     }
 
-    // Owns a host handle and releases it once collected, or when its owner is done with it. The handle is released
-    // once: after Release the finalizer finds none, since the host may already have given the number to another value.
-    internal sealed class JSHandleOwner(int handle)
+    // The JavaScript error a JSException holds, as a host handle released once: when the exception is done with it, or
+    // after the exception is collected. Afterwards Handle is 0, since the host may already have given the number to
+    // another value. A weak GC handle to the exception, not a finalizer, tells when it is collected, so a program that
+    // only calls imports pays for no finalization: each new error first releases the errors of collected exceptions,
+    // sweeping once the list has doubled since the last sweep, so the work stays linear in the number of errors.
+    internal sealed class JSHandleOwner
     {
-        private int _handle = handle;
+        private const int FirstSweep = 16;
+        private const int WeakHandle = 0;
+
+        private static JSHandleOwner? s_first;
+        private static int s_count;
+        // How far past FirstSweep the list may grow before the next sweep: zero, its default, needs no initializer.
+        private static int s_sweepAfter;
+
+        private readonly int _exception;
+        private int _handle;
+        private JSHandleOwner? _next;
+
+        private JSHandleOwner(JSException exception, int handle)
+        {
+            _exception = GCHandleRuntime.Create(exception, WeakHandle);
+            _handle = handle;
+        }
 
         internal int Handle => _handle;
+
+        internal static JSHandleOwner Track(JSException exception, int handle)
+        {
+            if (s_count >= FirstSweep + s_sweepAfter)
+            {
+                Sweep();
+            }
+            var owner = new JSHandleOwner(exception, handle) { _next = s_first };
+            s_first = owner;
+            s_count++;
+            return owner;
+        }
 
         internal void Release()
         {
@@ -382,12 +413,33 @@ namespace System.Runtime.InteropServices.JavaScript
             JSHostValue.Release(released);
         }
 
-        ~JSHandleOwner()
+        private static void Sweep()
         {
-            if (_handle != 0)
+            JSHandleOwner? kept = null;
+            var count = 0;
+            for (var owner = s_first; owner is not null;)
             {
-                JSHostValue.Release(_handle);
+                var next = owner._next;
+                if (owner._handle != 0 && GCHandleRuntime.Get(owner._exception) is not null)
+                {
+                    owner._next = kept;
+                    kept = owner;
+                    count++;
+                }
+                else
+                {
+                    GCHandleRuntime.Release(owner._exception);
+                    owner._next = null;
+                    if (owner._handle != 0)
+                    {
+                        owner.Release();
+                    }
+                }
+                owner = next;
             }
+            s_first = kept;
+            s_count = count;
+            s_sweepAfter = Math.Max(0, count * 2 - FirstSweep);
         }
     }
 

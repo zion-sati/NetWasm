@@ -235,6 +235,39 @@ public sealed class TypeTestInstructionEmitterTests
         Assert.Single(code, WasmOpcodes.I32Or);
     }
 
+    // A shared array matches where the element in its header does, which the runtime checks, unless the target's
+    // subtype interval holds its id; a match below the interval keeps its own run.
+    [Fact]
+    public void SharedArraysOutsideTheTargetsSubtypeIntervalAreCheckedByTheRuntime()
+    {
+        var types = Types([5, 12, 30]);
+        types[ValueType()] = 10;
+        var element = CliTypeIdentity.Named(Assembly, "System", "SharedArrayElement", false);
+        var outside = CliTypeIdentity.SzArray(element);
+        var inside = CliTypeIdentity.Array(element, 2);
+        types[outside] = 50;
+        types[inside] = 20;
+        var sited = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(),
+            [outside, .. types.Keys.Where(type => types[type] is not (10 or 50))]);
+        var request = sited with
+        {
+            Target = sited.Target with
+            {
+                RuntimeImportSelection = sited.Target.RuntimeImportSelection with { IncludeSharedArrays = true },
+            },
+        };
+        RegisterInstructionWriter(request, new RecordingInstructionWriter());
+
+        AsTypeTest(CreateEmitter(new IdentifiedTypes(types, new() { [ValueType()] = 40 }))).Test(
+            request,
+            GetCodeWriter(request),
+            returnNullOnFailure: true);
+
+        var code = GetCodeBytes(request).ToArray();
+        Assert.Single(code, WasmOpcodes.I32LessThanUnsigned);
+        Assert.Equal(2, code.Count(opcode => opcode == WasmOpcodes.I32Equal));
+    }
+
     private static Dictionary<CliTypeIdentity, int> Types(IEnumerable<int> ids) =>
         ids.ToDictionary(id => CliTypeIdentity.Named(Assembly, "Tests", $"Type{id}", false), id => id);
 

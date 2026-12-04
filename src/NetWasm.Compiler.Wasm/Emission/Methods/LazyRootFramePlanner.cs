@@ -15,10 +15,15 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 // since one of their handlers, or the code a handler flows into, reaches a safepoint that publishes: a landing pad
 // rewinds the arenas to the block's marks, which would pop a frame entered inside the block, slots and all. Entered
 // holds the instruction offsets where every path has already entered the frame, which need neither its entry nor a
-// test of it.
+// test of it. EntryLoops are the loop regions (by reference) that enter the frame before they begin, since a safepoint
+// on their cycle publishes.
 internal sealed record LazyRootFramePlan(
     ImmutableHashSet<StructuredExceptionGroupId> EagerGroups,
-    ImmutableHashSet<int> Entered);
+    ImmutableHashSet<int> Entered)
+{
+    public ImmutableHashSet<StructuredRegion> EntryLoops { get; init; } =
+        ImmutableHashSet.Create<StructuredRegion>(ReferenceEqualityComparer.Instance);
+}
 
 internal interface ILazyRootFramePlanner
 {
@@ -109,20 +114,45 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
             if (Reaches(method, groupEntries, avoiding: null, handlers, mayPublish.Contains)) eager.Add(id);
         }
         var eagerGroups = eager.ToImmutable();
-        return new(eagerGroups, Entered(method, publishing, publishingOffsets, entries, eagerGroups));
+        var entryLoops = EntryLoops(method, publishingOffsets);
+        var (entered, enteredAtEnd) = Entered(method, publishing, publishingOffsets, entries, eagerGroups,
+            [.. entryLoops.SelectMany(static loop => loop.Blocks)]);
+        // A loop every path already reaches entered needs no entry of its own; dropping it changes no block's state, since
+        // each of its blocks still has every predecessor entered at its end.
+        var predecessors = Predecessors(method);
+        return new(eagerGroups, entered)
+        {
+            EntryLoops = ImmutableHashSet.CreateRange<StructuredRegion>(ReferenceEqualityComparer.Instance, entryLoops
+                .Where(loop => !loop.Blocks.All(block => predecessors[block]
+                    .All(predecessor => loop.Blocks.Contains(predecessor) || enteredAtEnd.Contains(predecessor))))
+                .Select(static loop => loop.Region)),
+        };
     }
 
-    // Where every path has entered the frame: a forward analysis over blocks, entered at a block's end when entered at
-    // its start or when it publishes, and at its start when entered at the end of every predecessor. A method's entry
-    // has no frame; a handler's entry has one only when its block is eager (its pad restores the local the block saved
-    // after entering the frame), whatever the throw point held. A tail copy shares its offsets with the original, so an
-    // offset is entered only when it is in every copy.
-    private static ImmutableHashSet<int> Entered(
-        StructuredMethod method,
-        HashSet<StructuredBlockId> publishing,
-        HashSet<int> publishingOffsets,
-        Dictionary<StructuredExceptionGroupId, List<StructuredBlockId>> entries,
-        ImmutableHashSet<StructuredExceptionGroupId> eager)
+    // A safepoint on a loop's cycle that publishes would test the frame on every pass and enter it on one of them,
+    // and the frame stays entered for the rest: the loop enters it before it begins instead, so its passes neither test
+    // it nor enter it, and a path that never reaches the loop still never enters it. The outermost such loop only (the
+    // loops inside it run entered), and only a loop none of whose blocks also occurs outside it, so that the entry
+    // before it runs before any of them.
+    private static List<StructuredLoopRegion> EntryLoops(StructuredMethod method, HashSet<int> publishingOffsets)
+    {
+        var cyclic = StructuredCycles.Blocks(method);
+        var chosen = new List<StructuredLoopRegion>();
+        var regions = new HashSet<StructuredRegion>(ReferenceEqualityComparer.Instance);
+        foreach (var loop in StructuredLoopRegions.Collect(method))
+        {
+            if (!loop.Exclusive || loop.Enclosing.Any(regions.Contains)) continue;
+            if (!loop.Blocks.Any(block => cyclic.Contains(block) && Offsets(method.Blocks[block]).Any(publishingOffsets.Contains)))
+            {
+                continue;
+            }
+            chosen.Add(loop);
+            regions.Add(loop.Region);
+        }
+        return chosen;
+    }
+
+    private static Dictionary<StructuredBlockId, List<StructuredBlockId>> Predecessors(StructuredMethod method)
     {
         var predecessors = method.Blocks.Keys.ToDictionary(static id => id, static _ => new List<StructuredBlockId>());
         foreach (var (id, block) in method.Blocks)
@@ -132,6 +162,26 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
                 predecessors[next].Add(id);
             }
         }
+        return predecessors;
+    }
+
+    private static IEnumerable<int> Offsets(StructuredBlockDefinition block) =>
+        block.Instructions.Select(static instruction => instruction.Offset).Concat(StructuredBlockEdges.ExitOffset(block.Exit));
+
+    // Where every path has entered the frame: a forward analysis over blocks, entered at a block's end when entered at
+    // its start or when it publishes, and at its start when entered at the end of every predecessor. A method's entry
+    // has no frame; a handler's entry has one only when its block is eager (its pad restores the local the block saved
+    // after entering the frame), whatever the throw point held. An entry loop's blocks have one throughout, whatever
+    // their predecessors outside it held, since the loop entered it before it began. A tail copy shares its offsets with
+    // the original, so an offset is entered only when it is in every copy. Also the blocks entered at their end.
+    private static (ImmutableHashSet<int> Offsets, HashSet<StructuredBlockId> AtEnd) Entered(
+        StructuredMethod method,
+        HashSet<StructuredBlockId> publishing,
+        HashSet<int> publishingOffsets,
+        Dictionary<StructuredExceptionGroupId, List<StructuredBlockId>> entries,
+        ImmutableHashSet<StructuredExceptionGroupId> eager,
+        HashSet<StructuredBlockId> loopBlocks)
+    {
         var fixedStart = new Dictionary<StructuredBlockId, bool> { [method.EntryBlock] = false };
         foreach (var (id, groupEntries) in entries)
         {
@@ -140,6 +190,7 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
                 fixedStart[entry] = (!fixedStart.TryGetValue(entry, out var known) || known) && eager.Contains(id);
             }
         }
+        foreach (var block in loopBlocks) fixedStart[block] = true;
         // Optimistic start, lowered until stable: a block no path reaches keeps true, which nothing executes.
         var atStart = method.Blocks.Keys.ToDictionary(static id => id, id => fixedStart.GetValueOrDefault(id, true));
         var pending = new Queue<StructuredBlockId>(method.Blocks.Keys.OrderBy(static id => id.Value));
@@ -150,7 +201,7 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
             var atEnd = atStart[block] || publishing.Contains(block);
             foreach (var next in StructuredBlockEdges.Successors(method.Blocks[block].Exit))
             {
-                if (!atStart[next] || atEnd) continue;
+                if (!atStart[next] || atEnd || loopBlocks.Contains(next)) continue;
                 atStart[next] = false;
                 if (queued.Add(next)) pending.Enqueue(next);
             }
@@ -166,7 +217,8 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
                 if (publishingOffsets.Contains(offset)) entered = true;
             }
         }
-        return offsets.Where(static pair => pair.Value).Select(static pair => pair.Key).ToImmutableHashSet();
+        return (offsets.Where(static pair => pair.Value).Select(static pair => pair.Key).ToImmutableHashSet(),
+            [.. method.Blocks.Keys.Where(id => atStart[id] || publishing.Contains(id))]);
     }
 
     // Whether a block the goal accepts is reachable from the starts, through no block avoided (a start included), along

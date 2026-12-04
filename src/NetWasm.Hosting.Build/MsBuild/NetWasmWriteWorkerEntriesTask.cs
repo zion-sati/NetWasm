@@ -25,6 +25,9 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     [Required] public string OutputPath { get; set; } = string.Empty;
     public ITaskItem[] Imports { get; set; } = [];
     public ITaskItem[] ImportModules { get; set; } = [];
+    // The modules the program's JSHost.ImportAsync calls name: each is bound whole, as the import hands the program
+    // the module itself.
+    public ITaskItem[] ModuleImports { get; set; } = [];
     public ITaskItem[] Modules { get; set; } = [];
     public ITaskItem[] Arguments { get; set; } = [];
     public ITaskItem[] EnvironmentVariables { get; set; } = [];
@@ -38,7 +41,7 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     {
         try
         {
-            var importModules = ImportModules.Select(item => item.ItemSpec).ToHashSet(StringComparer.Ordinal);
+            var importModules = ImportModules.Concat(ModuleImports).Select(item => item.ItemSpec).ToHashSet(StringComparer.Ordinal);
             var requiredModules = Imports.Select(item => RequiredMetadata(item, "Module"))
                 .Concat(importModules)
                 .ToHashSet(StringComparer.Ordinal);

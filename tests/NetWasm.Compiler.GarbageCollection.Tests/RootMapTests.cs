@@ -397,6 +397,7 @@ public sealed class RootMapTests
         Assert.Contains(EntryKey, capabilities.Methods);
         Assert.DoesNotContain(ConstructorKey, capabilities.Methods);
         Assert.DoesNotContain(LeafKey, capabilities.Methods);
+        Assert.Equal(Tokens(AllocatorKey, EntryKey), Tokens([.. capabilities.ReturnsAfterCollecting]));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 null!,
@@ -405,7 +406,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -414,7 +415,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -423,7 +424,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -432,11 +433,11 @@ public sealed class RootMapTests
                 null!,
                 EmptyIntrinsics.Instance,
                 program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), null!, program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
                 program,
@@ -445,17 +446,23 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 null!, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new AllocationCapabilityAnalyzer(program, program, program,
+                new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
+                new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), null!));
+        Assert.Throws<ArgumentNullException>(() => new CollectionReturnPathAnalyzer().Analyze(null!));
         Assert.Throws<ArgumentNullException>(() =>
             allocationAnalyzer.Analyze(null!));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program, null!,
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
-                new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program), null!));
+                new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program), null!, new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             allocationAnalyzer.Analyze(new AllocationCapabilityAnalysisRequest(
                 null!,
@@ -467,6 +474,199 @@ public sealed class RootMapTests
                 ImmutableDictionary<string, StructuredMethod>.Empty,
                 null!)));
     }
+
+    // Collection reaches a caller however many calls away it is, and returning after collecting reaches each caller
+    // that returns after the call; a method that calls only itself and never collects stays out of both.
+    [Fact]
+    public void AllocationCapabilityReachesEveryLevelOfCallersButNoCycleThatNeverCollects()
+    {
+        var program = new FakeProgram();
+        var methods = new Dictionary<EntityKey, StructuredMethod>
+        {
+            [EntryKey] = Structured(program, Method(EntryKey),
+                I(0, CilOperation.Call, new CilOperand.Entity(LeafKey)),
+                I(1, CilOperation.Return)),
+            [LeafKey] = Structured(program, Method(LeafKey),
+                I(0, CilOperation.LoadString, new CilOperand.UserString("receiver")),
+                I(1, CilOperation.Call, new CilOperand.Entity(ReferenceVirtualKey)),
+                I(2, CilOperation.Return)),
+            [ReferenceVirtualKey] = Structured(program, Method(ReferenceVirtualKey, isStatic: false),
+                I(0, CilOperation.LoadString, new CilOperand.UserString("root")),
+                I(1, CilOperation.Call, new CilOperand.Entity(AllocatorKey)),
+                I(2, CilOperation.Return)),
+            [AllocatorKey] = StructuredWithLocals(
+                program,
+                Method(AllocatorKey),
+                [CliValueKind.ManagedReference],
+                1,
+                I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                I(1, CilOperation.NewObject, new CilOperand.Entity(ConstructorKey)),
+                I(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+                I(3, CilOperation.Return)),
+            [ConstructorKey] = StructuredWithLocals(program,
+                Method(ConstructorKey, isStatic: false, name: ".ctor", parameters: [CliValueKind.I4]), [], 2,
+                I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                I(1, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                I(2, CilOperation.Call, new CilOperand.Entity(ConstructorKey)),
+                I(3, CilOperation.Return)),
+        }.ToImmutableDictionary();
+
+        var capabilities = CreateAllocationAnalyzer(program).Analyze(
+            new AllocationCapabilityAnalysisRequest(
+                methods,
+                ImmutableDictionary<string, StructuredMethod>.Empty,
+                ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
+
+        int[] collecting = Tokens(EntryKey, LeafKey, ReferenceVirtualKey, AllocatorKey);
+        Assert.Equal(collecting, Tokens([.. capabilities.Methods]));
+        Assert.Equal(collecting, Tokens([.. capabilities.ReturnsAfterCollecting]));
+    }
+
+    // A method that allocates only what it throws collects, but never returns after collecting, and neither does one
+    // that calls it where nothing here catches what it throws: a call to either needs its caller's roots only where a
+    // handler there reads them.
+    [Fact]
+    public void ThrowOnlyCollectorsDoNotReturnAfterCollecting()
+    {
+        var program = new FakeProgram();
+        var methods = new Dictionary<EntityKey, StructuredMethod>
+        {
+            [AllocatorKey] = Structured(program, Method(AllocatorKey, parameters: [CliValueKind.ManagedReference]),
+                I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                I(1, CilOperation.NewObject, new CilOperand.Entity(ConstructorKey)),
+                I(2, CilOperation.Throw)),
+            [LeafKey] = Structured(program, Method(LeafKey),
+                I(0, CilOperation.LoadNull),
+                I(1, CilOperation.Call, new CilOperand.Entity(AllocatorKey)),
+                I(2, CilOperation.Return)),
+            [EntryKey] = Structured(program, Method(EntryKey, parameters: [CliValueKind.ManagedReference]),
+                I(0, CilOperation.Call, new CilOperand.Entity(LeafKey)),
+                I(1, CilOperation.Return)),
+            [ConstructorKey] = Structured(program, Method(ConstructorKey, isStatic: false, name: ".ctor"),
+                I(0, CilOperation.Return)),
+        }.ToImmutableDictionary();
+
+        var capabilities = Capabilities(program, methods);
+
+        Assert.Equal(Tokens(AllocatorKey, EntryKey, LeafKey), Tokens([.. capabilities.Methods]));
+        Assert.Empty(capabilities.ReturnsAfterCollecting);
+    }
+
+    // A raise collects (the runtime allocates the exception): where a catch, or a filter's handler, takes it and the
+    // method returns, the method returns after collecting though it allocates nothing, and so does a caller that can
+    // return after calling it. A finally an exception enters keeps unwinding, so it returns nothing.
+    [Theory]
+    [InlineData("catch", true)]
+    [InlineData("filter", true)]
+    [InlineData("finally", false)]
+    public void ARaiseAHandlerReturnsFromCollectsAndReturns(string handler, bool returns)
+    {
+        var program = new FakeProgram();
+        var entry = Method(EntryKey, parameters: [CliValueKind.ManagedReference]);
+        CilMethodBody body = handler switch
+        {
+            "catch" => new(entry, 1, [],
+            [
+                I(0, CilOperation.Call, new CilOperand.Entity(LeafKey)),
+                I(1, CilOperation.Leave, new CilOperand.BranchTarget(4)),
+                I(2, CilOperation.Pop),
+                I(3, CilOperation.Leave, new CilOperand.BranchTarget(4)),
+                I(4, CilOperation.Return),
+            ])
+            {
+                ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 2, 2, 2, TypeKey, null)],
+            },
+            "filter" => new(entry, 1, [],
+            [
+                I(0, CilOperation.Call, new CilOperand.Entity(LeafKey)),
+                I(1, CilOperation.Leave, new CilOperand.BranchTarget(7)),
+                I(2, CilOperation.Pop),
+                I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                I(4, CilOperation.EndFilter),
+                I(5, CilOperation.Pop),
+                I(6, CilOperation.Leave, new CilOperand.BranchTarget(7)),
+                I(7, CilOperation.Return),
+            ])
+            {
+                ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 2, 5, 2, null, 2)],
+            },
+            _ => new(entry, 1, [],
+            [
+                I(0, CilOperation.Call, new CilOperand.Entity(LeafKey)),
+                I(1, CilOperation.Leave, new CilOperand.BranchTarget(3)),
+                I(2, CilOperation.EndFinally),
+                I(3, CilOperation.Return),
+            ])
+            {
+                ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 2, 2, 1, null, null)],
+            },
+        };
+        var methods = new Dictionary<EntityKey, StructuredMethod>
+        {
+            [EntryKey] = CreateStructuredMethod(new TypedStackValidator(program, program, program,
+                new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(
+                    body with { MethodInstance = DirectInstance(program, entry) }))),
+            [AllocatorKey] = Structured(program, Method(AllocatorKey, parameters: [CliValueKind.ManagedReference]),
+                I(0, CilOperation.LoadNull),
+                I(1, CilOperation.Call, new CilOperand.Entity(EntryKey)),
+                I(2, CilOperation.Return)),
+            [LeafKey] = Structured(program, Method(LeafKey), I(0, CilOperation.Return)),
+        }.ToImmutableDictionary();
+
+        var capabilities = Capabilities(program, methods);
+
+        var expected = returns ? Tokens(AllocatorKey, EntryKey) : [];
+        Assert.Equal(expected, Tokens([.. capabilities.ReturnsAfterCollecting]));
+        Assert.Equal(expected, Tokens([.. capabilities.Methods]));
+    }
+
+    // A finally a leave runs goes on to the leave's target, so an allocation in it is followed by the method's return,
+    // though nothing in its protected block may raise to enter it: the method, and a caller that returns after calling
+    // it, return after collecting.
+    [Fact]
+    public void AnAllocationInAFinallyALeaveRunsReturnsAfterCollecting()
+    {
+        var program = new FakeProgram();
+        var entry = Method(EntryKey, parameters: [CliValueKind.ManagedReference]);
+        CilMethodBody body = new(entry, 1, [],
+        [
+            I(0, CilOperation.Leave, new CilOperand.BranchTarget(5)),
+            I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(2, CilOperation.NewObject, new CilOperand.Entity(ConstructorKey)),
+            I(3, CilOperation.Pop),
+            I(4, CilOperation.EndFinally),
+            I(5, CilOperation.Return),
+        ])
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 1, 1, 4, null, null)],
+        };
+        var methods = new Dictionary<EntityKey, StructuredMethod>
+        {
+            [EntryKey] = CreateStructuredMethod(new TypedStackValidator(program, program, program,
+                new StackTypeCompatibilityValidator()).Validate(CreateGraphBuilder().Build(
+                    body with { MethodInstance = DirectInstance(program, entry) }))),
+            [AllocatorKey] = Structured(program, Method(AllocatorKey, parameters: [CliValueKind.ManagedReference]),
+                I(0, CilOperation.LoadNull),
+                I(1, CilOperation.Call, new CilOperand.Entity(EntryKey)),
+                I(2, CilOperation.Return)),
+            [ConstructorKey] = Structured(program, Method(ConstructorKey, isStatic: false, name: ".ctor"),
+                I(0, CilOperation.Return)),
+        }.ToImmutableDictionary();
+
+        var capabilities = Capabilities(program, methods);
+
+        Assert.Equal(Tokens(AllocatorKey, EntryKey), Tokens([.. capabilities.ReturnsAfterCollecting]));
+    }
+
+    private static int[] Tokens(params EntityKey[] keys) => [.. keys.Select(static key => key.MetadataToken).Order()];
+
+    private static AllocationCapabilities Capabilities(
+        FakeProgram program,
+        ImmutableDictionary<EntityKey, StructuredMethod> methods) =>
+        CreateAllocationAnalyzer(program).Analyze(new AllocationCapabilityAnalysisRequest(
+            methods,
+            ImmutableDictionary<string, StructuredMethod>.Empty,
+            ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
 
     [Fact]
     public void AllocationCapabilityTreatsIntrinsicManagedFallbackBodiesAsOpaque()
@@ -491,7 +691,7 @@ public sealed class RootMapTests
             new RuntimeAllocationSafepointClassifier(),
             new SingleIntrinsic(LeafKey),
             program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer());
 
         var capabilities = analyzer.Analyze(new AllocationCapabilityAnalysisRequest(
             new Dictionary<EntityKey, StructuredMethod>
@@ -2689,7 +2889,7 @@ public sealed class RootMapTests
             classifier,
             EmptyIntrinsics.Instance,
             program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer());
         var declaringType = CliTypeIdentity.Named(
             Assembly,
             "Roots",
@@ -2720,8 +2920,11 @@ public sealed class RootMapTests
 
         Assert.Contains(EntryKey, direct.Methods);
         Assert.Contains(EntryKey, constructed.Methods);
-        Assert.Equal(1, classifier.DefinitionCalls);
-        Assert.Equal(1, classifier.InstanceCalls);
+        Assert.Contains(EntryKey, direct.ReturnsAfterCollecting);
+        Assert.Contains(EntryKey, constructed.ReturnsAfterCollecting);
+        // Once whether the call may collect, and once whether it may collect and return.
+        Assert.Equal(2, classifier.DefinitionCalls);
+        Assert.Equal(2, classifier.InstanceCalls);
     }
 
     private static StructuredMethod Structured(
@@ -2902,7 +3105,7 @@ public sealed class RootMapTests
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
                 program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
-                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)),
+                new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()),
         };
         return analyzers[0];
     }

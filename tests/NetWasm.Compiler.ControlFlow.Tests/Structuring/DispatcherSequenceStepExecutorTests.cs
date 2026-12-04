@@ -158,6 +158,52 @@ public sealed class DispatcherSequenceStepExecutorTests
         }
     }
 
+    // A loop nested in one with the same exit holds that exit's label while it is built and gives the enclosing loop's
+    // back after; code that branched to the exit wraps the loop in a labeled block ending there.
+    [Fact]
+    public void ALoopTakesItsExitsLabelOverAndWrapsItselfWhenCodeBranchedToIt()
+    {
+        var state = ControlFlowStructuringStateTestFactory.Create();
+        state.LoopsByHeader.Add(0, new LoopRegion(0, null, 0, 3, 3, [0, 1, 2], [0, 1, 2], []));
+        state.LoopExitTargets.Push(99);
+        state.LoopContinueTargets.Push(101);
+        const int enclosingScope = 41;
+        state.EnclosingLoopExits[3] = enclosingScope;
+        var builder = new BranchingLoopBuilder(3);
+        var command = new DispatcherSequenceStepExecutor(
+            new ActiveControlFlowBlockClipper(), new EmptyLoopActiveBlockRetentionSelector());
+        var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
+
+        var result = ((IStructuredSequenceStepExecutor)command).Execute(builder, state, 0, null,
+            [0, 1, 2, 3, 4, 5], [], regions);
+
+        Assert.Equal(3, result.NextBlockOffset);
+        Assert.Equal(state.LabelScope, Assert.Single(builder.ScopesOfTheExit));
+        Assert.Equal(enclosingScope, state.EnclosingLoopExits[3]);
+        Assert.Empty(state.BranchedLoopExits);
+        var labeled = Assert.IsType<StructuredLabeledBlockDraft>(Assert.Single(regions));
+        Assert.Equal(3, labeled.NextBlock);
+        Assert.IsType<StructuredLoopDraft>(Assert.Single(labeled.Body.Regions));
+    }
+
+    // Records the label scope registered for the exit while it builds, and branches to the exit as a nested loop does.
+    private sealed class BranchingLoopBuilder(int exit) : IStructuredControlFlowBuilder
+    {
+        internal List<int> ScopesOfTheExit { get; } = [];
+
+        public StructuredSequenceDraft Build(ControlFlowStructuringState state,
+            int? start, int? stop, ImmutableHashSet<int> allowed, HashSet<int> path)
+        {
+            ScopesOfTheExit.Add(state.EnclosingLoopExits[exit]);
+            state.BranchedLoopExits.Add(exit);
+            return new StructuredSequenceDraft([new StructuredLabelBranchDraft(exit)]);
+        }
+
+        public StructuredDispatcherDraft Build(ControlFlowStructuringState state,
+            int? entry, ImmutableHashSet<int> component, ImmutableHashSet<int> allowed,
+            int? exitStop, HashSet<int> path) => throw new InvalidOperationException();
+    }
+
     private sealed class RecordingLoopBuilder : IStructuredControlFlowBuilder
     {
         internal List<Call> Calls { get; } = [];

@@ -45,6 +45,21 @@ public sealed class ReceiverFlowAuditPathCompilationTests
         }
         """;
 
+    // A final method whose receiver is only ever null (the guard keeps the call from running): the closure compiles
+    // the callee as soon as it reads the call, and no receiver ever reaches the flow's site.
+    private const string NullReceiverFinalCall = """
+        public interface IMeasure { int Measure(); }
+        public class Ruler : IMeasure { public int Measure() => 5; }
+
+        public static class EntryPoint
+        {
+            private static Ruler Absent = null!;
+            private static object Kept = new Ruler();
+
+            public static int Run(int input) => (Absent is not null ? Absent.Measure() : 30) + input + (Kept is null ? 1 : 0);
+        }
+        """;
+
     // Marshal.PtrToStructure by runtime type runs a class's parameterless constructor itself, as no IL calls it.
     private const string MarshalledConstructor = """
         using System;
@@ -85,6 +100,12 @@ public sealed class ReceiverFlowAuditPathCompilationTests
     [InlineData(FinalWasmOptimization.Oz)]
     public void ACalleeTheClosureCompilesAheadOfTheFlowIsReachedOnceItCatchesUp(FinalWasmOptimization optimization) =>
         Assert.Equal(49, Run("ReceiverFlowAheadFixture", AheadOfTheFlow, optimization, 7));
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AFinalCallWhoseReceiverIsOnlyNullIsFollowed(FinalWasmOptimization optimization) =>
+        Assert.Equal(37, Run("ReceiverFlowNullFinalFixture", NullReceiverFinalCall, optimization, 7));
 
     [Theory]
     [InlineData(FinalWasmOptimization.O1)]

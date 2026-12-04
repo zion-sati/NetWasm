@@ -20,13 +20,15 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
         var joins = new FixedCommonReachableBlockFinder(null);
         var reachableBlocks = new RecordingReachableBlockFinder();
         var fallthroughExits = new FixedDispatcherFallthroughExitClassifier(false);
+        var dispatchers = new RecordingContinuationDispatcherBuilder();
         var factories = new (string Parameter, Func<ExceptionRegionSequenceStepExecutor> Create)[]
         {
-            ("reachableSetOverlaps", () => new(null!, boundaries, joins, reachableBlocks, fallthroughExits)),
-            ("dispatcherBoundaries", () => new(overlaps, null!, joins, reachableBlocks, fallthroughExits)),
-            ("joins", () => new(overlaps, boundaries, null!, reachableBlocks, fallthroughExits)),
-            ("reachableBlocks", () => new(overlaps, boundaries, joins, null!, fallthroughExits)),
-            ("fallthroughExits", () => new(overlaps, boundaries, joins, reachableBlocks, null!)),
+            ("reachableSetOverlaps", () => new(null!, boundaries, joins, reachableBlocks, fallthroughExits, dispatchers)),
+            ("dispatcherBoundaries", () => new(overlaps, null!, joins, reachableBlocks, fallthroughExits, dispatchers)),
+            ("joins", () => new(overlaps, boundaries, null!, reachableBlocks, fallthroughExits, dispatchers)),
+            ("reachableBlocks", () => new(overlaps, boundaries, joins, null!, fallthroughExits, dispatchers)),
+            ("fallthroughExits", () => new(overlaps, boundaries, joins, reachableBlocks, null!, dispatchers)),
+            ("continuationDispatchers", () => new(overlaps, boundaries, joins, reachableBlocks, fallthroughExits, null!)),
         };
 
         foreach (var (parameter, create) in factories)
@@ -91,6 +93,100 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
         Assert.Equal(entry.StartOffset, result.NextBlockOffset);
         var exceptionRegion = Assert.IsType<StructuredExceptionRegionDraft>(Assert.Single(regions));
         Assert.Equal(entry.Index, exceptionRegion.FallthroughContinuationIndex);
+    }
+
+    // Inside a dispatcher that holds every continuation of a group that needs a dispatcher, the group goes to that
+    // dispatcher for them, and is laid out without one of its own, which is never built: one copy per group, however
+    // often it is placed.
+    [Fact]
+    public void ExecuteRoutesAGroupThroughAnEnclosingDispatcherThatHoldsItsContinuations()
+    {
+        var state = ControlFlowStructuringStateTestFactory.CreateSingleReturnBlock();
+        var entry = state.Graph.Entry;
+        var group = PendingGroup(entry);
+        state.ExceptionGroupsByEntry[entry.StartOffset] = group;
+        state.ActiveDispatchers.Push([entry.Index]);
+        var dispatchers = new RecordingContinuationDispatcherBuilder();
+        var actor = Assert.IsAssignableFrom<IStructuredSequenceStepExecutor>(CreateExecutor(dispatchers));
+
+        var first = Assert.IsType<StructuredExceptionRegionDraft>(Assert.Single(Place(actor, state, entry, out var next)));
+        Assert.Null(next);
+        var second = Assert.IsType<StructuredExceptionRegionDraft>(Assert.Single(Place(actor, state, entry, out _)));
+
+        Assert.NotSame(group, first.Group);
+        Assert.Null(first.Group.ContinuationDispatcher);
+        Assert.Null(first.Group.PendingContinuationDispatcher);
+        Assert.Null(first.Group.ContinuationJoinBlock);
+        Assert.Equal(group.NormalContinuations, first.Group.NormalContinuations);
+        Assert.Equal([0], first.DispatcherContinuations);
+        Assert.Null(first.FallthroughContinuationIndex);
+        Assert.Same(first.Group, second.Group);
+        Assert.Same(first.Group, state.EnclosedExceptionGroups[group]);
+        Assert.Empty(dispatchers.Calls);
+        Assert.Empty(state.DispatchedExceptionGroups);
+    }
+
+    // A group laid out on its own, outside any dispatcher or inside one that misses one of its continuations, has its
+    // dispatcher built from the pending one, by the builder laying it out, and placed after it: once per group,
+    // however often it is placed.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ExecuteBuildsTheDispatcherOfAGroupLaidOutOnItsOwn(bool insideAnotherDispatcher)
+    {
+        var state = ControlFlowStructuringStateTestFactory.CreateSingleReturnBlock();
+        var entry = state.Graph.Entry;
+        var group = PendingGroup(entry);
+        state.ExceptionGroupsByEntry[entry.StartOffset] = group;
+        if (insideAnotherDispatcher) state.ActiveDispatchers.Push([entry.Index + 1]);
+        var dispatchers = new RecordingContinuationDispatcherBuilder();
+        var builder = new StructuredControlFlowBuilderProbe();
+        var actor = Assert.IsAssignableFrom<IStructuredSequenceStepExecutor>(CreateExecutor(dispatchers));
+
+        var first = Place(actor, state, entry, out _, builder);
+        var second = Place(actor, state, entry, out _, builder);
+
+        var call = Assert.Single(dispatchers.Calls);
+        Assert.Same(builder, call.StructuredControlFlow);
+        Assert.Equal(group.PendingContinuationDispatcher!.Targets, call.Targets);
+        Assert.Equal(group.PendingContinuationDispatcher.End, call.End);
+        var placed = Assert.IsType<StructuredExceptionRegionDraft>(first[0]).Group;
+        Assert.NotSame(group, placed);
+        Assert.Same(call.Result, placed.ContinuationDispatcher);
+        Assert.Null(placed.PendingContinuationDispatcher);
+        Assert.Equal(entry.Index, placed.ContinuationJoinBlock);
+        Assert.Same(call.Result, first[1]);
+        Assert.Same(placed, Assert.IsType<StructuredExceptionRegionDraft>(second[0]).Group);
+        Assert.Same(placed, state.DispatchedExceptionGroups[group]);
+        Assert.Empty(state.EnclosedExceptionGroups);
+    }
+
+    private static StructuredExceptionGroupDraft PendingGroup(BasicBlock entry) =>
+        new(0, 1, [], [], [new StructuredExceptionContinuationDraft(entry.StartOffset, StructuredSequenceDraft.Empty)])
+        {
+            PendingContinuationDispatcher = new PendingContinuationDispatcher([entry.StartOffset], entry.StartOffset + 1),
+            ContinuationJoinBlock = entry.Index,
+        };
+
+    private static ImmutableArray<StructuredRegionDraft> Place(
+        IStructuredSequenceStepExecutor actor,
+        ControlFlowStructuringState state,
+        BasicBlock entry,
+        out int? next,
+        IStructuredControlFlowBuilder? builder = null)
+    {
+        var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
+        var result = actor.Execute(
+            builder ?? new StructuredControlFlowBuilderProbe(),
+            state,
+            entry.StartOffset,
+            null,
+            ImmutableHashSet.Create(entry.Index),
+            [],
+            regions);
+        Assert.Equal(StructuredSequenceStepDisposition.Continue, result.Disposition);
+        next = result.NextBlockOffset;
+        return regions.ToImmutable();
     }
 
     [Fact]
@@ -262,7 +358,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 boundaries,
                 joins,
                 reachableBlocks,
-                new FixedDispatcherFallthroughExitClassifier(false)));
+                new FixedDispatcherFallthroughExitClassifier(false),
+                new RecordingContinuationDispatcherBuilder()));
         var builder = new StructuredControlFlowBuilderProbe();
         var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
         var path = new HashSet<int> { -1 };
@@ -307,7 +404,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new RecordingDispatcherBoundaryClipper(),
                 joins,
                 new RecordingReachableBlockFinder(),
-                fallthroughExits));
+                fallthroughExits,
+                new RecordingContinuationDispatcherBuilder()));
         var builder = new StructuredControlFlowBuilderProbe();
         var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
         const int stop = 1;
@@ -348,7 +446,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new RecordingDispatcherBoundaryClipper(),
                 new FixedCommonReachableBlockFinder(null),
                 reachableBlocks,
-                new FixedDispatcherFallthroughExitClassifier(false)));
+                new FixedDispatcherFallthroughExitClassifier(false),
+                new RecordingContinuationDispatcherBuilder()));
 
         var result = actor.Execute(
             builder,
@@ -393,7 +492,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                     new RecordingDispatcherBoundaryClipper(),
                     new FixedCommonReachableBlockFinder(null),
                     new RecordingReachableBlockFinder(),
-                new FixedDispatcherFallthroughExitClassifier(false)));
+                new FixedDispatcherFallthroughExitClassifier(false),
+                new RecordingContinuationDispatcherBuilder()));
 
             var result = actor.Execute(
                 builder,
@@ -429,7 +529,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new RecordingDispatcherBoundaryClipper(),
                 joins,
                 reachableBlocks,
-                new FixedDispatcherFallthroughExitClassifier(false)));
+                new FixedDispatcherFallthroughExitClassifier(false),
+                new RecordingContinuationDispatcherBuilder()));
 
         var result = actor.Execute(
             builder,
@@ -470,7 +571,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new RecordingDispatcherBoundaryClipper(),
                 joins,
                 new RecordingReachableBlockFinder(),
-                new FixedDispatcherFallthroughExitClassifier(false)));
+                new FixedDispatcherFallthroughExitClassifier(false),
+                new RecordingContinuationDispatcherBuilder()));
 
         var result = actor.Execute(
             builder,
@@ -509,7 +611,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new RecordingDispatcherBoundaryClipper(),
                 new FixedCommonReachableBlockFinder(null),
                 reachableBlocks,
-                new FixedDispatcherFallthroughExitClassifier(false)));
+                new FixedDispatcherFallthroughExitClassifier(false),
+                new RecordingContinuationDispatcherBuilder()));
 
         var result = actor.Execute(
             builder,
@@ -529,7 +632,7 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
         Assert.Equal(3, reachableBlocks.CallCount);
     }
 
-    private static ExceptionRegionSequenceStepExecutor CreateExecutor()
+    private static ExceptionRegionSequenceStepExecutor CreateExecutor(IContinuationDispatcherBuilder? dispatchers = null)
     {
         var distances = new ControlFlowDistanceFinder();
         return new ExceptionRegionSequenceStepExecutor(
@@ -539,7 +642,8 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
                 new ControlFlowPostDominatorFinder(new ControlFlowPostDominanceAnalyzer(new DominatorTreeBuilder())),
                 distances),
             new ReachableBlockFinder(distances),
-            new DispatcherFallthroughExitClassifier());
+            new DispatcherFallthroughExitClassifier(),
+            dispatchers ?? new RecordingContinuationDispatcherBuilder());
     }
 
     private static ControlFlowStructuringState CreateUnconditionalBranchState()
@@ -673,6 +777,29 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
             CallCount++;
             return ImmutableHashSet.Create(entry);
         }
+    }
+
+
+    private sealed class RecordingContinuationDispatcherBuilder : IContinuationDispatcherBuilder
+    {
+        public List<Call> Calls { get; } = [];
+
+        public StructuredDispatcherDraft Build(
+            IStructuredControlFlowBuilder structuredControlFlow,
+            ControlFlowStructuringState state,
+            IEnumerable<int> targets,
+            int end)
+        {
+            var result = new StructuredDispatcherDraft(null, [], []);
+            Calls.Add(new(structuredControlFlow, [.. targets], end, result));
+            return result;
+        }
+
+        public sealed record Call(
+            IStructuredControlFlowBuilder StructuredControlFlow,
+            ImmutableArray<int> Targets,
+            int End,
+            StructuredDispatcherDraft Result);
     }
 
 }

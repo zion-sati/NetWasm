@@ -29,6 +29,22 @@ public sealed class UnitSharedTailTests
         Assert.NotEqual(encoded, Encode(second));
     }
 
+    // A tail is looked up by its bytes in place, and the held copy is what was asked for.
+    [Fact]
+    public void TailsCompareByTheirBytesHeldOrInPlace()
+    {
+        var comparer = UnitTailComparer.Instance;
+        byte[] held = [1, 2, 3];
+        ReadOnlySpan<byte> same = [9, 1, 2, 3];
+
+        Assert.True(comparer.Equals(same[1..], held));
+        Assert.False(comparer.Equals(same, held));
+        Assert.Equal(comparer.GetHashCode(held), comparer.GetHashCode(same[1..]));
+        Assert.True(comparer.Equals(held, comparer.Create(same[1..])));
+        Assert.NotSame(held, comparer.Create(held));
+        Assert.False(comparer.Equals(held, [1, 2]));
+    }
+
     // A shared answer's head ends in its tail's reference; one too short to hold it is corrupt.
     [Fact]
     public void ASharedAnswerTooShortForItsReferenceIsCorrupt()

@@ -125,6 +125,57 @@ public sealed class ConstantBranchRewriterTests
         Assert.All(rewritten.Instructions.Take(3), instruction => Assert.Equal(CilOperation.Nop, instruction.Operation));
     }
 
+    // Whatever x is, x <u 0 is never true and x >=u 0 always is: the 0's push pops x, and the branch goes or always
+    // jumps. Against any other constant the branch waits for x.
+    [Theory]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned, 0, false)]
+    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned, 0, true)]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned, 1, null)]
+    [InlineData(CilOperation.BranchIfLessThanSigned, 0, null)]
+    public void FoldsAnUnsignedComparisonWithZero(CilOperation branch, int right, bool? taken)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(right)),
+            Instruction(2, branch, new CilOperand.BranchTarget(4)),
+            Instruction(3, CilOperation.Return),
+            Instruction(4, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        if (taken is not { } jumps)
+        {
+            Assert.Same(body, rewritten);
+            return;
+        }
+        Assert.Equal(CilOperation.Pop, rewritten.Instructions[1].Operation);
+        Assert.Equal(jumps ? CilOperation.Branch : CilOperation.Nop, rewritten.Instructions[2].Operation);
+    }
+
+    // A branch decided on two constants leaves alone what was pushed before them: a 0 still on the stack under its
+    // operands (a call's argument) is no operand of x <u 0, and stays.
+    [Theory]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned, true)]
+    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned, false)]
+    public void ABranchOnTwoConstantsLeavesAZeroPushedBeforeThemAlone(CilOperation branch, bool taken)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(16)),
+            Instruction(3, branch, new CilOperand.BranchTarget(5)),
+            Instruction(4, CilOperation.Nop),
+            Instruction(5, CilOperation.Pop),
+            Instruction(6, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal(body.Instructions[0], rewritten.Instructions[0]);
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[1].Operation);
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[2].Operation);
+        Assert.Equal(taken ? CilOperation.Branch : CilOperation.Nop, rewritten.Instructions[3].Operation);
+    }
+
     // A null stored to a local decides the branches on the local's loads, as an earlier pass leaves a static field read
     // once and kept in a local; the store stays, and a load is never turned into an int32 constant.
     [Fact]

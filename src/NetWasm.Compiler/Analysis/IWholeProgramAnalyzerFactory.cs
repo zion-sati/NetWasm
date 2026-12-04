@@ -34,5 +34,9 @@ public interface IWholeProgramAnalyzerFactory
         // Run the receiver flow analysis over the final program and attach its report (a diagnostic).
         bool reportsReceiverFlow = false,
         // Audit precise dispatched calls against the analysis's sets, failing fast through this method.
-        EntityKey? receiverFlowAuditFailure = null);
+        EntityKey? receiverFlowAuditFailure = null,
+        // Check what each reduction round's program build carries over from the last against a fresh build.
+        bool verifiesRoundReuse = false,
+        // Shuffle each batch of the closure's work by this seed (tests: what depends on arrival order).
+        int? closureOrderSeed = null);
 }

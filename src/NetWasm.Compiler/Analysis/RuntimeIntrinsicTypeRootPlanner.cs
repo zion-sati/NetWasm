@@ -43,48 +43,140 @@ internal sealed class RuntimeIntrinsicTypeRootPlanner(
     {
         ArgumentNullException.ThrowIfNull(reachableMethods);
         ArgumentNullException.ThrowIfNull(reachableTypes);
+        var known = new RuntimeIntrinsicTypeRoots();
+        Plan(reachableMethods, reachableTypes, typeHandleSeeds.IsDefault ? [] : typeHandleSeeds,
+            programAllocatedTypes.IsDefault ? [] : programAllocatedTypes, known);
+        var plan = known.Plan;
+        return plan.RuntimeTypes.IsEmpty && plan.AllocatedTypes.IsEmpty && plan.InitializedTypes.IsEmpty &&
+            plan.UninitializedObjectTypes.IsEmpty && !known.Demands.MarshalStructures
+            ? RuntimeIntrinsicTypeRootPlan.Empty
+            : plan;
+    }
 
-        var demands = reachableMethods
-            .Select(method => (Method: method, Intrinsic: _intrinsics.TryGetIntrinsic(
-                method.Definition.Key, out var intrinsic) ? intrinsic : (RuntimeIntrinsic?)null))
-            .ToArray();
-        var inspectNullable = demands.Any(demand =>
-            demand.Intrinsic is RuntimeIntrinsic.NullableGetUnderlyingType or RuntimeIntrinsic.ArraySetValue);
-        var createArrays = demands.Any(demand => demand.Intrinsic == RuntimeIntrinsic.ArrayCreateInstance);
-        var createRectangularArrays = demands.Any(demand =>
-            demand.Intrinsic == RuntimeIntrinsic.ArrayCreateRectangularInstance);
-        var createBoundedArrays = demands.Any(demand =>
-            demand.Intrinsic == RuntimeIntrinsic.ArrayCreateBoundedInstance);
-        var createSharedArrays = demands.Any(demand =>
-            demand.Intrinsic == RuntimeIntrinsic.ArrayCreateSharedInstance);
-        var makeVectorTypes = demands.Any(demand => ReachabilityMarkers.MakesArrayTypes(demand.Method) &&
-            demand.Method.Definition.Signature.ParameterTypes.IsEmpty);
-        var makeRankedTypes = demands.Any(demand => ReachabilityMarkers.MakesArrayTypes(demand.Method) &&
-            !demand.Method.Definition.Signature.ParameterTypes.IsEmpty);
-        var runClassConstructors = demands.Any(demand =>
-            demand.Intrinsic == RuntimeIntrinsic.RunClassConstructor);
-        var allocateUninitialized = demands.Any(demand =>
-            demand.Intrinsic == RuntimeIntrinsic.AllocateUninitializedObject);
-        var marshalStructures = demands.Any(demand => demand.Intrinsic is
-            RuntimeIntrinsic.StructMarshallingData or RuntimeIntrinsic.StructMarshallingFieldNames);
-        var enumNames = demands.Any(demand => demand.Intrinsic == RuntimeIntrinsic.EnumGetNames);
-        var boxEnums = demands.Any(demand => demand.Intrinsic == RuntimeIntrinsic.EnumToObject);
-        var boxArrayElements = demands.Any(demand =>
-            demand.Intrinsic == RuntimeIntrinsic.ArrayGetValue);
-        var enumValues = demands.Where(demand => demand.Intrinsic == RuntimeIntrinsic.EnumGetValues)
-            .Select(demand => demand.Method).ToArray();
-        if (!createArrays && !createRectangularArrays && !createBoundedArrays && !createSharedArrays && !makeVectorTypes &&
-            !makeRankedTypes &&
-            !runClassConstructors && !allocateUninitialized &&
-            !marshalStructures && !inspectNullable && !enumNames && !boxEnums && !boxArrayElements &&
-            enumValues.Length == 0)
+    // Plans what the closure's new methods and its types, handle seeds and allocated types add to the roots it has
+    // planned so far, and returns what it has not planned before: everything, when the new methods changed the demands.
+    public RuntimeIntrinsicTypeRootPlan Plan(
+        IEnumerable<MethodInstanceModel> newMethods,
+        IEnumerable<CliTypeIdentity> reachableTypes,
+        IEnumerable<CliTypeIdentity> typeHandleSeeds,
+        IEnumerable<CliTypeIdentity> programAllocatedTypes,
+        RuntimeIntrinsicTypeRoots known)
+    {
+        ArgumentNullException.ThrowIfNull(newMethods);
+        ArgumentNullException.ThrowIfNull(reachableTypes);
+        ArgumentNullException.ThrowIfNull(typeHandleSeeds);
+        ArgumentNullException.ThrowIfNull(programAllocatedTypes);
+        ArgumentNullException.ThrowIfNull(known);
+        var before = known.Demands;
+        var enumValuesBefore = known.EnumValues.Count;
+        foreach (var method in newMethods)
         {
-            return RuntimeIntrinsicTypeRootPlan.Empty;
+            RuntimeIntrinsic? intrinsic = _intrinsics.TryGetIntrinsic(method.Definition.Key, out var found) ? found : null;
+            known.Demands = Demand(known.Demands, method, intrinsic);
+            if (intrinsic == RuntimeIntrinsic.EnumGetValues) known.EnumValues.Add(method);
+        }
+        var types = Grow(known.Types, reachableTypes);
+        var handles = Grow(known.Handles, typeHandleSeeds);
+        var allocated = Grow(known.Allocated, programAllocatedTypes);
+        if (!known.Planned || known.Demands != before)
+        {
+            // Demands that changed can change any type's part, so everything known is planned again and applied.
+            known.Planned = true;
+            known.RuntimeTypes.Clear();
+            known.AllocatedTypes.Clear();
+            known.InitializedTypes.Clear();
+            known.UninitializedObjectTypes.Clear();
+            known.StructMarshallingTypes.Clear();
+            Plan(known, known.Demands, [.. known.Types], [.. known.Handles], [.. known.Allocated], known.EnumValues);
+            return known.Plan;
+        }
+        var grown = new RuntimeIntrinsicTypeRoots();
+        Plan(grown, known.Demands, types, handles, allocated, known.EnumValues.Skip(enumValuesBefore));
+        // Only what the known plan lacks, in canonical order.
+        return new(New(grown.RuntimeTypes, known.RuntimeTypes), New(grown.AllocatedTypes, known.AllocatedTypes))
+        {
+            InitializedTypes = New(grown.InitializedTypes, known.InitializedTypes),
+            UninitializedObjectTypes = New(grown.UninitializedObjectTypes, known.UninitializedObjectTypes),
+            StructMarshallingTypes = New(grown.StructMarshallingTypes, known.StructMarshallingTypes),
+            StructMarshallingFieldNames = known.Demands.StructMarshallingFieldNames,
+            StructMarshallingConstructors = known.Demands.MarshalStructures && known.Demands.StructMarshallingConstruct,
+        };
+
+        static CliTypeIdentity[] Grow(HashSet<CliTypeIdentity> seen, IEnumerable<CliTypeIdentity> types)
+        {
+            var added = new List<CliTypeIdentity>();
+            foreach (var type in types)
+            {
+                if (seen.Add(type)) added.Add(type);
+            }
+            return [.. added];
         }
 
-        var runtimeTypes = new HashSet<CliTypeIdentity>();
-        var allocatedTypes = new HashSet<CliTypeIdentity>();
-        var types = reachableTypes.Distinct().ToArray();
+        static System.Collections.Immutable.ImmutableArray<CliTypeIdentity> New(
+            HashSet<CliTypeIdentity> planned, HashSet<CliTypeIdentity> known) =>
+            [.. planned.Where(known.Add).OrderBy(type => type.CanonicalName, StringComparer.Ordinal)];
+    }
+
+    // The demands with what one reachable method's call to a runtime intrinsic adds to them.
+    private static RuntimeIntrinsicDemands Demand(RuntimeIntrinsicDemands demands, MethodInstanceModel method,
+        RuntimeIntrinsic? intrinsic) => demands with
+        {
+            CreateArrays = demands.CreateArrays || intrinsic == RuntimeIntrinsic.ArrayCreateInstance,
+            CreateRectangularArrays = demands.CreateRectangularArrays || intrinsic == RuntimeIntrinsic.ArrayCreateRectangularInstance,
+            CreateBoundedArrays = demands.CreateBoundedArrays || intrinsic == RuntimeIntrinsic.ArrayCreateBoundedInstance,
+            CreateSharedArrays = demands.CreateSharedArrays || intrinsic == RuntimeIntrinsic.ArrayCreateSharedInstance,
+            MakeVectorTypes = demands.MakeVectorTypes ||
+            ReachabilityMarkers.MakesArrayTypes(method) && method.Definition.Signature.ParameterTypes.IsEmpty,
+            MakeRankedTypes = demands.MakeRankedTypes ||
+            ReachabilityMarkers.MakesArrayTypes(method) && !method.Definition.Signature.ParameterTypes.IsEmpty,
+            RunClassConstructors = demands.RunClassConstructors || intrinsic == RuntimeIntrinsic.RunClassConstructor,
+            AllocateUninitialized = demands.AllocateUninitialized || intrinsic == RuntimeIntrinsic.AllocateUninitializedObject,
+            MarshalStructures = demands.MarshalStructures ||
+            intrinsic is RuntimeIntrinsic.StructMarshallingData or RuntimeIntrinsic.StructMarshallingFieldNames,
+            StructMarshallingFieldNames = demands.StructMarshallingFieldNames ||
+            intrinsic == RuntimeIntrinsic.StructMarshallingFieldNames,
+            StructMarshallingConstruct = demands.StructMarshallingConstruct ||
+            intrinsic == RuntimeIntrinsic.StructMarshallingConstruct,
+            InspectNullable = demands.InspectNullable ||
+            intrinsic is RuntimeIntrinsic.NullableGetUnderlyingType or RuntimeIntrinsic.ArraySetValue,
+            EnumNames = demands.EnumNames || intrinsic == RuntimeIntrinsic.EnumGetNames,
+            BoxEnums = demands.BoxEnums || intrinsic == RuntimeIntrinsic.EnumToObject,
+            BoxArrayElements = demands.BoxArrayElements || intrinsic == RuntimeIntrinsic.ArrayGetValue,
+            EnumValues = demands.EnumValues || intrinsic == RuntimeIntrinsic.EnumGetValues,
+            TypeBasedEnumValues = demands.TypeBasedEnumValues ||
+            intrinsic == RuntimeIntrinsic.EnumGetValues && method.MethodArguments.IsEmpty,
+        };
+
+    // Adds to plan the part of the intrinsic type roots the demands give the types, handle seeds, allocated types and
+    // generic Enum.GetValues methods.
+    private void Plan(
+        RuntimeIntrinsicTypeRoots plan,
+        RuntimeIntrinsicDemands demands,
+        CliTypeIdentity[] types,
+        CliTypeIdentity[] typeHandleSeeds,
+        CliTypeIdentity[] programAllocatedTypes,
+        IEnumerable<MethodInstanceModel> enumValues)
+    {
+        var createArrays = demands.CreateArrays;
+        var createRectangularArrays = demands.CreateRectangularArrays;
+        var createBoundedArrays = demands.CreateBoundedArrays;
+        var createSharedArrays = demands.CreateSharedArrays;
+        var makeVectorTypes = demands.MakeVectorTypes;
+        var makeRankedTypes = demands.MakeRankedTypes;
+        var runClassConstructors = demands.RunClassConstructors;
+        var allocateUninitialized = demands.AllocateUninitialized;
+        var marshalStructures = demands.MarshalStructures;
+        var inspectNullable = demands.InspectNullable;
+        var enumNames = demands.EnumNames;
+        var boxEnums = demands.BoxEnums;
+        var boxArrayElements = demands.BoxArrayElements;
+        if (!demands.Any)
+        {
+            return;
+        }
+
+        var runtimeTypes = plan.RuntimeTypes;
+        var allocatedTypes = plan.AllocatedTypes;
         // An array of a reference element the program has no array type of is a shared array (SharedArrayShapes): one
         // type per shape, whatever elements the program passes. An array of a value element needs its own type, so
         // CreateInstance gets one for the value types the program names by token (typeof) and no others, as Native AOT
@@ -92,7 +184,7 @@ internal sealed class RuntimeIntrinsicTypeRootPlanner(
         // CreateInstance allocates the arrays of value elements it creates, so the program's own value arrays of the
         // shape, whose types it compiles anyway, are allocated with them. A value type is named by a token for it or
         // as a type argument of one (typeof(Point?), typeof(IEnumerable<Point>)).
-        var handles = typeHandleSeeds.IsDefault ? [] : typeHandleSeeds;
+        var handles = typeHandleSeeds;
         var namedValues = handles.Concat(handles.SelectMany(type => type.TypeArguments)).Where(IsValueElement)
             .Distinct().ToArray();
         System.Collections.Immutable.ImmutableArray<CliTypeIdentity> ValueSeeds(CliTypeShape shape) =>
@@ -155,7 +247,7 @@ internal sealed class RuntimeIntrinsicTypeRootPlanner(
         {
             AddArray(CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false));
         }
-        var typeBasedValues = enumValues.Any(method => method.MethodArguments.IsEmpty);
+        var typeBasedValues = demands.TypeBasedEnumValues;
         if (typeBasedValues || boxEnums)
         {
             foreach (var type in types)
@@ -201,15 +293,15 @@ internal sealed class RuntimeIntrinsicTypeRootPlanner(
         // the program names directly (type tokens and type operands); other types keep only the
         // initializers their own static accesses require.
         System.Collections.Immutable.ImmutableArray<CliTypeIdentity> initializedTypes =
-            runClassConstructors && !typeHandleSeeds.IsDefault
+            runClassConstructors
                 ? [.. typeHandleSeeds
                     .Where(type => !type.ContainsGenericParameters &&
                         type.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation)
                     .Distinct()
                     .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)]
                 : [];
-        var seeds = typeHandleSeeds.IsDefault ? [] : typeHandleSeeds;
-        var programAllocated = programAllocatedTypes.IsDefault ? [] : programAllocatedTypes;
+        var seeds = typeHandleSeeds;
+        var programAllocated = programAllocatedTypes;
         // GetUninitializedObject creates the types the program names or already allocates, as
         // native AOT creates only types it has seen constructed.
         System.Collections.Immutable.ImmutableArray<CliTypeIdentity> uninitializedObjectTypes =
@@ -252,21 +344,9 @@ internal sealed class RuntimeIntrinsicTypeRootPlanner(
                 AddArray(element);
             }
         }
-        return runtimeTypes.Count == 0 && allocatedTypes.Count == 0 && initializedTypes.IsEmpty &&
-            uninitializedObjectTypes.IsEmpty && !marshalStructures
-            ? RuntimeIntrinsicTypeRootPlan.Empty
-            : new(
-            [.. runtimeTypes.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)],
-            [.. allocatedTypes.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)])
-            {
-                InitializedTypes = initializedTypes,
-                UninitializedObjectTypes = uninitializedObjectTypes,
-                StructMarshallingTypes = structMarshallingTypes,
-                StructMarshallingFieldNames = demands.Any(demand =>
-                    demand.Intrinsic == RuntimeIntrinsic.StructMarshallingFieldNames),
-                StructMarshallingConstructors = marshalStructures && demands.Any(demand =>
-                    demand.Intrinsic == RuntimeIntrinsic.StructMarshallingConstruct),
-            };
+        plan.InitializedTypes.UnionWith(initializedTypes);
+        plan.UninitializedObjectTypes.UnionWith(uninitializedObjectTypes);
+        plan.StructMarshallingTypes.UnionWith(structMarshallingTypes);
 
         void AddArray(CliTypeIdentity element)
         {

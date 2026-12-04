@@ -1,6 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Buffers/Text/Base64Encoder.cs
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static System.Buffers.Text.Base64Helper;
@@ -79,7 +81,8 @@ namespace System.Buffers.Text
                 return bytesWritten;
             }
 
-            throw new ArgumentException("Destination is too short.", nameof(destination));
+            Debug.Assert(status == OperationStatus.DestinationTooSmall);
+            throw new ArgumentException(SR.Argument_DestinationTooShort, nameof(destination));
         }
 
         /// <summary>
@@ -91,6 +94,7 @@ namespace System.Buffers.Text
         {
             byte[] destination = new byte[GetEncodedLength(source.Length)];
             EncodeToUtf8(source, destination, out _, out int bytesWritten);
+            Debug.Assert(destination.Length == bytesWritten);
 
             return destination;
         }
@@ -174,7 +178,8 @@ namespace System.Buffers.Text
                 return charsWritten;
             }
 
-            throw new ArgumentException("Destination is too short.", nameof(destination));
+            Debug.Assert(status == OperationStatus.DestinationTooSmall);
+            throw new ArgumentException(SR.Argument_DestinationTooShort, nameof(destination));
         }
 
         /// <summary>
@@ -186,6 +191,7 @@ namespace System.Buffers.Text
         {
             char[] destination = new char[GetEncodedLength(source.Length)];
             EncodeToChars(source, destination, out _, out int charsWritten);
+            Debug.Assert(destination.Length == charsWritten);
 
             return destination;
         }
@@ -195,12 +201,12 @@ namespace System.Buffers.Text
         /// </summary>
         /// <param name="source">The input span which contains binary data that needs to be encoded.</param>
         /// <returns>A string which contains the result of the operation, i.e. the ASCII string in Base64.</returns>
-        public static string EncodeToString(ReadOnlySpan<byte> source)
-        {
-            char[] destination = new char[GetEncodedLength(source.Length)];
-            EncodeToChars(source, destination, out _, out _);
-            return new string(destination);
-        }
+        public static string EncodeToString(ReadOnlySpan<byte> source) =>
+            string.Create(GetEncodedLength(source.Length), source, static (buffer, source) =>
+            {
+                EncodeToChars(source, buffer, out _, out int charsWritten);
+                Debug.Assert(buffer.Length == charsWritten, $"The source length: {source.Length}, chars written: {charsWritten}");
+            });
 
         /// <summary>
         /// Encodes the span of binary data into unicode ASCII chars represented as Base64.

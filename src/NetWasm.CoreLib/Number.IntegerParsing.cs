@@ -2,9 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce, System.Private.CoreLib
 // Number.Parsing.cs (TryNumberBufferToBinaryInteger through TryParseBinaryIntegerHexOrBinaryNumberStyle,
-// and ThrowOverflowOrFormatException/ThrowOverflowException).
-// NetWasm: the throw helpers raise FormatException and OverflowException without upstream's
-// value-bearing messages, as NetWasm's other parsers do.
+// and ThrowOverflowOrFormatException, ThrowFormatException and ThrowOverflowException).
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -12,6 +10,8 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Unicode;
 
 namespace System
 {
@@ -613,9 +613,36 @@ namespace System
         {
             if (status == ParsingStatus.Failed)
             {
-                throw new FormatException();
+                ThrowFormatException(value);
             }
             ThrowOverflowException<TInteger>();
+        }
+
+        [DoesNotReturn]
+        internal static void ThrowFormatException<TChar>(ReadOnlySpan<TChar> value)
+            where TChar : unmanaged, IUtfChar<TChar>
+        {
+            string errorMessage;
+
+            if (typeof(TChar) == typeof(byte))
+            {
+                // Decode the UTF8 value into a string we can include in the error message. We're here
+                // because we failed to parse, which also means the bytes might not be valid UTF8,
+                // so fallback to a message that doesn't include the value if the bytes are invalid.
+                // It's possible after we check the bytes for validity that they could be concurrently
+                // mutated, but if that's happening, all bets are off, anyway, and it simply impacts
+                // which exception is thrown.
+                ReadOnlySpan<byte> bytes = Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<byte>>(value);
+                errorMessage = Utf8.IsValid(bytes) ?
+                    SR.Format(SR.Format_InvalidStringWithValue, Encoding.UTF8.GetString(bytes)) :
+                    SR.Format_InvalidString;
+            }
+            else
+            {
+                errorMessage = SR.Format(SR.Format_InvalidStringWithValue, value.ToString());
+            }
+
+            throw new FormatException(errorMessage);
         }
 
         [DoesNotReturn]

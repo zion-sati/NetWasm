@@ -12,7 +12,6 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal sealed class ExceptionGroupStructurer(
     IExceptionScopeFinder exceptionScopes,
-    IContinuationDispatcherBuilder continuationDispatchers,
     ILoopContinuationBuilder loopContinuations,
     INestedFlowClassifier nestedFlows,
     IBlockRangeStructurer ranges,
@@ -21,7 +20,6 @@ internal sealed class ExceptionGroupStructurer(
     IContinuationExtentFinder continuationExtents) : IExceptionGroupStructurer
 {
     private readonly IExceptionScopeFinder _exceptionScopes = exceptionScopes ?? throw new ArgumentNullException(nameof(exceptionScopes));
-    private readonly IContinuationDispatcherBuilder _continuationDispatchers = continuationDispatchers ?? throw new ArgumentNullException(nameof(continuationDispatchers));
     private readonly ILoopContinuationBuilder _loopContinuations = loopContinuations ?? throw new ArgumentNullException(nameof(loopContinuations));
     private readonly INestedFlowClassifier _nestedFlows = nestedFlows ?? throw new ArgumentNullException(nameof(nestedFlows));
     private readonly IBlockRangeStructurer _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
@@ -197,15 +195,24 @@ internal sealed class ExceptionGroupStructurer(
                         StructuredSequenceDraft.Empty);
                 }
                 var continuationEnd = ContinuationEnd(target);
+                // Its code may begin before its target, after the group's handlers: a bottom-tested loop the target is
+                // the condition of has its body there.
+                var continuationStart = Math.Min(target, source.Extent);
+                // A continuation's code is a copy of code the protected block's own flow may also reach (a catch's goto
+                // to a label the loop around it falls into): what it emits at a loop's protected boundary must not clip
+                // that code out of the enclosing loop, which then reaches it as a copy of its own.
+                using var claims = state.BoundaryClaimedBlockBodies.Scope();
                 return new StructuredExceptionContinuationDraft(
                     target,
                     internalLoop is null
                         ? MarkContinuationOwnership(_ranges.Structure(state,
                             target,
-                            continuationEnd - target))
+                            continuationStart,
+                            continuationEnd))
                         : _loopContinuations.Build(state,
                             target,
-                            continuationEnd - target,
+                            continuationStart,
+                            continuationEnd,
                             internalLoop));
             }).ToImmutableArray();
             // A top-level block's continuations after the first are emitted after it, each behind a test of the leave
@@ -236,7 +243,7 @@ internal sealed class ExceptionGroupStructurer(
                 if (!continuationEnds.TryGetValue(target, out var end))
                 {
                     continuationEnds[target] = end =
-                        _continuationExtents.End(state.Graph, [target], continuationBoundary, methodEnd);
+                        _continuationExtents.End(state.Graph, [target], source.Extent, continuationBoundary, methodEnd);
                 }
                 return end;
             }
@@ -246,12 +253,13 @@ internal sealed class ExceptionGroupStructurer(
             var dispatcherEnd = canDispatchContinuations
                 ? _continuationExtents.End(state.Graph,
                     [.. continuations.Select(continuation => continuation.TargetOffset)],
+                    source.Extent,
                     continuationBoundary,
                     methodEnd)
                 : methodEnd;
             var dispatcher = canDispatchContinuations
-                ? _continuationDispatchers.Build(state,
-                    continuations.Select(continuation => continuation.TargetOffset),
+                ? new PendingContinuationDispatcher(
+                    [.. continuations.Select(continuation => continuation.TargetOffset)],
                     dispatcherEnd)
                 : null;
             return new StructuredExceptionGroupDraft(
@@ -280,7 +288,7 @@ internal sealed class ExceptionGroupStructurer(
                     : [.. continuations.Select(continuation =>
                         continuation with { Body = StructuredSequenceDraft.Empty })])
             {
-                ContinuationDispatcher = dispatcher,
+                PendingContinuationDispatcher = dispatcher,
                 ContinuationJoinBlock = dispatcher is null || dispatcherEnd >= methodEnd
                     ? null
                     : state.Graph.GetBlockAtOffset(continuationBoundary).Index,

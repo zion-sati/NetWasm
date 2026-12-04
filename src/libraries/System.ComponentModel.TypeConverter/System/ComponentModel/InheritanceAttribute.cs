@@ -112,7 +112,7 @@ namespace System.ComponentModel
             // Use the upstream EnumConverter string path for this known non-flags enum.
             // No global converter provider or runtime type discovery is needed.
             if (!Enum.IsDefined(typeof(InheritanceLevel), InheritanceLevel))
-                throw new ArgumentException(string.Format("The value '{0}' is not a valid value for the enum '{1}'.", InheritanceLevel, nameof(InheritanceLevel)));
+                throw new ArgumentException(SR.Format(SR.EnumConverterInvalidValue, InheritanceLevel, nameof(InheritanceLevel)));
             return Enum.Format(typeof(InheritanceLevel), InheritanceLevel, "G");
         }
     }

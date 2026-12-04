@@ -66,6 +66,31 @@ public sealed class StructuredControlFlowBuilderTests
         Assert.IsType<StructuredLoopContinueDraft>(Assert.Single(loopContinue.Regions));
     }
 
+    // An enclosing loop's exit reached outside the blocks a nested loop may use: a branch to the label after the
+    // enclosing loop when both are in one label scope. A dispatcher or an exception region's body starts its own scope,
+    // which no label crosses, so there the sequence just ends.
+    [Fact]
+    public void BuildBranchesToAnEnclosingLoopsExitOnlyWithinItsLabelScope()
+    {
+        var state = ControlFlowStructuringStateTestFactory.CreateSingleReturnBlock();
+        var exit = state.Graph.Entry.Index;
+        var actor = new StructuredControlFlowBuilder(
+            new FixedDispatcherShellBuilder(),
+            new RecordingSequenceStepExecutor());
+        state.EnclosingLoopExits[exit] = state.LabelScope;
+
+        var enclosing = state.BeginLabelScope();
+        var otherScope = BuildSequence(actor, state, exit, null, [], []);
+        var branchedFromOtherScope = state.BranchedLoopExits.Contains(exit);
+        state.EndLabelScope(enclosing);
+        var sameScope = BuildSequence(actor, state, exit, null, [], []);
+
+        Assert.Empty(otherScope.Regions);
+        Assert.False(branchedFromOtherScope);
+        Assert.Equal(exit, Assert.IsType<StructuredLabelBranchDraft>(Assert.Single(sameScope.Regions)).TargetBlock);
+        Assert.Contains(exit, state.BranchedLoopExits);
+    }
+
     [Fact]
     public void BuildHonorsAContinueStepWithoutPublishingAnOrdinaryBlock()
     {

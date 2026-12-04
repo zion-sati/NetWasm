@@ -45,7 +45,7 @@ internal static class Program
         }
         catch (CompilerException exception)
         {
-            logger.Report(exception.Diagnostic);
+            logger.Report(exception);
             if (exception.Diagnostic.Code == DiagnosticCode.InvalidCommandLine)
             {
                 console.WriteLine(NwcHelp.Hint);

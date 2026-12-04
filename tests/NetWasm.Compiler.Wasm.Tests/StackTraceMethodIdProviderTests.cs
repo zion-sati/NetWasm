@@ -48,6 +48,29 @@ public sealed class StackTraceMethodIdProviderTests
             instance));
     }
 
+    // A loop twin takes its method's id, direct or constructed: it records its locations in the method's frame.
+    [Fact]
+    public void ALoopTwinTakesItsMethodsId()
+    {
+        var provider = As<IStackTraceMethodIdProvider>(new StackTraceMethodIdProvider());
+        var template = new FakeProgram().GetMethod(ConstructorKey);
+        var method = template with { Key = new EntityKey(Assembly, 0x06000401) };
+        var instance = new MethodInstanceModel(method, CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(Assembly, "Test", "Generic`1", isValueType: false), [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]),
+            [], method.Signature);
+        var plan = new StackTraceMethodPlan(
+            ImmutableDictionary<EntityKey, int>.Empty.Add(method.Key, 7),
+            ImmutableDictionary<string, int>.Empty.Add(instance.CanonicalName, 11),
+            [],
+            ImmutableDictionary<int, ImmutableArray<StackTraceLocationSymbol>>.Empty,
+            4,
+            5);
+        var twin = LoopTwins.Of(instance);
+
+        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, null));
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin));
+    }
+
     [Fact]
     public void ProviderRejectsMissingRequiredInputs()
     {

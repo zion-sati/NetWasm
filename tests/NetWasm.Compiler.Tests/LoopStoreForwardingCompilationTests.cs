@@ -452,13 +452,16 @@ public sealed class LoopStoreForwardingCompilationTests
     }
 
     // How many array element loads each EntryPoint method keeps.
+    // Each method's element loads, its loop twin's included: at O3 a versioned loop's original, which forwarding
+    // rewrites, runs in the twin.
     private static Dictionary<string, int> ElementLoads(CompilationResult result) =>
         result.Program.Methods.Values
             .Where(static method => method.Method.DeclaringType.FullName == "EntryPoint")
+            .GroupBy(static method => method.Method.Definition.Name)
             .ToDictionary(
-                static method => method.Method.Definition.Name,
-                static method => method.Body.Instructions.Count(static instruction =>
-                    instruction.Operation is CilOperation.LoadArrayElement or CilOperation.LoadObject));
+                static group => group.Key,
+                static group => group.Sum(static method => method.Body.Instructions.Count(static instruction =>
+                    instruction.Operation is CilOperation.LoadArrayElement or CilOperation.LoadObject)));
 
     private static CompilationResult Compile(
         TestAssets assets,

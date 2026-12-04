@@ -1,30 +1,13 @@
-﻿// Licensed to the .NET Foundation under one or more agreements.
+// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/IFloatingPointConstants.cs
 
 namespace System.Numerics
 {
     /// <summary>Defines support for floating-point constants.</summary>
     /// <typeparam name="TSelf">The type that implements the interface.</typeparam>
     public interface IFloatingPointConstants<TSelf>
-        : IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IUtf8SpanFormattable,
-          IUtf8SpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
-          IAdditiveIdentity<TSelf, TSelf>,
-          IDecrementOperators<TSelf>,
-          IDivisionOperators<TSelf, TSelf, TSelf>,
-          IEqualityOperators<TSelf, TSelf, bool>,
-          IIncrementOperators<TSelf>,
-          IMultiplicativeIdentity<TSelf, TSelf>,
-          IMultiplyOperators<TSelf, TSelf, TSelf>,
-          INumberBase<TSelf>,
-          ISubtractionOperators<TSelf, TSelf, TSelf>,
-          IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+        : INumberBase<TSelf>
         where TSelf : IFloatingPointConstants<TSelf>?
     {
         /// <summary>Gets the mathematical constant <c>e</c>.</summary>

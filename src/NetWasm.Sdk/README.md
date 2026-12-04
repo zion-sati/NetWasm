@@ -8,9 +8,10 @@ program-name entry in the underlying WASI command line.
 Browser callers constructing Hosting requests supply the complete WASI argument
 vector themselves, including its program-name entry.
 
-`NetWasm.Sdk` contains the project-SDK implementation for the current
-`netwasm0.1` profile. It composes `Microsoft.NET.Sdk` and maps the user-facing
-alias to the tested NetWasm identity.
+`NetWasm.Sdk` contains the project-SDK implementation for the `net10.0-netwasm`
+target framework and the deprecated `netwasm0.1` profile. It composes
+`Microsoft.NET.Sdk`; under `netwasm0.1` it maps the user-facing alias to the
+tested NetWasm identity.
 
 Executable projects use restored, platform-neutral `NetWasm.Toolchain`,
 `NetWasm.Hosting`, and `NetWasm.Hosting.Build` packages. They also restore one
@@ -98,9 +99,10 @@ Reachable application-owned `[JSImport]` calls require raw output and an exact
 application provider. See the
 [entry-contract matrix](../../docs/sdk-quickstart.md#choose-the-entry-contract-and-output-kind).
 
-NetWasm library projects intentionally reject `dotnet run` and
-`dotnet publish` for the `netwasm0.1` inner build. Desktop inner builds of a
-dual-target library continue to use the stock SDK.
+NetWasm library projects reject `dotnet run` (NWSDK018); run an application or
+browser project that references the library. `dotnet publish` publishes a
+library as any .NET class library does. Desktop inner builds of a dual-target
+library continue to use the stock SDK.
 
 The SDK-owned pack boundary is selected only for projects declaring
 `netwasm0.1`. Desktop-only projects continue through the stock NuGet pack

@@ -11,6 +11,7 @@ using System.IO.Pipelines;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
+using System.Text.Json.Reflection;
 using System.Text.Json.Serialization.Converters;
 using System.Threading;
 using System.Threading.Tasks;
@@ -256,8 +257,7 @@ namespace System.Text.Json.Serialization.Metadata
                         JsonMetadataServices.PopulateProperties(this, list, propInit);
                     }
 
-                    JsonPropertyInfoList? result = _properties;
-                    _properties ??= list;
+                    JsonPropertyInfoList? result = Interlocked.CompareExchange(ref _properties, list, null);
                     _sourceGenDelayedPropertyInitializer = null;
                     return result ?? list;
                 }
@@ -318,7 +318,6 @@ namespace System.Text.Json.Serialization.Metadata
                     }
 
                     value.DeclaringTypeInfo = this;
-                    JsonConverter.s_polymorphicTypesReachable = nameof(PolymorphismOptions);
                 }
 
                 _polymorphismOptions = value;
@@ -330,7 +329,6 @@ namespace System.Text.Json.Serialization.Metadata
             Debug.Assert(!IsReadOnly);
             Debug.Assert(options.DeclaringTypeInfo is null || options.DeclaringTypeInfo == this);
 
-            // NetWasm: generated options reach here only when not empty, so their own mutators have set the markers.
             options.DeclaringTypeInfo = this;
             _polymorphismOptions = options;
         }
@@ -379,8 +377,7 @@ namespace System.Text.Json.Serialization.Metadata
                 JsonUnionCaseInfoList CreateUnionCaseList()
                 {
                     var list = new JsonUnionCaseInfoList(this);
-                    JsonUnionCaseInfoList? result = _unionCases;
-                    _unionCases ??= list;
+                    JsonUnionCaseInfoList? result = Interlocked.CompareExchange(ref _unionCases, list, null);
                     return result ?? list;
                 }
             }
@@ -563,14 +560,6 @@ namespace System.Text.Json.Serialization.Metadata
         internal Type? UnionNullableCaseType { get; set; }
 
         /// <summary>
-        /// <see langword="true"/> when at least one declared union case carries a user-defined
-        /// <see cref="JsonConverter"/>. A custom converter can serialize as any JSON value type,
-        /// so deserialization without a custom classifier is unsafe and must fail with a clear
-        /// message.
-        /// </summary>
-        internal bool UnionHasCustomConverterCase { get; set; }
-
-        /// <summary>
         /// Optional per-type factory captured during metadata creation (resolver phase)
         /// from <see cref="JsonUnionAttribute.TypeClassifier"/> or <see cref="JsonPolymorphicAttribute.TypeClassifier"/>.
         /// </summary>
@@ -599,7 +588,7 @@ namespace System.Text.Json.Serialization.Metadata
         }
 
         private JsonTypeClassifierFactory? _typeClassifierFactory;
-        private bool _typeClassifierResolutionPending;
+        private volatile bool _typeClassifierResolutionPending;
 
         internal object? CreateObjectWithArgs { get; set; }
 
@@ -621,6 +610,8 @@ namespace System.Text.Json.Serialization.Metadata
         internal bool PropertyMetadataSerializationNotSupported { get; set; }
 
         internal bool IsNullable => Converter.NullableElementConverter is not null;
+        internal bool CanBeNull => PropertyInfoForTypeInfo.PropertyTypeCanBeNull;
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal void ValidateCanBeUsedForPropertyMetadataSerialization()
         {
@@ -889,13 +880,13 @@ namespace System.Text.Json.Serialization.Metadata
         {
             get
             {
-                Func<ICustomAttributeProvider>? ctorAttrProviderFactory = ConstructorAttributeProviderFactory;
+                Func<ICustomAttributeProvider>? ctorAttrProviderFactory = Volatile.Read(ref ConstructorAttributeProviderFactory);
                 ICustomAttributeProvider? ctorAttrProvider = _constructorAttributeProvider;
 
                 if (ctorAttrProvider is null && ctorAttrProviderFactory is not null)
                 {
                     _constructorAttributeProvider = ctorAttrProvider = ctorAttrProviderFactory();
-                    ConstructorAttributeProviderFactory = null;
+                    Volatile.Write(ref ConstructorAttributeProviderFactory, null);
                 }
 
                 return ctorAttrProvider;
@@ -905,7 +896,7 @@ namespace System.Text.Json.Serialization.Metadata
                 Debug.Assert(!IsReadOnly);
 
                 _constructorAttributeProvider = value;
-                ConstructorAttributeProviderFactory = null;
+                Volatile.Write(ref ConstructorAttributeProviderFactory, null);
             }
         }
 
@@ -932,7 +923,7 @@ namespace System.Text.Json.Serialization.Metadata
 
         internal bool IsConfigured => _configurationState == ConfigurationState.Configured;
         internal bool IsConfigurationStarted => _configurationState is not ConfigurationState.NotConfigured;
-        private ConfigurationState _configurationState;
+        private volatile ConfigurationState _configurationState;
         private enum ConfigurationState : byte
         {
             NotConfigured = 0,
@@ -985,17 +976,13 @@ namespace System.Text.Json.Serialization.Metadata
 
         private void Configure()
         {
+            Debug.Assert(Monitor.IsEntered(Options.CacheContext), "Configure called directly, use EnsureConfigured which synchronizes access to this method");
             Debug.Assert(Options.IsReadOnly);
             Debug.Assert(IsReadOnly);
 
             PropertyInfoForTypeInfo.Configure();
 
-#if NETWASM
-            // Options are set only with the markers set: by the public setter, or non-empty, whose mutators set them.
-            if (JsonConverter.s_polymorphicTypesReachable is not null && PolymorphismOptions is not null)
-#else
             if (PolymorphismOptions is not null)
-#endif
             {
                 // This needs to be done before ConfigureProperties() is called
                 // JsonPropertyInfo.Configure() must have this value available in order to detect Polymoprhic + cyclic class case
@@ -1097,15 +1084,7 @@ namespace System.Text.Json.Serialization.Metadata
             // If invoked by the getter ahead of configure we rethrow directly,
             // but if invoked by the configuration pipeline it captures and caches the exception.
 
-            JsonTypeClassifierFactory? factory = _typeClassifierFactory;
-#if NETWASM
-            // Runtime classifier discovery is outside the selected profile.
-            _ = factory;
-            _typeClassifier = null;
-            _typeClassifierFactory = null;
-            _typeClassifierResolutionPending = false;
-            return;
-#else
+            JsonTypeClassifierFactory? factory = Volatile.Read(ref _typeClassifierFactory);
             if (!_typeClassifierResolutionPending)
             {
                 return;
@@ -1117,7 +1096,7 @@ namespace System.Text.Json.Serialization.Metadata
                 Debug.Assert(UnionCases.Count > 0);
                 ctx = new JsonTypeClassifierContext(
                     JsonTypeClassifierKind.Union,
-                    Type,
+                    this,
                     new List<JsonUnionCaseInfo>(UnionCases),
                     Array.Empty<JsonDerivedType>(),
                     typeDiscriminatorPropertyName: null);
@@ -1129,7 +1108,7 @@ namespace System.Text.Json.Serialization.Metadata
 
                 ctx = new JsonTypeClassifierContext(
                     JsonTypeClassifierKind.PolymorphicType,
-                    Type,
+                    this,
                     Array.Empty<JsonUnionCaseInfo>(),
                     new List<JsonDerivedType>(polymorphismOptions.DerivedTypes),
                     polymorphismOptions.TypeDiscriminatorPropertyName);
@@ -1150,18 +1129,11 @@ namespace System.Text.Json.Serialization.Metadata
             if (factory is not null)
             {
                 JsonTypeClassifier classifier = factory.CreateJsonClassifier(ctx, Options);
-                // Metadata is configured by a single reactor in this profile;
-                // direct publication is sufficient and avoids threading-only
-                // interlocked dependencies.
-                if (_typeClassifier is null)
-                {
-                    _typeClassifier = classifier;
-                }
+                Interlocked.CompareExchange(ref _typeClassifier, classifier, null);
             }
 
             _typeClassifierFactory = null;
             _typeClassifierResolutionPending = false;
-#endif
         }
 
         /// <summary>
@@ -1178,12 +1150,8 @@ namespace System.Text.Json.Serialization.Metadata
         /// </para>
         /// <para>
         /// Each case is categorized by its supported JSON value shapes via
-        /// <see cref="JsonConverter.GetSupportedJsonValueTypes"/>; built-in object/enumerable
-        /// converters that decline to advertise fall back to a <see cref="ConverterStrategy"/>-derived
-        /// default. Custom (user-defined) converters return <see cref="JsonValueType.None"/> from
-        /// <c>GetSupportedJsonValueTypes</c>; cases that use such converters are excluded from
-        /// the map and tracked via <see cref="UnionHasCustomConverterCase"/> because a custom
-        /// converter can produce any JSON value shape.
+        /// <see cref="JsonConverter.GetSupportedJsonValueTypes"/>. User-defined converters
+        /// are conservatively classified as potentially representing every JSON value shape.
         /// </para>
         /// <para>
         /// This helper operates purely on already-resolved <see cref="JsonTypeInfo"/> /
@@ -1193,48 +1161,28 @@ namespace System.Text.Json.Serialization.Metadata
         /// </remarks>
         private static void BuildUnionValueTypeMap(IList<JsonUnionCaseInfo> unionCases, JsonSerializerOptions options, JsonTypeInfo target)
         {
-#if NETWASM
-            throw new PlatformNotSupportedException(
-                "Generated JSON union metadata is not available in this profile.");
-#else
             var map = new Dictionary<JsonValueType, Type>();
             JsonValueType ambiguousValueTypes = JsonValueType.None;
-            bool hasCustomConverterCase = false;
 
             foreach (JsonUnionCaseInfo info in unionCases)
             {
                 Type caseType = info.CaseType;
                 JsonTypeInfo caseTypeInfo = options.GetTypeInfoInternal(caseType);
+                JsonConverter converter = caseTypeInfo.Converter;
+                if (converter.ConverterStrategy is ConverterStrategy.Union)
+                {
+                    continue;
+                }
 
                 JsonNumberHandling effectiveNumberHandling =
-                    caseTypeInfo.NumberHandling ?? options.NumberHandling;
-                JsonConverter converter = caseTypeInfo.Converter;
+                    target.NumberHandling ?? caseTypeInfo.NumberHandling ?? options.NumberHandling;
                 JsonValueType valueTypes = converter.GetSupportedJsonValueTypes(effectiveNumberHandling);
-
-                if (valueTypes is JsonValueType.None)
-                {
-                    if (!converter.IsInternalConverter)
-                    {
-                        // User-defined converter: any JSON value shape could be valid for this case.
-                        // We can't safely include it in the dispatch map. Record the fact so
-                        // that deserialization without a classifier fails with a precise error.
-                        hasCustomConverterCase = true;
-                        continue;
-                    }
-
-                    valueTypes = converter.ConverterStrategy switch
-                    {
-                        ConverterStrategy.Enumerable => JsonValueType.Array,
-                        _ => JsonValueType.Object,
-                    };
-                }
 
                 AddUnionValueTypes(valueTypes, caseType, map, ref ambiguousValueTypes);
             }
 
             target.UnionValueTypeMap = map;
             target.UnionAmbiguousValueTypes = ambiguousValueTypes;
-            target.UnionHasCustomConverterCase = hasCustomConverterCase;
 
             static void AddUnionValueTypes(
                 JsonValueType valueTypes,
@@ -1249,7 +1197,6 @@ namespace System.Text.Json.Serialization.Metadata
                     JsonValueType.String,
                     JsonValueType.Number,
                     JsonValueType.Boolean,
-                    JsonValueType.Null,
                 ];
 
                 foreach (JsonValueType valueType in allValueTypes)
@@ -1268,7 +1215,6 @@ namespace System.Text.Json.Serialization.Metadata
                     }
                 }
             }
-#endif
         }
 
         /// <summary>
@@ -1295,7 +1241,7 @@ namespace System.Text.Json.Serialization.Metadata
         }
 
         private JsonTypeInfo? _ancestorPolymorhicType;
-        private bool _isAncestorPolymorphicTypeResolved;
+        private volatile bool _isAncestorPolymorphicTypeResolved;
 
         /// <summary>
         /// Determines if the transitive closure of all JsonTypeInfo metadata referenced
@@ -1402,12 +1348,8 @@ namespace System.Text.Json.Serialization.Metadata
         {
             ArgumentNullException.ThrowIfNull(options);
 
-#if NETWASM
-            throw new NotSupportedException("Reflection-based JSON metadata is not supported; use source-generated metadata.");
-#else
             JsonConverter converter = DefaultJsonTypeInfoResolver.GetConverterForType(typeof(T), options, resolveJsonConverterAttribute: false);
             return new JsonTypeInfo<T>(converter, options);
-#endif
         }
 
         /// <summary>
@@ -1435,9 +1377,6 @@ namespace System.Text.Json.Serialization.Metadata
             ArgumentNullException.ThrowIfNull(type);
             ArgumentNullException.ThrowIfNull(options);
 
-#if NETWASM
-            throw new NotSupportedException("Reflection-based JSON metadata is not supported; use source-generated metadata.");
-#else
             if (IsInvalidForSerialization(type))
             {
                 ThrowHelper.ThrowArgumentException_CannotSerializeInvalidType(nameof(type), type, null, null);
@@ -1445,19 +1384,12 @@ namespace System.Text.Json.Serialization.Metadata
 
             JsonConverter converter = DefaultJsonTypeInfoResolver.GetConverterForType(type, options, resolveJsonConverterAttribute: false);
             return CreateJsonTypeInfo(type, converter, options);
-#endif
         }
 
         [RequiresUnreferencedCode(MetadataFactoryRequiresUnreferencedCode)]
         [RequiresDynamicCode(MetadataFactoryRequiresUnreferencedCode)]
         internal static JsonTypeInfo CreateJsonTypeInfo(Type type, JsonConverter converter, JsonSerializerOptions options)
         {
-#if NETWASM
-            _ = type;
-            _ = converter;
-            _ = options;
-            throw new NotSupportedException("Reflection-based JSON metadata is not supported; use source-generated metadata.");
-#else
             JsonTypeInfo jsonTypeInfo;
 
             if (converter.Type == type)
@@ -1476,7 +1408,6 @@ namespace System.Text.Json.Serialization.Metadata
 
             Debug.Assert(jsonTypeInfo.Type == type);
             return jsonTypeInfo;
-#endif
         }
 
         /// <summary>
@@ -1495,9 +1426,6 @@ namespace System.Text.Json.Serialization.Metadata
             ArgumentNullException.ThrowIfNull(propertyType);
             ArgumentNullException.ThrowIfNull(name);
 
-#if NETWASM
-            throw new NotSupportedException("Reflection-based JSON property metadata is not supported; use source-generated metadata.");
-#else
             if (IsInvalidForSerialization(propertyType))
             {
                 ThrowHelper.ThrowArgumentException_CannotSerializeInvalidType(nameof(propertyType), propertyType, Type, name);
@@ -1508,18 +1436,12 @@ namespace System.Text.Json.Serialization.Metadata
             propertyInfo.Name = name;
 
             return propertyInfo;
-#endif
         }
 
         [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
         [RequiresUnreferencedCode(JsonSerializer.SerializationUnreferencedCodeMessage)]
         internal JsonPropertyInfo CreatePropertyUsingReflection(Type propertyType, Type? declaringType)
         {
-#if NETWASM
-            _ = propertyType;
-            _ = declaringType;
-            throw new NotSupportedException("Reflection-based JSON property metadata is not supported; use source-generated metadata.");
-#else
             JsonPropertyInfo jsonPropertyInfo;
 
             if (Options.TryGetTypeInfoCached(propertyType, out JsonTypeInfo? jsonTypeInfo))
@@ -1541,7 +1463,6 @@ namespace System.Text.Json.Serialization.Metadata
 
             Debug.Assert(jsonPropertyInfo.PropertyType == propertyType);
             return jsonPropertyInfo;
-#endif
         }
 
         /// <summary>
@@ -1645,11 +1566,7 @@ namespace System.Text.Json.Serialization.Metadata
             {
                 // Properties have been configured by the user and require sorting.
                 properties.SortProperties();
-#if NETWASM
-                StableSortProperties(propertyCache);
-#else
                 propertyCache.StableSortByKey(static propInfo => propInfo.Order);
-#endif
             }
 
             OptionalPropertiesMask = requiredPropertiesMask?.Not();
@@ -1739,24 +1656,23 @@ namespace System.Text.Json.Serialization.Metadata
             _parameterInfoValuesIndex = null;
         }
 
+        internal static void ValidateType(Type type)
+        {
+            if (IsInvalidForSerialization(type))
+            {
+                ThrowHelper.ThrowInvalidOperationException_CannotSerializeInvalidType(type, declaringType: null, memberInfo: null);
+            }
+        }
+
         internal static bool IsInvalidForSerialization(Type type)
         {
-#if NETWASM
-            return type == typeof(void);
-#else
             return type == typeof(void) || type.IsPointer || type.IsByRef || IsByRefLike(type) || type.ContainsGenericParameters;
-#endif
         }
 
         internal void MapInterfaceTypesToCallbacks()
         {
             Debug.Assert(!IsReadOnly);
 
-#if NETWASM
-            // Interface callback discovery is reflection-based. Generated metadata
-            // supplies supported callbacks explicitly.
-            return;
-#else
             if (Kind is JsonTypeInfoKind.Object or JsonTypeInfoKind.Enumerable or JsonTypeInfoKind.Dictionary)
             {
                 if (typeof(IJsonOnSerializing).IsAssignableFrom(Type))
@@ -1779,7 +1695,6 @@ namespace System.Text.Json.Serialization.Metadata
                     OnDeserialized = static obj => ((IJsonOnDeserialized)obj).OnDeserialized();
                 }
             }
-#endif
         }
 
         internal void SetCreateObjectIfCompatible(Delegate? createObject)
@@ -1796,10 +1711,7 @@ namespace System.Text.Json.Serialization.Metadata
 
         private static bool IsByRefLike(Type type)
         {
-#if NETWASM
-            _ = type;
-            return false;
-#elif NET
+#if NET
             return type.IsByRefLike;
 #else
             if (!type.IsValueType)
@@ -1833,24 +1745,12 @@ namespace System.Text.Json.Serialization.Metadata
 
         internal static bool IsValidExtensionDataProperty(Type propertyType)
         {
-#if NETWASM
-            return propertyType == typeof(IDictionary<string, object>) ||
-                propertyType == typeof(IDictionary<string, JsonElement>) ||
-                propertyType == typeof(IReadOnlyDictionary<string, object>) ||
-                propertyType == typeof(IReadOnlyDictionary<string, JsonElement>) ||
-                propertyType == typeof(Dictionary<string, object>) ||
-                propertyType == typeof(Dictionary<string, JsonElement>) ||
-                // JsonObject is the mutable DOM extension-data shape. Keep this
-                // exact-type check reflection-free in the NetWasm profile.
-                propertyType == typeof(Nodes.JsonObject);
-#else
             return typeof(IDictionary<string, object>).IsAssignableFrom(propertyType) ||
                 typeof(IDictionary<string, JsonElement>).IsAssignableFrom(propertyType) ||
                 propertyType == typeof(IReadOnlyDictionary<string, object>) ||
                 propertyType == typeof(IReadOnlyDictionary<string, JsonElement>) ||
                 // Avoid a reference to typeof(JsonNode) to support trimming.
                 (propertyType.FullName == JsonObjectTypeName && ReferenceEquals(propertyType.Assembly, typeof(JsonTypeInfo).Assembly));
-#endif
         }
 
         private static JsonTypeInfoKind GetTypeInfoKind(Type type, JsonConverter converter)
@@ -1873,9 +1773,7 @@ namespace System.Text.Json.Serialization.Metadata
                 case ConverterStrategy.Enumerable: return JsonTypeInfoKind.Enumerable;
                 case ConverterStrategy.Dictionary: return JsonTypeInfoKind.Dictionary;
                 case ConverterStrategy.None:
-#if !NETWASM
                     Debug.Assert(converter is JsonConverterFactory);
-#endif
                     ThrowHelper.ThrowNotSupportedException_SerializationNotSupported(type);
                     return default;
                 default:
@@ -1883,26 +1781,6 @@ namespace System.Text.Json.Serialization.Metadata
                     throw new InvalidOperationException();
             }
         }
-
-#if NETWASM
-        private static void StableSortProperties(List<JsonPropertyInfo> properties)
-        {
-            // Keep source-generated property order stable without depending on
-            // the reflection-only collection helpers from the desktop profile.
-            for (int i = 1; i < properties.Count; i++)
-            {
-                JsonPropertyInfo item = properties[i];
-                int j = i - 1;
-                while (j >= 0 && properties[j].Order > item.Order)
-                {
-                    properties[j + 1] = properties[j];
-                    j--;
-                }
-
-                properties[j + 1] = item;
-            }
-        }
-#endif
 
         internal sealed class JsonPropertyInfoList : ConfigurationList<JsonPropertyInfo>
         {
@@ -1934,11 +1812,7 @@ namespace System.Text.Json.Serialization.Metadata
 
             public void SortProperties()
             {
-#if NETWASM
-                StableSortProperties(_list);
-#else
                 _list.StableSortByKey(static propInfo => propInfo.Order);
-#endif
             }
 
             /// <summary>

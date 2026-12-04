@@ -14,13 +14,15 @@ internal sealed class TypeRelationshipClassifierFactory :
         ITypeDefinitionResolver typeDefinitions,
         ITypeIdentityResolver identities,
         IImplementedInterfaceResolver interfaces,
-        IBaseTypeResolver baseTypes) =>
+        IBaseTypeResolver baseTypes,
+        TypeNumbering numbering) =>
         new TypeRelationshipClassifier(
             types,
             typeDefinitions,
             identities,
             interfaces,
-            baseTypes);
+            baseTypes,
+            numbering: numbering);
 }
 
 // The classifier for a caller that classifies each pair once (assignability metadata): it remembers only the pairs it

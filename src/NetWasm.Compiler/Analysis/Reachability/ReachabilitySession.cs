@@ -37,7 +37,7 @@ internal sealed class ReachabilitySession : IDisposable
     private readonly ITypeIdentityResolver _typeIdentities;
     private readonly ITypeRepository _typeRepository;
     private readonly IGenericCycleSession _genericCycleSession;
-    private readonly IEffectFreeTypeInitializerClassifier _effectFreeInitializers;
+    private readonly ITypeInitializerResolver _typeInitializers;
     private readonly IDispatchCandidateIndex _dispatchCandidateIndex;
     private readonly IReadOnlySet<EntityKey> _outwardBoundaries;
     private readonly MethodDefinitionModel? _entryPoint;
@@ -68,9 +68,9 @@ internal sealed class ReachabilitySession : IDisposable
         ITypeFinder typeFinder,
         ITypeIdentityResolver typeIdentities,
         ITypeRepository typeRepository,
-        IEffectFreeTypeInitializerClassifier effectFreeInitializers)
+        ITypeInitializerResolver typeInitializers)
     {
-        _effectFreeInitializers = effectFreeInitializers;
+        _typeInitializers = typeInitializers;
         _state = state;
         MethodAnalysis = methodAnalysis;
         _genericCycleSession = genericCycleSession;
@@ -104,6 +104,16 @@ internal sealed class ReachabilitySession : IDisposable
         _state.RequiresGenericDefinitions,
         _state.RequiresElementTypes,
         _state.RequiresInterfaces);
+
+    // The type facts closure planned so far for the reads the program has, which each derived root expansion grows by
+    // the types the closure has gained since.
+    internal RuntimeTypeFactsClosure? TypeFactsClosure { get; set; }
+
+    // The intrinsic type roots planned so far.
+    internal RuntimeIntrinsicTypeRoots? IntrinsicTypeRoots { get; set; }
+
+    // How many of the methods reached, in the order reached, the object array delegate adapters are planned for.
+    internal int AdapterMethodsRead { get; set; }
 
     // Types whose handles method bodies name; RuntimeHelpers.RunClassConstructor compiles their initializers.
     internal HashSet<CliTypeIdentity> TypeHandleSeeds { get; } = [];
@@ -627,13 +637,9 @@ internal sealed class ReachabilitySession : IDisposable
         {
             return;
         }
-        var initializer = typeDefinition
-            .Methods
-            .Select(_methodRepository.GetMethod)
-            .SingleOrDefault(candidate => candidate.Name == ".cctor");
         // An initializer that only stores default values into its own type's statics changes nothing, so the type
         // needs neither it nor a check that it ran.
-        if (initializer is null || _effectFreeInitializers.Classify(initializer))
+        if (_typeInitializers.Resolve(typeDefinition) is not { } initializer)
         {
             return;
         }

@@ -9,6 +9,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <NetWasmJavaScriptModule Include="app.host" HostSupplied="true" />
     <NetWasmJavaScriptModule Include="bundled.mjs" Module="app.bundled" />
     <NetWasmJavaScriptModule Include="optional.mjs" Module="app.optional" />
     <NetWasmJavaScriptModule Include="../shared/cells.mjs" Module="app.cells" />

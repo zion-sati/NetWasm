@@ -139,6 +139,163 @@ public sealed class FeatureSwitchCompilationTests
             result.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
+    // CoreLib's messages answer with their resource keys under System.Resources.UseSystemResourceKeys, as upstream's SR
+    // does, SR.Format writing the key and its arguments; the switch folds, and a project that leaves it unset gets its
+    // default, false, so the program carries only the strings it reads and no run-time lookup of the switch.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void CoreLibMessagesFollowTheResourceKeysSwitch(bool? usingKeys)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ResourceKeysFixture", """
+            using System;
+            namespace ResourceKeysFixture;
+
+            public static class EntryPoint
+            {
+                public static string? Missing;
+
+                public static int Run(int input)
+                {
+                    var keys = input == 0;
+                    try
+                    {
+                        _ = Missing!.Length;
+                        return 1;
+                    }
+                    catch (NullReferenceException e)
+                    {
+                        // The key, Arg_NullReferenceException, or the text, Object reference not set to an instance of
+                        // an object., told apart by length and first letter so the program holds neither string.
+                        if (e.Message.Length != (keys ? 26 : 53) || e.Message[0] != (keys ? 'A' : 'O'))
+                            return 2;
+                    }
+                    // ArgumentNull_Generic Arg_ParamName_Name, p or Value cannot be null. (Parameter 'p')
+                    var argument = new ArgumentNullException("p").Message;
+                    if (argument.Length != (keys ? 42 : 37) || argument[0] != (keys ? 'A' : 'V') || argument[^1] != (keys ? 'p' : ')'))
+                        return 3;
+                    return 42;
+                }
+            }
+            """);
+        var options = new CompilerOptions(assembly, [assets.CoreLib], "ResourceKeysFixture.EntryPoint", "Run", []);
+        if (usingKeys is { } value)
+            options = options with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", value) };
+
+        var result = NetWasmCompiler.Compile(options);
+
+        var keys = usingKeys == true;
+        Assert.Equal(42, ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, keys ? 0 : 1, WasmTarget.Wasm32, result.StaticDataEnd));
+        Assert.Equal(keys, Contains(result, "Arg_NullReferenceException"));
+        Assert.Equal(!keys, Contains(result, "Object reference not set to an instance of an object."));
+        Assert.False(Reaches(result, "GetUsingResourceKeysSwitchValue"));
+    }
+
+    // The libraries' messages follow the switch as CoreLib's do: each library embeds the substitutions upstream generates
+    // for its SR classes, System.SR or one in the library's own namespace, so the switch folds there too, and the program
+    // carries only the string it reads.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public void LibraryMessagesFollowTheResourceKeysSwitch(bool? usingKeys)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("LibraryResourceKeysFixture", """
+            using System;
+            using System.Linq;
+            namespace LibraryResourceKeysFixture;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var keys = input == 0;
+                    try
+                    {
+                        _ = Array.Empty<int>().First();
+                        return 1;
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        // System.Linq's key, NoElements, or its text, Sequence contains no elements, told apart by
+                        // length and first letter so the program holds neither string.
+                        if (e.Message.Length != (keys ? 10 : 29) || e.Message[0] != (keys ? 'N' : 'S'))
+                            return 2;
+                    }
+                    // System.Transactions.SR, outside namespace System: TransactionAborted or The transaction has aborted.
+                    var aborted = new System.Transactions.TransactionAbortedException().Message;
+                    if (aborted.Length != (keys ? 18 : 28) || aborted[1] != (keys ? 'r' : 'h'))
+                        return 3;
+                    // System.ComponentModel.Primitives: InvalidEnumArgument, , 42, DayOfWeek or The value of argument ''
+                    // (42) is invalid for Enum type 'DayOfWeek'. (with the enum's name as the compile gives it);
+                    // PropertyCategoryWindowStyle or Window Style; and with no message, ArgumentException's own:
+                    // Arg_ArgumentException or Value does not fall within the expected range.
+                    var invalid = new System.ComponentModel.InvalidEnumArgumentException(null, 42, typeof(DayOfWeek)).Message;
+                    if (invalid.Length != (keys ? 27 : 58) + typeof(DayOfWeek).Name.Length || invalid[0] != (keys ? 'I' : 'T'))
+                        return 4;
+                    var category = System.ComponentModel.CategoryAttribute.WindowStyle.Category;
+                    if (category.Length != (keys ? 27 : 12) || category[0] != (keys ? 'P' : 'W'))
+                        return 5;
+                    var plain = new System.ComponentModel.InvalidEnumArgumentException().Message;
+                    if (plain.Length != (keys ? 21 : 46) || plain[0] != (keys ? 'A' : 'V'))
+                        return 6;
+                    // System.Collections.NonGeneric: InvalidOperation_EmptyQueue or Queue empty.
+                    try
+                    {
+                        _ = new System.Collections.Queue().Dequeue();
+                        return 7;
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        if (e.Message.Length != (keys ? 27 : 12) || e.Message[0] != (keys ? 'I' : 'Q'))
+                            return 8;
+                    }
+                    // System.Collections.Specialized: BitVectorFull or Bit vector is full.
+                    try
+                    {
+                        _ = System.Collections.Specialized.BitVector32.CreateMask(int.MinValue);
+                        return 9;
+                    }
+                    catch (InvalidOperationException e)
+                    {
+                        if (e.Message.Length != (keys ? 13 : 19) || e.Message[3] != (keys ? 'V' : ' '))
+                            return 10;
+                    }
+                    return 42;
+                }
+            }
+            """);
+        var options = new CompilerOptions(assembly, [.. TestAssets.WithFrameworkReferences(assembly, [assets.CoreLib])],
+            "LibraryResourceKeysFixture.EntryPoint", "Run", []);
+        if (usingKeys is { } value)
+            options = options with { FeatureSwitches = ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", value) };
+
+        var result = NetWasmCompiler.Compile(options);
+
+        var keys = usingKeys == true;
+        Assert.Equal(42, ExecuteWithStandardWasiNode(
+            result.ApplicationModule, assets.Directory, keys ? 0 : 1, WasmTarget.Wasm32, result.StaticDataEnd));
+        Assert.Equal(keys, Contains(result, "NoElements"));
+        Assert.Equal(!keys, Contains(result, "Sequence contains no elements"));
+        Assert.Equal(keys, Contains(result, "TransactionAborted"));
+        Assert.Equal(!keys, Contains(result, "The transaction has aborted."));
+        Assert.Equal(keys, Contains(result, "PropertyCategoryWindowStyle"));
+        Assert.Equal(!keys, Contains(result, "Window Style"));
+        Assert.Equal(!keys, Contains(result, "is invalid for Enum type"));
+        Assert.Equal(keys, Contains(result, "InvalidOperation_EmptyQueue"));
+        Assert.Equal(!keys, Contains(result, "Queue empty."));
+        Assert.Equal(keys, Contains(result, "BitVectorFull"));
+        Assert.Equal(!keys, Contains(result, "Bit vector is full."));
+        Assert.False(Reaches(result, "GetUsingResourceKeysSwitchValue"));
+    }
+
+    private static bool Contains(CompilationResult result, string text) =>
+        result.ApplicationModule.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes(text)) >= 0;
+
     private const string Switch = "FeatureSwitchFixture.Feature.IsSupported";
 
     private static bool Reaches(CompilationResult result, string name) =>

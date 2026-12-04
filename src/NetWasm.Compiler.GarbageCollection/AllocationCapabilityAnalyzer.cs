@@ -19,7 +19,8 @@ public sealed class AllocationCapabilityAnalyzer(
     IRuntimeIntrinsicRegistry intrinsics,
     ITypeClassifier typeClassifier,
     IMethodInitializationTriggerClassifier initializationTriggers,
-    IStaticFieldInitializationClassifier initializedFields) : IAllocationCapabilityAnalyzer
+    IStaticFieldInitializationClassifier initializedFields,
+    ICollectionReturnPathAnalyzer returnPaths) : IAllocationCapabilityAnalyzer
 {
     private readonly ITypeRepository _types =
         types ?? throw new ArgumentNullException(nameof(types));
@@ -38,6 +39,8 @@ public sealed class AllocationCapabilityAnalyzer(
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IStaticFieldInitializationClassifier _initializedFields = initializedFields ??
         throw new ArgumentNullException(nameof(initializedFields));
+    private readonly ICollectionReturnPathAnalyzer _returnPaths = returnPaths ??
+        throw new ArgumentNullException(nameof(returnPaths));
 
     public AllocationCapabilities Analyze(AllocationCapabilityAnalysisRequest request)
     {
@@ -74,45 +77,42 @@ public sealed class AllocationCapabilityAnalyzer(
                 out _))
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
-        var allocating = bodies
-            // Cached-failure dispatch can run allocating exception filters even
-            // when the initializer's managed body is allocation-free.
-            .Where(pair => !intrinsicBodies.Contains(pair.Key) &&
-                (pair.Value.Method.Definition.Name == ".cctor" ||
+        var analyzed = bodies.Where(pair => !intrinsicBodies.Contains(pair.Key)).ToArray();
+        var paths = OrderedParallel.Map(analyzed.Length, index => _returnPaths.Analyze(analyzed[index].Value));
+        var pathsOf = new Dictionary<string, CollectionReturnPaths>(analyzed.Length, StringComparer.Ordinal);
+        for (var index = 0; index < analyzed.Length; index++) pathsOf.Add(analyzed[index].Key, paths[index]);
+        // A method returns after collecting when it can return after a point that collects: a type initializer (whose
+        // cached-failure dispatch can run allocating exception filters even when its managed body allocates nothing),
+        // an allocation that can be followed by a return, or a raise (whose exception the runtime allocates) caught by
+        // a handler that returns.
+        var returning = analyzed
+            .Where(pair => pair.Value.Method.Definition.Name == ".cctor" ||
+                pathsOf[pair.Key].ReturnsAfterRaising ||
                 Instructions(pair.Value).Any(instruction =>
-                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction))))
+                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction) &&
+                    pathsOf[pair.Key].ReturningOffsets.Contains(instruction.Offset)))
+            .Select(pair => pair.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var allocating = analyzed
+            .Where(pair => returning.Contains(pair.Key) ||
+                Instructions(pair.Value).Any(instruction =>
+                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction)))
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
 
-        // A method allocates when it calls one that does: the least fixed point from the
-        // directly allocating methods. Each pass checks every method still undecided against
-        // the set as it stood, on all cores, then adds the ones found; the property is
-        // monotone, so this reaches the same set as checking them one by one.
-        var pending = bodies
-            .Where(pair => !allocating.Contains(pair.Key) && !intrinsicBodies.Contains(pair.Key))
-            .ToArray();
-        while (pending.Length != 0)
-        {
-            var current = pending;
-            var found = OrderedParallel.Map(current.Length, index => Instructions(current[index].Value).Any(instruction =>
-                CallsAllocatingMethod(
-                    current[index].Key,
-                    current[index].Value,
-                    instruction,
-                    allocating,
-                    directIdentities,
-                    directInitializers,
-                    constructedInitializers,
-                    request.DispatchCallSites)));
-            var remaining = new List<KeyValuePair<string, ManagedMethodBody>>(current.Length);
-            for (var index = 0; index < current.Length; index++)
-            {
-                if (found[index]) allocating.Add(current[index].Key);
-                else remaining.Add(current[index]);
-            }
-            if (remaining.Count == current.Length) break;
-            pending = [.. remaining];
-        }
+        // A method allocates when it calls one that does: the least fixed point from the directly allocating methods.
+        var calls = new CallSites(
+            directIdentities, directInitializers, constructedInitializers, request.DispatchCallSites);
+        Close(allocating,
+            [.. bodies.Where(pair => !allocating.Contains(pair.Key) && !intrinsicBodies.Contains(pair.Key))],
+            static (_, _) => true, calls);
+
+        // A method also returns after collecting when it can return after a call that may: the least fixed point, as
+        // above, over the methods that may collect at all. A call whose callee collects only on its way to throwing is
+        // not such a point; where a handler here catches what it throws, the raise above already counts.
+        Close(returning,
+            [.. analyzed.Where(pair => allocating.Contains(pair.Key) && !returning.Contains(pair.Key))],
+            (identity, instruction) => pathsOf[identity].ReturningOffsets.Contains(instruction.Offset), calls);
 
         return new AllocationCapabilities(
             [..
@@ -121,22 +121,101 @@ public sealed class AllocationCapabilityAnalyzer(
                     .Select(pair => pair.Key)],
             request.ConstructedMethods.Keys
                 .Where(allocating.Contains)
-                .ToImmutableHashSet(StringComparer.Ordinal));
+                .ToImmutableHashSet(StringComparer.Ordinal))
+        {
+            ReturnsAfterCollecting =
+            [..
+                request.Methods
+                    .Where(pair => returning.Contains(directIdentities[pair.Key]))
+                    .Select(pair => pair.Key)],
+            ConstructedReturnsAfterCollecting = request.ConstructedMethods.Keys
+                .Where(returning.Contains)
+                .ToImmutableHashSet(StringComparer.Ordinal),
+        };
     }
 
     private static ImmutableArray<CilInstruction> Instructions(ManagedMethodBody method) =>
         method.Body.Instructions;
 
+    // The least fixed point of the set over the candidates: a candidate joins it when one of the instructions the
+    // filter passes calls a member (CallsAllocatingMethod). Each candidate is checked against the set as it stood, on
+    // all cores, noting the methods whose membership it found missing; then each method that joins brings in the
+    // candidates that noted it. The property is monotone, so this reaches the set checking them one by one would.
+    // Checking every undecided candidate again after each round of additions rescanned the methods that never join
+    // once per level of the call graph.
+    private void Close(
+        HashSet<string> set,
+        KeyValuePair<string, ManagedMethodBody>[] candidates,
+        Func<string, CilInstruction, bool> considered,
+        CallSites calls)
+    {
+        var checkedOnce = OrderedParallel.Map(candidates.Length, index =>
+        {
+            var (identity, body) = (candidates[index].Key, candidates[index].Value);
+            var missing = new List<string>();
+            foreach (var instruction in Instructions(body))
+            {
+                if (considered(identity, instruction) &&
+                    CallsAllocatingMethod(identity, body, instruction, set, calls, missing))
+                    return null;
+            }
+            return missing;
+        });
+        var waiting = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        var joined = new Queue<string>();
+        for (var index = 0; index < candidates.Length; index++)
+        {
+            if (checkedOnce[index] is not { } missing)
+            {
+                joined.Enqueue(candidates[index].Key);
+                continue;
+            }
+            foreach (var member in missing)
+            {
+                if (!waiting.TryGetValue(member, out var candidatesWaiting))
+                    waiting.Add(member, candidatesWaiting = []);
+                candidatesWaiting.Add(index);
+            }
+        }
+        foreach (var member in joined) set.Add(member);
+        while (joined.TryDequeue(out var member))
+        {
+            if (!waiting.Remove(member, out var candidatesWaiting)) continue;
+            foreach (var index in candidatesWaiting)
+            {
+                if (set.Add(candidates[index].Key)) joined.Enqueue(candidates[index].Key);
+            }
+        }
+    }
+
+    // Whether the method is in the set; one that is not is noted as missing.
+    private static bool Holds(HashSet<string> set, string method, List<string> missing)
+    {
+        if (set.Contains(method)) return true;
+        missing.Add(method);
+        return false;
+    }
+
+    // Where a call or a static field access finds the method it may run.
+    private sealed record CallSites(
+        Dictionary<EntityKey, string> DirectIdentities,
+        Dictionary<EntityKey, string> DirectInitializers,
+        Dictionary<string, string> ConstructedInitializers,
+        IReadOnlyDictionary<string, DispatchCallSiteModel> DispatchCallSites);
+
+    // Whether the instruction may run a method in the set (or collects whatever the set holds). Every method it finds
+    // missing from the set on the way is noted, so when it answers no it has noted every method whose joining would
+    // make it answer yes.
     private bool CallsAllocatingMethod(
         string caller,
         ManagedMethodBody callerMethod,
         CilInstruction instruction,
         HashSet<string> allocating,
-        Dictionary<EntityKey, string> directIdentities,
-        Dictionary<EntityKey, string> directInitializers,
-        Dictionary<string, string> constructedInitializers,
-        IReadOnlyDictionary<string, DispatchCallSiteModel> dispatchCallSites)
+        CallSites calls,
+        List<string> missing)
     {
+        var (directIdentities, directInitializers, constructedInitializers, dispatchCallSites) =
+            (calls.DirectIdentities, calls.DirectInitializers, calls.ConstructedInitializers, calls.DispatchCallSites);
         if (instruction.Operation is CilOperation.LoadStaticField or
             CilOperation.LoadStaticFieldAddress or CilOperation.StoreStaticField)
         {
@@ -179,7 +258,7 @@ public sealed class AllocationCapabilityAnalyzer(
                     ? entityDirect
                     : null;
             }
-            return initializer is not null && allocating.Contains(initializer);
+            return initializer is not null && Holds(allocating, initializer, missing);
         }
         if (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual))
         {
@@ -206,29 +285,33 @@ public sealed class AllocationCapabilityAnalyzer(
         var dispatchKey = $"{caller}@{instruction.Offset:x8}";
         if (dispatchCallSites.TryGetValue(dispatchKey, out var dispatch))
         {
-            return dispatch.Targets.Any(target =>
-                HasAllocatingInitializer(target.Method.Definition, target.Method.DeclaringType,
-                    allocating, directInitializers, constructedInitializers) ||
-                _runtimeSafepoints.Classify(target.Method) ||
-                allocating.Contains(target.Method.CanonicalName));
+            foreach (var dispatched in dispatch.Targets)
+            {
+                if (HasAllocatingInitializer(dispatched.Method.Definition, dispatched.Method.DeclaringType,
+                        allocating, directInitializers, constructedInitializers, missing) ||
+                    _runtimeSafepoints.Classify(dispatched.Method) ||
+                    Holds(allocating, dispatched.Method.CanonicalName, missing))
+                    return true;
+            }
+            return false;
         }
         if (instruction.Operand is CilOperand.Entity target)
         {
             var directMethod = _methods.GetMethod(target.Key);
             return HasAllocatingInitializer(directMethod, null, allocating,
-                       directInitializers, constructedInitializers) ||
+                       directInitializers, constructedInitializers, missing) ||
                    directMethod.JSImport is not null ||
                    directMethod.NativeImport is not null ||
                    directIdentities.TryGetValue(target.Key, out var identity) &&
-                   allocating.Contains(identity);
+                   Holds(allocating, identity, missing);
         }
 
         var method = ((CilOperand.MethodInstance)instruction.Operand).Value;
         return HasAllocatingInitializer(method.Definition, method.DeclaringType, allocating,
-                   directInitializers, constructedInitializers) ||
+                   directInitializers, constructedInitializers, missing) ||
                method.Definition.JSImport is not null ||
                method.Definition.NativeImport is not null ||
-               allocating.Contains(method.CanonicalName);
+               Holds(allocating, method.CanonicalName, missing);
     }
 
     private bool HasAllocatingInitializer(
@@ -236,13 +319,14 @@ public sealed class AllocationCapabilityAnalyzer(
         CliTypeIdentity? declaringType,
         HashSet<string> allocating,
         Dictionary<EntityKey, string> directInitializers,
-        Dictionary<string, string> constructedInitializers)
+        Dictionary<string, string> constructedInitializers,
+        List<string> missing)
     {
         if (!_initializationTriggers.Classify(method))
             return false;
         var initializer = declaringType is { Shape: CliTypeShape.GenericInstantiation }
             ? constructedInitializers.GetValueOrDefault(declaringType.CanonicalName)
             : directInitializers.GetValueOrDefault(method.DeclaringType);
-        return initializer is not null && allocating.Contains(initializer);
+        return initializer is not null && Holds(allocating, initializer, missing);
     }
 }

@@ -130,22 +130,6 @@ public sealed class AsyncIteratorRewriterDeclineTests : IDisposable
         Assert.Null(Rewrite(_moveNextAsync, _moveNextBody with { Instructions = changed }));
     }
 
-    // A switch the rewrite keeps is laid out with its targets (the if's test as `switch [target]` on its operand).
-    [Fact]
-    public void ASwitchItKeepsIsLaidOutWithItsTargets()
-    {
-        var instructions = _moveNextBody.Instructions;
-        var test = instructions.IndexOf(instructions.First(instruction => instruction.Operation == CilOperation.BranchIfLessThanOrEqualSigned));
-        var target = ((CilOperand.BranchTarget)instructions[test].Operand).Offset;
-        var changed = Replace(Replace(instructions, test - 1, CilOperation.Nop, new CilOperand.None()), test, CilOperation.Switch,
-            new CilOperand.SwitchTargets([target]));
-
-        var rewritten = Rewrite(_moveNextAsync, _moveNextBody with { Instructions = changed });
-
-        Assert.NotNull(rewritten);
-        Assert.Contains(rewritten.Instructions, instruction => instruction.Operation == CilOperation.Switch);
-    }
-
     // The suspension of an await goes with its block, so a branch kept into it (the if's, retargeted to the leave after
     // AwaitUnsafeOnCompleted) would run what is gone: the rewrite declines.
     [Fact]

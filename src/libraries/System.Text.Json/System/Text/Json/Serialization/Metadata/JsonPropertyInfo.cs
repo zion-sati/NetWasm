@@ -163,13 +163,13 @@ namespace System.Text.Json.Serialization.Metadata
         {
             get
             {
-                Func<ICustomAttributeProvider>? attributeProviderFactory = AttributeProviderFactory;
+                Func<ICustomAttributeProvider>? attributeProviderFactory = Volatile.Read(ref AttributeProviderFactory);
                 ICustomAttributeProvider? attributeProvider = _attributeProvider;
 
                 if (attributeProvider is null && attributeProviderFactory is not null)
                 {
                     _attributeProvider = attributeProvider = attributeProviderFactory();
-                    AttributeProviderFactory = null;
+                    Volatile.Write(ref AttributeProviderFactory, null);
                 }
 
                 return attributeProvider;
@@ -179,7 +179,7 @@ namespace System.Text.Json.Serialization.Metadata
                 VerifyMutable();
 
                 _attributeProvider = value;
-                AttributeProviderFactory = null;
+                Volatile.Write(ref AttributeProviderFactory, null);
             }
         }
 
@@ -473,7 +473,6 @@ namespace System.Text.Json.Serialization.Metadata
 
             if (Options.ReferenceHandlingStrategy is JsonKnownReferenceHandler.Preserve &&
                 this is { DeclaringType.IsValueType: false, IsIgnored: false, IsExtensionData: false } &&
-                this is { IsIgnored: false, IsExtensionData: false } &&
                 Name is JsonSerializer.IdPropertyName or JsonSerializer.RefPropertyName)
             {
                 // Validate potential conflicts with reference preservation metadata property names.
@@ -632,7 +631,7 @@ namespace System.Text.Json.Serialization.Metadata
                     preferredCreationHandling == JsonObjectCreationHandling.Populate &&
                     EffectiveConverter.CanPopulate &&
                     Get is not null &&
-                    (!EffectiveConverter.IsValueType || Set is not null) &&
+                    (!PropertyType.IsValueType || Set is not null) &&
                     !DeclaringTypeInfo.SupportsPolymorphicDeserialization &&
                     !(Set is null && IgnoreReadOnlyMember);
 
@@ -650,7 +649,7 @@ namespace System.Text.Json.Serialization.Metadata
                     ThrowHelper.ThrowInvalidOperationException_ObjectCreationHandlingPropertyMustHaveAGetter(this);
                 }
 
-                if (EffectiveConverter.IsValueType && Set is null)
+                if (PropertyType.IsValueType && Set is null)
                 {
                     ThrowHelper.ThrowInvalidOperationException_ObjectCreationHandlingPropertyValueTypeMustHaveASetter(this);
                 }
@@ -871,8 +870,7 @@ namespace System.Text.Json.Serialization.Metadata
             }
             else
             {
-                // The remaining supported extension-data shape is JsonObject.
-                // Its built-in converter owns the property insertion semantics.
+                // Avoid a type reference to JsonObject and its converter to support trimming.
                 Debug.Assert(propValue is Nodes.JsonObject);
                 EffectiveConverter.ReadElementAndSetProperty(propValue, state.Current.JsonPropertyNameAsString!, ref reader, Options, ref state);
             }
@@ -1081,9 +1079,7 @@ namespace System.Text.Json.Serialization.Metadata
         private int _propertyIndex;
 
         internal bool IsOverriddenOrShadowedBy(JsonPropertyInfo other)
-        {
-            return MemberName == other.MemberName && DeclaringType.IsAssignableFrom(other.DeclaringType);
-        }
+            => MemberName == other.MemberName && DeclaringType.IsAssignableFrom(other.DeclaringType);
 
         [DebuggerBrowsable(DebuggerBrowsableState.Never)]
         private string DebuggerDisplay => $"Name = {Name}, PropertyType = {PropertyType}";

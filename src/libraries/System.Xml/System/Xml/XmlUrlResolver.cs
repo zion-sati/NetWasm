@@ -13,11 +13,8 @@ namespace System.Xml
     // Resolves external XML resources named by a Uniform Resource Identifier (URI).
     public partial class XmlUrlResolver : XmlResolver
     {
-        // NetWasm: credentials and proxy are retained configuration; file URIs, the only ones acquired, read neither.
-#pragma warning disable CS0414
         private ICredentials? _credentials;
         private IWebProxy? _proxy;
-#pragma warning restore CS0414
 
         public XmlUrlResolver() { }
 
@@ -39,8 +36,6 @@ namespace System.Xml
         }
 
         // Maps a URI to an Object containing the actual resource.
-        // NetWasm: acquiring an entity needs host file or network access, which System.Xml does not have
-        // (classified intentionally-unsupported); a caller-supplied XmlResolver can return the content instead.
         public override object? GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn)
         {
             if (ofObjectToReturn is null || ofObjectToReturn == typeof(Stream) || ofObjectToReturn == typeof(object))

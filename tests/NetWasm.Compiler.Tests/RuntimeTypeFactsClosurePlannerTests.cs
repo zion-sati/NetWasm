@@ -151,6 +151,34 @@ public sealed class RuntimeTypeFactsClosurePlannerTests
         Assert.Equal(2, fixture.BaseRequests.Count);
     }
 
+    // A closure planned against what an earlier plan with the same reads visited plans only what its new seeds reach,
+    // and requires what a plan of all the seeds at once does.
+    [Fact]
+    public void AGrowingClosurePlansOnlyWhatItsNewSeedsReach()
+    {
+        var fixture = new Fixture();
+        var derived = Named("Derived");
+        var other = Named("Other");
+        var otherBase = Named("OtherBase");
+        fixture.Bases[derived] = Parent;
+        fixture.Bases[other] = otherBase;
+        fixture.Interfaces[other] = [Named("IOther")];
+        var planner = fixture.Create();
+        var reads = new RuntimeTypeFactReads(GenericArguments: true, Interfaces: true);
+        var known = new RuntimeTypeFactsClosure(reads);
+
+        var first = planner.Plan([derived], known);
+        fixture.BaseRequests.Clear();
+        var second = planner.Plan([derived, other], known);
+
+        Assert.True(first.ToHashSet().SetEquals([derived, Parent]));
+        Assert.True(second.ToHashSet().SetEquals([other, otherBase, Named("IOther")]));
+        Assert.DoesNotContain(derived, fixture.BaseRequests);
+        Assert.True(known.Required.SetEquals(planner.Plan([derived, other], reads)));
+        Assert.Empty(planner.Plan([other, derived], known));
+        Assert.Throws<ArgumentNullException>(() => planner.Plan([derived], (RuntimeTypeFactsClosure)null!));
+    }
+
     // GetInterfaces returns the interfaces a type and its base types declare, and those interfaces' own; an open
     // interface is never a runtime type. None of them is required unless the program reads interfaces.
     [Fact]

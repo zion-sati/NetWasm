@@ -5,6 +5,7 @@
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+source "$repo_root/tests/end-to-end/binaryen-features.sh"
 artifacts="${NETWASM_INSTANCE_LIFETIME_ARTIFACT_DIR:-$(mktemp -d "${TMPDIR:-/tmp}/netwasm-instance-lifetime.XXXXXX")}"
 sdk_root="${DOTNET_ROOT:-/usr/local/share/dotnet}"
 sdk_version="$(node -p "require(process.argv[1]).sdk.version" "$repo_root/global.json")"
@@ -41,9 +42,7 @@ for configuration in "${configurations[@]}"; do
         -interopmanifest:"$prefix.manifest.json" -runtimelayout:"$prefix.layout.json"
       bash "$repo_root/eng/build-netwasm-runtime.sh" --runtime-layout "$prefix.layout.json" \
         --target "$target" --configuration release --output "$prefix.runtime.wasm"
-      features=(--enable-exception-handling --enable-bulk-memory --enable-multimemory \
-        --enable-nontrapping-float-to-int --enable-simd)
-      if [[ "$target" == wasm64 ]]; then features+=(--enable-memory64); fi
+      mapfile -t features < <(netwasm_binaryen_features "$target")
       wasm-merge "$prefix.application.wasm" netwasm.application.v1 \
         "$prefix.runtime.wasm" netwasm.runtime.v1 "${features[@]}" -g -o "$prefix.linked.wasm"
       wasm-tools validate "$prefix.linked.wasm" --features all

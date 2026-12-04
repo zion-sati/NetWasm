@@ -66,7 +66,8 @@ public static class EntryPoint
         if (!Unsupported(() => _ = new InvalidOperationException().TargetSite)) return 18;
         if (!Unsupported(() => new ArgumentException("a").GetObjectData(null!, default))) return 19;
         if (!Unsupported(() => Expression.Property(Expression.Constant("s"), "Length"))) return 20;
-        if (!Unsupported(() => CompareInfo.GetCompareInfo(0, (Assembly)null!))) return 22;
+        // The assembly overload checks its argument as upstream's does.
+        try { CompareInfo.GetCompareInfo(0, (Assembly)null!); return 22; } catch (ArgumentNullException) { }
 #pragma warning restore SYSLIB0050, SYSLIB0051
         return input + 1;
     }

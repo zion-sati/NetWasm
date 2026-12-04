@@ -23,6 +23,7 @@ internal static class LoadingServiceCollectionExtensions
             MetadataCompilationMaterializationFactory>();
         services.AddSingleton<ITypeRepositoryFactory, MetadataTypeRepositoryFactory>();
         services.AddSingleton<IFieldRepositoryFactory, MetadataFieldRepositoryFactory>();
+        services.AddSingleton<IFieldAttributeDescriptorReaderFactory, FieldAttributeDescriptorReaderFactory>();
         services.AddSingleton<IMethodRepositoryFactory, MetadataMethodRepositoryFactory>();
         services.AddSingleton<ITypeFinderFactory, MetadataTypeFinderFactory>();
         services.AddSingleton<ITypeDefinitionResolverFactory,

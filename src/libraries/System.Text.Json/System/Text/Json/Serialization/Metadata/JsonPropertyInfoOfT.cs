@@ -142,11 +142,7 @@ namespace System.Text.Json.Serialization.Metadata
         [RequiresUnreferencedCode(JsonSerializer.SerializationUnreferencedCodeMessage)]
         [RequiresDynamicCode(JsonSerializer.SerializationRequiresDynamicCodeMessage)]
         internal override void DetermineReflectionPropertyAccessors(MemberInfo memberInfo, bool useNonPublicAccessors)
-#if NETWASM
-            => throw new NotSupportedException("Reflection-based JSON property metadata is not supported; use source-generated metadata.");
-#else
             => DefaultJsonTypeInfoResolver.DeterminePropertyAccessors<T>(this, memberInfo, useNonPublicAccessors);
-#endif
 
         private protected override void DetermineEffectiveConverter(JsonTypeInfo jsonTypeInfo)
         {
@@ -177,7 +173,11 @@ namespace System.Text.Json.Serialization.Metadata
             T value = Get!(obj);
 
             if (
+#if NET
+                !typeof(T).IsValueType && // treated as a constant by recent versions of the JIT.
+#else
                 !EffectiveConverter.IsValueType &&
+#endif
                 Options.ReferenceHandlingStrategy == JsonKnownReferenceHandler.IgnoreCycles &&
                 value is not null &&
                 !state.IsContinuation &&
@@ -337,7 +337,7 @@ namespace System.Text.Json.Serialization.Metadata
                     success = EffectiveConverter.TryRead(ref reader, PropertyType, Options, ref state, out T? value, out bool populatedValue);
                     if (success)
                     {
-                        if (EffectiveConverter.IsValueType || !populatedValue)
+                        if (typeof(T).IsValueType || !populatedValue)
                         {
                             // note: populatedValue value may be different than when CreationHandling is Populate
                             //       i.e. when initial value of property is null

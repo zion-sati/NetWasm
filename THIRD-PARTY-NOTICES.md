@@ -18,10 +18,10 @@ The Linux host packages also carry Ubuntu GCC `libatomic.so.1`, its GPL-3.0
 and GCC Runtime Library Exception notices, and exact corresponding-source
 locations in `licenses/`.
 `NetWasm.Runtime.Pack` includes the Emscripten, musl libc and LLVM compiler-rt
-notices for its static archive inputs in its own
-[`LICENSE.txt`](src/NetWasm.Runtime.Pack/runtime/LICENSE.txt). `Math` and
-`MathF` call musl's math functions from that C library, as .NET calls the
-platform's C library.
+notices for its static archive inputs in the package's own `LICENSE.txt`, which
+[`eng/stage-runtime-pack-license.py`](eng/stage-runtime-pack-license.py)
+assembles when the runtime is built. `Math` and `MathF` call musl's math
+functions from that C library, as .NET calls the platform's C library.
 
 ## Managed transcendental math
 

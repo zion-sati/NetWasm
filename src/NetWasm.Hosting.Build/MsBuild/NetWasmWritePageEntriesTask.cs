@@ -25,6 +25,8 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
     [Required] public string OutputPath { get; set; } = string.Empty;
     public ITaskItem[] Imports { get; set; } = [];
     public ITaskItem[] ImportModules { get; set; } = [];
+    // The modules the program's JSHost.ImportAsync calls name.
+    public ITaskItem[] ModuleImports { get; set; } = [];
     public ITaskItem[] Modules { get; set; } = [];
     public ITaskItem[] Arguments { get; set; } = [];
     public ITaskItem[] EnvironmentVariables { get; set; } = [];
@@ -51,6 +53,7 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
             // feature trimming removed, is left out: the page pays for what it uses.
             var required = Imports.Select(item => JavaScriptExportItems.RequiredMetadata(item, "Module"))
                 .Concat(ImportModules.Select(item => item.ItemSpec))
+                .Concat(ModuleImports.Select(item => item.ItemSpec))
                 .ToHashSet(StringComparer.Ordinal);
             var modules = Modules
                 .Select(item => new BrowserJavaScriptModule(

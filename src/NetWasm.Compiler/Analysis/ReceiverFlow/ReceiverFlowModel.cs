@@ -48,7 +48,7 @@ internal enum FlowNodeKind
     AsyncReturn,
     Field,
     Local,
-    // The value one store to a local writes, by method and the store's offset.
+    // The value one store to a local writes, by method and the store's offset (its Slot is the local's number).
     LocalStore,
     // A value on a block's entry stack, by block and slot.
     StackEntry,
@@ -60,16 +60,57 @@ internal enum FlowNodeKind
     Argument,
     // Where values go that code the analysis does not see may read: a delegate reaching it has top parameters.
     Escape,
+    // A by-reference variable of a reference element type: what the locations assigned to it hold (its Read) and what
+    // is stored through it (its Write), by owner, variable number and kind (ReferentVariable, in Slot).
+    ReferentRead,
+    ReferentWrite,
+}
+
+// The by-reference variables whose locations the analysis follows across assignments and calls.
+internal enum ReferentVariable
+{
+    // A method instance's by-reference parameter, by IL argument number.
+    Parameter,
+    // A method's ref local, by local number.
+    Local,
+    // A method's by-reference return.
+    Return,
+    // A dispatched call's or delegate invoke's by-reference argument, by site (or shared hub) and declared parameter.
+    SiteArgument,
+    // An address on a block's entry stack, by method and slot (in the owner) and block.
+    StackEntry,
 }
 
 internal readonly record struct FlowNodeKey(FlowNodeKind Kind, string Owner, int Index = 0, int Slot = 0)
 {
     public static FlowNodeKey Escape { get; } = new(FlowNodeKind.Escape, "");
+
+    public static FlowNodeKey ReferentRead(ReferentVariable variable, string owner, int index = 0) =>
+        new(FlowNodeKind.ReferentRead, owner, index, (int)variable);
+
+    public static FlowNodeKey ReferentWrite(ReferentVariable variable, string owner, int index = 0) =>
+        new(FlowNodeKind.ReferentWrite, owner, index, (int)variable);
+}
+
+internal static class FlowReferents
+{
+    // The element type of a by-reference type whose element is a reference with no generic parameters left: the
+    // by-reference variables the analysis follows. Others (by-references to value types) keep their old treatment.
+    internal static CliTypeIdentity? ReferenceElement(CliTypeIdentity? type) =>
+        type is { Shape: CliTypeShape.ManagedByReference, ElementType: { } element } &&
+        element.StackKind == CliValueKind.ManagedReference && !type.ContainsGenericParameters
+            ? element
+            : null;
 }
 
 // Anything assignable to every type of the conjunction (no types: anything), and why the analysis stopped there.
 internal sealed record FlowBound(ImmutableArray<CliTypeIdentity> Types, string Cause)
 {
+    // Whether every delegate the bound stands for is one the analysis saw made, with its target: a node past its object
+    // cap stands for the delegates it stopped listing. An invoke of such a delegate calls each delegate of its type the
+    // analysis knows, and none made where it does not see.
+    public bool Followed { get; init; }
+
     public FlowBound And(CliTypeIdentity type) =>
         Types.Any(existing => existing.CanonicalName == type.CanonicalName) ? this : this with { Types = Types.Add(type) };
 

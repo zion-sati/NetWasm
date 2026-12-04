@@ -8,6 +8,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 
+using NetWasm.Compiler.Analysis.NullChecks;
+
 namespace NetWasm.Compiler.Analysis.Loops;
 
 internal interface IWalkLoopUnroller
@@ -29,9 +31,12 @@ internal interface IWalkLoopUnroller
 // elements of a group through s; wrapping integer arithmetic reassociates, so
 // the second to fourth fold into their own accumulators, which start at the
 // operation's identity and join s when the groups end.
-internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, bool enabled) : IWalkLoopUnroller
+internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVectorLoopMethodResolver methods, bool enabled)
+    : IWalkLoopUnroller
 {
     private const int Factor = 4;
+
+    private readonly IVectorLoopMethodResolver _methods = methods ?? throw new ArgumentNullException(nameof(methods));
 
     // A body longer than this stays rolled.
     private const int MaximumBody = 32;
@@ -128,7 +133,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, bool
     }.ToFrozenSet();
 
     // The instruction that falls into the walk's head, then the unrolled loop.
-    private static List<CilInstruction> Prefix(CilInstruction entry, CountedWalk walk, int exit, Fold[] folds)
+    private List<CilInstruction> Prefix(CilInstruction entry, CountedWalk walk, int exit, Fold[] folds)
     {
         var prefix = new List<CilInstruction> { entry };
         void Add(CilOperation operation, CilOperand? operand = null) =>
@@ -156,22 +161,41 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, bool
         Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(Factor));
         var skip = prefix.Count;
         Add(CilOperation.BranchIfLessThanUnsigned);
+        // The groups read the elements p walks without the checks O0 makes, so they run only where none of the n
+        // elements from p is at address 0; elsewhere the walk runs them all and throws where O0 does.
+        var element = ((CilOperand.MethodInstance)walk.Advance.Operand).Value.MethodArguments[0];
+        var nonZero = new CilOperand.MethodInstance(_methods.Resolve(VectorLoopMethod.NonZeroAddress, element));
+        var guard = prefix.Count;
+        var pending = new CilOperand.BranchTarget(int.MinValue);
+        NonZeroAddressRange.BranchUnlessNonZero(
+            Add,
+            () => Add(CilOperation.LoadLocal, new CilOperand.Index(walk.Reference)),
+            () =>
+            {
+                Count();
+                Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(1));
+                Add(CilOperation.Subtract);
+            },
+            element,
+            pending);
+        var guardEnd = prefix.Count;
         var loopStart = prefix.Count;
-        for (var element = 0; element < Factor; element++)
+        for (var lane = 0; lane < Factor; lane++)
         {
             foreach (var instruction in walk.Body)
             {
                 if (instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } &&
                     local == walk.Reference)
                 {
-                    Reference(element);
+                    Reference(lane);
+                    Add(CilOperation.Call, nonZero);
                     continue;
                 }
-                if (element > 0 && instruction is
+                if (lane > 0 && instruction is
                     { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var used } } &&
                     folds.FirstOrDefault(fold => fold.Accumulator == used) is { } accumulated)
                 {
-                    Local(instruction.Operation, accumulated.Partials[element - 1]);
+                    Local(instruction.Operation, accumulated.Partials[lane - 1]);
                     continue;
                 }
                 Add(instruction.Operation, instruction.Operand);
@@ -200,6 +224,10 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, bool
         Count();
         Add(CilOperation.BranchIfFalse, new CilOperand.BranchTarget(exit));
         prefix[skip] = prefix[skip] with { Operand = RenumberedInstructions.Local(prefix.Count) };
+        for (var index = guard; index < guardEnd; index++)
+        {
+            if (prefix[index].Operand == pending) prefix[index] = prefix[index] with { Operand = RenumberedInstructions.Local(prefix.Count) };
+        }
         return prefix;
     }
 }

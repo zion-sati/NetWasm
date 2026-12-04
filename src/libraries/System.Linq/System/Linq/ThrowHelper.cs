@@ -15,16 +15,16 @@ namespace System.Linq
         internal static void ThrowArgumentOutOfRangeException(ExceptionArgument argument) => throw new ArgumentOutOfRangeException(GetArgumentString(argument));
 
         [DoesNotReturn]
-        internal static void ThrowMoreThanOneElementException() => throw new InvalidOperationException(LinqSR.MoreThanOneElement);
+        internal static void ThrowMoreThanOneElementException() => throw new InvalidOperationException(SR.MoreThanOneElement);
 
         [DoesNotReturn]
-        internal static void ThrowMoreThanOneMatchException() => throw new InvalidOperationException(LinqSR.MoreThanOneMatch);
+        internal static void ThrowMoreThanOneMatchException() => throw new InvalidOperationException(SR.MoreThanOneMatch);
 
         [DoesNotReturn]
-        internal static void ThrowNoElementsException() => throw new InvalidOperationException(LinqSR.NoElements);
+        internal static void ThrowNoElementsException() => throw new InvalidOperationException(SR.NoElements);
 
         [DoesNotReturn]
-        internal static void ThrowNoMatchException() => throw new InvalidOperationException(LinqSR.NoMatch);
+        internal static void ThrowNoMatchException() => throw new InvalidOperationException(SR.NoMatch);
 
         [DoesNotReturn]
         internal static void ThrowNotSupportedException() => throw new NotSupportedException();

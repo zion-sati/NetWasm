@@ -1,11 +1,10 @@
-# NetWasm.System.Text.RegularExpressions
+# System.Text.RegularExpressions
 
-`NetWasm.System.Text.RegularExpressions` supplies the
-`System.Text.RegularExpressions` assembly for the `netwasm0.1` profile. It is
-an independently versioned ported-library package for applications that opt
-into regular-expression matching.
+NetWasm.App.Ref carries .NET 11's regular-expression source generator for
+`[GeneratedRegex]` declarations.
 
-The package carries the `NetWasm,Version=v0.1` asset and preserves the public
-`System.Text.RegularExpressions` assembly identity. Its Roslyn source
-generator supports `[GeneratedRegex]` declarations. The package targets only
-`netwasm0.1`.
+`System.Text.RegularExpressions` is part of NetWasm.App, the framework every
+`net10.0-netwasm` project (and the deprecated `netwasm0.1`) references, so a
+project uses it with no package reference. It is built from this directory into
+the NetWasm.App.Ref and NetWasm.App.Runtime packs and keeps .NET's
+`System.Text.RegularExpressions` assembly identity.

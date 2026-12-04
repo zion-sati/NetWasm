@@ -131,12 +131,12 @@ namespace System.Collections
             ArgumentNullException.ThrowIfNull(array);
 
             if (array.Rank != 1)
-                throw new ArgumentException("Only single dimensional arrays are supported for the requested action.", nameof(array));
+                throw new ArgumentException(SR.Arg_RankMultiDimNotSupported, nameof(array));
             ArgumentOutOfRangeException.ThrowIfNegative(index);
 
             int arrayLen = array.Length;
             if (arrayLen - index < _size)
-                throw new ArgumentException("Offset and length were out of bounds for the array or count is greater than the number of elements from index to the end of the source collection.");
+                throw new ArgumentException(SR.Argument_InvalidOffLen);
 
             int numToCopy = _size;
             if (numToCopy == 0)
@@ -181,7 +181,7 @@ namespace System.Collections
         public virtual object? Dequeue()
         {
             if (Count == 0)
-                throw new InvalidOperationException("Queue empty.");
+                throw new InvalidOperationException(SR.InvalidOperation_EmptyQueue);
 
             object? removed = _array[_head];
             _array[_head] = null;
@@ -197,7 +197,7 @@ namespace System.Collections
         public virtual object? Peek()
         {
             if (Count == 0)
-                throw new InvalidOperationException("Queue empty.");
+                throw new InvalidOperationException(SR.InvalidOperation_EmptyQueue);
 
             return _array[_head];
         }
@@ -439,7 +439,7 @@ namespace System.Collections
 
             public bool MoveNext()
             {
-                if (_version != _q._version) throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                if (_version != _q._version) throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
 
                 if (_index < 0)
                 {
@@ -462,9 +462,9 @@ namespace System.Collections
                     if (_currentElement == _q._array)
                     {
                         if (_index == 0)
-                            throw new InvalidOperationException("Enumeration has not started. Call MoveNext.");
+                            throw new InvalidOperationException(SR.InvalidOperation_EnumNotStarted);
                         else
-                            throw new InvalidOperationException("Enumeration already finished.");
+                            throw new InvalidOperationException(SR.InvalidOperation_EnumEnded);
                     }
                     return _currentElement;
                 }
@@ -472,7 +472,7 @@ namespace System.Collections
 
             public void Reset()
             {
-                if (_version != _q._version) throw new InvalidOperationException("Collection was modified after the enumerator was instantiated.");
+                if (_version != _q._version) throw new InvalidOperationException(SR.InvalidOperation_EnumFailedVersion);
                 if (_q._size == 0)
                     _index = -1;
                 else

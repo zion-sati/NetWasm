@@ -6,7 +6,9 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO.Hashing;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 
@@ -21,24 +23,34 @@ internal readonly record struct UnitFingerprint(ulong First, ulong Second);
 /// Each Add writes a tag-free, fixed layout, so two different values of one shape cannot
 /// collide by concatenation.
 /// </summary>
+/// <remarks>
+/// The content is staged in the builder and hashed block by block once it outgrows the stage: XXH3 appended in blocks
+/// is XXH3 of the blocks' concatenation, so the fingerprint is the content's, while a short value allocates nothing and
+/// a long one only the hash state. Buffering the whole content allocated a growing array for every fingerprint, about
+/// 60 GB of the issue-253 three-app's O0 emission (type test sites name every type they match).
+/// </remarks>
 internal ref struct UnitFingerprintBuilder
 {
-    private ArrayBufferWriter<byte>? _bytes;
+    private const int StageLength = 256;
 
-    private ArrayBufferWriter<byte> Bytes => _bytes ??= new(256);
+    private Stage _stage;
+    private int _staged;
+    private XxHash128? _hash;
 
     public void Add(bool value) => Add(value ? 1 : 0);
 
     public void Add(int value)
     {
-        BinaryPrimitives.WriteInt32LittleEndian(Bytes.GetSpan(sizeof(int)), value);
-        Bytes.Advance(sizeof(int));
+        if (_staged > StageLength - sizeof(int)) Flush();
+        BinaryPrimitives.WriteInt32LittleEndian(((Span<byte>)_stage)[_staged..], value);
+        _staged += sizeof(int);
     }
 
     public void Add(long value)
     {
-        BinaryPrimitives.WriteInt64LittleEndian(Bytes.GetSpan(sizeof(long)), value);
-        Bytes.Advance(sizeof(long));
+        if (_staged > StageLength - sizeof(long)) Flush();
+        BinaryPrimitives.WriteInt64LittleEndian(((Span<byte>)_stage)[_staged..], value);
+        _staged += sizeof(long);
     }
 
     public void Add(string? value)
@@ -50,14 +62,23 @@ internal ref struct UnitFingerprintBuilder
         }
         var length = System.Text.Encoding.UTF8.GetByteCount(value);
         Add(length);
-        System.Text.Encoding.UTF8.GetBytes(value, Bytes.GetSpan(length));
-        Bytes.Advance(length);
+        if (length > StageLength)
+        {
+            var rented = ArrayPool<byte>.Shared.Rent(length);
+            System.Text.Encoding.UTF8.GetBytes(value, rented);
+            Write(rented.AsSpan(0, length));
+            ArrayPool<byte>.Shared.Return(rented);
+            return;
+        }
+        if (_staged > StageLength - length) Flush();
+        System.Text.Encoding.UTF8.GetBytes(value, ((Span<byte>)_stage)[_staged..]);
+        _staged += length;
     }
 
     public void Add(ReadOnlySpan<byte> value)
     {
         Add(value.Length);
-        Bytes.Write(value);
+        Write(value);
     }
 
     public void Add(ImmutableArray<int> values)
@@ -188,9 +209,6 @@ internal ref struct UnitFingerprintBuilder
                 break;
             case CilOperand.BranchTarget target:
                 Add(6); Add(target.Offset);
-                break;
-            case CilOperand.SwitchTargets targets:
-                Add(7); Add(targets.Offsets);
                 break;
             case CilOperand.Entity entity:
                 Add(8); Add(entity.Key);
@@ -338,9 +356,44 @@ internal ref struct UnitFingerprintBuilder
         foreach (var type in site.MatchingTypes) Add(type);
     }
 
-    public readonly UnitFingerprint Finish()
+    // The fingerprint of everything added so far; adding more and finishing again fingerprints all of it.
+    public UnitFingerprint Finish()
     {
-        var digest = System.IO.Hashing.XxHash128.HashToUInt128(_bytes is null ? [] : _bytes.WrittenSpan);
+        UInt128 digest;
+        if (_hash is null)
+        {
+            digest = XxHash128.HashToUInt128(((ReadOnlySpan<byte>)_stage)[.._staged]);
+        }
+        else
+        {
+            Flush();
+            digest = _hash.GetCurrentHashAsUInt128();
+        }
         return new((ulong)(digest >> 64), (ulong)digest);
+    }
+
+    private void Write(ReadOnlySpan<byte> value)
+    {
+        if (value.Length >= StageLength)
+        {
+            Flush();
+            _hash!.Append(value);
+            return;
+        }
+        if (_staged > StageLength - value.Length) Flush();
+        value.CopyTo(((Span<byte>)_stage)[_staged..]);
+        _staged += value.Length;
+    }
+
+    private void Flush()
+    {
+        (_hash ??= new()).Append(((ReadOnlySpan<byte>)_stage)[.._staged]);
+        _staged = 0;
+    }
+
+    [InlineArray(StageLength)]
+    private struct Stage
+    {
+        private byte _first;
     }
 }

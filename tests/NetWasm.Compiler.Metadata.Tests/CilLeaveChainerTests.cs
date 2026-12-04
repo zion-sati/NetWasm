@@ -50,34 +50,6 @@ public sealed class CilLeaveChainerTests
         Assert.Equal(1, chained.Instructions[4].SourceOffset);
     }
 
-    // A switch ahead of the blocks (the decoder lowers switches before chaining leaves, but the chainer takes any body)
-    // has its targets moved past the added leave as a branch's are.
-    [Fact]
-    public void ASwitchsTargetsMoveWithTheInstructionsTheyName()
-    {
-        ImmutableArray<CilInstruction> instructions =
-        [
-            new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            new(1, 2, CilOperation.Switch, new CilOperand.SwitchTargets([7])),
-            .. Nested.Select(instruction => instruction with
-            {
-                Offset = instruction.Offset + 2,
-                NextOffset = instruction.NextOffset + 2,
-                Operand = instruction.Operand is CilOperand.BranchTarget target ? new CilOperand.BranchTarget(target.Offset + 2) : instruction.Operand,
-            }),
-        ];
-        ImmutableArray<CilExceptionRegion> regions =
-        [
-            .. NestedRegions.Select(region => region with { TryOffset = region.TryOffset + 2, HandlerOffset = region.HandlerOffset + 2 }),
-        ];
-
-        var chained = ((ICilLeaveChainer)new CilLeaveChainer()).Chain(instructions, regions);
-
-        Assert.True(chained.Changed);
-        var switchTargets = Assert.IsType<CilOperand.SwitchTargets>(chained.Instructions[1].Operand);
-        Assert.Equal([chained.Instructions[^1].Offset], switchTargets.Offsets);
-    }
-
     // Tries that overlap without nesting (invalid IL that validation rejects later) close a scope that does not hold the
     // next as it opens; the leaves out of both still chain.
     [Fact]

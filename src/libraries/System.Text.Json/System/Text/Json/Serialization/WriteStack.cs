@@ -158,7 +158,7 @@ namespace System.Text.Json
                 ReferenceResolver = options.ReferenceHandler.CreateResolver(writing: true);
 
                 if (options.ReferenceHandlingStrategy == JsonKnownReferenceHandler.IgnoreCycles &&
-                    rootValueBoxed is not null && jsonTypeInfo.Converter.IsValueType)
+                    rootValueBoxed is not null && jsonTypeInfo.Type.IsValueType)
                 {
                     // Root object is a boxed value type, we need to push it to the reference stack before starting the serializer.
                     ReferenceResolver.PushReferenceForCycleDetection(rootValueBoxed);

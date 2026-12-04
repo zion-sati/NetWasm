@@ -27,19 +27,11 @@ internal sealed class StructLocalJoinFinder : IStructLocalJoinFinder
     {
         ArgumentNullException.ThrowIfNull(accepts);
         if ((uint)join >= (uint)instructions.Length) throw new ArgumentOutOfRangeException(nameof(join));
-        // Each instruction's index by offset, and the branches and switches into each offset, read once.
+        // Each instruction's index by offset, and the branches into each offset, read once.
         var entries = new Dictionary<int, List<int>>();
         for (var index = 0; index < instructions.Length; index++)
         {
-            switch (instructions[index].Operand)
-            {
-                case CilOperand.BranchTarget { Offset: var target }:
-                    Entries(target).Add(index);
-                    break;
-                case CilOperand.SwitchTargets { Offsets: var targets }:
-                    foreach (var target in targets) Entries(target).Add(index);
-                    break;
-            }
+            if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var target }) Entries(target).Add(index);
         }
         List<int> Entries(int offset) => entries.TryGetValue(offset, out var list) ? list : entries[offset] = [];
 
@@ -51,8 +43,7 @@ internal sealed class StructLocalJoinFinder : IStructLocalJoinFinder
         {
             var entered = false;
             if (at > 0 && instructions[at - 1].Operation is not (CilOperation.Branch or CilOperation.Leave or
-                CilOperation.Return or CilOperation.Throw or CilOperation.Rethrow or CilOperation.EndFinally or
-                CilOperation.Switch))
+                CilOperation.Return or CilOperation.Throw or CilOperation.Rethrow or CilOperation.EndFinally))
             {
                 if (!accepts(at - 1)) return false;
                 sources.Add(at - 1);

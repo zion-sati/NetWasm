@@ -235,12 +235,12 @@ namespace System.Buffers
 
         private static void ThrowInvalidOperationException_AdvancedTooFar(int capacity)
         {
-            throw new InvalidOperationException(string.Format("Cannot advance past the end of the buffer, which has a size of {0}.", capacity));
+            throw new InvalidOperationException(SR.Format(SR.BufferWriterAdvancedTooFar, capacity));
         }
 
         private static void ThrowOutOfMemoryException(uint capacity)
         {
-            throw new OutOfMemoryException(string.Format("Cannot allocate a buffer of size {0}.", capacity));
+            throw new OutOfMemoryException(SR.Format(SR.BufferMaximumSizeExceeded, capacity));
         }
     }
 }

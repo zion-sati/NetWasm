@@ -1,9 +1,7 @@
-# NetWasm.System.Xml
+# System.Xml.ReaderWriter
 
-`NetWasm.System.Xml` supplies the `System.Xml.ReaderWriter` assembly for the
-`netwasm0.1` profile. It is an independently versioned ported-library package
-for applications that opt into the NetWasm XML surface.
-
-The package carries the `NetWasm,Version=v0.1` asset and preserves the public
-`System.Xml.ReaderWriter` assembly identity. The package targets only
-`netwasm0.1`.
+`System.Xml.ReaderWriter` is part of NetWasm.App, the framework every
+`net10.0-netwasm` project (and the deprecated `netwasm0.1`) references, so a
+project uses it with no package reference. It is built from this directory into
+the NetWasm.App.Ref and NetWasm.App.Runtime packs and keeps .NET's
+`System.Xml.ReaderWriter` assembly identity.

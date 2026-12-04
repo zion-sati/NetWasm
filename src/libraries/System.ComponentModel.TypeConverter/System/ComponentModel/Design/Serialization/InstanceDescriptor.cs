@@ -43,45 +43,45 @@ namespace System.ComponentModel.Design.Serialization
             {
                 if (!fi.IsStatic)
                 {
-                    throw new ArgumentException("Parameter must be static.");
+                    throw new ArgumentException(SR.InstanceDescriptorMustBeStatic);
                 }
                 if (Arguments.Count != 0)
                 {
-                    throw new ArgumentException("Length mismatch.");
+                    throw new ArgumentException(SR.InstanceDescriptorLengthMismatch);
                 }
             }
             else if (member is ConstructorInfo ci)
             {
                 if (ci.IsStatic)
                 {
-                    throw new ArgumentException("Parameter cannot be static.");
+                    throw new ArgumentException(SR.InstanceDescriptorCannotBeStatic);
                 }
                 if (Arguments.Count != ci.GetParameters().Length)
                 {
-                    throw new ArgumentException("Length mismatch.");
+                    throw new ArgumentException(SR.InstanceDescriptorLengthMismatch);
                 }
             }
             else if (member is MethodInfo mi)
             {
                 if (!mi.IsStatic)
                 {
-                    throw new ArgumentException("Parameter must be static.");
+                    throw new ArgumentException(SR.InstanceDescriptorMustBeStatic);
                 }
                 if (Arguments.Count != mi.GetParameters().Length)
                 {
-                    throw new ArgumentException("Length mismatch.");
+                    throw new ArgumentException(SR.InstanceDescriptorLengthMismatch);
                 }
             }
             else if (member is PropertyInfo pi)
             {
                 if (!pi.CanRead)
                 {
-                    throw new ArgumentException("Parameter must be readable.");
+                    throw new ArgumentException(SR.InstanceDescriptorMustBeReadable);
                 }
                 MethodInfo? getMethod = pi.GetGetMethod();
                 if (getMethod != null && !getMethod.IsStatic)
                 {
-                    throw new ArgumentException("Parameter must be static.");
+                    throw new ArgumentException(SR.InstanceDescriptorMustBeStatic);
                 }
             }
         }

@@ -490,6 +490,213 @@ namespace System.Text
     // encodes from what ValueStringBuilder.AppendFormatHelper reads, then the hole's value as its hole type appends it,
     // padded to the hole's alignment. It writes to a stack buffer and moves to an array of its own when the text outgrows it, so
     // formatting needs no array pool and most texts allocate only the string.
+    // What a constant composite format becomes where every hole writes its argument's ToString() (a string, a class
+    // nothing makes IFormattable, or any argument of a message of resource keys, which string.Join writes so), with no
+    // alignment or item format, and no provider can bring a custom formatter: the
+    // text is the format's with each hole replaced by that string, nothing for null. Each argument's ToString() is read
+    // once, at its first hole, and never for an argument no hole names; the compiler repeats a hole only for a string,
+    // whose ToString() is itself. An integer hole's box becomes Text, which writes the integer as string.Format does
+    // with no item format and no provider. The text is written in two passes over the encoded format, its length and
+    // then its characters, into a string allocated once, without CompositeFormatBuilder.
+    internal static class StringCompositeFormat
+    {
+        // As CompositeFormatBuilder reads a hole's character; with no alignment, its low three bits are the index.
+        private const int HoleBase = 0x100;
+
+        internal static string Format<T0>(string format, T0 arg0)
+            where T0 : class? => Format<T0, string?, string?>(format, arg0, null, null);
+
+        internal static string Format<T0, T1>(string format, T0 arg0, T1 arg1)
+            where T0 : class?
+            where T1 : class? => Format<T0, T1, string?>(format, arg0, arg1, null);
+
+        internal static string Format<T0, T1, T2>(string format, T0 arg0, T1 arg1, T2 arg2)
+            where T0 : class?
+            where T1 : class?
+            where T2 : class?
+        {
+            string? text0 = null, text1 = null, text2 = null;
+            var length = 0;
+            for (var position = 0; position < format.Length; position++)
+            {
+                var ch = format[position];
+                if (ch is '{' or '}')
+                {
+                    var next = format[++position];
+                    if (next != ch)
+                    {
+                        // A hole: its character, then its '}'.
+                        var text = ((next - HoleBase) & 7) switch
+                        {
+                            0 => text0 ??= arg0?.ToString() ?? string.Empty,
+                            1 => text1 ??= arg1?.ToString() ?? string.Empty,
+                            _ => text2 ??= arg2?.ToString() ?? string.Empty,
+                        };
+                        length += text.Length;
+                        position++;
+                        continue;
+                    }
+                }
+                length++;
+            }
+
+            var result = string.FastAllocateString(length);
+            var chars = new Span<char>(ref result.GetRawStringData(), length);
+            var written = 0;
+            for (var position = 0; position < format.Length; position++)
+            {
+                var ch = format[position];
+                if (ch is '{' or '}')
+                {
+                    var next = format[++position];
+                    if (next != ch)
+                    {
+                        var text = ((next - HoleBase) & 7) switch
+                        {
+                            0 => text0!,
+                            1 => text1!,
+                            _ => text2!,
+                        };
+                        text.CopyTo(chars.Slice(written));
+                        written += text.Length;
+                        position++;
+                        continue;
+                    }
+                }
+                chars[written++] = ch;
+            }
+            return result;
+        }
+
+        internal static string Format<T0, T1, T2, T3>(string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3)
+            where T0 : class?
+            where T1 : class?
+            where T2 : class?
+            where T3 : class? =>
+            Format<T0, T1, T2, T3, string?, string?, string?, string?>(format, arg0, arg1, arg2, arg3, null, null, null, null);
+
+        internal static string Format<T0, T1, T2, T3, T4>(string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            where T0 : class?
+            where T1 : class?
+            where T2 : class?
+            where T3 : class?
+            where T4 : class? =>
+            Format<T0, T1, T2, T3, T4, string?, string?, string?>(format, arg0, arg1, arg2, arg3, arg4, null, null, null);
+
+        internal static string Format<T0, T1, T2, T3, T4, T5>(string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
+            where T0 : class?
+            where T1 : class?
+            where T2 : class?
+            where T3 : class?
+            where T4 : class?
+            where T5 : class? =>
+            Format<T0, T1, T2, T3, T4, T5, string?, string?>(format, arg0, arg1, arg2, arg3, arg4, arg5, null, null);
+
+        internal static string Format<T0, T1, T2, T3, T4, T5, T6>(string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
+            where T0 : class?
+            where T1 : class?
+            where T2 : class?
+            where T3 : class?
+            where T4 : class?
+            where T5 : class?
+            where T6 : class? =>
+            Format<T0, T1, T2, T3, T4, T5, T6, string?>(format, arg0, arg1, arg2, arg3, arg4, arg5, arg6, null);
+
+        // A call of resource keys with four to eight arguments (string.Join over a params array): as above, over eight.
+        internal static string Format<T0, T1, T2, T3, T4, T5, T6, T7>(string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
+            where T0 : class?
+            where T1 : class?
+            where T2 : class?
+            where T3 : class?
+            where T4 : class?
+            where T5 : class?
+            where T6 : class?
+            where T7 : class?
+        {
+            string? text0 = null, text1 = null, text2 = null, text3 = null, text4 = null, text5 = null, text6 = null, text7 = null;
+            var length = 0;
+            for (var position = 0; position < format.Length; position++)
+            {
+                var ch = format[position];
+                if (ch is '{' or '}')
+                {
+                    var next = format[++position];
+                    if (next != ch)
+                    {
+                        // A hole: its character, then its '}'.
+                        var text = ((next - HoleBase) & 7) switch
+                        {
+                            0 => text0 ??= arg0?.ToString() ?? string.Empty,
+                            1 => text1 ??= arg1?.ToString() ?? string.Empty,
+                            2 => text2 ??= arg2?.ToString() ?? string.Empty,
+                            3 => text3 ??= arg3?.ToString() ?? string.Empty,
+                            4 => text4 ??= arg4?.ToString() ?? string.Empty,
+                            5 => text5 ??= arg5?.ToString() ?? string.Empty,
+                            6 => text6 ??= arg6?.ToString() ?? string.Empty,
+                            _ => text7 ??= arg7?.ToString() ?? string.Empty,
+                        };
+                        length += text.Length;
+                        position++;
+                        continue;
+                    }
+                }
+                length++;
+            }
+
+            var result = string.FastAllocateString(length);
+            var chars = new Span<char>(ref result.GetRawStringData(), length);
+            var written = 0;
+            for (var position = 0; position < format.Length; position++)
+            {
+                var ch = format[position];
+                if (ch is '{' or '}')
+                {
+                    var next = format[++position];
+                    if (next != ch)
+                    {
+                        var text = ((next - HoleBase) & 7) switch
+                        {
+                            0 => text0!,
+                            1 => text1!,
+                            2 => text2!,
+                            3 => text3!,
+                            4 => text4!,
+                            5 => text5!,
+                            6 => text6!,
+                            _ => text7!,
+                        };
+                        text.CopyTo(chars.Slice(written));
+                        written += text.Length;
+                        position++;
+                        continue;
+                    }
+                }
+                chars[written++] = ch;
+            }
+            return result;
+        }
+
+        internal static string Text(byte value) => value.ToString();
+
+        internal static string Text(sbyte value) => value.ToString();
+
+        internal static string Text(short value) => value.ToString();
+
+        internal static string Text(ushort value) => value.ToString();
+
+        internal static string Text(int value) => value.ToString();
+
+        internal static string Text(uint value) => value.ToString();
+
+        internal static string Text(long value) => value.ToString();
+
+        internal static string Text(ulong value) => value.ToString();
+
+        internal static string Text(nint value) => value.ToString();
+
+        internal static string Text(nuint value) => value.ToString();
+    }
+
     internal ref struct CompositeFormatBuilder
     {
         internal const int StackLength = 256;

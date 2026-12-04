@@ -12,8 +12,7 @@ public class InvalidEnumArgumentException : ArgumentException
     protected InvalidEnumArgumentException(System.Runtime.Serialization.SerializationInfo info, System.Runtime.Serialization.StreamingContext context) =>
         throw new System.PlatformNotSupportedException("InvalidEnumArgumentException formatter deserialization is not available on this NetWasm platform.");
 
-    public InvalidEnumArgumentException() :
-        base("Value does not fall within the expected range.")
+    public InvalidEnumArgumentException() : this(null)
     {
     }
 
@@ -30,10 +29,7 @@ public class InvalidEnumArgumentException : ArgumentException
         string? argumentName,
         int invalidValue,
         Type enumClass) :
-        base(
-            "The value of argument '" + argumentName + "' (" + invalidValue +
-                ") is invalid for Enum type '" + enumClass?.Name + "'.",
-            argumentName)
+        base(SR.Format(SR.InvalidEnumArgument, argumentName, invalidValue, enumClass?.Name), argumentName)
     {
         ArgumentNullException.ThrowIfNull(enumClass);
     }

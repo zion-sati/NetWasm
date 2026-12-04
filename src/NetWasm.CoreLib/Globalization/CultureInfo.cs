@@ -7,7 +7,7 @@
 // thread, so upstream's [ThreadStatic] current-culture fields are ordinary statics while the
 // AsyncLocal flow is kept. Whenever the current culture changes, its NumberFormatInfo and
 // DateTimeFormatInfo are mirrored into those types' CurrentInfo, so formatting with a null provider
-// does not reach CultureInfo. Every invariant culture shares the invariant CompareInfo. The user
+// does not reach CultureInfo. The user
 // default culture is always the invariant culture, and ClearCachedData has no host data to reset.
 
 using System.Collections.Generic;
@@ -511,7 +511,10 @@ namespace System.Globalization
         /// <summary>
         /// Gets the CompareInfo for this culture.
         /// </summary>
-        public virtual CompareInfo CompareInfo => _compareInfo ??= CompareInfo.Invariant;
+        public virtual CompareInfo CompareInfo => _compareInfo ??=
+            // Since CompareInfo's don't have any overrideable properties, get the CompareInfo from
+            // the Non-Overridden CultureInfo so that we only create one CompareInfo per culture
+            (UseUserOverride ? GetCultureInfo(_name).CompareInfo : new CompareInfo(this));
 
         /// <summary>
         /// Gets the TextInfo for this culture.

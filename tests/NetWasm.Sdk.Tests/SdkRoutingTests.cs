@@ -1634,6 +1634,24 @@ public sealed class SdkRoutingTests
         throw new DirectoryNotFoundException("The NetWasm repository root was not found.");
     }
 
+    // DefaultValueAttribute's string conversion is off by default, as in a trimmed Blazor WebAssembly app, and a
+    // project turns it on the same way; either way the compiler gets a folded switch.
+    [Theory]
+    [InlineData("", "false")]
+    [InlineData("<_DefaultValueAttributeSupport>true</_DefaultValueAttributeSupport>", "true")]
+    public void DefaultValueAttributeConversionIsAFoldedSwitchOffByDefault(string setting, string expected)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>net10.0-netwasm</TargetFramework>
+            <OutputType>Exe</OutputType>
+            {setting}
+            """);
+
+        Assert.Equal(expected, project.Property("_DefaultValueAttributeSupport"));
+        Assert.Contains($"System.ComponentModel.DefaultValueAttribute.IsSupported={expected}/true",
+            project.Items("RuntimeHostConfigurationOption"));
+    }
+
     // TLS is on unless a project for a host without wasi:tls turns it off; either way the compiler gets a folded
     // switch, and a desktop target gets none.
     [Theory]
@@ -1776,6 +1794,7 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_ITEM__PackageReferenceNoWarn=@(PackageReference->'%(Identity)|%(NoWarn)', '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_ITEM__PackageDownload=@(PackageDownload, '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmTlsSupport=$(NetWasmTlsSupport)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___DefaultValueAttributeSupport=$(_DefaultValueAttributeSupport)" />
                     <Message Importance="High" Text="__NETWASM_PROP__CopyLocalLockFileAssemblies=$(CopyLocalLockFileAssemblies)" />
                     <Message Importance="High" Text="__NETWASM_ITEM__RuntimeHostConfigurationOption=@(RuntimeHostConfigurationOption->'%(Identity)=%(Value)/%(Trim)', '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_ITEM__NetWasmWitBinding=@(_NetWasmWitBinding->'%(Identity)|%(BindingPath)|%(Arguments)|%(GeneratorInput)', '{ItemSeparator}')" />

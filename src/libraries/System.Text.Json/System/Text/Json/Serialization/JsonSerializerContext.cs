@@ -55,12 +55,8 @@ namespace System.Text.Json.Serialization
 
             JsonSerializerOptions? generatedSerializerOptions = GeneratedSerializerOptions;
 
-            if (generatedSerializerOptions is null)
-            {
-                return false;
-            }
-
             return
+                generatedSerializerOptions is not null &&
                 // Guard against unsupported features
                 options.Converters.Count == 0 &&
                 options.Encoder is null &&

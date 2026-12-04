@@ -72,27 +72,6 @@ public sealed class StateMachineRewriterDebugShapeTests : IDisposable
             (moveNext, moveNextBody with { Instructions = instructions.SetItem(branch, instructions[branch] with { Operand = receiver }) }))));
     }
 
-    // A switch the rewrite keeps is laid out with its targets: the if's `brfalse` as `switch [target]`, which branches
-    // on zero as brfalse does.
-    [Fact]
-    public void ASwitchItKeepsIsLaidOutWithItsTargets()
-    {
-        var (kickoff, kickoffBody, moveNext, moveNextBody) = Machine();
-        var instructions = moveNextBody.Instructions;
-        var getResults = Enumerable.Range(0, instructions.Length).Where(index => IsCall(instructions[index], "GetResult")).ToArray();
-        var test = Enumerable.Range(getResults[0], getResults[1] - getResults[0])
-            .First(index => instructions[index].Operation == CilOperation.BranchIfFalse);
-        var target = ((CilOperand.BranchTarget)instructions[test].Operand).Offset;
-
-        var rewritten = _rewriter.Rewrite(kickoff, kickoffBody, (moveNext, moveNextBody with
-        {
-            Instructions = instructions.SetItem(test, instructions[test] with { Operation = CilOperation.Switch, Operand = new CilOperand.SwitchTargets([target]) }),
-        }));
-
-        Assert.False(Kept(rewritten));
-        Assert.Contains(rewritten.Instructions, instruction => instruction.Operation == CilOperation.Switch);
-    }
-
     private (MethodInstanceModel Kickoff, CilMethodBody KickoffBody, MethodInstanceModel MoveNext, CilMethodBody MoveNextBody) Machine()
     {
         var owner = MetadataCapabilityTestData.TypeFinder(_lease.Snapshot).FindType("Machines");

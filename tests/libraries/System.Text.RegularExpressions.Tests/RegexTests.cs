@@ -531,7 +531,13 @@ public sealed partial class RegexTests
             rangeError = exception;
         }
 
+#if NETWASM
+        // NetWasm's SDK turns on System.Resources.UseSystemResourceKeys, as Blazor's does, so a message is its resource key,
+        // followed by its arguments.
+        var hasStableMessage = rangeError?.Message == $"MakeException, [a-\\d], {rangeError?.Offset}, ShorthandClassInCharacterRange, d";
+#else
         var hasStableMessage = rangeError?.Message.Contains("Cannot include class") == true;
+#endif
         await Assert.That(classRegex.Match("ABCDEF012").Value).IsEqualTo("DEF012");
         await Assert.That(classRegex.IsMatch("ABC")).IsFalse();
         await Assert.That(rangeError).IsNotNull();

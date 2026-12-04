@@ -4,6 +4,7 @@
 using System;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using System.Threading;
 using System.Xml.Schema;
@@ -47,7 +48,9 @@ namespace System.Xml.Schema
             ArgumentNullException.ThrowIfNull(nametable);
 
             _nameTable = nametable;
-            _collection = Hashtable.Synchronized(new Hashtable());
+            // Without threads the synchronized wrapper's lock guards nothing, and the collection reports itself
+            // synchronized either way.
+            _collection = RuntimeFeature.IsMultithreadingSupported ? Hashtable.Synchronized(new Hashtable()) : new Hashtable();
             _xmlResolver = null;
             _isThreadSafe = true;
             if (_isThreadSafe)

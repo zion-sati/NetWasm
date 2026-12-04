@@ -10,9 +10,11 @@ namespace NetWasm.Compiler.Tests;
 
 // A try nested in a loop inside a protected region whose finally stays (a foreach over a list at None to O1, an
 // interface enumerator or a finally with an effect at every level) falls through to the code after it, a loop that
-// leaves the region with a return included (#275). Each shape runs over four payload sets (clean, one that throws,
-// one with a value over 100, and all three) and folds its results, and the finally count, into one value, which must be
-// what desktop .NET computes from Debug and Release IL alike.
+// leaves the region with a return included (#275). Each shape runs over five payload sets (clean, one that throws,
+// one with a value over 100, all three, and one that throws before one that decodes and runs its loop to the end) and
+// folds its results, and the finally count, into one value, which must be what desktop .NET computes from Debug and
+// Release IL alike. The last set reaches a label both a catch's goto and the loop's normal end go to, whose loop the
+// structure once kept only on the catch's path.
 public sealed class CatchReturnInForeachCompilationTests
 {
     private const string Source = """
@@ -36,14 +38,17 @@ public sealed class CatchReturnInForeachCompilationTests
                 0 => new List<byte[]> { new byte[] { 1, 2 }, new byte[] { 3 } },
                 1 => new List<byte[]> { new byte[] { 1 }, new byte[200] },
                 2 => new List<byte[]> { new byte[] { 1, 150 } },
-                _ => new List<byte[]> { new byte[] { 2 }, new byte[150], new byte[] { 7, 120 } },
+                3 => new List<byte[]> { new byte[] { 2 }, new byte[150], new byte[] { 7, 120 } },
+                // A payload that decodes after one that did not, whose loop runs to its end, reaching the label the catch
+                // goes to by falling into it.
+                _ => new List<byte[]> { new byte[150], new byte[] { 1, 2 } },
             };
 
             // Shape m over each payload set, folded into one value.
             public static int Run(int m)
             {
                 var folded = 17;
-                for (var data = 0; data < 4; data++)
+                for (var data = 0; data < 5; data++)
                 {
                     s_finally = 0;
                     var payloads = Payloads(data);
@@ -59,6 +64,9 @@ public sealed class CatchReturnInForeachCompilationTests
                         7 => TwoTries(payloads),
                         8 => TwoLevelsDeep(payloads),
                         9 => OverAnEnumerable(payloads) ? 1 : 0,
+                        11 => FinallyLeavesToALaterLabel(payloads),
+                        12 => FilterLeavesToALaterLabel(payloads),
+                        13 => CatchLeavesToALaterLabelOutsideAnyOtherTry(payloads),
                         _ => ExplicitFinally(payloads.ToArray()) ? 1 : 0,
                     };
                     folded = unchecked(folded * 31 + result * 8 + s_finally);
@@ -132,6 +140,91 @@ public sealed class CatchReturnInForeachCompilationTests
                 {
                     int[] values;
                     try { values = Decode(payload); }
+                    catch (InvalidDataException) { errors++; goto Counted; }
+                    for (var i = 0; i < values.Length; i++)
+                    {
+                        if (values[i] > 100) return -total - 1;
+                        total += values[i];
+                    }
+                Counted:
+                    for (var j = 0; j < errors; j++)
+                    {
+                        if (total > 25) return -2;
+                        total += 10;
+                    }
+                }
+                return total;
+            }
+
+            // The label a protected block's own goto (out through its finally) reaches, as the loop's normal end does.
+            static int FinallyLeavesToALaterLabel(List<byte[]> payloads)
+            {
+                var total = 0;
+                var skipped = 0;
+                foreach (var payload in payloads)
+                {
+                    int[] values;
+                    try
+                    {
+                        if (payload.Length > 100)
+                        {
+                            skipped++;
+                            goto Counted;
+                        }
+                        values = Decode(payload);
+                    }
+                    finally { s_finally++; }
+                    for (var i = 0; i < values.Length; i++)
+                    {
+                        if (values[i] > 100) return -total - 1;
+                        total += values[i];
+                    }
+                Counted:
+                    for (var j = 0; j < skipped; j++)
+                    {
+                        if (total > 25) return -2;
+                        total += 10;
+                    }
+                }
+                return total;
+            }
+
+            // Filtered catches going to a label a while loop follows.
+            static int FilterLeavesToALaterLabel(List<byte[]> payloads)
+            {
+                var total = 0;
+                var errors = 0;
+                foreach (var payload in payloads)
+                {
+                    int[] values;
+                    try { values = Decode(payload); }
+                    catch (InvalidDataException) when (payload.Length > 160) { errors++; goto Counted; }
+                    catch (InvalidDataException) { errors += 2; goto Counted; }
+                    for (var i = 0; i < values.Length; i++)
+                    {
+                        if (values[i] > 100) return -total - 1;
+                        total += values[i];
+                    }
+                Counted:
+                    while (errors > 0)
+                    {
+                        if (total > 45) return -2;
+                        total += 10;
+                        errors--;
+                    }
+                }
+                return total;
+            }
+
+            // The catch's group nested in no other try: an indexed loop, which has no enumerator to dispose.
+            static int CatchLeavesToALaterLabelOutsideAnyOtherTry(List<byte[]> payloads)
+            {
+                var total = 0;
+                var errors = 0;
+                for (var p = 0; p < payloads.Count; p++)
+                {
+                    int[] values;
+                    try { values = Decode(payloads[p]); }
                     catch (InvalidDataException) { errors++; goto Counted; }
                     for (var i = 0; i < values.Length; i++)
                     {
@@ -310,16 +403,19 @@ public sealed class CatchReturnInForeachCompilationTests
     // What desktop .NET returns for each shape, from Debug and Release IL.
     private static readonly ImmutableArray<(int Shape, int Expected)> Expected =
     [
-        (0, 15938185),
-        (1, 15938185),
-        (2, 17159577),
-        (3, 24816937),
-        (4, 17213737),
-        (5, 24833033),
-        (6, 25562593),
-        (7, 398446185),
-        (8, 17182922),
-        (9, 15938185),
-        (10, 15968969),
+        (0, 494083735),
+        (1, 494083735),
+        (2, 531946879),
+        (3, 769333071),
+        (4, 533626031),
+        (5, 769832023),
+        (6, 792448432),
+        (7, 540671663),
+        (8, 532670575),
+        (9, 494083735),
+        (10, 495038040),
+        (11, 535533711),
+        (12, 533623551),
+        (13, 533626031),
     ];
 }

@@ -79,7 +79,9 @@ test("binds bundled and runtime modules and rejects a module supplied twice", as
   await openPage({ exports: ["Add"], options: { modules: { "app.runtime": runtime } }, startup });
   const modules = state.calls[0][1].consumerModules;
   assert.deepEqual(Object.keys(modules), ["app.host", "app.runtime"]);
-  assert.deepEqual(Object.keys(modules["app.host"]), ["report"]);
+  // Every member stays, a constant too: JSHost.ImportAsync hands the program the module itself.
+  assert.deepEqual(Object.keys(modules["app.host"]), ["report", "version"]);
+  assert.equal(modules["app.host"].version, 3);
   assert.equal(modules["app.runtime"].lookup(), "runtime");
   assert.equal(Object.isFrozen(modules["app.host"]), true);
 
@@ -477,7 +479,7 @@ test("passes a module's object members, so a dotted import reaches a function an
   assert.equal(modules.formats.Format, Format);
   assert.equal(modules.formats.Format.wrap.call(modules.formats.Format, "x"), "fmt:x");
   assert.equal(modules.formats.stamp("x"), "stamp:x");
-  assert.equal(Object.hasOwn(modules.formats, "version"), false);
+  assert.equal(modules.formats.version, 1);
 });
 
 test("lets the collector collect once the module has stayed quiet, unless an idle collection came first", async () => {

@@ -1,73 +1,92 @@
-// Portions derived from dotnet/runtime System.Private.CoreLib SpanLineEnumerator.
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Text/SpanLineEnumerator.cs
 
 using System.Collections;
 using System.Collections.Generic;
 
 namespace System.Text
 {
-    /// <summary>Enumerates lines in a UTF-16 span.</summary>
-    public ref struct SpanLineEnumerator : IEnumerator<ReadOnlySpan<char>>, IEnumerator, IDisposable
+    /// <summary>
+    /// Enumerates the lines of a <see cref="ReadOnlySpan{Char}"/>.
+    /// </summary>
+    /// <remarks>
+    /// To get an instance of this type, use <see cref="MemoryExtensions.EnumerateLines(ReadOnlySpan{char})"/>.
+    /// </remarks>
+    public ref struct SpanLineEnumerator : IEnumerator<ReadOnlySpan<char>>
     {
         private ReadOnlySpan<char> _remaining;
         private ReadOnlySpan<char> _current;
         private bool _isEnumeratorActive;
 
-        internal SpanLineEnumerator(ReadOnlySpan<char> source)
+        internal SpanLineEnumerator(ReadOnlySpan<char> buffer)
         {
-            _remaining = source;
+            _remaining = buffer;
             _current = default;
             _isEnumeratorActive = true;
         }
 
-        public ReadOnlySpan<char> Current
-        {
-            get { return _current; }
-        }
+        /// <summary>
+        /// Gets the line at the current position of the enumerator.
+        /// </summary>
+        public ReadOnlySpan<char> Current => _current;
 
+        /// <summary>
+        /// Returns this instance as an enumerator.
+        /// </summary>
         public SpanLineEnumerator GetEnumerator() => this;
 
+        /// <summary>
+        /// Advances the enumerator to the next line of the span.
+        /// </summary>
+        /// <returns>
+        /// True if the enumerator successfully advanced to the next line; false if
+        /// the enumerator has advanced past the end of the span.
+        /// </returns>
         public bool MoveNext()
         {
             if (!_isEnumeratorActive)
             {
                 _current = default;
-                return false;
+                return false; // EOF previously reached or enumerator was never initialized
             }
 
-            var remaining = _remaining;
+            ReadOnlySpan<char> remaining = _remaining;
 
-            var lineBreak = -1;
-            for (var index = 0; index < remaining.Length; index++)
+            int idx = remaining.IndexOfAny(string.SearchValuesStorage.NewLineChars);
+
+            if ((uint)idx < (uint)remaining.Length)
             {
-                if (remaining[index] is '\r' or '\n' or '\f' or '\u0085' or '\u2028' or '\u2029')
+                int stride = 1;
+
+                if (remaining[idx] == '\r' && (uint)(idx + 1) < (uint)remaining.Length && remaining[idx + 1] == '\n')
                 {
-                    lineBreak = index;
-                    break;
+                    stride = 2;
                 }
-            }
 
-            if (lineBreak < 0)
+                _current = remaining.Slice(0, idx);
+                _remaining = remaining.Slice(idx + stride);
+            }
+            else
             {
+                // We've reached EOF, but we still need to return 'true' for this final
+                // iteration so that the caller can query the Current property once more.
+
                 _current = remaining;
                 _remaining = default;
                 _isEnumeratorActive = false;
-                return true;
             }
 
-            var breakLength = 1;
-            if (remaining[lineBreak] == '\r' && lineBreak + 1 < remaining.Length && remaining[lineBreak + 1] == '\n')
-            {
-                breakLength = 2;
-            }
-            _current = remaining.Slice(0, lineBreak);
-            _remaining = remaining.Slice(lineBreak + breakLength);
             return true;
         }
 
+        /// <inheritdoc />
         object IEnumerator.Current => throw new NotSupportedException();
+
+        /// <inheritdoc />
         void IEnumerator.Reset() => throw new NotSupportedException();
+
+        /// <inheritdoc />
         void IDisposable.Dispose() { }
     }
 }

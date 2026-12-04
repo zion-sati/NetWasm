@@ -1,5 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/INumber.cs
 
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -11,25 +12,9 @@ namespace System.Numerics
     public interface INumber<TSelf>
         : IComparable,
           IComparable<TSelf>,
-          IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
-          IAdditiveIdentity<TSelf, TSelf>,
           IComparisonOperators<TSelf, TSelf, bool>,
-          IDecrementOperators<TSelf>,
-          IDivisionOperators<TSelf, TSelf, TSelf>,
-          IEqualityOperators<TSelf, TSelf, bool>,
-          IIncrementOperators<TSelf>,
           IModulusOperators<TSelf, TSelf, TSelf>,
-          IMultiplicativeIdentity<TSelf, TSelf>,
-          IMultiplyOperators<TSelf, TSelf, TSelf>,
-          INumberBase<TSelf>,
-          ISubtractionOperators<TSelf, TSelf, TSelf>,
-          IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+          INumberBase<TSelf>
         where TSelf : INumber<TSelf>?
     {
         /// <summary>Clamps a value to an inclusive minimum and maximum value.</summary>
@@ -222,7 +207,7 @@ namespace System.Numerics
             {
                 if (TSelf.IsNaN(value))
                 {
-                    throw new ArithmeticException("Function does not accept floating point Not-a-Number values.");
+                    ThrowHelper.ThrowArithmeticException(SR.Arithmetic_NaN);
                 }
                 return TSelf.IsNegative(value) ? -1 : +1;
             }

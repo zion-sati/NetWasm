@@ -84,6 +84,26 @@ public sealed class NetWasmWritePageEntriesTaskTests
             Assert.Single(Assert.IsType<PageHostEntryRequest>(writer.Host).Modules));
     }
 
+    // A module only a JSHost.ImportAsync call names is a use: the host binds it whole for the import.
+    [Fact]
+    public void HostTaskBundlesModulesJSHostImportAsyncNames()
+    {
+        var writer = new RecordingWriter();
+        var task = new NetWasmWritePageHostEntryTask(writer)
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            OutputPath = Path.GetFullPath("page-entry.mjs"),
+            ModuleImports = [new TaskItem("gauges.extra")],
+            Modules = [Item("extra.js", ("Module", "gauges.extra")), Item("unused.js", ("Module", "unused"))],
+            Network = "denyAll",
+        };
+
+        Assert.True(task.Execute());
+
+        Assert.Equal(new BrowserJavaScriptModule("gauges.extra", Path.GetFullPath("extra.js")),
+            Assert.Single(Assert.IsType<PageHostEntryRequest>(writer.Host).Modules));
+    }
+
     // Issue #128: a module for a feature trimming removed is left out rather than
     // failing the build, so a project pays only for the modules it uses.
     [Fact]

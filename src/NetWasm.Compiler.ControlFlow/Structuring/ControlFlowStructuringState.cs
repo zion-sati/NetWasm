@@ -25,13 +25,44 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
 
     internal Stack<ImmutableHashSet<int>> ActiveDispatchers { get; } = new();
 
+    // The label scope code is being built in. A dispatcher's blocks and an exception region's bodies are emitted apart
+    // from the code around them, so a branch inside one cannot reach a label outside it: each starts its own scope, as
+    // a group's continuation dispatcher does (built once, it is placed wherever its group is). Another dispatcher's
+    // exits are emitted with the code around it, in its scope.
+    internal int LabelScope { get; private set; }
+
+    // Where falling out of the sequence being built goes on to (StructuredControlFlowBuilder).
+    internal int? FallsOutTo { get; set; }
+
+    private int _labelScopes;
+
+    // The exits of the loops whose structure is being built, each with its loop's label scope. Code in a loop nested in
+    // one that reaches its exit leaves every loop up to that one, by a branch to a label after it, when both are in the
+    // same scope.
+    internal Dictionary<int, int> EnclosingLoopExits { get; } = [];
+
+    // The enclosing loop exits code has branched to: the loop with that exit is wrapped in a labeled block ending there.
+    internal HashSet<int> BranchedLoopExits { get; } = [];
+
+    // Starts a label scope and returns the one it replaces, for EndLabelScope to restore.
+    internal int BeginLabelScope()
+    {
+        var enclosing = LabelScope;
+        LabelScope = ++_labelScopes;
+        return enclosing;
+    }
+
+    internal void EndLabelScope(int enclosing) => LabelScope = enclosing;
+
 
     internal HashSet<int> ContinuationOwnedBlocks { get; } = [];
 
     internal HashSet<int> ClaimedBlockBodies { get; } = [];
 
 
-    internal HashSet<int> BoundaryClaimedBlockBodies { get; } = [];
+    // The blocks a loop that crosses a protected boundary has emitted; such a loop built first clips them from its body.
+    // Claims made while a protected block's continuation is structured are undone after it (ExceptionGroupStructurer).
+    internal UndoableBlockSet BoundaryClaimedBlockBodies { get; } = new();
 
     internal HashSet<int> BoundaryOwnedBlocks { get; } = [];
 
@@ -40,6 +71,16 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
     internal Dictionary<ImmutableHashSet<int>, Dictionary<(int Start, int Stop), Dictionary<int, int>>> Distances { get; } = [];
 
     internal Dictionary<int, StructuredExceptionGroupDraft> ExceptionGroupsByEntry { get; set; } = [];
+
+    // A group with a pending continuation dispatcher, as it is laid out inside an enclosing dispatcher that holds all
+    // its continuations, without one (ExceptionRegionSequenceStepExecutor): one copy per group, however often it is
+    // placed.
+    internal Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft> EnclosedExceptionGroups { get; } =
+        new(ReferenceEqualityComparer.Instance);
+
+    // The same group as it is laid out on its own, with its dispatcher built: one copy and one dispatcher per group.
+    internal Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft> DispatchedExceptionGroups { get; } =
+        new(ReferenceEqualityComparer.Instance);
 
     internal Dictionary<int, ImmutableHashSet<int>> DispatchersByNode { get; set; } = [];
 }

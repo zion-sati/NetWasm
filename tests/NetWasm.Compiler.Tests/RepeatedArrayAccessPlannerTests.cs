@@ -215,7 +215,8 @@ public sealed class RepeatedArrayAccessPlannerTests
             {
                 public static int Run(int count)
                 {
-                    var node = new Node { A = count, Next = new Node() };
+                    // B is written so that its reads stay field reads (a field nothing writes folds to its default).
+                    var node = new Node { A = count, B = count + 1, Next = new Node() };
                     return Probe(node, node.Next, new int[count + 2], count);
                 }
 

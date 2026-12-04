@@ -1,5 +1,6 @@
-﻿// Licensed to the .NET Foundation under one or more agreements.
+// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Numerics/INumberBase.cs
 
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
@@ -13,24 +14,22 @@ namespace System.Numerics
     /// <summary>Defines the base of other number types.</summary>
     /// <typeparam name="TSelf">The type that implements the interface.</typeparam>
     public interface INumberBase<TSelf>
-        : IEquatable<TSelf>,
-          IFormattable,
-          IParsable<TSelf>,
-          ISpanFormattable,
-          ISpanParsable<TSelf>,
-          IUtf8SpanFormattable,
-          IUtf8SpanParsable<TSelf>,
-          IAdditionOperators<TSelf, TSelf, TSelf>,
+        : IAdditionOperators<TSelf, TSelf, TSelf>,
           IAdditiveIdentity<TSelf, TSelf>,
           IDecrementOperators<TSelf>,
           IDivisionOperators<TSelf, TSelf, TSelf>,
+          IEquatable<TSelf>,
           IEqualityOperators<TSelf, TSelf, bool>,
           IIncrementOperators<TSelf>,
           IMultiplicativeIdentity<TSelf, TSelf>,
           IMultiplyOperators<TSelf, TSelf, TSelf>,
+          ISpanFormattable,
+          ISpanParsable<TSelf>,
           ISubtractionOperators<TSelf, TSelf, TSelf>,
+          IUnaryPlusOperators<TSelf, TSelf>,
           IUnaryNegationOperators<TSelf, TSelf>,
-          IUnaryPlusOperators<TSelf, TSelf>
+          IUtf8SpanFormattable,
+          IUtf8SpanParsable<TSelf>
         where TSelf : INumberBase<TSelf>?
     {
         /// <summary>Gets the value <c>1</c> for the type.</summary>
@@ -68,10 +67,10 @@ namespace System.Numerics
             }
             else if (!TSelf.TryConvertFromChecked(value, out result) && !TOther.TryConvertToChecked<TSelf>(value, out result))
             {
-                throw new NotSupportedException();
+                ThrowHelper.ThrowNotSupportedException();
             }
 
-            return result!;
+            return result;
         }
 
         /// <summary>Creates an instance of the current type from a value, saturating any values that fall outside the representable range of the current type.</summary>
@@ -93,10 +92,10 @@ namespace System.Numerics
             }
             else if (!TSelf.TryConvertFromSaturating(value, out result) && !TOther.TryConvertToSaturating<TSelf>(value, out result))
             {
-                throw new NotSupportedException();
+                ThrowHelper.ThrowNotSupportedException();
             }
 
-            return result!;
+            return result;
         }
 
         /// <summary>Creates an instance of the current type from a value, truncating any values that fall outside the representable range of the current type.</summary>
@@ -118,10 +117,10 @@ namespace System.Numerics
             }
             else if (!TSelf.TryConvertFromTruncating(value, out result) && !TOther.TryConvertToTruncating<TSelf>(value, out result))
             {
-                throw new NotSupportedException();
+                ThrowHelper.ThrowNotSupportedException();
             }
 
-            return result!;
+            return result;
         }
 
         /// <summary>Determines if a value is in its canonical representation.</summary>
@@ -332,7 +331,7 @@ namespace System.Numerics
                     ArrayPool<char>.Shared.Return(utf16TextArray);
                 }
 
-                throw new FormatException();
+                ThrowHelper.ThrowFormatInvalidString();
             }
             utf16Text = utf16Text.Slice(0, utf16TextLength);
 
@@ -604,7 +603,7 @@ namespace System.Numerics
 
             if (utf8DestinationStatus != OperationStatus.DestinationTooSmall)
             {
-                throw new InvalidOperationException("The input is not valid UTF-8.");
+                ThrowHelper.ThrowInvalidOperationException_InvalidUtf8();
             }
 
             bytesWritten = 0;
@@ -640,7 +639,7 @@ namespace System.Numerics
                     ArrayPool<char>.Shared.Return(utf16TextArray);
                 }
 
-                throw new FormatException();
+                ThrowHelper.ThrowFormatInvalidString();
             }
             utf16Text = utf16Text.Slice(0, utf16TextLength);
 

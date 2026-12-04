@@ -42,6 +42,8 @@ public sealed class MetadataGenericParameterConstraintReader : IGenericParameter
         // So has a runtime-async method's separate body (RuntimeAsyncBodies).
         if (RuntimeAsyncBodies.IsBody(owner.MetadataToken))
             owner = owner with { MetadataToken = RuntimeAsyncBodies.Method(owner.MetadataToken) };
+        // So has a loop twin (LoopTwins).
+        if (LoopTwins.IsTwin(owner)) owner = LoopTwins.Original(owner);
         if (!_assemblies.TryGetValue(owner.Assembly, out var source))
             throw new CompilerException(new(DiagnosticCode.AssemblyResolution,
                 $"Generic constraint owner assembly '{owner.Assembly.Name}' is not in the compilation unit."));

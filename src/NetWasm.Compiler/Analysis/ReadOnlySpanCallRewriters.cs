@@ -114,7 +114,7 @@ internal sealed class RvaPointerSpanRewriter(
                 entryOffsets.Contains(construction.Offset) ||
                 Field(address.Operand) is not { } field ||
                 HasStaticConstructor(field.DeclaringType) ||
-                View(calledMethods.Resolve(construction), field, length.Value) is not { } view)
+                View(calledMethods.Resolve(construction), field, length.Value, typeDefinitions) is not { } view)
             {
                 continue;
             }
@@ -133,14 +133,15 @@ internal sealed class RvaPointerSpanRewriter(
     }
 
     // The pointer constructor over the whole of a read-only initialized field.
-    private static CilOperand.ReadOnlySpanData? View(MethodInstanceModel? constructor, FieldInstanceModel field, int length)
+    private static CilOperand.ReadOnlySpanData? View(
+        MethodInstanceModel? constructor, FieldInstanceModel field, int length, ITypeDefinitionResolver typeDefinitions)
     {
         if (constructor is not { Definition: { Name: ".ctor", IsStatic: false } } ||
             !ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(constructor.DeclaringType, out var elementType) ||
             elementType.ContainsGenericParameters ||
             constructor.Signature.ParameterSignatureTypes is not
                 [{ Shape: CliTypeShape.UnmanagedPointer }, { StackKind: CliValueKind.I4 }] ||
-            !ReadOnlySpanDataResolver.TryGetElementSize(elementType, out var elementSize) ||
+            !ReadOnlySpanDataResolver.TryGetElementSize(elementType, typeDefinitions, out var elementSize) ||
             !field.Definition.IsStatic ||
             !field.Definition.IsInitOnly ||
             field.Definition.InitialData.IsDefaultOrEmpty ||

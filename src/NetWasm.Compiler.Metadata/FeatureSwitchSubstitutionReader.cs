@@ -81,12 +81,18 @@ internal sealed class FeatureSwitchSubstitutionReader(
         : null;
 
     // An element's feature condition joins its parents'; an element whose condition cannot be read applies nowhere.
-    private static ImmutableArray<(string Feature, bool Value)> Conditions(
-        XElement element, ImmutableArray<(string Feature, bool Value)> parent)
+    // featuredefault="true" makes the value the switch's default, so the element also applies where the project does
+    // not set the switch.
+    private static ImmutableArray<FeatureSwitchCondition> Conditions(
+        XElement element, ImmutableArray<FeatureSwitchCondition> parent)
     {
         if (element.Attribute("feature")?.Value is not { } feature)
             return parent;
-        return bool.TryParse(element.Attribute("featurevalue")?.Value, out var value) ? parent.Add((feature, value)) : [];
+        if (!bool.TryParse(element.Attribute("featurevalue")?.Value, out var value))
+            return [];
+        var isDefault = element.Attribute("featuredefault")?.Value is { } text &&
+            bool.TryParse(text, out var parsed) && parsed;
+        return parent.Add(new FeatureSwitchCondition(feature, value, isDefault));
     }
 
     // A resource that is not well-formed XML applies nothing.

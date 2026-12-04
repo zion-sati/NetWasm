@@ -423,6 +423,28 @@ if [[ "$output_kind" = relocatable ]]; then
         )
         runtime_objects+=("$object")
     done
+    # The speed profile carries musl's math routines CoreLib reaches, compiled for speed from the pinned Emscripten's own
+    # musl (src/NetWasm.Runtime/speed-libm-sources.txt says why): plain objects, as Emscripten keeps its libcall math out
+    # of LTO, with musl's flags and -fno-builtin, ahead of libc.a's -Os build in every O1 to O3 link.
+    if [[ "$native_profile" = speed ]]; then
+        musl_root="$EMSDK/upstream/emscripten/system/lib/libc/musl"
+        musl_flags=(-std=c99 -D_XOPEN_SOURCE=700 -fno-builtin -Wno-unused-result -Wno-bitwise-op-parentheses
+            -Wno-shift-op-parentheses -Wno-constant-conversion
+            -I"$musl_root/arch/emscripten" -I"$musl_root/arch/generic" -I"$musl_root/src/internal"
+            -I"$musl_root/src/include" -I"$musl_root/include" -I"$libc_source_include"
+            -I"$EMSDK/upstream/emscripten/system/lib/pthread")
+        while IFS= read -r math_source; do
+            [[ -z "$math_source" || "$math_source" == \#* ]] && continue
+            [[ -f "$musl_root/src/math/$math_source" ]] || {
+                echo "missing musl math source '$math_source' in the pinned Emscripten" >&2
+                exit 1
+            }
+            object="$archive_work/libm-${math_source%.c}.o"
+            emcc "$musl_root/src/math/$math_source" -c "${musl_flags[@]}" "${target_args[@]}" -O3 \
+                "${debug_information[@]}" -o "$object"
+            runtime_objects+=("$object")
+        done < "$repo_root/src/NetWasm.Runtime/speed-libm-sources.txt"
+    fi
     # emar never removes members, so a rebuilt archive starts empty.
     rm -f "$output"
     emar rcs "$output" "${runtime_objects[@]}"

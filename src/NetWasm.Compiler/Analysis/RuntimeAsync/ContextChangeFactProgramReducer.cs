@@ -18,13 +18,13 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 // paths go and the request and the catch stay. It needs the program to have stopped growing, as any fact about every
 // write does, so it runs with the optimizations, after the reductions that reach new code.
 internal sealed class ContextChangeFactProgramReducer(
-    IStaticFieldWriteCollector writes,
+    IFieldWriteCollector writes,
     ITypeFinder types,
     IFieldRepository fields,
     IMethodRepository methods,
     IMethodSpecializer rewrites) : IReachableProgramReducer
 {
-    private readonly IStaticFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
+    private readonly IFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));

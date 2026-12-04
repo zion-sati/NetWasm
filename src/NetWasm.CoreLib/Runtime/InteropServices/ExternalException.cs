@@ -1,109 +1,82 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Runtime/InteropServices/ExternalException.cs
+// NetWasm: formatter deserialization is not supported; the serialization constructor throws
+// PlatformNotSupportedException, as the other exception types' do.
 
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Runtime.Serialization;
 
-namespace System.Runtime.InteropServices;
-
-[Serializable]
-[System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-public class ExternalException : SystemException
+namespace System.Runtime.InteropServices
 {
-    private const int ErrorFail = unchecked((int)0x80004005);
-
-    [Obsolete("This API supports obsolete formatter-based serialization. It should not be called or extended by application code.", DiagnosticId = "SYSLIB0051", UrlFormat = "https://aka.ms/dotnet-warnings/{0}")]
-    protected ExternalException(SerializationInfo info, StreamingContext context) : base(info, context) { }
-
-    public ExternalException() : base("External component has thrown an exception.") =>
-        HResult = ErrorFail;
-
-    public ExternalException(string? message) : base(message) => HResult = ErrorFail;
-
-    public ExternalException(string? message, Exception? innerException) :
-        base(message, innerException) => HResult = ErrorFail;
-
-    public ExternalException(string? message, int errorCode) : base(message) =>
-        HResult = errorCode;
-
-    public virtual int ErrorCode => HResult;
-
-    // Upstream's ExternalException.ToString. This file is also compiled on its own by the desktop
-    // NativeInteropSupport tests, so Environment.NewLine and a literal stand in for CoreLib's
-    // internal NewLineConst and InnerExceptionPrefix (the same values).
-    public override string ToString()
+    /// <summary>
+    /// The base exception type for all COM interop exceptions and structured exception handling (SEH) exceptions.
+    /// </summary>
+    [Serializable]
+    [TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
+    public class ExternalException : SystemException
     {
-        string message = Message;
-
-        string s = $"{GetType()} (0x{HResult:X8})";
-
-        if (!string.IsNullOrEmpty(message))
+        public ExternalException()
+            : base(SR.Arg_ExternalException)
         {
-            s += ": " + message;
+            HResult = HResults.E_FAIL;
         }
 
-        Exception? innerException = InnerException;
-        if (innerException != null)
+        public ExternalException(string? message)
+            : base(message ?? SR.Arg_ExternalException)
         {
-            s += Environment.NewLine + " ---> " + innerException.ToString();
+            HResult = HResults.E_FAIL;
         }
 
-        if (StackTrace != null)
-            s += Environment.NewLine + StackTrace;
-
-        return s;
-    }
-}
-
-[Serializable]
-[System.Runtime.CompilerServices.TypeForwardedFrom("mscorlib, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
-public class COMException : ExternalException
-{
-    private const int ErrorFail = unchecked((int)0x80004005);
-
-    [Obsolete("This API supports obsolete formatter-based serialization. It should not be called or extended by application code.", DiagnosticId = "SYSLIB0051", UrlFormat = "https://aka.ms/dotnet-warnings/{0}")]
-    protected COMException(SerializationInfo info, StreamingContext context) : base(info, context) { }
-
-    public COMException() : base("Error in the application.", ErrorFail)
-    {
-    }
-
-    public COMException(string? message) : base(message, ErrorFail)
-    {
-    }
-
-    public COMException(string? message, Exception? innerException) :
-        base(message, innerException)
-    {
-        HResult = ErrorFail;
-    }
-
-    public COMException(string? message, int errorCode) : base(message, errorCode)
-    {
-    }
-
-    // Upstream's COMException.ToString, with the same public stand-ins as ExternalException.
-    public override string ToString()
-    {
-        System.Text.StringBuilder s = new System.Text.StringBuilder();
-
-        s.Append($"{GetType()} (0x{HResult:X8})");
-
-        string message = Message;
-        if (!string.IsNullOrEmpty(message))
+        public ExternalException(string? message, Exception? inner)
+            : base(message ?? SR.Arg_ExternalException, inner)
         {
-            s.Append(": ").Append(message);
+            HResult = HResults.E_FAIL;
         }
 
-        Exception? innerException = InnerException;
-        if (innerException != null)
+        public ExternalException(string? message, int errorCode)
+            : base(message ?? SR.Arg_ExternalException)
         {
-            s.Append(Environment.NewLine + " ---> ").Append(innerException.ToString());
+            HResult = errorCode;
         }
 
-        string? stackTrace = StackTrace;
-        if (stackTrace != null)
-            s.AppendLine().Append(stackTrace);
+        [Obsolete(Obsoletions.LegacyFormatterImplMessage, DiagnosticId = Obsoletions.LegacyFormatterImplDiagId, UrlFormat = Obsoletions.SharedUrlFormat)]
+        [EditorBrowsable(EditorBrowsableState.Never)]
+#if NETWASM
+        // NetWasm: formatter deserialization is not supported; each exception type's constructor names its type.
+        protected ExternalException(SerializationInfo info, StreamingContext context) =>
+            throw new PlatformNotSupportedException("ExternalException formatter deserialization is not available on this NetWasm platform.");
+#else
+        protected ExternalException(SerializationInfo info, StreamingContext context)
+            : base(info, context)
+        {
+        }
+#endif
 
-        return s.ToString();
+        public virtual int ErrorCode => HResult;
+
+        public override string ToString()
+        {
+            string message = Message;
+
+            string s = $"{GetType()} (0x{HResult:X8})";
+
+            if (!string.IsNullOrEmpty(message))
+            {
+                s += ": " + message;
+            }
+
+            Exception? innerException = InnerException;
+            if (innerException != null)
+            {
+                s += Environment.NewLineConst + InnerExceptionPrefix + innerException.ToString();
+            }
+
+            if (StackTrace != null)
+                s += Environment.NewLineConst + StackTrace;
+
+            return s;
+        }
     }
 }

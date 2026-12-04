@@ -259,17 +259,36 @@ public sealed class CoreModelTests
             diagnostic.ToString());
     }
 
+    // A condition holds where the project sets its switch to its value; where the project leaves the switch unset, only a
+    // default value holds.
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(null, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, true)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, false)]
+    public void AFeatureSwitchConditionHoldsForItsValueOrAsTheDefault(bool? set, bool isDefault, bool holds)
+    {
+        var switches = set is { } value
+            ? ImmutableDictionary<string, bool>.Empty.Add("Feature", value)
+            : ImmutableDictionary<string, bool>.Empty;
+
+        Assert.Equal(holds, new FeatureSwitchCondition("Feature", true, isDefault).Holds(switches));
+        Assert.Equal(holds ? false : null, new FeatureSwitchStub([new("Feature", true, isDefault)], false).Select(switches));
+    }
+
     // A stub's conditions are an array, so its equality compares their sequence.
     [Fact]
     public void FeatureSwitchStubsCompareTheirConditionsAndResult()
     {
-        var stub = new FeatureSwitchStub([("Feature", true)], Result: false);
-        var same = new FeatureSwitchStub([("Feature", true)], Result: false);
+        var stub = new FeatureSwitchStub([new("Feature", true)], Result: false);
+        var same = new FeatureSwitchStub([new("Feature", true)], Result: false);
 
         Assert.Equal(stub, same);
         Assert.Equal(stub.GetHashCode(), same.GetHashCode());
         Assert.NotEqual(stub, same with { Result = true });
-        Assert.NotEqual(stub, new FeatureSwitchStub([("Feature", false)], Result: false));
+        Assert.NotEqual(stub, new FeatureSwitchStub([new("Feature", false)], Result: false));
         Assert.False(stub.Equals(null));
     }
 
@@ -406,6 +425,27 @@ public sealed class CoreModelTests
         Assert.Equal(8, valueDescriptor.Size);
         Assert.Equal(4, valueDescriptor.BoxedPayloadOffset);
         Assert.Equal([0], valueDescriptor.ReferenceOffsets);
+    }
+
+    // The decoder lowers every switch, so a method body made or rewritten with one fails where it is made.
+    [Fact]
+    public void AMethodBodyHoldsNoSwitch()
+    {
+        var method = new MethodDefinitionModel(new EntityKey(Assembly, 0x06000009), TypeKey, "Run", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        CilInstruction[] switched =
+        [
+            new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(1, 2, CilOperation.Switch, new CilOperand.SwitchTargets([2])),
+            new(2, 3, CilOperation.Return, new CilOperand.None()),
+        ];
+        var body = new CilMethodBody(method, 1, [], [switched[0], switched[2] with { Offset = 1, NextOffset = 2 }]);
+
+        Assert.Contains("IL_0001", Assert.Throws<InvalidOperationException>(() => new CilMethodBody(method, 1, [], [.. switched]))
+            .Message, StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => body with { Instructions = [.. switched] });
+        Assert.Equal(2, body.Instructions.Length);
+        Assert.True(new CilMethodBody(method, 0, [], default).Instructions.IsDefault);
     }
 
     [Fact]

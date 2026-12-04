@@ -411,3 +411,33 @@ test("requiredImportModules names the JSImport modules and the import modules", 
   const { importModules, ...withoutImportModules } = manifest;
   assert.deepEqual([...requiredImportModules(withoutImportModules)], ["consumer"]);
 });
+
+test("parseInteropManifest accepts the program's JSHost.ImportAsync calls", () => {
+  const manifest = {
+    ...createManifest(),
+    moduleImports: [
+      { module: "charts", url: "../_content/Charts/charts.js", caller: "Charts.Loader::Load (IL_0004)" },
+      { module: "computed", url: null, caller: "App::Run (IL_0010)" },
+      { caller: "App::Delegated, a delegate or function pointer to JSHost.ImportAsync" },
+    ],
+  };
+  assert.strictEqual(parseInteropManifest(manifest), manifest);
+  for (const moduleImports of ["charts", [null], [{ module: "charts" }], [{ module: "", caller: "x" }],
+    [{ module: 1, caller: "x" }], [{ module: "charts", url: "", caller: "x" }],
+    [{ module: "netwasm.host.v1", caller: "x" }], [{ module: "wasi:io/streams", caller: "x" }]]) {
+    expectInvalid({ ...createManifest(), moduleImports }, /module import/i);
+  }
+});
+
+test("requiredImportModules names the modules JSHost.ImportAsync calls import", () => {
+  const manifest = {
+    ...createManifest(),
+    imports: [{ call: "direct", module: "consumer", name: "add", parameters: [], result: "i32" }],
+    moduleImports: [
+      { module: "charts", url: "../_content/Charts/charts.js", caller: "Charts.Loader::Load (IL_0004)" },
+      { module: "consumer", url: "./consumer.js", caller: "App::Run (IL_0000)" },
+      { url: "./computed.js", caller: "App::Named (IL_0002)" },
+    ],
+  };
+  assert.deepEqual([...requiredImportModules(manifest)].sort(), ["charts", "consumer"]);
+});

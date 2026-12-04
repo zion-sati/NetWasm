@@ -15,13 +15,5 @@ namespace System.Globalization
 
         private unsafe void NlsChangeCase(char* pSource, int pSourceLen, char* pResult, int pResultLen, bool toUpper) =>
             throw new PlatformNotSupportedException();
-
-        // Upstream's OrdinalCasing.Icu.cs, ICU's ordinal casing table.
-        private static class OrdinalCasing
-        {
-            internal static char ToUpper(char c) => throw new PlatformNotSupportedException();
-
-            internal static char ToLower(char c) => throw new PlatformNotSupportedException();
-        }
     }
 }

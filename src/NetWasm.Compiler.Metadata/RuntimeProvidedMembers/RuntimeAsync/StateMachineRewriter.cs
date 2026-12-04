@@ -309,12 +309,7 @@ internal sealed class StateMachineRewriter(
         // the folded state leaves unreached, may).
         foreach (var element in reached)
         {
-            var named = element switch
-            {
-                CilBodyElement.Branch branch => [branch.Target],
-                CilBodyElement.Switch table => table.Targets,
-                _ => ImmutableArray<CilBodyLabel>.Empty,
-            };
+            ImmutableArray<CilBodyLabel> named = element is CilBodyElement.Branch branch ? [branch.Target] : [];
             // MoveNext is read before it is validated: a branch to its end is left for the validator to name.
             foreach (var label in named)
             {

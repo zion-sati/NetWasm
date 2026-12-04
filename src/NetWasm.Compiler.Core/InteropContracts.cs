@@ -542,7 +542,17 @@ public sealed record HostInteropManifest(
     // [WasmImportLinkage] imports name and those the project declares for its
     // native archives. A host supplies only those the final module imports.
     public ImmutableArray<string> ImportModules { get; init; } = [];
+    // The JSHost.ImportAsync calls the program reaches. A host binds each named module before the program starts, so
+    // the build supplies it: from the project's modules or, by its URL, from a static web asset.
+    public ImmutableArray<HostInteropModuleImport> ModuleImports { get; init; } = [];
 }
+
+// One reachable JSHost.ImportAsync call: its module name and URL where each is a constant (null where the program
+// computes it), and the method that makes the call.
+public sealed record HostInteropModuleImport(
+    string? Module,
+    string? Url,
+    string Caller);
 
 public sealed record HostInteropWitImport(
     string Interface,
@@ -575,6 +585,9 @@ public sealed record HostInteropImport(
     public string? ResolveExport { get; init; }
     public string? RejectExport { get; init; }
     public string? CancelExport { get; init; }
+    // The assembly whose [JSImport] method this import is, so a build that supplies no module for it can name the
+    // assembly that needs one.
+    public string? DeclaringAssembly { get; init; }
 }
 
 public sealed record HostInteropExport(

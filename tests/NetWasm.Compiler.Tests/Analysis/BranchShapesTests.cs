@@ -89,10 +89,70 @@ public sealed class BranchShapesTests
     [InlineData(CilOperation.ConvertNativeInt, new[] { I4 }, N)]
     public void ArithmeticComputesANumber(CilOperation operation, CliValueKind[] entry, CliValueKind? result)
     {
-        var effect = BranchShapes.Effect(Body(), new CilInstruction(0, 1, operation, new CilOperand.None()), [.. entry]);
+        var effect = BranchShapes.Effect(Body(), new CilInstruction(0, 1, operation, new CilOperand.None()), [.. entry], null);
 
         Assert.Equal(result, effect?.Result);
     }
+
+    // A division or remainder computes a number only when its divisor is a known constant that cannot trap: not 0,
+    // and not -1 when signed.
+    [Theory]
+    [InlineData(CilOperation.Remainder, 2L, true)]
+    [InlineData(CilOperation.Remainder, -1L, false)]
+    [InlineData(CilOperation.Divide, 0L, false)]
+    [InlineData(CilOperation.Divide, long.MinValue, true)]
+    [InlineData(CilOperation.RemainderUnsigned, -1L, true)]
+    [InlineData(CilOperation.DivideUnsigned, 0L, false)]
+    public void ADivisionByAConstantThatCannotTrapComputesANumber(CilOperation operation, long divisor, bool computes)
+    {
+        var instruction = new CilInstruction(1, 2, operation, new CilOperand.None());
+
+        Assert.Equal(computes ? I8 : null, BranchShapes.Effect(Body(), instruction, [I8, I8], divisor)?.Result);
+        Assert.Equal(computes ? I4 : null, BranchShapes.Effect(Body(), instruction, [I4, I4], divisor)?.Result);
+        // Without a known divisor it may trap; floating-point division never traps, but it is not one of these.
+        Assert.Null(BranchShapes.Effect(Body(), instruction, [I4, I4], null));
+        Assert.Null(BranchShapes.Effect(Body(), instruction, [F8, F8], divisor));
+        Assert.Null(BranchShapes.Effect(Body(), instruction, [F8, I4], divisor));
+    }
+
+    // The divisor is known when the instructions in range load a constant: directly, or an int32 one widened by a
+    // sign-extending conversion, or by a zero-extending one when it is not negative.
+    [Theory]
+    [InlineData(CilOperation.Nop, 10, 10L)]
+    [InlineData(CilOperation.ConvertInt64, -3, -3L)]
+    [InlineData(CilOperation.ConvertNativeInt, 4, 4L)]
+    [InlineData(CilOperation.ConvertInt64Unsigned, 7, 7L)]
+    [InlineData(CilOperation.ConvertNativeUInt, -2, null)]
+    [InlineData(CilOperation.ConvertInt64Unsigned, -1, null)]
+    [InlineData(CilOperation.ConvertInt32, 5, null)]
+    public void ADivisorIsKnownWhenTheInstructionsBeforeItLoadAConstant(CilOperation widening, int constant, long? expected)
+    {
+        CilInstruction Load() => new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(constant));
+        var instructions = widening == CilOperation.Nop
+            ? ImmutableArray.Create(Arg(0), Load(), Divide())
+            : [Arg(0), Load(), new CilInstruction(2, 3, widening, new CilOperand.None()), Divide()];
+
+        Assert.Equal(expected, BranchShapes.ConstantDivisor(instructions, 0, instructions.Length - 1));
+    }
+
+    [Fact]
+    public void ADivisorIsUnknownWhenItsLoadIsOutsideTheRangeOrNotAConstant()
+    {
+        var long64 = new CilInstruction(1, 2, CilOperation.LoadInt64, new CilOperand.ConstantI8(long.MaxValue));
+        var widen = new CilInstruction(2, 3, CilOperation.ConvertInt64, new CilOperand.None());
+        var constant = new CilInstruction(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(3));
+
+        Assert.Equal(long.MaxValue, BranchShapes.ConstantDivisor([Arg(0), long64, Divide()], 0, 2));
+        // The load before the range start is not part of it.
+        Assert.Null(BranchShapes.ConstantDivisor([Arg(0), constant, Divide()], 2, 2));
+        Assert.Null(BranchShapes.ConstantDivisor([Arg(0), constant, widen, Divide()], 2, 3));
+        // A widened argument, not a constant.
+        Assert.Null(BranchShapes.ConstantDivisor([Arg(0), Arg(1), widen, Divide()], 0, 3));
+    }
+
+    private static CilInstruction Arg(int index) => new(index, index + 1, CilOperation.LoadArgument, new CilOperand.Index(index));
+
+    private static CilInstruction Divide() => new(9, 10, CilOperation.Remainder, new CilOperand.None());
 
     // conv.* names its width: native, 64-bit or narrower.
     [Theory]
@@ -104,7 +164,7 @@ public sealed class BranchShapesTests
         var conversion = new CilOperand.NumericConversion(bitWidth, DestinationUnsigned: false, Checked: false,
             SourceUnsigned: false, native);
 
-        var effect = BranchShapes.Effect(Body(), new CilInstruction(0, 1, CilOperation.ConvertNumeric, conversion), [I4]);
+        var effect = BranchShapes.Effect(Body(), new CilInstruction(0, 1, CilOperation.ConvertNumeric, conversion), [I4], null);
 
         Assert.Equal((1, result), effect!.Value);
     }

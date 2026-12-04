@@ -6,5 +6,6 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal interface ILoopContinuationBuilder
 {
-    StructuredSequenceDraft Build(ControlFlowStructuringState state, int offset, int length, LoopRegion loop);
+    // The continuation entered at entry, over the blocks starting from start to end.
+    StructuredSequenceDraft Build(ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop);
 }

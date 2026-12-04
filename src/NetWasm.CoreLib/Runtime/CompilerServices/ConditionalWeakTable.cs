@@ -1,5 +1,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// NetWasm's own, shaped after upstream's (a bucket container, a resize that drops dead keys, entries holding
+// dependent handles). Upstream locks every mutation for concurrent readers and writers; NetWasm runs managed code on
+// one reactor, so mutations take no lock, and the entries' dependent handles are the NetWasm runtime's
+// (ConditionalWeakTableRuntime) rather than CoreCLR GC handles.
 
 using System.Collections;
 using System.Collections.Generic;

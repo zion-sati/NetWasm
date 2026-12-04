@@ -9,13 +9,15 @@ import { createJavaScriptErrorChannel } from "./javascript-error-channel.mjs";
 function recordingHandles() {
   const values = new Map();
   let next = 1;
+  const acquire = value => {
+    const handle = next++;
+    values.set(handle, value);
+    return handle;
+  };
   return {
     values,
-    acquire(value) {
-      const handle = next++;
-      values.set(handle, value);
-      return handle;
-    },
+    acquire,
+    acquireHeldError: acquire,
     get: handle => values.get(handle),
   };
 }

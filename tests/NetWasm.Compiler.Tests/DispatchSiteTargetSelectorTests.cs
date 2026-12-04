@@ -41,6 +41,42 @@ public sealed class DispatchSiteTargetSelectorTests
         Assert.Equal([filed, open, rejected], relationships.Classified);
     }
 
+    // From the second bound on, a slot use's targets are filed by their receivers' keys: each bound still selects its
+    // assignable receivers in the slot use's order, unbounded ones among them, classifying only what its key admits.
+    [Fact]
+    public void LaterBoundsSelectFromTheFiledTargetsInTheSlotUsesOrder()
+    {
+        var bound = Type("IBound");
+        var other = Type("IOther");
+        var first = Type("First");
+        var second = Type("Second");
+        var unfiled = Type("Unfiled");
+        var open = Type("Open");
+        var keys = new KeyTable(new()
+        {
+            [bound] = new("bound", new HashSet<string> { "bound" }, false),
+            [other] = new("other", new HashSet<string> { "other" }, false),
+            [first] = new("first", new HashSet<string> { "first", "bound" }, false),
+            [second] = new("second", new HashSet<string> { "second", "bound", "other" }, false),
+            [unfiled] = new("unfiled", new HashSet<string> { "unfiled" }, false),
+            [open] = new("open", new HashSet<string>(), true),
+        });
+        var relationships = new RecordingRelationships(rejected: null);
+        var selector = new DispatchSiteTargetSelector(relationships, keys);
+        var method = MethodInstance();
+        System.Collections.Immutable.ImmutableArray<DispatchTargetModel> targets =
+            [new(open, method), new(first, method), new(unfiled, method), new(second, method)];
+
+        var scanned = selector.Select(bound, targets).Select(target => target.ReceiverType).ToArray();
+        var filed = selector.Select(bound, targets).Select(target => target.ReceiverType).ToArray();
+        var otherFiled = selector.Select(other, targets).Select(target => target.ReceiverType).ToArray();
+
+        Assert.Equal([open, first, second], scanned);
+        Assert.Equal(scanned, filed);
+        Assert.Equal([open, second], otherFiled);
+        Assert.Equal([open, first, second, open, first, second, open, second], relationships.Classified);
+    }
+
     [Fact]
     public void AnUnboundedBoundClassifiesEveryReceiver()
     {

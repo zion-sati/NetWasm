@@ -58,6 +58,9 @@ internal sealed class MetadataMethodBodyReader(
         { HasBody: false, NativeMarshallingStub: not null } => nativeMarshallingStubs.Build(method),
         { HasBody: false, ForwardsNativeImport: not null } => nativeImportForwarders.Build(method),
         { HasBody: false, RuntimeAsyncResumer: not null } => runtimeAsyncResumers.Build(method),
+        // A loop twin runs its method's body as read, under its own definition and instance.
+        { HasBody: false, LoopTwinOf: not null } =>
+            ReadMethodBody(LoopTwins.Original(methods, method)) with { Method = method.Definition, MethodInstance = method },
         _ when unsafeIntrinsics.Build(method) is { } intrinsic => intrinsic,
         _ => Decode(method),
     };

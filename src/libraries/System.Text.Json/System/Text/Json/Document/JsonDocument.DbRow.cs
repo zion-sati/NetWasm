@@ -52,7 +52,7 @@ namespace System.Text.Json
 
             internal const int UnknownSize = -1;
 
-            internal unsafe DbRow(JsonTokenType jsonTokenType, int location, int sizeOrLength)
+            internal DbRow(JsonTokenType jsonTokenType, int location, int sizeOrLength)
             {
                 Debug.Assert(jsonTokenType is > JsonTokenType.None and <= JsonTokenType.Null);
                 Debug.Assert((byte)jsonTokenType < 1 << 4);

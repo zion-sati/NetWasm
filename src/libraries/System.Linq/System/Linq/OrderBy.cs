@@ -143,6 +143,10 @@ namespace System.Linq
         internal static bool TypeIsImplicitlyStable<T>()
         {
             Type t = typeof(T);
+            if (typeof(T).IsEnum)
+            {
+                t = typeof(T).GetEnumUnderlyingType();
+            }
 
             // Check for integral primitive types that compare equally iff they have the same bit pattern.
             // bool is included because, even though technically it can have 256 different values, anything

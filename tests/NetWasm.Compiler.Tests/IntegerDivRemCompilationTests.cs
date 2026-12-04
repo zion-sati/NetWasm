@@ -18,6 +18,10 @@ public sealed class IntegerDivRemCompilationTests
 
         public static class EntryPoint
         {
+            // char has no public DivRem (as on desktop); it implements IBinaryInteger<char>'s.
+            private static (T Quotient, T Remainder) DivRemOf<T>(T left, T right)
+                where T : System.Numerics.IBinaryInteger<T> => T.DivRem(left, right);
+
             public static int Run(int input)
             {
                 var signedByte = Math.DivRem((sbyte)-128, (sbyte)-1);
@@ -55,7 +59,7 @@ public sealed class IntegerDivRemCompilationTests
                 if (unsignedNative.Quotient * 97 + unsignedNative.Remainder !=
                     (nuint)123_456_789U + (nuint)input) return 10;
 
-                var character = char.DivRem('Z', (char)7);
+                var character = DivRemOf('Z', (char)7);
                 if (character != ((char)12, (char)6)) return 11;
 
                 var exceptions = 0;

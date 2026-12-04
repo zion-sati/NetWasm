@@ -15,8 +15,8 @@ namespace NetWasm.Compiler.Analysis;
 // admits, a bounded one those assignable to its bound, variance included. So a receiver costs one pair per slot use
 // that admits it, however many sites call the slot use, and a further site of a slot use costs a pair only for each
 // receiver its bound admits and no earlier site's did.
-// Receivers are filed under every key they reach and contract groups under their own, so a new receiver or contract
-// is classified only against those its keys can match.
+// Receivers are filed under every key they reach and contract groups under their own and their first type argument's
+// (AssignableTargetIndex), so a new receiver or contract is classified only against those its keys can match.
 internal sealed class DispatchCandidateIndex(
     ITypeRelationshipClassifier relationships,
     ITypeRelationshipKeyResolver relationshipKeys)
@@ -30,9 +30,7 @@ internal sealed class DispatchCandidateIndex(
         new(StringComparer.Ordinal);
     private readonly List<(int Order, CliTypeIdentity Receiver)> _unboundedReceivers = [];
     private readonly List<CliTypeIdentity> _receiverOrder = [];
-    private readonly Dictionary<string, List<ContractGroup>> _groupsByKey = new(StringComparer.Ordinal);
-    private readonly List<ContractGroup> _unboundedGroups = [];
-    private readonly List<ContractGroup> _groupOrder = [];
+    private readonly AssignableTargetIndex<ContractGroup> _groupTargets = new(relationshipKeys);
     private readonly Dictionary<string, DispatchDeclaration> _sites = new(StringComparer.Ordinal);
     private readonly Dictionary<DispatchSlot, SlotUse> _slots = [];
     private readonly Dictionary<CliTypeIdentity, ContractGroup> _groups = [];
@@ -194,34 +192,10 @@ internal sealed class DispatchCandidateIndex(
             .Select(entry => entry.Receiver);
     }
 
-    private void FileGroup(ContractGroup group)
-    {
-        _groupOrder.Add(group);
-        var keys = _relationshipKeys.Resolve(group.Contract);
-        if (keys.Unbounded)
-        {
-            _unboundedGroups.Add(group);
-        }
-        else if (_groupsByKey.TryGetValue(keys.Own, out var filed))
-        {
-            filed.Add(group);
-        }
-        else
-        {
-            _groupsByKey.Add(keys.Own, [group]);
-        }
-    }
+    private void FileGroup(ContractGroup group) => _groupTargets.Add(group, group.Contract);
 
     // The contract groups the receiver may be assignable to.
-    private IEnumerable<ContractGroup> GroupsFor(CliTypeIdentity receiver)
-    {
-        var keys = _relationshipKeys.Resolve(receiver);
-        return keys.Unbounded
-            ? _groupOrder
-            : keys.Reachable
-                .SelectMany(key => _groupsByKey.GetValueOrDefault(key) ?? [])
-                .Concat(_unboundedGroups);
-    }
+    private IEnumerable<ContractGroup> GroupsFor(CliTypeIdentity receiver) => _groupTargets.Targets(receiver);
 
     // A slot use, its sites' bounds (none once an unbounded site calls it) and the receivers some site of it admits.
     private sealed class SlotUse(int ordinal, DispatchSlot key, DispatchDeclaration firstSite)

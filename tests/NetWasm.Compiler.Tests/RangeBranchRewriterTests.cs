@@ -127,7 +127,8 @@ public sealed class RangeBranchRewriterTests
             Text(rewritten));
     }
 
-    // An argument may hold anything, and a branch after the method returns is never reached.
+    // An argument may hold anything, and a branch after the method returns is never reached: the body goes to constant
+    // folding as it came (which would fold the unreached `1 == 1`, as it folds what inlining leaves).
     [Fact]
     public void BranchesTheirOperandsDoNotSettleStay()
     {
@@ -137,10 +138,19 @@ public sealed class RangeBranchRewriterTests
             Constant(1), I(CilOperation.Return),
             Constant(1), Constant(1), I(CilOperation.BranchIfEqual, Target(5)),
             Constant(2), I(CilOperation.Return));
+        var folding = new Recording();
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
 
-        Assert.Same(body, Rewriter().Rewrite(body));
+        var rewritten = new RangeBranchRewriter(graphs, Validator(), new IntegerRangeAnalysis(new StackEffectResolver(new Calls())),
+            folding, true).Rewrite(body);
+
+        Assert.Same(body, rewritten);
+        Assert.Equal([body], folding.Bodies);
     }
 
+    // A disabled rewriter leaves the body to the other passes; an enabled one folds constants in a body without
+    // conditional branches too, since not only branches fold (arithmetic on constants, a parameter's reload of the
+    // constant just stored through it).
     [Fact]
     public void ADisabledRewriterOrABodyWithoutConditionalBranchesIsLeftAsItIs()
     {
@@ -155,6 +165,10 @@ public sealed class RangeBranchRewriterTests
             .Rewrite(settled));
         Assert.Same(straight, new RangeBranchRewriter(graphs, Validator(), new Unused(), ConstantBranchFoldingFactory.Create(graphs), true)
             .Rewrite(straight));
+        var folding = new Recording();
+        new RangeBranchRewriter(graphs, Validator(), new Unused(), folding, false).Rewrite(settled);
+        new RangeBranchRewriter(graphs, Validator(), new Unused(), folding, true).Rewrite(straight);
+        Assert.Equal([straight], folding.Bodies);
     }
 
     [Fact]
@@ -220,6 +234,17 @@ public sealed class RangeBranchRewriterTests
     private static Code Local(CilOperation operation, int index) => (operation, new CilOperand.Index(index));
 
     private static CilOperand.BranchTarget Target(int offset) => new(offset);
+
+    private sealed class Recording : IMethodRewriteRule
+    {
+        public List<CilMethodBody> Bodies { get; } = [];
+
+        public CilMethodBody Rewrite(CilMethodBody body)
+        {
+            Bodies.Add(body);
+            return body;
+        }
+    }
 
     private sealed class Unused : IIntegerRangeAnalysis
     {

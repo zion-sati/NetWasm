@@ -94,11 +94,6 @@ namespace System.Text.Json.Serialization.Metadata
         {
             get
             {
-#if NETWASM
-                // Constructor parameter attributes are runtime reflection
-                // metadata and are not part of the source-generated profile.
-                return null;
-#else
                 // Use delayed initialization to ensure that reflection dependencies are pay-for-play.
                 Debug.Assert(MatchingProperty.DeclaringTypeInfo is not null, "Declaring type metadata must have already been configured.");
                 ICustomAttributeProvider? parameterInfo = _attributeProvider;
@@ -112,7 +107,6 @@ namespace System.Text.Json.Serialization.Metadata
                 }
 
                 return parameterInfo;
-#endif
             }
         }
 

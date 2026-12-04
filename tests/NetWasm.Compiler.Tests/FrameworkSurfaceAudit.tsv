@@ -9,8 +9,6 @@ System.ComponentModel.Annotations	extra-member	M:System.ComponentModel.DataAnnot
 System.ComponentModel.Annotations	extra-member	M:System.ComponentModel.DataAnnotations.CustomValidationAttribute.get_TypeId	
 System.ComponentModel.Annotations	extra-member	P:System.ComponentModel.DataAnnotations.CustomValidationAttribute.RequiresValidationContext	
 System.ComponentModel.Annotations	extra-member	P:System.ComponentModel.DataAnnotations.CustomValidationAttribute.TypeId	
-System.ComponentModel.TypeConverter	missing-member	M:System.ComponentModel.PropertyDescriptor.get_ConverterFromRegisteredType	
-System.ComponentModel.TypeConverter	missing-member	P:System.ComponentModel.PropertyDescriptor.ConverterFromRegisteredType	
 System.Data.Common	missing-member	M:System.Data.Common.DbConnection.CreateBatch	
 System.Data.Common	missing-member	M:System.Data.Common.DbConnection.CreateDbBatch	
 System.Data.Common	missing-member	M:System.Data.Common.DbConnection.GetSchemaAsync(System.String,System.String[],System.Threading.CancellationToken)	
@@ -825,11 +823,6 @@ System.Text.Encodings.Web	missing-member	P:System.Text.Unicode.UnicodeRanges.YiS
 System.Text.Encodings.Web	missing-member	P:System.Text.Unicode.UnicodeRanges.YijingHexagramSymbols	
 System.Text.Encodings.Web	missing-type	T:System.Text.Encodings.Web.HtmlEncoder	
 System.Text.Encodings.Web	missing-type	T:System.Text.Encodings.Web.UrlEncoder	
-System.Text.Json	missing-type	T:System.Text.Json.Schema.JsonSchemaExporter	
-System.Text.Json	missing-type	T:System.Text.Json.Schema.JsonSchemaExporterContext	
-System.Text.Json	missing-type	T:System.Text.Json.Schema.JsonSchemaExporterOptions	
-System.Text.Json	missing-type	T:System.Text.Json.Serialization.JsonUnionTypeStructuralClassifier	
-System.Text.Json	missing-type	T:System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver	
 System.Text.RegularExpressions	missing-member	M:System.Text.RegularExpressions.Regex.CompileToAssembly(System.Text.RegularExpressions.RegexCompilationInfo[],System.Reflection.AssemblyName)	
 System.Text.RegularExpressions	missing-member	M:System.Text.RegularExpressions.Regex.CompileToAssembly(System.Text.RegularExpressions.RegexCompilationInfo[],System.Reflection.AssemblyName,System.Reflection.Emit.CustomAttributeBuilder[])	
 System.Text.RegularExpressions	missing-member	M:System.Text.RegularExpressions.Regex.CompileToAssembly(System.Text.RegularExpressions.RegexCompilationInfo[],System.Reflection.AssemblyName,System.Reflection.Emit.CustomAttributeBuilder[],System.String)	

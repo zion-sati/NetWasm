@@ -245,7 +245,11 @@ public sealed class CompilationInputsTests
         {
             Contributions = new Dictionary<string, MethodContributionRecord>
             {
-                ["App::Run"] = new("App", 0x06000001, new(7, 8)),
+                ["App::Run"] = new("App", 0x06000001, new(7, 8))
+                {
+                    FlowSites = [new(0x10, "App::Shape.Area"), new(0x22, "App::Shape.Perimeter")],
+                },
+                ["App::Helper"] = new("App", 0x06000002, new(9, 10)),
             }.ToFrozenDictionary(StringComparer.Ordinal),
         };
 
@@ -253,7 +257,12 @@ public sealed class CompilationInputsTests
 
         Assert.Equal(inputs.Assemblies.Select(assembly => (assembly.Name, assembly.Content, assembly.Detail?.Shape)),
             read.Assemblies.Select(assembly => (assembly.Name, assembly.Content, assembly.Detail?.Shape)));
-        Assert.Equal(inputs.Contributions["App::Run"], read.Contributions["App::Run"]);
+        foreach (var name in new[] { "App::Run", "App::Helper" })
+        {
+            var (written, kept) = (inputs.Contributions[name], read.Contributions[name]);
+            Assert.Equal((written.Assembly, written.Token, written.Fingerprint), (kept.Assembly, kept.Token, kept.Fingerprint));
+            Assert.Equal(written.FlowSites, kept.FlowSites);
+        }
     }
 
     // Inputs kept by another version, or damaged, read as none: the next compile reads all.
@@ -264,10 +273,15 @@ public sealed class CompilationInputsTests
     [InlineData("assemblies")]
     [InlineData("bodies")]
     [InlineData("contributions")]
+    [InlineData("sites")]
     [InlineData("truncated")]
     public void InputsThatAreNotTheseReadAsNone(string damage)
     {
-        var bytes = CompilationInputsFormat.Write(new([Assembly("App", 1, (0x06000001, 5))]));
+        var bytes = CompilationInputsFormat.Write(new([Assembly("App", 1, (0x06000001, 5))])
+        {
+            Contributions = new Dictionary<string, MethodContributionRecord> { ["A"] = new("A", 1, new(1, 1)) }
+                .ToFrozenDictionary(StringComparer.Ordinal),
+        });
         // Magic, version and count; the name "App" (length-prefixed), content (16), detail flag,
         // shape (16), then the body count.
         var bodies = 12 + 4 + 16 + 1 + 16;
@@ -278,7 +292,11 @@ public sealed class CompilationInputsTests
             "version" => Patched(bytes, 4, 99),
             "assemblies" => Patched(bytes, 8, -1),
             "bodies" => Patched(bytes, bodies, -1),
-            "contributions" => Patched(bytes, bytes.Length - 4, -1),
+            // The contribution count, before the one contribution: its name "A" and assembly "A" (2 bytes each),
+            // token (4), fingerprint (16) and site count (4).
+            "contributions" => Patched(bytes, bytes.Length - 4 - 2 - 2 - 4 - 16 - 4, -1),
+            // The site count of that contribution.
+            "sites" => Patched(bytes, bytes.Length - 4, -1),
             _ => bytes[..^5],
         };
 

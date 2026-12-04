@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
@@ -8,6 +9,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
+using System.Threading;
 
 namespace System.Text.Json
 {
@@ -28,7 +30,7 @@ namespace System.Text.Json
                 CachingContext GetOrCreate()
                 {
                     CachingContext ctx = TrackedCachingContexts.GetOrCreate(this);
-                    return _cachingContext = ctx;
+                    return Interlocked.CompareExchange(ref _cachingContext, ctx, null) ?? ctx;
                 }
             }
         }
@@ -184,18 +186,8 @@ namespace System.Text.Json
             return jsonTypeInfo;
         }
 
-#if NETWASM
-        // NetWasm: set by the two callers that resolve a runtime type with fallback to its nearest ancestor (a root
-        // object value, and an object value written by its runtime type), so the fallback, which walks base types
-        // and interfaces, compiles away in programs that have neither.
-        internal static object? s_nearestAncestorFallbackReachable;
-#endif
-
         internal bool TryGetPolymorphicTypeInfoForRootType(object rootValue, [NotNullWhen(true)] out JsonTypeInfo? polymorphicTypeInfo)
         {
-#if NETWASM
-            s_nearestAncestorFallbackReachable = nameof(TryGetPolymorphicTypeInfoForRootType);
-#endif
             Debug.Assert(rootValue is not null);
 
             Type runtimeType = rootValue.GetType();
@@ -229,6 +221,13 @@ namespace System.Text.Json
 
         private JsonTypeInfo? _objectTypeInfo;
 
+        internal void ClearCaches()
+        {
+            _cachingContext?.Clear();
+            _lastTypeInfo = null;
+            _objectTypeInfo = null;
+        }
+
         /// <summary>
         /// Stores and manages all reflection caches for one or more <see cref="JsonSerializerOptions"/> instances.
         /// NB the type encapsulates the original options instance and only consults that one when building new types;
@@ -237,12 +236,18 @@ namespace System.Text.Json
         /// </summary>
         internal sealed class CachingContext
         {
-            private readonly Dictionary<Type, CacheEntry> _cache = new();
+            private readonly ConcurrentDictionary<Type, CacheEntry> _cache = new();
+#if !NET
+            private readonly Func<Type, CacheEntry> _cacheEntryFactory;
+#endif
 
             public CachingContext(JsonSerializerOptions options, int hashCode)
             {
                 Options = options;
                 HashCode = hashCode;
+#if !NET
+                _cacheEntryFactory = type => CreateCacheEntry(type, this);
+#endif
             }
 
             public JsonSerializerOptions Options { get; }
@@ -254,12 +259,7 @@ namespace System.Text.Json
             public JsonTypeInfo? GetOrAddTypeInfo(Type type, bool fallBackToNearestAncestorType = false)
             {
                 CacheEntry entry = GetOrAddCacheEntry(type);
-#if NETWASM
-                // The flag is set only where an object value is written by its runtime type, which sets the marker.
-                return fallBackToNearestAncestorType && s_nearestAncestorFallbackReachable is not null && !entry.HasResult
-#else
                 return fallBackToNearestAncestorType && !entry.HasResult
-#endif
                     ? FallBackToNearestAncestor(type, entry)
                     : entry.GetResult();
             }
@@ -278,13 +278,11 @@ namespace System.Text.Json
 
             private CacheEntry GetOrAddCacheEntry(Type type)
             {
-                if (!_cache.TryGetValue(type, out CacheEntry? entry))
-                {
-                    entry = CreateCacheEntry(type, this);
-                    _cache[type] = entry;
-                }
-
-                return entry;
+#if NET
+                return _cache.GetOrAdd(type, CreateCacheEntry, this);
+#else
+                return _cache.GetOrAdd(type, _cacheEntryFactory);
+#endif
             }
 
             private static CacheEntry CreateCacheEntry(Type type, CachingContext context)
@@ -418,7 +416,8 @@ namespace System.Text.Json
         }
 
         /// <summary>
-        /// Defines a fixed-size cache of weak references to <see cref="CachingContext"/> that can be looked up lock-free.
+        /// Defines a cache of CachingContexts; instead of using a ConditionalWeakTable which can be slow to traverse
+        /// this approach uses a fixed-size array of weak references of <see cref="CachingContext"/> that can be looked up lock-free.
         /// Relevant caching contexts are looked up by linear traversal using the equality comparison defined by <see cref="EqualityComparer"/>.
         /// </summary>
         internal static class TrackedCachingContexts
@@ -444,25 +443,33 @@ namespace System.Text.Json
                     return new CachingContext(options, hashCode);
                 }
 
-                CachingContext ctx = new(options, hashCode);
-
-                if (firstUnpopulatedIndex >= 0)
+                lock (s_trackedContexts)
                 {
-                    // Cache has capacity -- store the context in the first available index.
-                    ref WeakReference<CachingContext>? weakRef = ref s_trackedContexts[firstUnpopulatedIndex];
+                    if (TryGetContext(options, hashCode, out firstUnpopulatedIndex, out result))
+                    {
+                        return result;
+                    }
 
-                    if (weakRef is null)
+                    var ctx = new CachingContext(options, hashCode);
+
+                    if (firstUnpopulatedIndex >= 0)
                     {
-                        weakRef = new(ctx);
+                        // Cache has capacity -- store the context in the first available index.
+                        ref WeakReference<CachingContext>? weakRef = ref s_trackedContexts[firstUnpopulatedIndex];
+
+                        if (weakRef is null)
+                        {
+                            weakRef = new(ctx);
+                        }
+                        else
+                        {
+                            Debug.Assert(!weakRef.TryGetTarget(out _));
+                            weakRef.SetTarget(ctx);
+                        }
                     }
-                    else
-                    {
-                        Debug.Assert(!weakRef.TryGetTarget(out _));
-                        weakRef.SetTarget(ctx);
-                    }
+
+                    return ctx;
                 }
-
-                return ctx;
             }
 
             private static bool TryGetContext(

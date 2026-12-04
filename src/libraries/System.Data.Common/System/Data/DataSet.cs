@@ -1214,8 +1214,15 @@ namespace System.Data
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
         public void InferXmlSchema(string fileName, string[]? nsArray)
         {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
+            XmlTextReader xr = new XmlTextReader(fileName);
+            try
+            {
+                InferXmlSchema(xr, nsArray);
+            }
+            finally
+            {
+                xr.Close();
+            }
         }
 
         /// <summary>
@@ -1461,8 +1468,15 @@ namespace System.Data
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
         public void ReadXmlSchema(string fileName)
         {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
+            XmlTextReader xr = new XmlTextReader(fileName);
+            try
+            {
+                ReadXmlSchema(xr, false);
+            }
+            finally
+            {
+                xr.Close();
+            }
         }
 
         #region WriteXmlSchema
@@ -1487,11 +1501,7 @@ namespace System.Data
         /// <param name="fileName">The file name (including the path) to which to write.</param>
         [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
-        public void WriteXmlSchema(string fileName)
-        {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
-        }
+        public void WriteXmlSchema(string fileName) => WriteXmlSchema(fileName, SchemaFormat.Public, null);
 
         /// <summary>Writes the <see cref='DataSet'/> structure as an XML schema to a file.</summary>
         /// <param name="fileName">The file name (including the path) to which to write.</param>
@@ -1500,8 +1510,8 @@ namespace System.Data
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
         public void WriteXmlSchema(string fileName, Converter<Type, string> multipleTargetConverter)
         {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
+            ADP.CheckArgumentNull(multipleTargetConverter, nameof(multipleTargetConverter));
+            WriteXmlSchema(fileName, SchemaFormat.Public, multipleTargetConverter);
         }
 
         /// <summary>Writes the <see cref='DataSet'/> structure as an XML schema to a <see cref='TextWriter'/> object.</summary>
@@ -1935,8 +1945,19 @@ namespace System.Data
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
         public XmlReadMode ReadXml(string fileName)
         {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
+            XmlTextReader xr = new XmlTextReader(fileName);
+
+            // Prevent Dtd entity in dataset
+            xr.XmlResolver = null;
+
+            try
+            {
+                return ReadXml(xr, false);
+            }
+            finally
+            {
+                xr.Close();
+            }
         }
 
         [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
@@ -2413,8 +2434,28 @@ namespace System.Data
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
         public XmlReadMode ReadXml(string fileName, XmlReadMode mode)
         {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
+            XmlTextReader xr;
+            if (mode == XmlReadMode.Fragment)
+            {
+                FileStream stream = new FileStream(fileName, FileMode.Open);
+                xr = new XmlTextReader(stream, XmlNodeType.Element, null);
+            }
+            else
+            {
+                xr = new XmlTextReader(fileName);
+            }
+
+            // Prevent Dtd entity in dataset
+            xr.XmlResolver = null;
+
+            try
+            {
+                return ReadXml(xr, mode, false);
+            }
+            finally
+            {
+                xr.Close();
+            }
         }
 
         [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
@@ -2431,11 +2472,7 @@ namespace System.Data
 
         [RequiresUnreferencedCode(RequiresUnreferencedCodeMessage)]
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
-        public void WriteXml(string fileName)
-        {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
-        }
+        public void WriteXml(string fileName) => WriteXml(fileName, XmlWriteMode.IgnoreSchema);
 
         /// <summary>
         /// Writes schema and data for the DataSet.
@@ -2498,8 +2535,29 @@ namespace System.Data
         [RequiresDynamicCode(RequiresDynamicCodeMessage)]
         public void WriteXml(string fileName, XmlWriteMode mode)
         {
-            // NetWasm: the file-name XML overloads are classified unsupported; read or write through a Stream, TextReader/TextWriter or XmlReader/XmlWriter.
-            throw new PlatformNotSupportedException(SR.NetWasm_DataXmlFileUnsupported);
+            long logScopeId = DataCommonEventSource.Log.EnterScope("<ds.DataSet.WriteXml|API> {0}, fileName='{1}', mode={2}", ObjectID, fileName, (int)mode);
+            XmlTextWriter xw = new XmlTextWriter(fileName, null);
+            try
+            {
+                xw.Formatting = Formatting.Indented;
+                xw.WriteStartDocument(true);
+                // Create and save the updates
+                if (mode == XmlWriteMode.DiffGram)
+                {
+                    new NewDiffgramGen(this).Save(xw);
+                }
+                else
+                {
+                    // Create and save xml data
+                    new XmlDataTreeWriter(this).Save(xw, mode == XmlWriteMode.WriteSchema);
+                }
+                xw.WriteEndDocument();
+            }
+            finally
+            {
+                xw.Close();
+                DataCommonEventSource.Log.ExitScope(logScopeId);
+            }
         }
 
         /// <summary>

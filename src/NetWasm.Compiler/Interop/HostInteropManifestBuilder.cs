@@ -20,8 +20,10 @@ public interface IHostInteropManifestBuilder
         ImmutableArray<string> importModules);
 }
 
-internal sealed class HostInteropManifestBuilder : IHostInteropManifestBuilder
+internal sealed class HostInteropManifestBuilder(IJSHostModuleImportFinder moduleImports) : IHostInteropManifestBuilder
 {
+    private readonly IJSHostModuleImportFinder _moduleImports = moduleImports ?? throw new ArgumentNullException(nameof(moduleImports));
+
     public HostInteropManifest Build(
         ReachableProgram program,
         ImmutableArray<ProgramExport> exports,
@@ -95,6 +97,7 @@ internal sealed class HostInteropManifestBuilder : IHostInteropManifestBuilder
             Callbacks = callbacks,
             WitImports = witImports,
             ImportModules = [.. importModules.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+            ModuleImports = _moduleImports.Find(program),
         };
     }
 
@@ -118,6 +121,7 @@ internal sealed class HostInteropManifestBuilder : IHostInteropManifestBuilder
                 : ToAsyncAbiType(asyncReturn, method.Signature.ReturnSignatureType, layouts, method.JSImport.MarshalAs.Result))
         {
             Call = JavaScriptDirectImport.Applies(method) ? JavaScriptDirectImport.DirectCall : JavaScriptDirectImport.StatusCall,
+            DeclaringAssembly = method.Key.Assembly.Name,
             AsyncReturn = asyncReturn.IsAsync ? ToAsyncKind(asyncReturn) : null,
             ResolveExport = asyncReturn.IsAsync
                 ? JavaScriptAsyncAbiNames.Resolve(method.Key)

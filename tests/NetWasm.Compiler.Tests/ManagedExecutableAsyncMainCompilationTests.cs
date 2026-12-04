@@ -2805,9 +2805,13 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             ManagedExecutableCompletionShape.Synchronous, "-S", "inherit-network,allow-ip-name-lookup,http,tls",
             "--env", $"HTTP_PORT={port}", "--dir", work + "::/work");
         stop.Cancel();
-        listener.Stop();
+        // Close once, not Stop and then Dispose: on Linux, Dispose after Stop binds the port again to remove the
+        // prefixes, and its "Address already in use" would replace the assertion that says what failed.
+        listener.Close();
+        // Bounded: a server stuck reading a request must not turn a failure into a hang.
+        var serverFailure = await Record.ExceptionAsync(() => server.WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
 
-        Assert.True(exitCode == 0, $"exit code {exitCode}: {error}\n{output}");
+        Assert.True(exitCode == 0, $"exit code {exitCode}: {error}\n{output}\nserver: {serverFailure}");
         Assert.Equal(
             "send: 200 GET /get\n" +
             "post: POST /post posted body\n" +
@@ -2921,7 +2925,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var error = process.StandardError.ReadToEndAsync();
         await process.StandardInput.BaseStream.WriteAsync(System.Text.Encoding.UTF8.GetBytes(input));
         process.StandardInput.Close();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         return (process.ExitCode, await output, await error);
     }
 
@@ -2941,7 +2945,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Wasmtime did not start.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         return (process.ExitCode, await output, await error);
     }
 
@@ -2962,7 +2966,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         using var output = new MemoryStream();
         var copy = process.StandardOutput.BaseStream.CopyToAsync(output);
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         await copy;
         return (process.ExitCode, output.ToArray(), await error);
     }
@@ -2981,7 +2985,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         using var process = Process.Start(start) ?? throw new InvalidOperationException("Wasmtime did not start.");
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        await ProcessExits.WithinLimit(process, "wasmtime " + string.Join(' ', start.ArgumentList));
         await output;
         return (process.ExitCode, await error);
     }

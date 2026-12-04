@@ -1,0 +1,39 @@
+[package]
+name = "netwasm-wasmtime-scalar-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[[bin]]
+name = "netwasm-wasmtime-scalar-host"
+path = "src/main.rs"
+
+[[bin]]
+name = "netwasm-wasmtime-string-host"
+path = "src/string.rs"
+
+[[bin]]
+name = "netwasm-wasmtime-canonical-host"
+path = "src/canonical.rs"
+
+[[bin]]
+name = "netwasm-wasmtime-resource-host"
+path = "src/resource.rs"
+
+[[bin]]
+name = "netwasm-wasmtime-wasi-host"
+path = "src/wasi.rs"
+
+[[bin]]
+name = "netwasm-wasmtime-stream-host"
+path = "src/stream.rs"
+
+[[bin]]
+name = "netwasm-wasmtime-core-module-host"
+path = "src/core_module.rs"
+
+[dependencies]
+wasmtime = { version = "=50.0.1", default-features = false, features = ["component-model", "component-model-async", "cranelift", "gc", "gc-null", "runtime", "std"] }
+# p2 supplies only the in-memory stdout pipe the stream host captures output with.
+wasmtime-wasi = { version = "=50.0.1", default-features = false, features = ["p2", "p3"] }
+tokio = { version = "1.51.1", default-features = false, features = ["macros", "rt"] }

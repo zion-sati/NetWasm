@@ -99,6 +99,11 @@ internal sealed class ConstantCallEvaluator(
                     if (!TryPop(stack, out var right) || !TryPop(stack, out var left) || AreIdentical(left, right) is not { } same) return null;
                     stack.Add(new ScalarConstant.Int32(same ? 1 : 0));
                     break;
+                case { Operation: CilOperation.Select }:
+                    if (!TryPop(stack, out var selector) || !TryPop(stack, out var whenFalse) || !TryPop(stack, out var whenTrue) ||
+                        IsTrue(selector) is not { } selected) return null;
+                    stack.Add(selected ? whenTrue : whenFalse);
+                    break;
                 case { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget branch }:
                     frame.Offset = branch.Offset;
                     break;

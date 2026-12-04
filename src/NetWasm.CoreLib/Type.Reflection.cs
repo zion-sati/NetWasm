@@ -36,6 +36,7 @@ public partial class Type : IReflect
     public bool IsNested => DeclaringType != null;
     public override MemberTypes MemberType => (IsPublic || IsNotPublic) ? MemberTypes.TypeInfo : MemberTypes.NestedType;
     public virtual Runtime.InteropServices.StructLayoutAttribute? StructLayoutAttribute => throw UnsupportedTypeOwnerMetadata();
+    [Obsolete(Obsoletions.LegacyFormatterMessage, DiagnosticId = Obsoletions.LegacyFormatterDiagId, UrlFormat = Obsoletions.SharedUrlFormat)]
     public virtual bool IsSerializable
     {
         get
@@ -596,6 +597,13 @@ public partial class Type : IReflect
     public MemberInfo[] GetMembers() => GetMembers(DefaultLookup);
 
     public virtual MemberInfo[] GetMembers(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
+
+    // Desktop finds the member by walking GetMembers; NetWasm has no member lookup on a run-time type.
+    public virtual MemberInfo GetMemberWithSameMetadataDefinitionAs(MemberInfo member)
+    {
+        ArgumentNullException.ThrowIfNull(member);
+        throw UnsupportedMemberLookup();
+    }
 
     public MethodInfo? GetMethod(string name) => GetMethod(name, DefaultLookup);
 

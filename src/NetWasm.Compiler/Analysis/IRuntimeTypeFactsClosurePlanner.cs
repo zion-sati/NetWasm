@@ -11,4 +11,10 @@ internal interface IRuntimeTypeFactsClosurePlanner
     ImmutableArray<CliTypeIdentity> Plan(
         ImmutableArray<CliTypeIdentity> seeds,
         RuntimeTypeFactReads reads);
+
+    // The types the seeds' closure requires that known, a closure planned before with the same reads, did not, which
+    // known then holds: a closure that grows plans only what its new seeds reach.
+    ImmutableArray<CliTypeIdentity> Plan(
+        ImmutableArray<CliTypeIdentity> seeds,
+        RuntimeTypeFactsClosure known);
 }

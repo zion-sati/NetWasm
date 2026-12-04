@@ -11,7 +11,8 @@ using NetWasm.TestInfrastructure;
 namespace NetWasm.Compiler.Tests.Units;
 
 // The early cutoff re-analyses only edited methods. At O0's defaults no analysis crosses
-// methods, so a method analyzed alone must equal its analysis within the whole program.
+// methods but receiver flow, so a method analyzed alone must equal its analysis within the whole program, and its sites
+// the program's but for the calls the flow dispatches.
 public sealed class EditedMethodAnalysisTests
 {
     [Fact]
@@ -36,50 +37,57 @@ public sealed class EditedMethodAnalysisTests
         Assert.True(definitions.Length > 50, $"only {definitions.Length} methods were compared");
         Assert.Equal(definitions.Length, alone.Length);
         Assert.Empty(edited.Unanalyzed);
-        // A method reading a field nothing writes analyzes differently alone, since the whole program folds the load;
-        // the early cutoff declines exactly those (it reads the written fields the program keeps). Every other method
-        // analyzes alone as in the whole program.
-        var written = program.WrittenStaticFields ?? throw new InvalidOperationException("the fold did not run at O0");
+        // A method reading a field nothing writes analyzes differently alone, since the whole program reads it as its
+        // default (a static field's load, or an instance field's of a class through any receiver, per instantiation);
+        // the early cutoff declines exactly those, by the same check on the writes the program records. GetType() of a
+        // value the program allocates one type for names that type in the whole program (the sole allocated type
+        // reduction), which the cutoff's emission takes from the last compile. Every other method analyzes alone as in
+        // the whole program.
+        var writes = program.FieldWrites ?? throw new InvalidOperationException("the folds did not run at O0");
         var fields = services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot);
+        var types = services.GetRequiredService<ITypeRepositoryFactory>().Create(lease.Snapshot);
         var typeDefinitions = services.GetRequiredService<ITypeDefinitionResolverFactory>().Create(lease.Snapshot);
-        bool ReadsFoldedField(NetWasm.Compiler.Core.CilMethodBody body)
-        {
-            var instructions = body.Instructions;
-            for (var index = 0; index < instructions.Length; index++)
-            {
-                if (instructions[index].Operation != NetWasm.Compiler.Core.CilOperation.LoadStaticField ||
-                    index > 0 && instructions[index - 1].Operation == NetWasm.Compiler.Core.CilOperation.Volatile)
-                {
-                    continue;
-                }
-                var field = fields.GetField(NetWasm.Compiler.Core.CilOperands.FieldKey(instructions[index].Operand));
-                if (!written.Contains(field.Key) &&
-                    NetWasm.Compiler.Analysis.Constants.StaticFieldConstantLoads.HoldsFoldableDefault(field, typeDefinitions))
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-        var differing = alone
+        bool ReadsFoldedField(NetWasm.Compiler.Core.CilMethodBody body) =>
+            NetWasm.Compiler.Analysis.Constants.FoldedFieldReads.First(body.Instructions, writes.Written, writes.Instances, fields, types,
+                typeDefinitions) is not null;
+        static bool OnlyNamesSoleTypes(NetWasm.Compiler.Core.CilMethodBody alone, NetWasm.Compiler.Core.CilMethodBody whole) =>
+            alone.Instructions.Length == whole.Instructions.Length &&
+            alone.Instructions.Zip(whole.Instructions).All(static pair =>
+                $"{pair.First.Offset} {pair.First.Operation} {pair.First.Operand}" == $"{pair.Second.Offset} {pair.Second.Operation} {pair.Second.Operand}" ||
+                pair.First.Operation == NetWasm.Compiler.Core.CilOperation.GetObjectType &&
+                pair.Second is { Operation: NetWasm.Compiler.Core.CilOperation.GetObjectType, Operand: NetWasm.Compiler.Core.CilOperand.ExactType });
+        // The cutoff serves an edit only to a method reading no such field; so do the comparisons below. (A fold can take
+        // more of such a method: NumberFormatInfo.GetInstance's GetProviderNonNull, which reads CultureInfo._numInfo,
+        // loses its GetFormat call, which becomes a throw, only while _numInfo reads fold.)
+        var served = alone.Where(analysis => !ReadsFoldedField(analysis.Body.Body)).ToArray();
+        Assert.True(served.Length * 10 >= alone.Length * 9, $"only {served.Length} of {alone.Length} methods read no folded field");
+        var differing = served
             .Where(analysis => Fingerprint(analysis.Body) != Fingerprint(program.Methods[analysis.Method.Definition.Key]) &&
-                !ReadsFoldedField(analysis.Body.Body))
+                !OnlyNamesSoleTypes(analysis.Body.Body, program.Methods[analysis.Method.Definition.Key].Body))
             .Select(analysis => analysis.Method.CanonicalName)
             .ToArray();
         Assert.True(differing.Length == 0,
             $"{differing.Length} of {definitions.Length} methods analyze differently alone: " +
             string.Join(", ", differing.Take(8)));
 
-        // Their sites, resolved against the program's allocated types, are the program's.
-        var callers = alone.Select(analysis => analysis.Method.CanonicalName + "@").ToArray();
+        // Their sites, resolved against the program's allocated types, are the program's, but for the calls receiver flow
+        // dispatches: their targets are the receivers other methods bring them, which the cutoff takes from the last
+        // compile (EarlyCutoffDeclineTests: AnEditThatKeepsTheReceiverFlowIsServed).
+        var callers = served.Select(analysis => analysis.Method.CanonicalName + "@").ToArray();
         bool Ours(string key) => callers.Any(caller => key.StartsWith(caller, StringComparison.Ordinal));
         var dispatch = program.DispatchCallSites.Where(pair => Ours(pair.Key)).ToArray();
         var typeTests = program.TypeTestSites.Where(pair => Ours(pair.Key)).ToArray();
         Assert.NotEmpty(dispatch);
-        Assert.Equal(dispatch.Length, edited.Sites.DispatchCallSites.Count);
-        Assert.Equal(typeTests.Length, edited.Sites.TypeTestSites.Count);
+        Assert.Equal(dispatch.Length, edited.Sites.DispatchCallSites.Keys.Count(Ours));
+        Assert.Equal(typeTests.Length, edited.Sites.TypeTestSites.Keys.Count(Ours));
         foreach (var (key, site) in dispatch)
+        {
+            if (NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowDispatchGate.Gates(
+                    NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall,
+                    NetWasm.Compiler.Core.CilOperation.CallVirtual, site.Declaration, receiverBound: null))
+                continue;
             Assert.True(Fingerprint(site) == Fingerprint(edited.Sites.DispatchCallSites[key]), $"dispatch site {key} differs");
+        }
         foreach (var (key, site) in typeTests)
             Assert.True(Fingerprint(site) == Fingerprint(edited.Sites.TypeTestSites[key]), $"type test {key} differs");
     }

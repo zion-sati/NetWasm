@@ -21,7 +21,7 @@ namespace System.ComponentModel.Design
         /// Initializes a <see cref='System.ComponentModel.Design.CheckoutException'/> that specifies that the checkout
         /// was canceled. This field is read-only.
         /// </summary>
-        public static readonly CheckoutException Canceled = new CheckoutException("The checkout was canceled by the user.", E_ABORT);
+        public static readonly CheckoutException Canceled = new CheckoutException(SR.CHECKOUTCanceled, E_ABORT);
 
         /// <summary>
         /// Initializes a new instance of the <see cref='System.ComponentModel.Design.CheckoutException'/> class with

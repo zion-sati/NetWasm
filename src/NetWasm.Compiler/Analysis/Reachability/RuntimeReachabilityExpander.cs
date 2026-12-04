@@ -26,7 +26,8 @@ internal sealed class RuntimeReachabilityExpander(
     ITypeDefinitionResolver typeDefinitions,
     ITypeIdentityResolver typeIdentities,
     IObjectArrayDelegateAdapterPlanner objectArrayDelegateAdapters,
-    IAnalysisStepRecorder steps) : IRuntimeReachabilityExpander
+    IAnalysisStepRecorder steps,
+    bool verifies = false) : IRuntimeReachabilityExpander
 {
     private readonly ISharedObjectDispatchResolver _sharedObjectDispatch = sharedObjectDispatch ??
         throw new ArgumentNullException(nameof(sharedObjectDispatch));
@@ -55,16 +56,59 @@ internal sealed class RuntimeReachabilityExpander(
             session.AddImplicit(ManagedExceptionKind.Argument, "System.ArgumentException");
             session.AddImplicit(ManagedExceptionKind.OutOfMemory, "System.OutOfMemoryException");
         }
+        // The roots a closure has planned grow with it: each expansion plans what its new methods, types, handle seeds
+        // and allocated types add, and applies only that, as applying a root again changes nothing.
+        var known = session.IntrinsicTypeRoots ??= new RuntimeIntrinsicTypeRoots();
+        var reached = session.State.MethodInstanceOrder;
+        if (reached.Count != session.State.MethodInstances.Count)
+        {
+            throw new InvalidOperationException("The order of the methods reached has lost track of them.");
+        }
+        var newMethods = reached.GetRange(known.MethodsRead, reached.Count - known.MethodsRead);
+        known.MethodsRead = reached.Count;
         var intrinsicRoots = _steps.Record("intrinsic type root plan", () => _runtimeIntrinsicTypeRoots.Plan(
-            session.State.MethodInstances.Values,
-            session.State.Types.Select(_typeIdentities.GetTypeIdentity).Concat(session.State.ConstructedTypes),
-            [.. session.TypeHandleSeeds],
-            [.. session.State.AllocatedTypes]));
-        _steps.Record("intrinsic type roots", () => AddIntrinsicRoots(session, intrinsicRoots));
+            newMethods,
+            ReachedTypes(session),
+            session.TypeHandleSeeds,
+            session.State.AllocatedTypes,
+            known));
+        if (verifies)
+        {
+            Verify(session, known.Plan);
+        }
+        _steps.Record("intrinsic type roots", () => AddIntrinsicRoots(session, intrinsicRoots, known.AllocatedTypes));
         _steps.Record("object array delegate adapters", () => AddObjectArrayDelegateAdapters(session));
     }
 
-    private void AddIntrinsicRoots(ReachabilitySession session, RuntimeIntrinsicTypeRootPlan intrinsicRoots)
+    private IEnumerable<CliTypeIdentity> ReachedTypes(ReachabilitySession session) =>
+        session.State.Types.Select(_typeIdentities.GetTypeIdentity).Concat(session.State.ConstructedTypes);
+
+    // The roots grown across the closure's expansions are the roots planned afresh from all it has reached.
+    private void Verify(ReachabilitySession session, RuntimeIntrinsicTypeRootPlan grown)
+    {
+        var fresh = _runtimeIntrinsicTypeRoots.Plan(
+            session.State.MethodInstances.Values,
+            ReachedTypes(session),
+            [.. session.TypeHandleSeeds],
+            [.. session.State.AllocatedTypes]);
+        if (!fresh.RuntimeTypes.SequenceEqual(grown.RuntimeTypes) ||
+            !fresh.AllocatedTypes.SequenceEqual(grown.AllocatedTypes) ||
+            !fresh.InitializedTypes.SequenceEqual(grown.InitializedTypes) ||
+            !fresh.UninitializedObjectTypes.SequenceEqual(grown.UninitializedObjectTypes) ||
+            !fresh.StructMarshallingTypes.SequenceEqual(grown.StructMarshallingTypes) ||
+            fresh.StructMarshallingFieldNames != grown.StructMarshallingFieldNames ||
+            fresh.StructMarshallingConstructors != grown.StructMarshallingConstructors)
+        {
+            throw new InvalidOperationException(
+                "The intrinsic type roots grown across expansions differ from the roots planned afresh.");
+        }
+    }
+
+    // Applies a plan's roots; the shared arrays follow every allocated type the closure's plans have given.
+    private void AddIntrinsicRoots(
+        ReachabilitySession session,
+        RuntimeIntrinsicTypeRootPlan intrinsicRoots,
+        IEnumerable<CliTypeIdentity> plannedAllocatedTypes)
     {
         foreach (var type in intrinsicRoots.RuntimeTypes)
         {
@@ -98,7 +142,7 @@ internal sealed class RuntimeReachabilityExpander(
             session.AddAllocatedType(type);
         }
         // GetType of an object of a shared array type answers its element's array type, which CoreLib finds.
-        var shared = intrinsicRoots.AllocatedTypes.Where(SharedArrayShapes.IsShared).ToArray();
+        var shared = plannedAllocatedTypes.Where(SharedArrayShapes.IsShared).ToArray();
         if (shared.Length != 0 && (session.State.SharedArrays is null || shared.Length != session.State.SharedArrays.Types.Length))
         {
             // The same CoreLib method each time the shared arrays grow.
@@ -108,10 +152,14 @@ internal sealed class RuntimeReachabilityExpander(
         }
     }
 
+    // A factory's adapter depends only on the factory, and an adapter added stays, so each expansion plans the
+    // adapters of the methods reached since the last.
     private void AddObjectArrayDelegateAdapters(ReachabilitySession session)
     {
-        foreach (var pair in _objectArrayDelegateAdapters.Plan(
-                     session.State.MethodInstances.Values))
+        var reached = session.State.MethodInstanceOrder;
+        var newMethods = reached.GetRange(session.AdapterMethodsRead, reached.Count - session.AdapterMethodsRead);
+        session.AdapterMethodsRead = reached.Count;
+        foreach (var pair in _objectArrayDelegateAdapters.Plan(newMethods))
         {
             if (!session.State.ObjectArrayDelegateAdapters.TryAdd(pair.Key, pair.Value))
             {
@@ -125,6 +173,12 @@ internal sealed class RuntimeReachabilityExpander(
                 session.AddConstructedType(plan.DelegateType);
                 session.AddCallable(plan.Target);
             }
+        }
+        if (verifies && !_objectArrayDelegateAdapters.Plan(session.State.MethodInstances.Values).Keys
+                .All(session.State.ObjectArrayDelegateAdapters.ContainsKey))
+        {
+            throw new InvalidOperationException(
+                "The object array delegate adapters planned by delta lack one planned afresh.");
         }
     }
 

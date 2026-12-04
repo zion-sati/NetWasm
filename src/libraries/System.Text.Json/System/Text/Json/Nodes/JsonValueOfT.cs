@@ -78,41 +78,57 @@ namespace System.Text.Json.Nodes
         /// </summary>
         private static JsonValueKind? DetermineValueKindForType(Type type)
         {
-            // NetWasm intentionally does not expose Type.IsEnum/GetTypeCode or
-            // other reflection-derived classification. Generic type identity is
-            // enough for the closed primitive set and keeps JsonValue creation
-            // reflection-free/AOT-friendly.
-            if (type == typeof(bool) || type == typeof(bool?))
+            if (type.IsEnum)
             {
-                return JsonValueKind.Undefined; // Varies between true and false.
+                return null; // Can vary depending on converter configuration and value.
             }
 
-            if (type == typeof(sbyte) || type == typeof(sbyte?) ||
-                type == typeof(byte) || type == typeof(byte?) ||
-                type == typeof(short) || type == typeof(short?) ||
-                type == typeof(ushort) || type == typeof(ushort?) ||
-                type == typeof(int) || type == typeof(int?) ||
-                type == typeof(uint) || type == typeof(uint?) ||
-                type == typeof(long) || type == typeof(long?) ||
-                type == typeof(ulong) || type == typeof(ulong?) ||
-                type == typeof(float) || type == typeof(float?) ||
-                type == typeof(double) || type == typeof(double?) ||
-                type == typeof(decimal) || type == typeof(decimal?))
+            if (Nullable.GetUnderlyingType(type) is Type underlyingType)
             {
-                return JsonValueKind.Number;
+                // Because JsonNode excludes null values, we can identify with the value kind of the underlying type.
+                return DetermineValueKindForType(underlyingType);
             }
 
-            if (type == typeof(string) || type == typeof(char) || type == typeof(char?) ||
-                type == typeof(DateTime) || type == typeof(DateTime?) ||
-                type == typeof(DateTimeOffset) || type == typeof(DateTimeOffset?) ||
-                type == typeof(TimeSpan) || type == typeof(TimeSpan?) ||
-                type == typeof(Guid) || type == typeof(Guid?) ||
-                type == typeof(Uri) || type == typeof(Version))
+            if (type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan) ||
+#if NET
+                type == typeof(DateOnly) || type == typeof(TimeOnly) ||
+#endif
+                type == typeof(Guid) || type == typeof(Uri) || type == typeof(Version))
             {
                 return JsonValueKind.String;
             }
 
-            return null;
+#if NET
+            if (type == typeof(Half) || type == typeof(UInt128) || type == typeof(Int128))
+            {
+                return JsonValueKind.Number;
+            }
+#endif
+#if NET11_0_OR_GREATER
+            if (type == typeof(System.Numerics.BFloat16) || type == typeof(System.Numerics.Decimal32) ||
+                type == typeof(System.Numerics.Decimal64) || type == typeof(System.Numerics.Decimal128))
+            {
+                return JsonValueKind.Number;
+            }
+#endif
+            return Type.GetTypeCode(type) switch
+            {
+                TypeCode.Boolean => JsonValueKind.Undefined, // Can vary dependending on value.
+                TypeCode.SByte => JsonValueKind.Number,
+                TypeCode.Byte => JsonValueKind.Number,
+                TypeCode.Int16 => JsonValueKind.Number,
+                TypeCode.UInt16 => JsonValueKind.Number,
+                TypeCode.Int32 => JsonValueKind.Number,
+                TypeCode.UInt32 => JsonValueKind.Number,
+                TypeCode.Int64 => JsonValueKind.Number,
+                TypeCode.UInt64 => JsonValueKind.Number,
+                TypeCode.Single => JsonValueKind.Number,
+                TypeCode.Double => JsonValueKind.Number,
+                TypeCode.Decimal => JsonValueKind.Number,
+                TypeCode.String => JsonValueKind.String,
+                TypeCode.Char => JsonValueKind.String,
+                _ => null,
+            };
         }
 
         [ExcludeFromCodeCoverage] // Justification = "Design-time"

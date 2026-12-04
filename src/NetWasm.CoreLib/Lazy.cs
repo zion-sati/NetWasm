@@ -3,8 +3,9 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using System.Runtime.ExceptionServices;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.ExceptionServices;
 using System.Threading;
 
 namespace System.Threading
@@ -22,6 +23,8 @@ namespace System.Threading
 
 namespace System
 {
+    [DebuggerTypeProxy(typeof(LazyDebugView<>))]
+    [DebuggerDisplay("ThreadSafetyMode = {Mode}, IsValueCreated = {IsValueCreated}, IsValueFaulted = {IsValueFaulted}, Value = {ValueForDebugDisplay}")]
     public class Lazy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>
     {
         private readonly LazyThreadSafetyMode _mode;
@@ -72,7 +75,7 @@ namespace System
         {
             if (mode is < LazyThreadSafetyMode.None or > LazyThreadSafetyMode.ExecutionAndPublication)
             {
-                throw new ArgumentOutOfRangeException(nameof(mode));
+                throw new ArgumentOutOfRangeException(nameof(mode), SR.Lazy_ctor_ModeInvalid);
             }
             if (!useDefaultConstructor && valueFactory is null)
             {
@@ -85,6 +88,14 @@ namespace System
 
         public bool IsValueCreated => _isValueCreated;
 
+        // The debugger's view: none of these creates the value.
+        internal T? ValueForDebugDisplay => _isValueCreated ? _value : default;
+
+        internal LazyThreadSafetyMode? Mode => _isValueCreated ? null : _mode;
+
+        internal bool IsValueFaulted => _exception is not null;
+
+        [DebuggerBrowsable(DebuggerBrowsableState.Never)]
         public T Value
         {
             get
@@ -105,7 +116,7 @@ namespace System
         {
             if (_initializing)
             {
-                var recursive = new InvalidOperationException("ValueFactory attempted to access the Value property of this instance.");
+                var recursive = new InvalidOperationException(SR.Lazy_Value_RecursiveCallsToValue);
                 if (_mode != LazyThreadSafetyMode.PublicationOnly)
                 {
                     _exception = ExceptionDispatchInfo.Capture(recursive);
@@ -152,9 +163,13 @@ namespace System
             }
         }
 
-        public override string ToString() => IsValueCreated
-            ? Value!.ToString()!
-            : "Value is not created.";
+        // Desktop's string? return: a value whose ToString returns null makes this null too. NetWasm's object.ToString
+        // is annotated string (the nullable annotation parity item), so the override needs CS8764 suppressed.
+#pragma warning disable CS8764
+        public override string? ToString() => IsValueCreated
+            ? Value!.ToString() // Throws NullReferenceException for a null value, as calling ToString on it does.
+            : SR.Lazy_ToString_ValueNotCreated;
+#pragma warning restore CS8764
     }
 
     public class Lazy<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T, TMetadata> : Lazy<T>
@@ -180,5 +195,24 @@ namespace System
             : base(valueFactory, mode) => _metadata = metadata;
 
         public TMetadata Metadata => _metadata;
+    }
+
+    /// <summary>A debugger view of the Lazy&lt;T&gt; that does not create its value.</summary>
+    internal sealed class LazyDebugView<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>
+    {
+        private readonly Lazy<T> _lazy;
+
+        public LazyDebugView(Lazy<T> lazy)
+        {
+            _lazy = lazy;
+        }
+
+        public bool IsValueCreated => _lazy.IsValueCreated;
+
+        public T? Value => _lazy.ValueForDebugDisplay;
+
+        public LazyThreadSafetyMode? Mode => _lazy.Mode;
+
+        public bool IsValueFaulted => _lazy.IsValueFaulted;
     }
 }

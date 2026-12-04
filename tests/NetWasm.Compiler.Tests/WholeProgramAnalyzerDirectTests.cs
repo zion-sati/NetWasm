@@ -564,6 +564,11 @@ public sealed class WholeProgramAnalyzerDirectTests
             var constructor = Assert.Single(type.GetConstructors());
             for (var index = 0; index < arguments.Length; index++)
             {
+                // A flag, such as whether round reuse is verified, is not a capability.
+                if (constructor.GetParameters()[index].ParameterType.IsValueType)
+                {
+                    continue;
+                }
                 var missing = (object?[])arguments.Clone();
                 missing[index] = null;
                 var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => constructor.Invoke(missing));
@@ -571,6 +576,69 @@ public sealed class WholeProgramAnalyzerDirectTests
                     Assert.IsType<ArgumentNullException>(error.InnerException).ParamName);
             }
         }
+    }
+
+    // With round reuse verified, each derived root expansion checks what it grew across the closure's expansions
+    // against a plan made afresh, and a difference fails the compile.
+    [Fact]
+    public void IntrinsicRootsGrownApartFromAFreshPlanFailVerification()
+    {
+        var fixture = new ClosureFixture
+        {
+            EmptyInstructions = true,
+            VerifiesRoundReuse = true,
+            IntrinsicRootsPlanner = new ForgetfulRuntimeIntrinsicTypeRootPlanner(),
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => fixture.CreateBuilder().Build(fixture.Entry, []));
+
+        Assert.Contains("differ from the roots planned afresh", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdaptersPlannedByDeltaWithoutOneAFreshPlanHasFailVerification()
+    {
+        var fixture = new ClosureFixture
+        {
+            EmptyInstructions = true,
+            VerifiesRoundReuse = true,
+            AdapterPlanner = new FreshOnlyObjectArrayDelegateAdapterPlanner(),
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => fixture.CreateBuilder().Build(fixture.Entry, []));
+
+        Assert.Contains("lack one planned afresh", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ATypeFactsClosureGrownApartFromAFreshOneFailsVerification()
+    {
+        var fixture = new ClosureFixture
+        {
+            IncludeOpenGenericRuntimeType = true,
+            VerifiesRoundReuse = true,
+            TypeFactsPlanner = new ForgetfulRuntimeTypeFactsClosurePlanner(),
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => fixture.CreateBuilder().Build(fixture.Entry, []));
+
+        Assert.Contains("differs from the closure planned afresh", error.Message, StringComparison.Ordinal);
+    }
+
+    // The derived roots read the methods reached in the order reached; a method the ledger holds outside that order
+    // would go unread, so the expansion fails instead.
+    [Fact]
+    public void AMethodReachedOutsideTheReachOrderFailsTheDerivedRoots()
+    {
+        var fixture = new ClosureFixture
+        {
+            EmptyInstructions = true,
+            Ledgers = new UnorderedMethodLedgerFactory(),
+        };
+
+        var error = Assert.Throws<InvalidOperationException>(() => fixture.CreateBuilder().Build(fixture.Entry, []));
+
+        Assert.Contains("lost track", error.Message, StringComparison.Ordinal);
     }
 
     private sealed class ClosureFixture
@@ -624,6 +692,11 @@ public sealed class WholeProgramAnalyzerDirectTests
         internal bool LateIntrinsicDescriptorType { get; init; }
         internal bool ContradictoryRepeatedProperty { get; init; }
         internal CliTypeIdentity? CatchTypeIdentity { get; init; }
+        internal bool VerifiesRoundReuse { get; init; }
+        internal IRuntimeIntrinsicTypeRootPlanner? IntrinsicRootsPlanner { get; init; }
+        internal IObjectArrayDelegateAdapterPlanner? AdapterPlanner { get; init; }
+        internal IRuntimeTypeFactsClosurePlanner? TypeFactsPlanner { get; init; }
+        internal IReachabilityLedgerFactory? Ledgers { get; init; }
         internal RuntimeIntrinsicTypeRootPlan IntrinsicRootPlan { get; set; } = RuntimeIntrinsicTypeRootPlan.Empty;
         internal FixedRuntimeIntrinsicTypeRootPlanner? FixedIntrinsicRoots { get; private set; }
         internal ConditionalRuntimeIntrinsicTypeRootPlanner? IntrinsicRoots { get; private set; }
@@ -941,16 +1014,16 @@ public sealed class WholeProgramAnalyzerDirectTests
                 target,
                 LatePropertyDispatch ? RuntimePropertyInfoType : null);
             var typeTests = new EmptyTypeTestPlanner();
-            var ledgers = new ReachabilityLedgerFactory();
+            var ledgers = Ledgers ?? new ReachabilityLedgerFactory();
             IntrinsicRoots = LateIntrinsicDescriptorType
                 ? new ConditionalRuntimeIntrinsicTypeRootPlanner(
                     modifier,
                     LateIntrinsicRoot)
                 : null;
             FixedIntrinsicRoots = new(IntrinsicRootPlan);
-            IRuntimeIntrinsicTypeRootPlanner intrinsicRoots = IntrinsicRoots is null
+            IRuntimeIntrinsicTypeRootPlanner intrinsicRoots = IntrinsicRootsPlanner ?? (IntrinsicRoots is null
                 ? FixedIntrinsicRoots
-                : IntrinsicRoots;
+                : IntrinsicRoots);
             IMetadataPropertyAccessorResolver propertyAccessors =
                 IncludePropertyDescriptor
                     ? ContradictoryRepeatedProperty
@@ -990,7 +1063,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository));
+                new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)));
             var queues = Make<ReachabilityQueueDrainer>(
                 Make<ReachableMethodApplier>(typeIdentities, new NoExportFailureRoots()),
                 Make<ReachabilityImportApplier>(typeIdentities, new NoExportFailureRoots()),
@@ -998,19 +1071,20 @@ public sealed class WholeProgramAnalyzerDirectTests
                 new ManagedCallSiteLedgerWriter(),
                 new CompilerDiagnosticProvenanceBinder(),
                 new RecordingReachabilityClosureObserver(),
-                new IgnoredReachabilityProgress());
+                new IgnoredReachabilityProgress(),
+                QueuedClosureWorkOrder.Instance);
             var derivedRoots = Make<ReachabilityDerivedRootExpander>(
                 Make<RuntimeReachabilityExpander>(new NoSharedObjectDispatch(),
                     new ObjectDispatchSharing(NetWasm.Compiler.ComponentModel.Optimization.ObjectDispatchPolicy.Shared),
                     delegateTypes, intrinsicRoots, new NoSharedArrayTypeOf(),
-                    typeDefinitions, typeIdentities, new EmptyObjectArrayDelegateAdapterPlanner(),
-                    UnrecordedAnalysisSteps.Instance),
+                    typeDefinitions, typeIdentities, AdapterPlanner ?? new EmptyObjectArrayDelegateAdapterPlanner(),
+                    UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
                     new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
                     new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
                 Make<TypeFactsReachabilityExpander>(
-                    new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions, typeIdentities,
-                        new NoImplementedInterfaces()), typeIdentities),
+                    TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions, typeIdentities,
+                        new NoImplementedInterfaces()), typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
             return Make<ReachabilityClosureBuilder>(
                 sessions,
@@ -1026,7 +1100,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                     new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0,
                     growth: 0,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
-                new TypeDispatchReceiverFlows());
+                new TypeDispatchReceiverFlows(),
+                new NetWasm.Compiler.Analysis.ReceiverFlow.NoMethodFlowContributions());
 
             MethodInstanceModel Descriptor(
                 int token,
@@ -1413,6 +1488,80 @@ public sealed class WholeProgramAnalyzerDirectTests
             ObservedSeeds.UnionWith(typeHandleSeeds.IsDefault ? [] : typeHandleSeeds);
             return plan;
         }
+
+        public RuntimeIntrinsicTypeRootPlan Plan(
+            IEnumerable<MethodInstanceModel> newMethods,
+            IEnumerable<CliTypeIdentity> reachableTypes,
+            IEnumerable<CliTypeIdentity> typeHandleSeeds,
+            IEnumerable<CliTypeIdentity> programAllocatedTypes,
+            RuntimeIntrinsicTypeRoots known) =>
+            Plan(newMethods, reachableTypes, [.. typeHandleSeeds], [.. programAllocatedTypes]);
+    }
+
+    // Plans a root afresh that its growth never adds.
+    private sealed class ForgetfulRuntimeIntrinsicTypeRootPlanner : IRuntimeIntrinsicTypeRootPlanner
+    {
+        private static readonly CliTypeIdentity Forgotten =
+            CliTypeIdentity.Named(new AssemblyIdentity("in-memory"), "Fixtures", "Forgotten", false);
+
+        public RuntimeIntrinsicTypeRootPlan Plan(
+            IEnumerable<MethodInstanceModel> reachableMethods,
+            IEnumerable<CliTypeIdentity> reachableTypes,
+            System.Collections.Immutable.ImmutableArray<CliTypeIdentity> typeHandleSeeds = default,
+            System.Collections.Immutable.ImmutableArray<CliTypeIdentity> programAllocatedTypes = default) =>
+            new([Forgotten], []);
+
+        public RuntimeIntrinsicTypeRootPlan Plan(
+            IEnumerable<MethodInstanceModel> newMethods,
+            IEnumerable<CliTypeIdentity> reachableTypes,
+            IEnumerable<CliTypeIdentity> typeHandleSeeds,
+            IEnumerable<CliTypeIdentity> programAllocatedTypes,
+            RuntimeIntrinsicTypeRoots known) =>
+            RuntimeIntrinsicTypeRootPlan.Empty;
+    }
+
+    // Plans an adapter only when asked for every method reached, never for the newly reached ones.
+    private sealed class FreshOnlyObjectArrayDelegateAdapterPlanner : IObjectArrayDelegateAdapterPlanner
+    {
+        public ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan> Plan(
+            IEnumerable<MethodInstanceModel> reachableMethods)
+        {
+            var methods = reachableMethods.ToList();
+            return reachableMethods is List<MethodInstanceModel> || methods.Count == 0
+                ? []
+                : ImmutableDictionary<string, ObjectArrayDelegateAdapterPlan>.Empty.Add(
+                    "adapter",
+                    new(methods[0], methods[0].DeclaringType, null, methods[0], IsSupported: false));
+        }
+    }
+
+    // Plans a type afresh that its growth never adds.
+    private sealed class ForgetfulRuntimeTypeFactsClosurePlanner : IRuntimeTypeFactsClosurePlanner
+    {
+        public System.Collections.Immutable.ImmutableArray<CliTypeIdentity> Plan(
+            System.Collections.Immutable.ImmutableArray<CliTypeIdentity> seeds,
+            RuntimeTypeFactReads reads) =>
+            seeds;
+
+        public System.Collections.Immutable.ImmutableArray<CliTypeIdentity> Plan(
+            System.Collections.Immutable.ImmutableArray<CliTypeIdentity> seeds,
+            RuntimeTypeFactsClosure known) =>
+            [];
+    }
+
+    // A ledger that holds a method the drainer never reached.
+    private sealed class UnorderedMethodLedgerFactory : IReachabilityLedgerFactory
+    {
+        public ReachabilityLedger Create()
+        {
+            var ledger = new ReachabilityLedgerFactory().Create();
+            var signature = MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void));
+            var definition = new MethodDefinitionModel(new(new("in-memory"), 0x06000099),
+                new EntityKey(new("in-memory"), 0x02000099), "Unreached", true, signature, 0);
+            ledger.MethodInstances.Add("Unreached", new MethodInstanceModel(definition,
+                CliTypeIdentity.Named(new AssemblyIdentity("in-memory"), "Fixtures", "Unreached", false), [], signature));
+            return ledger;
+        }
     }
 
     private sealed class EmptyObjectArrayDelegateAdapterPlanner :
@@ -1469,6 +1618,14 @@ public sealed class WholeProgramAnalyzerDirectTests
             SawTrigger |= reachableTypes.Contains(trigger);
             return SawTrigger ? new([result], []) : RuntimeIntrinsicTypeRootPlan.Empty;
         }
+
+        public RuntimeIntrinsicTypeRootPlan Plan(
+            IEnumerable<MethodInstanceModel> newMethods,
+            IEnumerable<CliTypeIdentity> reachableTypes,
+            IEnumerable<CliTypeIdentity> typeHandleSeeds,
+            IEnumerable<CliTypeIdentity> programAllocatedTypes,
+            RuntimeIntrinsicTypeRoots known) =>
+            Plan(newMethods, reachableTypes, [.. typeHandleSeeds], [.. programAllocatedTypes]);
     }
 
     private sealed class ChangingPropertyAccessorResolver(
@@ -1567,7 +1724,8 @@ internal sealed class TypeDispatchReceiverFlows : NetWasm.Compiler.Analysis.Rece
             new(new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<NetWasm.Compiler.Analysis.ReceiverFlow.FlowBound> Bounds)>(),
                 new Dictionary<string, NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlow.MethodCalls>()),
             static (_, _) => false, ledger,
-            NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall);
+            NetWasm.Compiler.ComponentModel.Optimization.ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            new NetWasm.Compiler.Analysis.ReceiverFlow.ReplayedExpansions(verifies: true));
 
 }
 

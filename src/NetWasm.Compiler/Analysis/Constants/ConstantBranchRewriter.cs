@@ -156,6 +156,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                         Remove(operand);
                     }
                     producers.RemoveRange(producers.Count - 2, 2);
+                    changed = true;
                     if (instruction.Operand is CilOperand.BranchTarget)
                     {
                         rewritten[instruction.Offset] = instruction with
@@ -163,16 +164,14 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                             Operation = result != 0 ? CilOperation.Branch : CilOperation.Nop,
                             Operand = result != 0 ? instruction.Operand : new CilOperand.None(),
                         };
-                    }
-                    else
-                    {
-                        instruction = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(result) };
-                        rewritten[instruction.Offset] = instruction;
-                        producers.Add(instruction);
-                        changed = true;
+                        // The branch is decided, and ends its block. The producers left pushed values still on the stack
+                        // under its operands (a call's 0 argument): none is an operand of x <u 0 below.
                         continue;
                     }
-                    changed = true;
+                    instruction = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(result) };
+                    rewritten[instruction.Offset] = instruction;
+                    producers.Add(instruction);
+                    continue;
                 }
 
                 if (instruction.Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse && producers.Count > 0)
@@ -181,6 +180,22 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                     var value = Value(condition, nulls) != 0;
                     var taken = value == (instruction.Operation == CilOperation.BranchIfTrue);
                     Remove(condition);
+                    rewritten[instruction.Offset] = instruction with
+                    {
+                        Operation = taken ? CilOperation.Branch : CilOperation.Nop,
+                        Operand = taken ? instruction.Operand : new CilOperand.None(),
+                    };
+                    changed = true;
+                }
+
+                // x <u 0 is never true and x >=u 0 always is, whatever x is (an inlined array enumerator's index against
+                // the length of an empty array): the 0's push becomes the pop of x, and the branch goes or always jumps.
+                if (instruction.Operation is CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned &&
+                    producers.Count >= 1 && producers[^1] is var zero && !nulls.Contains(zero.Offset) && Value(zero, nulls) == 0 &&
+                    !copies.ContainsKey(zero.Offset))
+                {
+                    var taken = instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualUnsigned;
+                    rewritten[zero.Offset] = zero with { Operation = CilOperation.Pop, Operand = new CilOperand.None() };
                     rewritten[instruction.Offset] = instruction with
                     {
                         Operation = taken ? CilOperation.Branch : CilOperation.Nop,
@@ -203,7 +218,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
     // The int32 a local load reads: one stored earlier in this block, or one every path into the load stored.
     private static int? Int32Load(Dictionary<int, int> locals, ConstantValueFacts facts, CilInstruction load, int local) =>
         locals.TryGetValue(local, out var value) ? value
-            : facts.TryGetValue(load.Offset, out var known) && !known.IsNull ? known.Value
+            : facts.TryGetValue(load.Offset, out var known) && known.IsInt32 ? known.Value
             : null;
 
     // A producer's value: its int32 constant, or 0 for a null reference.

@@ -19,7 +19,9 @@ internal interface IReachingLocalStores
 
 // Reaching definitions over a body's blocks for the locals given: a load reads the stores that reach it on some path,
 // not every store to its slot, so locals the optimizer gave one slot keep their own values. A handler is reached by
-// every store of the blocks it protects. A filtered catch handler runs after its filter accepts: the graph has no edge
+// every store of the blocks it protects. A leave runs the finally handlers it exits on its way to its target (the
+// graph's finally edges): such a finally is reached by what reaches the leave, though nothing in its protected block
+// may raise, and what it stores reaches the leave's target. A filtered catch handler runs after its filter accepts: the graph has no edge
 // from endfilter to it, so it is reached here by what reaches the filter's start and every store of the filter's
 // blocks (the catch variable Roslyn stores in the filter among them). A local's first value is null, which adds
 // nothing.
@@ -92,6 +94,7 @@ internal sealed class ReachingLocalStores : IReachingLocalStores
             var input = entry[block];
             var grew = false;
             foreach (var predecessor in graph.Predecessors[block]) grew |= Or(input, exit[predecessor]);
+            foreach (var predecessor in graph.FinallyPredecessors[block]) grew |= Or(input, exit[predecessor]);
             // A handler may start after any instruction of a block it protects.
             foreach (var predecessor in graph.ExceptionalPredecessors[block])
             {
@@ -121,6 +124,7 @@ internal sealed class ReachingLocalStores : IReachingLocalStores
             if (grew && filters.HandlerOf.TryGetValue(block, out var fed)) Enqueue(fed);
             if (!changed) continue;
             foreach (var successor in graph.Successors[block]) Enqueue(successor);
+            foreach (var successor in graph.FinallySuccessors[block]) Enqueue(successor);
             foreach (var successor in graph.ExceptionalSuccessors[block]) Enqueue(successor);
         }
         var result = new Dictionary<int, ImmutableArray<int>>();

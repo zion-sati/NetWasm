@@ -103,10 +103,11 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
         Assert.True(provider.Disposed);
     }
 
-    // Bodies are consumed in order a window at a time, each window before the next is emitted, so what a body carries
-    // until it is consumed (with compiled units on, its queries) lives for one window, not the whole set.
+    // Bodies are consumed in order a window at a time, while the workers emit the next window, which starts only once
+    // the window before it is published. So what a body carries until it is consumed (with compiled units on, its
+    // queries) lives for two windows, not the whole set.
     [Fact]
-    public void BatchConsumesEachWindowInOrderBeforeEmittingTheNext()
+    public void BatchConsumesEachWindowInOrderWhileEmittingTheNext()
     {
         var publisher = new CountingPublisher();
         static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
@@ -114,19 +115,78 @@ public sealed class ManagedBodyBatchEmitterFactoryTests
         using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], publisher), [Worker(), Worker()]);
         var window = ManagedBodyBatchEmitter.Window;
         var count = 2 * window + 3;
+        var consumedCount = 0;
         var consumedWhenEmitted = new int[count];
+        var publishedWhenEmitted = new int[count];
         var consumed = new List<int>();
 
-        batch.Run(count, (index, _) => consumed.Add(index), (_, index) =>
+        batch.Run(count, (index, _) =>
         {
-            // Nothing is consumed while a window is emitted, so the workers read the list without a race.
-            consumedWhenEmitted[index] = consumed.Count;
+            consumed.Add(index);
+            Interlocked.Increment(ref consumedCount);
+        }, prepare: null, (_, index) =>
+        {
+            consumedWhenEmitted[index] = Volatile.Read(ref consumedCount);
+            publishedWhenEmitted[index] = publisher.Count;
             return null!;
         });
 
         Assert.Equal(Enumerable.Range(0, count), consumed);
-        Assert.All(Enumerable.Range(0, count), index => Assert.Equal(index / window * window, consumedWhenEmitted[index]));
+        Assert.All(Enumerable.Range(0, count), index =>
+        {
+            var emitted = index / window;
+            Assert.Equal(emitted, publishedWhenEmitted[index]);
+            Assert.InRange(consumedWhenEmitted[index], Math.Max(0, emitted - 1) * window, emitted * window);
+        });
         Assert.Equal(3, publisher.Count);
+    }
+
+    // Each window is prepared once, with its first index and all its bodies, before any of them is consumed. One worker
+    // consumes a window before emitting the next on the calling thread; an empty batch emits and consumes nothing.
+    [Theory]
+    [InlineData(2, 2, 3)]
+    [InlineData(1, 2, 3)]
+    [InlineData(2, 0, 0)]
+    public void EachWindowIsPreparedBeforeItsBodiesAreConsumed(int workerCount, int windows, int extra)
+    {
+        static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
+            new MethodBufferedLogger(NullLogger<WasmModuleEmitterFactory>.Instance));
+        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], new CountingPublisher()),
+            [.. Enumerable.Range(0, workerCount).Select(_ => Worker())]);
+        var count = ManagedBodyBatchEmitter.Window * windows + extra;
+        var events = new List<string>();
+        var emitted = 0;
+
+        batch.Run(count, (index, _) => events.Add($"consume {index}"),
+            (start, results) => events.Add($"prepare {start} {results.Count}"), (_, _) =>
+            {
+                Interlocked.Increment(ref emitted);
+                return null!;
+            });
+
+        var expected = new List<string>();
+        for (var start = 0; start < count; start += ManagedBodyBatchEmitter.Window)
+        {
+            var length = Math.Min(ManagedBodyBatchEmitter.Window, count - start);
+            expected.Add($"prepare {start} {length}");
+            expected.AddRange(Enumerable.Range(start, length).Select(static index => $"consume {index}"));
+        }
+        Assert.Equal(expected, events);
+        Assert.Equal(count, emitted);
+    }
+
+    // A failure consuming a window is thrown, though the next window was being emitted beside it.
+    [Fact]
+    public void AConsumerFailureIsThrownWhileTheNextWindowIsEmitted()
+    {
+        static ManagedBodyWorker Worker() => new(new TrackedDisposable(), null!, null!,
+            new MethodBufferedLogger(NullLogger<WasmModuleEmitterFactory>.Instance));
+        using var batch = new ManagedBodyBatchEmitter(new ManagedLayoutForks([], new CountingPublisher()), [Worker(), Worker()]);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => batch.Run(ManagedBodyBatchEmitter.Window + 1,
+            (index, _) => throw new InvalidOperationException($"consuming {index}"), prepare: null, (_, _) => null!));
+
+        Assert.Equal("consuming 0", failure.Message);
     }
 
     [Fact]

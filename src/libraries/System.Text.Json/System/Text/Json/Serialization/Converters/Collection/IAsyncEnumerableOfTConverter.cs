@@ -14,11 +14,7 @@ namespace System.Text.Json.Serialization.Converters
     {
         internal override bool OnTryRead(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options, scoped ref ReadStack state, out TAsyncEnumerable value)
         {
-#if NETWASM
-            if (typeToConvert != typeof(IAsyncEnumerable<TElement>))
-#else
             if (!typeToConvert.IsAssignableFrom(typeof(IAsyncEnumerable<TElement>)))
-#endif
             {
                 ThrowHelper.ThrowNotSupportedException_CannotPopulateCollection(Type, ref reader, ref state);
             }

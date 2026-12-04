@@ -2,8 +2,9 @@ name: CI
 
 on:
   push:
-    # A validate/** branch runs CI and the release preview's validation
-    # (validation.yml) on its tree before its pull request is opened.
+    # A validate/** branch runs CI and the release preview's validation and
+    # coverage (validation.yml, coverage.yml) on its tree before its pull request
+    # is opened.
     branches: [main, 'validate/**']
   pull_request:
 
@@ -775,6 +776,15 @@ jobs:
         run: |
           python3 -B eng/qualify-doomsharp.py doomsharp \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}"
+      # A failed build or run keeps its whole output beside its project; the report names the file.
+      - name: Upload failed builds' and runs' logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: doomsharp-logs
+          path: doomsharp/tools/Bench-*/*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
@@ -808,6 +818,17 @@ jobs:
           python3 -B eng/qualify-open-source-suts.py \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
             --work "$RUNNER_TEMP/open-source-suts"
+      # A failed build or run keeps its whole output beside its project; the report names the file.
+      - name: Upload failed builds' and runs' logs
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: open-source-suts-logs
+          path: |
+            ${{ runner.temp }}/open-source-suts/*/*/build*.log
+            ${{ runner.temp }}/open-source-suts/*/*/run*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
   browser-hosts:
     needs: [impact, verify-packages]

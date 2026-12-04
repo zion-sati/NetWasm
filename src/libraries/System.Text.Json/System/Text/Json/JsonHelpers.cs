@@ -8,6 +8,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace System.Text.Json
 {
@@ -223,6 +225,54 @@ namespace System.Text.Json
 #endif
         }
 
+        public static bool TryLookupUtf8Key<TValue>(
+            this Dictionary<byte[], TValue> dictionary,
+            ReadOnlySpan<byte> utf8Key,
+            [MaybeNullWhen(false)] out TValue result)
+        {
+            Debug.Assert(dictionary.Comparer is ByteArrayOrdinalComparer);
+#if NET
+            Dictionary<byte[], TValue>.AlternateLookup<ReadOnlySpan<byte>> spanLookup =
+                dictionary.GetAlternateLookup<ReadOnlySpan<byte>>();
+
+            return spanLookup.TryGetValue(utf8Key, out result);
+#else
+            return dictionary.TryGetValue(utf8Key.ToArray(), out result);
+#endif
+        }
+
+        /// <summary>Compares byte arrays using ordinal equality.</summary>
+        internal sealed class ByteArrayOrdinalComparer :
+#if NET
+            IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>,
+#endif
+            IEqualityComparer<byte[]>
+        {
+            public static readonly ByteArrayOrdinalComparer Instance = new();
+
+            public bool Equals(byte[]? left, byte[]? right) =>
+                ReferenceEquals(left, right) ||
+                (left is not null && right is not null && left.AsSpan().SequenceEqual(right));
+
+            public int GetHashCode(byte[] value) => ComputeHashCode(value);
+
+#if NET
+            byte[] IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>.Create(ReadOnlySpan<byte> span) =>
+                span.ToArray();
+
+            bool IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>.Equals(
+                ReadOnlySpan<byte> span,
+                byte[] target) =>
+                span.SequenceEqual(target);
+
+            int IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>.GetHashCode(ReadOnlySpan<byte> span) =>
+                ComputeHashCode(span);
+#endif
+
+            private static int ComputeHashCode(ReadOnlySpan<byte> value) =>
+                Marvin.ComputeHash32(value, Marvin.DefaultSeed);
+        }
+
         /// <summary>
         /// Emulates Dictionary(IEnumerable{KeyValuePair}) on netstandard.
         /// </summary>
@@ -253,6 +303,19 @@ namespace System.Text.Json
                 ThrowHelper.ThrowOutOfMemoryException(length);
             }
         }
+
+        /// <summary>
+        /// Gets a Regex instance for recognizing integer representations of enums.
+        /// </summary>
+        private const string IntegerRegexPattern = @"^\s*(?:\+|\-)?[0-9]+\s*$";
+        private const int IntegerRegexTimeoutMs = 200;
+
+#if NET
+        [GeneratedRegex(IntegerRegexPattern, RegexOptions.None, matchTimeoutMilliseconds: IntegerRegexTimeoutMs)]
+        public static partial Regex IntegerRegex { get; }
+#else
+        public static Regex IntegerRegex { get; } = new(IntegerRegexPattern, RegexOptions.Compiled, TimeSpan.FromMilliseconds(IntegerRegexTimeoutMs));
+#endif
 
         /// <summary>
         /// Compares two valid UTF-8 encoded JSON numbers for decimal equality.

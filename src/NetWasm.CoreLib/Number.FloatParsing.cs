@@ -2,7 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Adapted from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce,
 // System.Private.CoreLib Number.Parsing.cs (ParseFloat, TryParseFloat, TryParseHexFloatingPoint, NumberToFloat, ParseDecimal,
-// TryParseDecimal, SpanStartsWith, SpanEqualsOrdinalIgnoreCase, SpanTrimStart and TryMatchSpecialValueSymbol).
+// TryParseDecimal, SpanStartsWith, SpanEqualsOrdinalIgnoreCase, SpanTrim, SpanTrimStart and TryMatchSpecialValueSymbol).
 // NetWasm adaptations:
 // - NumberToFloat converts the number buffer's digits with NetWasm's exact ConvertDecimalToFloatingBits
 //   instead of upstream's Eisel-Lemire and big-number paths; a truncated buffer contributes a sticky digit,
@@ -27,7 +27,7 @@ namespace System
         {
             if (!TryParseFloat(value, styles, info, out TFloat result, out _))
             {
-                throw new FormatException();
+                ThrowFormatException(value);
             }
             return result;
         }
@@ -513,7 +513,7 @@ namespace System
             {
                 if (status == ParsingStatus.Failed)
                 {
-                    throw new FormatException();
+                    ThrowFormatException(value);
                 }
                 ThrowDecimalOverflowException();
             }
@@ -617,6 +617,21 @@ namespace System
             return Encoding.UTF8.GetString(left).AsSpan().Equals(Encoding.UTF8.GetString(right), StringComparison.OrdinalIgnoreCase);
         }
 
+        internal static ReadOnlySpan<TChar> SpanTrim<TChar>(ReadOnlySpan<TChar> span)
+            where TChar : unmanaged, IUtfChar<TChar>
+        {
+            if (typeof(TChar) == typeof(char))
+            {
+                return Unsafe.BitCast<ReadOnlySpan<char>, ReadOnlySpan<TChar>>(Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<char>>(span).Trim());
+            }
+            else
+            {
+                Debug.Assert(typeof(TChar) == typeof(byte));
+
+                return Unsafe.BitCast<ReadOnlySpan<byte>, ReadOnlySpan<TChar>>(Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<byte>>(span).TrimUtf8());
+            }
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static ReadOnlySpan<TChar> SpanTrimStart<TChar>(ReadOnlySpan<TChar> span)
             where TChar : unmanaged, IUtfChar<TChar>
@@ -625,12 +640,12 @@ namespace System
             {
                 return Unsafe.BitCast<ReadOnlySpan<char>, ReadOnlySpan<TChar>>(Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<char>>(span).TrimStart());
             }
+            else
+            {
+                Debug.Assert(typeof(TChar) == typeof(byte));
 
-            // UTF-8: skip the same leading white space the UTF-16 form trims.
-            ReadOnlySpan<byte> bytes = Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<byte>>(span);
-            string text = Encoding.UTF8.GetString(bytes);
-            int trimmed = text.Length - text.AsSpan().TrimStart().Length;
-            return span.Slice(Encoding.UTF8.GetByteCount(text.AsSpan(0, trimmed)));
+                return Unsafe.BitCast<ReadOnlySpan<byte>, ReadOnlySpan<TChar>>(Unsafe.BitCast<ReadOnlySpan<TChar>, ReadOnlySpan<byte>>(span).TrimStartUtf8());
+            }
         }
 
         // Matches a special-value symbol (Infinity/NaN and signed variants) as a prefix of candidate,

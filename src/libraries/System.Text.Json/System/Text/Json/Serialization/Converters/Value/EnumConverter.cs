@@ -2,21 +2,25 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Encodings.Web;
+using System.Text.Json.Nodes;
+using System.Text.Json.Schema;
 
 namespace System.Text.Json.Serialization.Converters
 {
     internal sealed class EnumConverter<T> : JsonPrimitiveConverter<T> // Do not rename FQN (legacy schema generation)
         where T : struct, Enum
     {
-        private static readonly TypeCode s_enumTypeCode = EnumConverterFactory.Helpers.GetTypeCode<T>();
+        private static readonly TypeCode s_enumTypeCode = Type.GetTypeCode(typeof(T));
 
         // Odd type codes are conveniently signed types (for enum backing types).
         private static readonly bool s_isSignedEnum = ((int)s_enumTypeCode % 2) == 1;
-        private static readonly bool s_isFlagsEnum = DetectFlagsEnum();
+        private static readonly bool s_isFlagsEnum = typeof(T).IsDefined(typeof(FlagsAttribute), inherit: false);
 
         private readonly EnumConverterOptions _converterOptions; // Do not rename (legacy schema generation)
         private readonly JsonNamingPolicy? _namingPolicy; // Do not rename (legacy schema generation)
@@ -38,15 +42,15 @@ namespace System.Text.Json.Serialization.Converters
         /// <see cref="ulong"/> is as the key used rather than <typeparamref name="T"/> given measurements that
         /// show private memory savings when a single type is used https://github.com/dotnet/runtime/pull/36726#discussion_r428868336.
         /// </summary>
-        private readonly Dictionary<ulong, JsonEncodedText> _nameCacheForWriting;
+        private readonly ConcurrentDictionary<ulong, JsonEncodedText> _nameCacheForWriting;
 
         /// <summary>
         /// Holds a mapping from input text to enum values including flag combinations and alternative casings.
         /// </summary>
-        private readonly Dictionary<string, ulong> _nameCacheForReading;
+        private readonly ConcurrentDictionary<string, ulong> _nameCacheForReading;
 
-        // Prevent flooding the cache due to exponential bitwise combinations of flags.
-        // The cache is bounded by a soft limit to prevent flooding due to exponential bitwise combinations of flags.
+        // This is used to prevent flooding the cache due to exponential bitwise combinations of flags.
+        // Since multiple threads can add to the cache, a few more values might be added.
         private const int NameCacheSizeSoftLimit = 64;
 
         public EnumConverter(EnumConverterOptions converterOptions, JsonNamingPolicy? namingPolicy, JsonSerializerOptions options)
@@ -245,10 +249,10 @@ namespace System.Text.Json.Serialization.Converters
             charBuffer = charBuffer.Slice(0, charsWritten);
 #if NET
             ReadOnlySpan<char> source = charBuffer.Trim();
-            Dictionary<string, ulong>.AlternateLookup<ReadOnlySpan<char>> lookup = _nameCacheForReading.GetAlternateLookup<ReadOnlySpan<char>>();
+            ConcurrentDictionary<string, ulong>.AlternateLookup<ReadOnlySpan<char>> lookup = _nameCacheForReading.GetAlternateLookup<ReadOnlySpan<char>>();
 #else
             string source = ((ReadOnlySpan<char>)charBuffer).Trim().ToString();
-            Dictionary<string, ulong> lookup = _nameCacheForReading;
+            ConcurrentDictionary<string, ulong> lookup = _nameCacheForReading;
 #endif
             if (lookup.TryGetValue(source, out ulong key))
             {
@@ -257,7 +261,7 @@ namespace System.Text.Json.Serialization.Converters
                 goto End;
             }
 
-            if (IsInteger(source))
+            if (JsonHelpers.IntegerRegex.IsMatch(source))
             {
                 // We found an integer that is not an enum field name.
                 if ((_converterOptions & EnumConverterOptions.AllowNumbers) != 0)
@@ -482,7 +486,47 @@ namespace System.Text.Json.Serialization.Converters
             }
         }
 
+        internal override JsonSchema? GetSchema(JsonNumberHandling numberHandling)
+        {
+            if ((_converterOptions & EnumConverterOptions.AllowStrings) != 0)
+            {
+                // This explicitly ignores the integer component in converters configured as AllowNumbers | AllowStrings
+                // which is the default for JsonStringEnumConverter. This sacrifices some precision in the schema for simplicity.
 
+                if (s_isFlagsEnum)
+                {
+                    // Do not report enum values in case of flags.
+                    return new() { Type = JsonSchemaType.String };
+                }
+
+                JsonArray enumValues = [];
+                foreach (EnumFieldInfo fieldInfo in _enumFieldInfo)
+                {
+                    enumValues.Add((JsonNode)fieldInfo.JsonName);
+                }
+
+                return new() { Enum = enumValues };
+            }
+
+            return new() { Type = JsonSchemaType.Integer };
+        }
+
+        internal override JsonValueType GetSupportedJsonValueTypes(JsonNumberHandling _)
+        {
+            EnumConverterOptions converterOptions = _converterOptions;
+            bool allowsString = (converterOptions & EnumConverterOptions.AllowStrings) != 0;
+            bool allowsNumber = (converterOptions & EnumConverterOptions.AllowNumbers) != 0;
+
+            Debug.Assert(allowsString || allowsNumber, "EnumConverter must allow strings, numbers, or both.");
+
+            return (allowsString, allowsNumber) switch
+            {
+                (true, true) => JsonValueType.String | JsonValueType.Number,
+                (true, false) => JsonValueType.String,
+                (false, true) => JsonValueType.Number,
+                _ => JsonValueType.Number, // Defensive: at least one must be true; default to numeric.
+            };
+        }
 
         private static EnumFieldInfo[] ResolveEnumFields(JsonNamingPolicy? namingPolicy)
         {
@@ -495,16 +539,10 @@ namespace System.Text.Json.Serialization.Converters
 #endif
             Debug.Assert(names.Length == values.Length);
 
+            // NetWasm: the names come from Enum.GetNames only. Reading [JsonStringEnumMemberName] takes member reflection,
+            // which NetWasm does not have; nwc fails the build of a program that serializes an enum whose field carries
+            // the attribute (NW1020), so no name is silently ignored.
             Dictionary<string, string>? enumMemberAttributes = null;
-#if !NETWASM
-            foreach (FieldInfo field in typeof(T).GetFields(BindingFlags.Public | BindingFlags.Static))
-            {
-                if (field.GetCustomAttribute<JsonStringEnumMemberNameAttribute>() is { } attribute)
-                {
-                    (enumMemberAttributes ??= new(StringComparer.Ordinal)).Add(field.Name, attribute.Name);
-                }
-            }
-#endif
 
             var enumFields = new EnumFieldInfo[names.Length];
             for (int i = 0; i < names.Length; i++)
@@ -536,63 +574,6 @@ namespace System.Text.Json.Serialization.Converters
             }
 
             return enumFields;
-        }
-
-        private static bool DetectFlagsEnum()
-        {
-            T[] values = Enum.GetValues<T>();
-            for (int leftIndex = 0; leftIndex < values.Length; leftIndex++)
-            {
-                ulong left = ConvertToUInt64(values[leftIndex]);
-                if (left == 0)
-                {
-                    continue;
-                }
-
-                for (int rightIndex = leftIndex + 1; rightIndex < values.Length; rightIndex++)
-                {
-                    ulong right = ConvertToUInt64(values[rightIndex]);
-                    ulong combined = left | right;
-                    if (right == 0 || combined == left || combined == right)
-                    {
-                        continue;
-                    }
-
-                    object value = Enum.ToObject(typeof(T), combined);
-                    string flags = Enum.Format(typeof(T), value, "F");
-                    string general = Enum.Format(typeof(T), value, "G");
-                    if (flags.Contains(','))
-                    {
-                        return flags == general;
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        private static bool IsInteger(ReadOnlySpan<char> value)
-        {
-            if (value.IsEmpty)
-            {
-                return false;
-            }
-
-            int index = value[0] is '+' or '-' ? 1 : 0;
-            if (index == value.Length)
-            {
-                return false;
-            }
-
-            for (; index < value.Length; index++)
-            {
-                if (value[index] is < '0' or > '9')
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         private static string ResolveAndValidateJsonName(string name, JsonNamingPolicy? namingPolicy, EnumFieldNameKind kind)

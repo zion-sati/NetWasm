@@ -13,5 +13,6 @@ internal interface IReachableProgramBuilderFactory
         IManagedByRefEffectAnalyzer byRefEffects,
         IDelegateBindingPlanner delegateBindings,
         IObjectDispatchSharing objectDispatchSharing,
-        IDispatchSiteTargetSelector siteTargets);
+        IDispatchSiteTargetSelector siteTargets,
+        bool verifiesRoundReuse = false);
 }

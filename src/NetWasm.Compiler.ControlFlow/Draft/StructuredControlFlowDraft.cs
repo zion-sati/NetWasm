@@ -21,8 +21,17 @@ internal sealed record StructuredExceptionGroupDraft(
 {
     public StructuredDispatcherDraft? ContinuationDispatcher { get; init; }
 
+    // The dispatcher the group's continuations need, before it is built: the group is laid out either inside an
+    // enclosing dispatcher that holds them, and needs none, or on its own, where its dispatcher is built
+    // (ExceptionRegionSequenceStepExecutor). Building one for each group of a row, each over the code to the method's
+    // end, before knowing which are enclosed, made a row of groups cost the square of its length.
+    public PendingContinuationDispatcher? PendingContinuationDispatcher { get; init; }
+
     public int? ContinuationJoinBlock { get; init; }
 }
+
+// A dispatcher over the blocks the targets reach before end (IContinuationDispatcherBuilder).
+internal sealed record PendingContinuationDispatcher(ImmutableArray<int> Targets, int End);
 
 internal sealed record StructuredExceptionContinuationDraft(
     int TargetOffset,

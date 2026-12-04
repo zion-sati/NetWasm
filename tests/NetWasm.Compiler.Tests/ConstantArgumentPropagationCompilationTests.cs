@@ -255,4 +255,115 @@ public sealed class ConstantArgumentPropagationCompilationTests
         Assert.Equal(68, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
         Assert.Equal(29, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, target, result.StaticDataEnd));
     }
+
+    // A reference parameter every caller passes one that is not null (a new object or array, a literal, a local the
+    // block stored one in, or such a parameter passed on) loses its tests against null: `?? fallback` keeps no
+    // fallback, `?? throw` no throw, and `== null` and `!= null` become constants. One caller passing null keeps them.
+    [Theory]
+    [InlineData(false, false, WasmTarget.Wasm32)]
+    [InlineData(false, false, WasmTarget.Wasm64)]
+    [InlineData(true, false, WasmTarget.Wasm32)]
+    [InlineData(false, true, WasmTarget.Wasm32)]
+    [InlineData(true, true, WasmTarget.Wasm64)]
+    public void TestsAgainstNullOfParametersNoCallerPassesNullAreDecided(bool optimize, bool passNull, WasmTarget target)
+    {
+        var source = """
+            #nullable enable
+            using System;
+            using System.Runtime.CompilerServices;
+            public sealed class Box { }
+            public sealed class Holder
+            {
+                private readonly Box _box;
+                private readonly object _items;
+                public string? First;
+                public string? Second;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public Holder(Box box, object items, string? text)
+                {
+                    _box = box ?? throw new ArgumentNullException();
+                    _items = items ?? throw new InvalidProgramException();
+                    First = Second = text;
+                }
+                public int Count => _items is object[] items ? items.Length + 1 : 0;
+            }
+            public static class Messages
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static string Describe(string? text) => text ?? "fallback-text";
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static bool IsNull(string? text) => text == null;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static bool IsSet(object? value) => value != null;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int WhenSet(string? text) { if (text != null) return 10; return 20; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int WhenNull(string? text) { if (text == null) return 100; return 200; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static bool EqualsNull(object? value) => object.Equals(value, null);
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static string Pick(bool flag, string? text, string? other) => Use(flag ? text : other);
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int Guarded(bool flag, string? text) { if (flag) Touch(text); return 3; }
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static string? Pass(string? text) => text;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static string Use(string? text) => text ?? "";
+                public static string? Sink;
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static void Touch(string? text) { Sink = text; }
+            }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var box = new Box();
+                    var label = "label";
+                    var holder = new Holder(box, new object[input & 1], label);
+                    var described = Messages.Describe("given");
+            #if PASS_NULL
+                    if (input > 100)
+                    {
+                        new Holder(null!, null!, null);
+                        Messages.Describe(null);
+                        Messages.IsNull(null);
+                        Messages.IsSet(null);
+                        Messages.WhenSet(null);
+                        Messages.WhenNull(null);
+                    }
+            #endif
+                    var flags = (Messages.IsNull("x") ? 1 : 0) + (Messages.IsSet(new object()) ? 2 : 0) +
+                        Messages.WhenSet("x") + Messages.WhenNull("y") + (Messages.EqualsNull(box) ? 1000 : 0);
+                    var picked = Messages.Pick((input & 2) != 0, "pick", "other");
+                    return holder.Count + described.Length + flags + picked.Length * 10000 + Messages.Guarded(input > 5, "g") +
+                        holder.First!.Length * 100000 + Messages.Pass("p")!.Length * 1000000;
+                }
+            }
+            """;
+        if (passNull) source = "#define PASS_NULL\n" + source;
+        using var assets = TestAssets.Create();
+        var assembly = optimize ? assets.CompileOptimizedSource("NonNullArguments", source) : assets.CompileSource("NonNullArguments", source);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target));
+        var methods = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values).ToArray();
+        CilInstruction[] Body(string type, string name) =>
+            [.. methods.Single(body => body.Method.DeclaringType.FullName == type && body.Method.Definition.Name == name).Body.Instructions];
+
+        Assert.Equal(passNull, Body("Holder", ".ctor").Any(instruction => instruction.Operation == CilOperation.Throw));
+        Assert.Equal(passNull, result.ApplicationModule.AsSpan().IndexOf(System.Text.Encoding.Unicode.GetBytes("fallback-text")) >= 0);
+        // Release C# tests a parameter with a branch on it; debug C# compares it into a local first.
+        foreach (var (name, operation) in new[]
+        {
+            ("IsNull", CilOperation.CompareEqual), ("IsSet", CilOperation.CompareGreaterThanUnsigned),
+            ("WhenSet", optimize ? CilOperation.BranchIfFalse : CilOperation.CompareGreaterThanUnsigned),
+            ("WhenNull", optimize ? CilOperation.BranchIfTrue : CilOperation.CompareEqual),
+        })
+        {
+            Assert.Equal(passNull, Body("Messages", name).Any(instruction => instruction.Operation == operation));
+        }
+        // Odd inputs allocate one item; inputs with bit 1 set pick "pick" (4), others "other" (5); 7 and 9 call Touch.
+        const int fixedPart = 5 + 10 + 200 + 2 + 3 + 500000 + 1000000;
+        Assert.Equal(fixedPart + 1 + 50000, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 4, target, result.StaticDataEnd));
+        Assert.Equal(fixedPart + 2 + 40000, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 7, target, result.StaticDataEnd));
+        Assert.Equal(fixedPart + 2 + 50000, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 9, target, result.StaticDataEnd));
+    }
 }

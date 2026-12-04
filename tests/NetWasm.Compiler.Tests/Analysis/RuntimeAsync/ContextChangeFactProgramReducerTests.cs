@@ -76,7 +76,7 @@ public sealed class ContextChangeFactProgramReducerTests
         return Managed(new CilMethodBody(definition, 2, [], [.. instructions]) { MethodInstance = method });
     }
 
-    private sealed class Writes(ImmutableHashSet<EntityKey> written) : IStaticFieldWriteCollector
+    private sealed class Writes(ImmutableHashSet<EntityKey> written) : IFieldWriteCollector
     {
         public int Collections { get; private set; }
 

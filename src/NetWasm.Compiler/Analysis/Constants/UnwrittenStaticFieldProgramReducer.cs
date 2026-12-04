@@ -16,14 +16,14 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // literal and a volatile load keep their loads. Where the owner has a static constructor, the load
 // still runs it, through the field's address, as .NET's first access would.
 internal sealed class UnwrittenStaticFieldProgramReducer(
-    IStaticFieldWriteCollector writes,
+    IFieldWriteCollector writes,
     IFieldRepository fields,
     ITypeIdentityResolver typeIdentities,
     ITypeDefinitionResolver typeDefinitions,
     IMethodRepository methods,
     IMethodSpecializer rewrites) : IReachableProgramReducer
 {
-    private readonly IStaticFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
+    private readonly IFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly ITypeIdentityResolver _typeIdentities = typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));

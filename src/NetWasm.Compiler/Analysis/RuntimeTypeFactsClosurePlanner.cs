@@ -29,49 +29,61 @@ internal sealed class RuntimeTypeFactsClosurePlanner(
 
     public ImmutableArray<CliTypeIdentity> Plan(
         ImmutableArray<CliTypeIdentity> seeds,
-        RuntimeTypeFactReads reads)
+        RuntimeTypeFactReads reads) => Plan(seeds, new RuntimeTypeFactsClosure(reads));
+
+    public ImmutableArray<CliTypeIdentity> Plan(
+        ImmutableArray<CliTypeIdentity> seeds,
+        RuntimeTypeFactsClosure known)
     {
+        ArgumentNullException.ThrowIfNull(known);
+        var reads = known.Reads;
         var includeGenericArguments = reads.GenericArguments;
         var includeDeclaringTypes = reads.DeclaringTypes;
         var includeGenericDefinitions = reads.GenericDefinitions;
         var includeElementTypes = reads.ElementTypes;
         if (seeds.IsDefault) throw new ArgumentException("Type-fact seeds must be initialized.", nameof(seeds));
         var pending = new Queue<CliTypeIdentity>();
-        var visited = new HashSet<CliTypeIdentity>();
-        var required = new HashSet<CliTypeIdentity>();
+        var visited = known.Visited;
+        // The types this plan adds to those known requires, in the order it adds them.
+        var added = new List<CliTypeIdentity>();
         foreach (var type in seeds) Enqueue(type);
         while (pending.TryDequeue(out var type))
         {
             if (includeDeclaringTypes && Declaring(type) is { } declaring)
             {
-                required.Add(declaring);
+                Require(declaring);
                 Enqueue(declaring);
             }
             if (includeGenericDefinitions && type.Shape == CliTypeShape.GenericInstantiation)
             {
-                required.Add(type.ElementType!);
+                Require(type.ElementType!);
                 Enqueue(type.ElementType!);
             }
             if (includeElementTypes && HasElement(type))
             {
-                required.Add(type.ElementType!);
+                Require(type.ElementType!);
             }
             if (reads.Interfaces && DeclaresInterfaces(type))
             {
                 foreach (var declared in _interfaces.GetInterfaces(type))
                 {
                     if (declared.ContainsGenericParameters) continue;
-                    required.Add(declared);
+                    Require(declared);
                     Enqueue(declared);
                 }
             }
             if (!CanExpand(type)) continue;
             var baseType = _bases.Resolve(type);
             if (baseType is null || !CanExpand(baseType)) continue;
-            required.Add(baseType);
+            Require(baseType);
             Enqueue(baseType);
         }
-        return [.. required];
+        return [.. added];
+
+        void Require(CliTypeIdentity type)
+        {
+            if (known.Required.Add(type)) added.Add(type);
+        }
 
         void Enqueue(CliTypeIdentity type)
         {
@@ -79,7 +91,7 @@ internal sealed class RuntimeTypeFactsClosurePlanner(
             pending.Enqueue(type);
             // A metadata query can observe generic arguments even when no method
             // allocates or otherwise references their runtime types.
-            if (includeGenericArguments && !type.ContainsGenericParameters) required.Add(type);
+            if (includeGenericArguments && !type.ContainsGenericParameters) Require(type);
             if (type.Shape != CliTypeShape.GenericInstantiation && type.ElementType is not null)
                 Enqueue(type.ElementType);
             foreach (var argument in type.TypeArguments) Enqueue(argument);

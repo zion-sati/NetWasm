@@ -13,4 +13,12 @@ internal interface IRuntimeIntrinsicTypeRootPlanner
         IEnumerable<CliTypeIdentity> reachableTypes,
         System.Collections.Immutable.ImmutableArray<CliTypeIdentity> typeHandleSeeds = default,
         System.Collections.Immutable.ImmutableArray<CliTypeIdentity> programAllocatedTypes = default);
+
+    // What a closure's new methods and its types, handle seeds and allocated types add to the roots planned so far.
+    RuntimeIntrinsicTypeRootPlan Plan(
+        IEnumerable<MethodInstanceModel> newMethods,
+        IEnumerable<CliTypeIdentity> reachableTypes,
+        IEnumerable<CliTypeIdentity> typeHandleSeeds,
+        IEnumerable<CliTypeIdentity> programAllocatedTypes,
+        RuntimeIntrinsicTypeRoots known);
 }

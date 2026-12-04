@@ -12,8 +12,9 @@ internal sealed class CorpusExportFactory : ICorpusExportFactory
             CorpusFixture fixture)
     {
         var exports = ImmutableArray.CreateBuilder<RequestedExport>();
-        // A callback-lifted entry is the program's wasi:cli/run, not a requested export.
-        if (fixture.RequiresReactor && !fixture.CallbackEntry)
+        // A callback-lifted entry is the program's wasi:cli/run, not a requested export. Under the platform world the
+        // entry is exported by name, as a reactor's is.
+        if ((fixture.RequiresReactor || fixture.PlatformWorld) && !fixture.CallbackEntry)
         {
             exports.Add(new RequestedExport(
                 "run",

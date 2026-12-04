@@ -48,4 +48,62 @@ public sealed class TypeSystemCoverageTests
         Assert.Equal(CliTypeShape.UnmanagedPointer, unmanagedPointer.Shape);
         Assert.Same(argument, unmanagedPointer.ElementType);
     }
+
+    // A type definition's derived full name takes no part in its equality or hash, whether or not it was read.
+    [Fact]
+    public void ADerivedFullNameLeavesEqualityAndHashAlone()
+    {
+        var key = new EntityKey(Assembly, 0x02000001);
+        var read = new TypeDefinitionModel(key, "Example", "Gauge", false, [], []);
+        var unread = new TypeDefinitionModel(key, "Example", "Gauge", false, [], []);
+
+        Assert.Equal("Example.Gauge", read.FullName);
+        Assert.Equal(read, unread);
+        Assert.Equal(read.GetHashCode(), unread.GetHashCode());
+    }
+
+    // An identity no numbering has numbered has no number, even for numbering 0, the tag an unwritten slot holds.
+    [Fact]
+    public void AnUnnumberedIdentityHasNoNumber()
+    {
+        var type = CliTypeIdentity.Named(Assembly, "Example", "Numbered", false);
+
+        Assert.False(type.TryGetNumber(0, out _));
+        Assert.False(type.TryGetNumber(1, out _));
+        type.SetNumber(1, 7);
+        Assert.True(type.TryGetNumber(1, out var number));
+        Assert.Equal(7, number);
+        Assert.False(type.TryGetNumber(2, out _));
+    }
+
+    // Two methods are equivalent descriptors only when every method they link to is the same, or both link to none.
+    [Theory]
+    [InlineData(nameof(MethodDefinitionModel.NativeImportForwarder))]
+    [InlineData(nameof(MethodDefinitionModel.ForwardsNativeImport))]
+    [InlineData(nameof(MethodDefinitionModel.RuntimeAsyncResumer))]
+    [InlineData(nameof(MethodDefinitionModel.RuntimeAsyncBody))]
+    [InlineData(nameof(MethodDefinitionModel.RuntimeAsyncBodyOf))]
+    [InlineData(nameof(MethodDefinitionModel.LoopTwinOf))]
+    public void DescriptorEquivalenceComparesEachLinkedMethod(string link)
+    {
+        var declaring = CliTypeIdentity.Named(Assembly, "Example", "Methods", false);
+        var signature = MethodSignatureModel.Create(CliValueKind.I4);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Run", true, signature, 0);
+        EntityKey linked = new(Assembly, 0x06000002), other = new(Assembly, 0x06000003);
+        MethodInstanceModel Linking(EntityKey? key) => new(link switch
+        {
+            nameof(MethodDefinitionModel.NativeImportForwarder) => definition with { NativeImportForwarder = key },
+            nameof(MethodDefinitionModel.ForwardsNativeImport) => definition with { ForwardsNativeImport = key },
+            nameof(MethodDefinitionModel.RuntimeAsyncResumer) => definition with { RuntimeAsyncResumer = key },
+            nameof(MethodDefinitionModel.RuntimeAsyncBody) => definition with { RuntimeAsyncBody = key },
+            nameof(MethodDefinitionModel.RuntimeAsyncBodyOf) => definition with { RuntimeAsyncBodyOf = key },
+            _ => definition with { LoopTwinOf = key },
+        }, declaring, [], signature);
+
+        Assert.True(Linking(linked).HasEquivalentDescriptorFacts(Linking(linked)));
+        Assert.True(Linking(null).HasEquivalentDescriptorFacts(Linking(null)));
+        Assert.False(Linking(linked).HasEquivalentDescriptorFacts(Linking(other)));
+        Assert.False(Linking(linked).HasEquivalentDescriptorFacts(Linking(null)));
+        Assert.False(Linking(null).HasEquivalentDescriptorFacts(Linking(linked)));
+    }
 }

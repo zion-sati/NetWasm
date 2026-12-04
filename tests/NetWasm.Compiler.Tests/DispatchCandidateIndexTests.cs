@@ -303,6 +303,37 @@ public sealed class DispatchCandidateIndexTests
         Assert.DoesNotContain((onlyB, contractA), relationships.Pairs);
     }
 
+    // Instantiations of one generic contract share its definition's key; a receiver classifies only those whose first
+    // type argument its own instantiations admit, and those without an argument key.
+    [Fact]
+    public void AReceiverClassifiesOnlyTheContractInstantiationsItsArgumentsAdmit()
+    {
+        var ofDog = Type("Contract<Dog>");
+        var ofCat = Type("Contract<Cat>");
+        var ofParameter = Type("Contract<T>");
+        var receiver = Type("DogContract");
+        var keys = new KeyTable(new()
+        {
+            [ofDog] = new("Contract`1", new HashSet<string> { "Contract`1" }, false) { ArgumentKey = "Dog" },
+            [ofCat] = new("Contract`1", new HashSet<string> { "Contract`1" }, false) { ArgumentKey = "Cat" },
+            [ofParameter] = new("Contract`1", new HashSet<string> { "Contract`1" }, false),
+            [receiver] = new("DogContract", new HashSet<string> { "DogContract", "Contract`1" }, false)
+            {
+                Arguments = new Dictionary<string, IReadOnlySet<string>?> { ["Contract`1"] = new HashSet<string> { "Dog" } },
+            },
+        });
+        var relationships = new AcceptingRelationshipClassifier();
+        var index = new DispatchCandidateIndex(relationships, keys);
+        index.Index(new DispatchDeclarationCandidate("dog", Declaration("OfDog", 1, ofDog)));
+        index.Index(new DispatchDeclarationCandidate("cat", Declaration("OfCat", 2, ofCat)));
+        index.Index(new DispatchDeclarationCandidate("parameter", Declaration("OfParameter", 3, ofParameter)));
+
+        var candidates = index.Index(new DispatchReceiverCandidate(receiver));
+
+        Assert.Equal(["OfDog", "OfParameter"], candidates.Select(Method));
+        Assert.Equal([(receiver, ofDog), (receiver, ofParameter)], relationships.Pairs);
+    }
+
     // Sites of one slot use (one method, one operation) share its resolutions: a receiver is one candidate however
     // many sites call the slot use, whichever comes first.
     [Theory]

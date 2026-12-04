@@ -35,6 +35,16 @@ public static class CilStackEffects
             CilOperation.LoadArrayElementAddress or CilOperation.LoadArrayElementReference => (2, 1),
         CilOperation.StoreArrayElement or CilOperation.StoreArrayElementReference => (3, 0),
         CilOperation.Select => (3, 1),
+        // A rectangular array's members take one index per dimension, and its bounded constructor a lower bound and a
+        // length per dimension; the operand is the array type.
+        CilOperation.LoadRectangularArrayElement or CilOperation.LoadRectangularArrayElementAddress
+            when Rank(instruction) is { } rank => (rank + 1, 1),
+        CilOperation.StoreRectangularArrayElement when Rank(instruction) is { } rank => (rank + 2, 0),
+        CilOperation.NewRectangularArray when Rank(instruction) is { } rank => (rank, 1),
+        CilOperation.NewBoundedRectangularArray when Rank(instruction) is { } rank => (2 * rank, 1),
         _ => null,
     };
+
+    private static int? Rank(CilInstruction instruction) =>
+        instruction.Operand is CilOperand.TypeIdentity { Value.ArrayRank: > 0 and var rank } ? rank : null;
 }

@@ -33,7 +33,7 @@ internal sealed class MethodFrameEntryEmitter(
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(context);
 
-        if (context.StackTraceMethodId != 0)
+        if (context.StackTraceMethodId != 0 && !context.JoinsCallerStackTraceFrame)
         {
             stackTraceFrames.Enter(
                 code,

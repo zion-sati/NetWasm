@@ -29,7 +29,7 @@ internal static class StackPushes
             CilOperation.BranchIfLessThanOrEqualSigned or CilOperation.BranchIfLessThanOrEqualUnsigned or
             CilOperation.Constrained or CilOperation.Volatile or CilOperation.Readonly or CilOperation.Unaligned or
             CilOperation.Break or CilOperation.Throw or CilOperation.Rethrow or CilOperation.Leave or
-            CilOperation.EndFinally or CilOperation.EndFilter or CilOperation.Return or CilOperation.Switch
+            CilOperation.EndFinally or CilOperation.EndFilter or CilOperation.Return
                 ? 0
                 : 1,
     };

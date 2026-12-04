@@ -17,5 +17,6 @@
     <Compile Include="System/ComponentModel/DoWorkEvent.cs" />
     <Compile Include="System/ComponentModel/ProgressChangedEvent.cs" />
     <Compile Include="System/ComponentModel/RunWorkerCompletedEvent.cs" />
+    <Compile Include="System/SR.cs" />
   </ItemGroup>
 </Project>

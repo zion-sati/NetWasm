@@ -33,10 +33,9 @@ public sealed record ReachableProgram(
     internal ImmutableDictionary<EntityKey, ImmutableStack<CompilerDependencyStep>> ImportDependencyPaths { get; init; } =
         ImmutableDictionary<EntityKey, ImmutableStack<CompilerDependencyStep>>.Empty;
 
-    // The static fields reachable code writes, where the unwritten-field fold ran: every load of any other field that
-    // holds a foldable default reads that default. A later compile's early cutoff declines an edited method that reads
-    // a field outside it. Null where the fold did not run.
-    internal ImmutableHashSet<EntityKey>? WrittenStaticFields { get; init; }
+    // The writes the unwritten-field folds read every other field's loads as their defaults by, where they ran. A later
+    // compile's early cutoff declines an edited method that reads a field they folded. Null where the folds did not run.
+    internal Analysis.Constants.ProgramFieldWrites? FieldWrites { get; init; }
 
     public ImmutableHashSet<EnumMetadataRequirement> EnumMetadataRequirements { get; init; } = [];
 
@@ -92,6 +91,14 @@ public sealed record ReachableProgram(
         [];
 
     public ImmutableHashSet<string> ConstructedAllocatingMethods { get; init; } =
+        [];
+
+    // Of the methods that may collect, the ones that may then return to their caller: root maps publish around calls
+    // to these, and around calls to the others only what a handler at the call reads.
+    public ImmutableHashSet<EntityKey> ReturnsAfterCollectingMethods { get; init; } =
+        [];
+
+    public ImmutableHashSet<string> ConstructedReturnsAfterCollectingMethods { get; init; } =
         [];
 
     public ImmutableDictionary<string, MethodRootMap> ConstructedRootMaps { get; init; } =

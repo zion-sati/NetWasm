@@ -20,7 +20,8 @@ internal sealed class ReachableProgramBuilder(
     IDelegateBindingPlanner delegateBindings,
     IObjectDispatchSharing objectDispatchSharing,
     IDispatchSiteTargetSelector siteTargets,
-    IAnalysisStepRecorder steps) :
+    IAnalysisStepRecorder steps,
+    bool verifiesRoundReuse = false) :
     IReachableProgramBuilder
 {
     private readonly IAllocationCapabilityAnalyzer _allocationCapabilities = allocationCapabilities ??
@@ -34,6 +35,9 @@ internal sealed class ReachableProgramBuilder(
     private readonly IDispatchSiteTargetSelector _siteTargets = siteTargets ??
         throw new ArgumentNullException(nameof(siteTargets));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
+
+    // Each reduction round builds the program again; the sites' selections of an unchanged slot use carry over.
+    private readonly DispatchTargetSelectionMemo _selections = new();
 
     public ReachableProgram Build(
         MethodDefinitionModel? entryPoint,
@@ -127,6 +131,8 @@ internal sealed class ReachableProgramBuilder(
             RuntimeTypeDefinitions = state.RuntimeTypeDefinitions,
             RuntimeTypes = state.RuntimeTypes,
             ConstructedAllocatingMethods = constructedAllocatingMethods,
+            ReturnsAfterCollectingMethods = capabilities.ReturnsAfterCollecting,
+            ConstructedReturnsAfterCollectingMethods = capabilities.ConstructedReturnsAfterCollecting,
             ConstructedRootMaps = constructedRootMaps,
             ConstructedFields = state.ConstructedFields,
             MethodDescriptors = state.MethodDescriptors,
@@ -182,44 +188,85 @@ internal sealed class ReachableProgramBuilder(
     // Each site with its slot use's targets that its bound admits: one array for every site of the same slot use and
     // bound, and of the same admitted set where the receiver flow admitted it (the flow shares one set among the sites
     // its bounds admit the same receivers at).
+    // Each slot use and bound's targets, and then each receiver-flow admission's, are selected side by side: one at a
+    // time they took 140 s of the issue-253 three-app's O0 analysis on one thread. Selecting is a pure function of the
+    // bound and the targets, and the memo is asked and told on this thread in site order, so the sites and the arrays
+    // they share are what selecting in turn gives.
     private ImmutableDictionary<string, DispatchCallSiteModel> DispatchCallSites(ReachabilityLedgerSnapshot state)
     {
-        var selected =
-            new Dictionary<(DispatchSlot Slot, CliTypeIdentity? Bound), ImmutableArray<DispatchTargetModel>>();
-        var admittedTargets = new Dictionary<(DispatchSlot Slot, CliTypeIdentity? Bound, ImmutableHashSet<CliTypeIdentity> Admitted),
-            ImmutableArray<DispatchTargetModel>>();
-        var sites = ImmutableDictionary.CreateBuilder<string, DispatchCallSiteModel>(StringComparer.Ordinal);
+        var uses = new Dictionary<(DispatchSlot Slot, CliTypeIdentity? Bound), int>();
+        var selections = new List<(DispatchSlot Slot, CliTypeIdentity? Bound, ImmutableArray<DispatchTargetModel> SlotTargets)>();
+        var admissionKeys = new Dictionary<(int Use, ImmutableHashSet<CliTypeIdentity> Admitted), int>();
+        var admissions = new List<(int Use, ImmutableHashSet<CliTypeIdentity> Admitted)>();
+        var sites = new List<(string Key, DispatchDeclaration Declaration, int Use, int Admission, bool Bounded)>(
+            state.DispatchDeclarations.Count);
         foreach (var (key, declaration) in state.DispatchDeclarations)
         {
             var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
-            if (!selected.TryGetValue((slot, declaration.ReceiverBound), out var targets))
+            if (!uses.TryGetValue((slot, declaration.ReceiverBound), out var use))
             {
-                selected.Add((slot, declaration.ReceiverBound), targets = _siteTargets.Select(
-                    declaration.ReceiverBound,
-                    state.DispatchTargets.GetValueOrDefault(slot, [])));
+                uses.Add((slot, declaration.ReceiverBound), use = selections.Count);
+                selections.Add((slot, declaration.ReceiverBound, state.DispatchTargets.GetValueOrDefault(slot, [])));
             }
             // A call dispatched by receiver flow has the targets of the receivers its flow admitted, not every target its
             // slot use has for other calls; with no bound among them, they are exactly what reached it.
             var admission = state.ReceiverFlowAdmissions.GetValueOrDefault(key);
-            if (admission is not null)
+            var admitted = -1;
+            if (admission is not null && !admissionKeys.TryGetValue((use, admission.Receivers), out admitted))
             {
-                var admittedKey = (slot, declaration.ReceiverBound, admission.Receivers);
-                if (!admittedTargets.TryGetValue(admittedKey, out var admitted))
-                {
-                    admittedTargets.Add(admittedKey,
-                        admitted = [.. targets.Where(target => admission.Receivers.Contains(target.ReceiverType))]);
-                }
-                targets = admitted;
+                admissionKeys.Add((use, admission.Receivers), admitted = admissions.Count);
+                admissions.Add((use, admission.Receivers));
             }
-            sites.Add(key, new DispatchCallSiteModel(declaration.Caller, declaration.IlOffset, declaration.Declaration,
-                targets)
+            sites.Add((key, declaration, use, admitted, admission is { Bounded: true }));
+        }
+
+        var targets = SelectTargets(selections);
+        var admittedTargets = AdmittedDispatchTargets.Select(targets, admissions);
+        var models = ImmutableDictionary.CreateBuilder<string, DispatchCallSiteModel>(StringComparer.Ordinal);
+        foreach (var (key, declaration, use, admission, bounded) in sites)
+        {
+            var siteTargets = admission < 0 ? targets[use] : admittedTargets[admission];
+            models.Add(key, new DispatchCallSiteModel(declaration.Caller, declaration.IlOffset, declaration.Declaration,
+                siteTargets)
             {
-                SharesObjectDispatch = SharesObjectDispatch(declaration, targets, state),
-                PreciseTargets = admission is { Bounded: false },
-                BoundedTargets = admission is { Bounded: true },
+                SharesObjectDispatch = SharesObjectDispatch(declaration, siteTargets, state),
+                PreciseTargets = admission >= 0 && !bounded,
+                BoundedTargets = admission >= 0 && bounded,
             });
         }
-        return sites.ToImmutable();
+        return models.ToImmutable();
+    }
+
+    // Slot uses' targets as their bounds select them: the last round's selection when its list is the same, otherwise
+    // selected afresh and kept. Verifying, a reused selection is selected afresh as well and must be the same.
+    private ImmutableArray<DispatchTargetModel>[] SelectTargets(
+        List<(DispatchSlot Slot, CliTypeIdentity? Bound, ImmutableArray<DispatchTargetModel> SlotTargets)> selections)
+    {
+        _selections.BeginRound();
+        var reused = new ImmutableArray<DispatchTargetModel>[selections.Count];
+        var reuses = new bool[selections.Count];
+        for (var index = 0; index < selections.Count; index++)
+        {
+            var (slot, bound, slotTargets) = selections[index];
+            reuses[index] = _selections.TryReuse(slot, bound, slotTargets, out reused[index]);
+        }
+        var targets = OrderedParallel.Map(selections.Count, index =>
+            reuses[index] && !verifiesRoundReuse
+                ? reused[index]
+                : _siteTargets.Select(selections[index].Bound, selections[index].SlotTargets));
+        for (var index = 0; index < selections.Count; index++)
+        {
+            var (slot, bound, slotTargets) = selections[index];
+            if (!reuses[index])
+            {
+                _selections.Record(slot, bound, slotTargets, targets[index]);
+                continue;
+            }
+            if (verifiesRoundReuse) DispatchTargetSelectionMemo.Confirm(slot, bound, targets[index], reused[index]);
+            targets[index] = reused[index];
+        }
+        _selections.EndRound();
+        return targets;
     }
 
     private static MethodRootMap EmptyRootMap(EntityKey method) => new(

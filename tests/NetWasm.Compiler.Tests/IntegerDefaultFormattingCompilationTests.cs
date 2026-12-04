@@ -54,13 +54,16 @@ public sealed class IntegerDefaultFormattingCompilationTests
             namespace IntegerDefaultFormattingFixture;
             public static class EntryPoint
             {
+                // char implements Log2 explicitly, as IBinaryNumber<char>.Log2.
+                private static T Log2Of<T>(T value) where T : System.Numerics.IBinaryNumber<T> => T.Log2(value);
+
                 public static int Run(int input)
                 {
-                    if (short.Log2(0) != 0 || ushort.Log2(0) != 0 || char.Log2('\0') != 0) return -4;
+                    if (short.Log2(0) != 0 || ushort.Log2(0) != 0 || Log2Of('\0') != 0) return -4;
                     for (var bit = 0; bit < 16; bit++)
                     {
                         var power = (ushort)(1 << bit);
-                        if (ushort.Log2(power) != bit || char.Log2((char)power) != bit) return -5;
+                        if (ushort.Log2(power) != bit || Log2Of((char)power) != bit) return -5;
                         if (bit < 15 && short.Log2((short)power) != bit) return -6;
                     }
                     try { _ = short.Log2(-1); return -7; }

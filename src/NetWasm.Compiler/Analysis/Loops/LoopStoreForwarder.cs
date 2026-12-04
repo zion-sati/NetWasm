@@ -92,20 +92,21 @@ internal sealed class LoopStoreForwarder(
 
     // The last access to the element before the loop: in the block before it, or, past a block start nothing else
     // reaches, in the one block before that, as a loop's versioning test puts blocks between the loop and the code
-    // before it that only compute and branch.
+    // before it that only compute and branch. The walk ends: the preheader is the reachable loop's one entry, so it is
+    // reachable, and so is each block that is the only predecessor of one; going back by only predecessors through
+    // reachable blocks reaches the method's entry, which has none, as no reachable cycle has only predecessors inside it.
     private static Access? EntryAccess(
         ControlFlowGraph graph, MethodFacts facts, Dictionary<int, int> indices, ImmutableHashSet<int> loop, int preheader,
         Location location)
     {
-        var seen = new HashSet<int>();
-        for (var block = preheader; seen.Add(block);)
+        var block = preheader;
+        while (true)
         {
             var code = graph.GetBlock(block).Instructions.Select(instruction => indices[instruction.Offset]).ToArray();
             if (facts.EntryAccess(code, location, out var clean) is { } entry) return entry;
             if (!clean || graph.Predecessors[block] is not [var single] || loop.Contains(single)) return null;
             block = single;
         }
-        return null;
     }
 
     private static CilMethodBody Splice(CilMethodBody body, List<Forward> forwards)
@@ -384,6 +385,14 @@ internal sealed class LoopStoreForwarder(
             {
                 if (_producers.FindTop(producer, acrossBranches: true) is not { } duplicated) return null;
                 producer = duplicated;
+            }
+            // A NonZeroAddress mark returns the address it marks (a versioned loop's copy marks its reads, constant
+            // indexes included): the access reaches the element that address does.
+            while (_instructions[producer] is { Operation: CilOperation.Call, Operand: CilOperand.MethodInstance } &&
+                Intrinsic(_instructions[producer]) == RuntimeIntrinsic.NonZeroAddress)
+            {
+                if (_producers.FindTop(producer, acrossBranches: true) is not { } marked) return null;
+                producer = marked;
             }
             // A producer has a known entry stack, as every instruction its walk passes does.
             var instruction = _instructions[producer];

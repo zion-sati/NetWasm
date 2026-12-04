@@ -30,7 +30,19 @@ internal static class UnitAnswerCodec
         var caller = Caller(key);
         if (value is UnitEncodedValue encoded) return encoded.Bytes;
         if (value is null) return null;
-        var writer = new UnitModelWriter();
+        var writer = UnitModelWriter.Rent();
+        try
+        {
+            return Encode(writer, kind, caller, value);
+        }
+        finally
+        {
+            UnitModelWriter.Return(writer);
+        }
+    }
+
+    private static byte[]? Encode(UnitModelWriter writer, UnitQueryKind kind, string? caller, object value)
+    {
         writer.Byte(Format);
         // A site's answer ends in its target list or matching types, which many sites share; the
         // offset where that tail starts follows the format, so a segment can store each tail once
@@ -185,6 +197,9 @@ internal static class UnitAnswerCodec
                     writer.Method(site.Declaration);
                     // Whether the site calls the shared object dispatch body, which its emission follows.
                     writer.Bool(site.SharesObjectDispatch);
+                    // Whether receiver flow alone decides its targets, so its emission keeps no unchecked fallback: a
+                    // site decoded without it replayed with the fallback a compile under receiver flow left out.
+                    writer.Bool(site.PreciseTargets);
                     tail = writer.Length;
                     writer.Int(site.Targets.Length);
                     foreach (var target in site.Targets)
@@ -466,6 +481,7 @@ internal static class UnitAnswerCodec
                     var offset = reader.Int();
                     var declaration = reader.Method();
                     var shares = reader.Bool();
+                    var precise = reader.Bool();
                     var count = reader.Int();
                     var targets = ImmutableArray.CreateBuilder<DispatchTargetModel>(count);
                     for (var index = 0; index < count; index++)
@@ -476,6 +492,7 @@ internal static class UnitAnswerCodec
                     return new DispatchCallSiteModel(siteCaller, offset, declaration, targets.MoveToImmutable())
                     {
                         SharesObjectDispatch = shares,
+                        PreciseTargets = precise,
                     };
                 });
                 break;

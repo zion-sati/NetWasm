@@ -141,6 +141,7 @@
     <Compile Include="System/ComponentModel/EventDescriptorCollection.cs" />
     <Compile Include="System/ComponentModel/ExpandableObjectConverter.cs" />
     <Compile Include="System/ComponentModel/ExtenderProvidedPropertyAttribute.cs" />
+    <Compile Include="System/ComponentModel/FrameworkAttributeDefaults.cs" />
     <Compile Include="System/ComponentModel/GuidConverter.cs" />
     <Compile Include="System/ComponentModel/HalfConverter.cs" />
     <Compile Include="System/ComponentModel/HandledEventArgs.cs" />

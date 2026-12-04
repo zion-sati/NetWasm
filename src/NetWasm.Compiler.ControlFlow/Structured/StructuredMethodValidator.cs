@@ -10,7 +10,8 @@ internal sealed class StructuredMethodValidator(
     IStructuredBlockOwnershipValidator ownership,
     IStructuredTargetValidator targets,
     IStructuredExceptionValidator exceptions,
-    IStructuredStackContractValidator stacks) : IStructuredMethodValidator
+    IStructuredStackContractValidator stacks,
+    IStructuredEdgeValidator edges) : IStructuredMethodValidator
 {
     private readonly IStructuredInstructionContractValidator _instructions =
         instructions ?? throw new ArgumentNullException(nameof(instructions));
@@ -22,6 +23,8 @@ internal sealed class StructuredMethodValidator(
         exceptions ?? throw new ArgumentNullException(nameof(exceptions));
     private readonly IStructuredStackContractValidator _stacks =
         stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly IStructuredEdgeValidator _edges =
+        edges ?? throw new ArgumentNullException(nameof(edges));
 
     public void Validate(StructuredMethod method)
     {
@@ -31,5 +34,6 @@ internal sealed class StructuredMethodValidator(
         _targets.Validate(method);
         _exceptions.Validate(method);
         _stacks.Validate(method);
+        _edges.Validate(method);
     }
 }

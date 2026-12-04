@@ -159,6 +159,67 @@ public sealed class SpeedInliningCompilationTests
         }
     }
 
+    // Guid.Equals(Guid) => EqualsCore(this, g): a wrapper within the JIT's 16 IL bytes of a callee asking to be inlined
+    // that is past the composed budget. Called in a loop, O3 takes it as O2 and Oz do (by the always-inline rule), so
+    // no call to it, nor the value frame its call entered for the argument's address, is left in the loop.
+    private const string WrapperSource = """
+        using System.Runtime.CompilerServices;
+        public struct Wide
+        {
+            public int A, B, C, D, E, F, G, H, I, J, K, L;
+            public Wide(int seed, int last) { A = seed; B = seed + 1; C = seed + 2; D = seed + 3; E = seed + 4; F = seed + 5; G = seed + 6; H = seed + 7; I = seed + 8; J = seed + 9; K = seed + 10; L = last; }
+            public bool Equals(Wide other) => EqualsCore(this, other);
+            [MethodImpl(MethodImplOptions.AggressiveInlining)]
+            private static bool EqualsCore(in Wide left, in Wide right) =>
+                left.A == right.A && left.B == right.B && left.C == right.C && left.D == right.D &&
+                left.E == right.E && left.F == right.F && left.G == right.G && left.H == right.H &&
+                left.I == right.I && left.J == right.J && left.K == right.K && left.L == right.L;
+        }
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var a = new Wide(input, 1);
+                var b = new Wide(input, 2);
+                var equal = 0;
+                for (var index = 0; index < input; index++)
+                {
+                    if (((index & 1) == 0 ? a : b).Equals(a)) equal++;
+                }
+                return equal * 10 + input;
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.None)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    public void ALoopTakesAnAlwaysSizedWrapperOfALargeCalleeAskingToBeInlined(WasmTarget target, FinalWasmOptimization preset)
+    {
+        using var assets = TestAssets.Create();
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assets.CompileOptimizedSource("WrapperInlining", WrapperSource),
+            [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: preset));
+        var methods = result.Program.Methods.Values.Select(Name).ToHashSet();
+
+        // O1 takes only what a callee asks for, so the wrapper stays a call there, with EqualsCore inlined into it.
+        string[] inlined = ["Wide::Equals", "Wide::EqualsCore"];
+        string[] remaining = preset switch
+        {
+            FinalWasmOptimization.None => inlined,
+            FinalWasmOptimization.O1 => ["Wide::Equals"],
+            _ => [],
+        };
+        Assert.Equal(remaining, inlined.Where(methods.Contains));
+        foreach (var input in new[] { 0, 5, 8 })
+        {
+            Assert.Equal((input + 1) / 2 * 10 + input,
+                ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
+        }
+    }
+
     private static string Name(ManagedMethodBody body)
     {
         var type = body.Method.DeclaringType.FullName ?? body.Method.DeclaringType.CanonicalName;

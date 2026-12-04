@@ -211,7 +211,8 @@ function readDatetime(milliseconds) {
 }
 
 // Accepts module namespaces (`import * as host from ...`) and plain objects. An import is a function member, or a
-// function an object member holds, which a dotted name such as "Format.wrap" reaches; other members are left out.
+// function an object member holds, which a dotted name such as "Format.wrap" reaches. Every member stays, constants
+// too: JSHost.ImportAsync hands the program the module itself, as .NET's browser runtime does.
 function snapshotNamespaces(value, label) {
   assertPlainDataObject(value, `${label} map`);
   const modules = new Map();
@@ -221,7 +222,7 @@ function snapshotNamespaces(value, label) {
     }
     const members = Object.create(null);
     for (const [name, member] of Object.entries(namespace)) {
-      if (typeof member === "function" || member !== null && typeof member === "object") members[name] = member;
+      members[name] = member;
     }
     modules.set(moduleName, members);
   }

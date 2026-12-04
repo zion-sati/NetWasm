@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -11,5 +12,5 @@ namespace NetWasm.Compiler.Analysis;
 internal interface IIntegerCheckEliminatorFactory
 {
     IIntegerCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, ICalledMethodResolver calledMethods,
-        WasmOptimizationSettings settings);
+        IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings);
 }

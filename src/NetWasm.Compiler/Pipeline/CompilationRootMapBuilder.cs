@@ -72,8 +72,9 @@ internal sealed class CompilationRootMapBuilder(
         ArgumentNullException.ThrowIfNull(fields);
         ArgumentNullException.ThrowIfNull(methods);
         var dispatchCallSites = Lookups.Of(program.DispatchCallSites);
-        var allocatingMethods = Lookups.Of(program.AllocatingMethods);
-        var allocatingConstructedMethods = Lookups.Of(program.ConstructedAllocatingMethods);
+        // A call publishes roots for its normal path only where its callee may collect and then return.
+        var allocatingMethods = Lookups.Of(program.ReturnsAfterCollectingMethods);
+        var allocatingConstructedMethods = Lookups.Of(program.ConstructedReturnsAfterCollectingMethods);
         // Compiled units are recorded and restored by root-map workers, so a compile that
         // keeps them uses one even without parallelism.
         if (_parallelism.WorkerCount == 1 && units?.Directory is null)

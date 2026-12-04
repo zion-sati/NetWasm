@@ -93,9 +93,9 @@ internal sealed class ArrayBoundsCheckEliminator(
     }
 
     // The positions of the instructions that load the check's index, plus a
-    // constant, and its length, where nothing else runs or arrives between them.
-    // The check's two operands precede it, so the walk ends at them, after at
-    // most four loads.
+    // constant, or a constant index, and its length, where nothing else runs or
+    // arrives between them. The check's two operands precede it, so the walk ends
+    // at them, after at most four loads.
     private static int[]? Operands(ImmutableArray<CilInstruction> instructions, int branch, Dictionary<int, int> entered)
     {
         var loads = new List<int>();
@@ -105,7 +105,7 @@ internal sealed class ArrayBoundsCheckEliminator(
             if (instructions[position].Operation == CilOperation.Nop) continue;
             loads.Add(position);
             var shape = loads.Select(load => instructions[load].Operation).ToArray();
-            if (shape is [CilOperation.LoadLocal, CilOperation.LoadLocal] or
+            if (shape is [CilOperation.LoadLocal, CilOperation.LoadLocal] or [CilOperation.LoadLocal, CilOperation.LoadInt32] or
                 [CilOperation.LoadLocal, CilOperation.Add, CilOperation.LoadInt32, CilOperation.LoadLocal])
             {
                 return [.. loads];

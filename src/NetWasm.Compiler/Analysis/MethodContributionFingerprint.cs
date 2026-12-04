@@ -11,8 +11,14 @@ using NetWasm.Compiler.Metadata.Inputs;
 
 namespace NetWasm.Compiler.Analysis;
 
-/// <summary>What one method adds to the whole program, and the definition it comes from.</summary>
-internal readonly record struct MethodContribution(EntityKey Definition, InputFingerprint Fingerprint);
+/// <summary>
+/// What one method adds to the whole program, and the definition it comes from; with its dispatched calls in offset order
+/// where the contribution covers what it gives the receiver flow (MethodFlowContributionRecorder).
+/// </summary>
+internal readonly record struct MethodContribution(EntityKey Definition, InputFingerprint Fingerprint)
+{
+    public System.Collections.Immutable.ImmutableArray<FlowSiteRecord> FlowSites { get; init; } = [];
+}
 
 /// <summary>
 /// Fingerprints what a method's analysis adds to the whole program: the types, strings,
@@ -25,6 +31,8 @@ internal readonly record struct MethodContribution(EntityKey Definition, InputFi
 /// </summary>
 internal static class MethodContributionFingerprint
 {
+    private static readonly GarbageCollection.CollectionReturnPathAnalyzer ReturnPaths = new();
+
     public static InputFingerprint Of(ReachableMethodAnalysis analysis)
     {
         ArgumentNullException.ThrowIfNull(analysis);
@@ -96,12 +104,12 @@ internal static class MethodContributionFingerprint
             (facts.RequiresTypeAttributes ? 256 : 0) | (facts.RequiresInterfaces ? 512 : 0) |
             (facts.RequiresManifestResources ? 1024 : 0) | (facts.RequiresAssemblyNames ? 2048 : 0) |
             (facts.RequiresAssemblyEnumeration ? 4096 : 0));
-        // The static fields it writes: whether any reachable code writes a field decides whether the unwritten-field
-        // fold folds every load of it, in any method.
+        // The fields it writes, static and instance: whether any reachable code writes a field decides whether the
+        // unwritten-field folds fold every load of it, in any method.
         var instructions = analysis.Body.Body.Instructions;
         for (var index = 0; index < instructions.Length; index++)
         {
-            if (Constants.StaticFieldWrites.Writes(instructions, index))
+            if (Constants.FieldWrites.Writes(instructions, index))
                 names.Add(CilOperands.FieldKey(instructions[index].Operand).ToString());
         }
         Set(19);
@@ -115,6 +123,35 @@ internal static class MethodContributionFingerprint
             break;
         }
         Int(hash, allocates ? 1 : 0);
+        // Whether it can return after collecting by itself (an allocation it can return after, a raise a handler that
+        // returns takes), and what it calls or initializes at points it can return after: with the methods it calls, that
+        // decides which methods return after collecting, and so whether a caller publishes its normal path's roots
+        // around a call to it. Turning a throw after an allocation into a return changes nothing else here.
+        var paths = ReturnPaths.Analyze(analysis.Body);
+        var returnsAfterAllocating = false;
+        foreach (var instruction in instructions)
+        {
+            if (!paths.ReturningOffsets.Contains(instruction.Offset)) continue;
+            returnsAfterAllocating |= CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction);
+            switch (instruction.Operand)
+            {
+                case CilOperand.MethodInstance method when instruction.Operation is CilOperation.Call or
+                    CilOperation.CallVirtual or CilOperation.NewObject:
+                    names.Add(method.Value.CanonicalName);
+                    break;
+                case CilOperand.Entity entity when instruction.Operation is CilOperation.Call or CilOperation.CallVirtual or
+                    CilOperation.NewObject or CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or
+                    CilOperation.StoreStaticField:
+                    names.Add(entity.Key.ToString());
+                    break;
+                case CilOperand.FieldInstance field when instruction.Operation is CilOperation.LoadStaticField or
+                    CilOperation.LoadStaticFieldAddress or CilOperation.StoreStaticField:
+                    names.Add(field.Value.CanonicalName);
+                    break;
+            }
+        }
+        Set(20);
+        Int(hash, (paths.ReturnsAfterRaising ? 1 : 0) | (returnsAfterAllocating ? 2 : 0));
         // Exception metadata is laid out per region, so the regions' shape is a contribution.
         var regions = analysis.Body.Body.ExceptionRegions;
         Int(hash, regions.Length);

@@ -470,8 +470,6 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
             {
                 CilBodyElement.Branch branch when Innermost(branch.Target) is { } target =>
                     branch with { Target = target },
-                CilBodyElement.Switch branches when branches.Targets.Any(target => Innermost(target) is not null) =>
-                    branches with { Targets = [.. branches.Targets.Select(target => Innermost(target) ?? target)] },
                 _ => element,
             });
         }

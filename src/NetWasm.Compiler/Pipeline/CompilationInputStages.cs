@@ -120,7 +120,10 @@ internal sealed class CompilationInputRecorder(
         foreach (var (name, contribution) in program.MethodContributions)
         {
             contributions[name] = new(contribution.Definition.Assembly.Name,
-                contribution.Definition.MetadataToken, contribution.Fingerprint);
+                contribution.Definition.MetadataToken, contribution.Fingerprint)
+            {
+                FlowSites = contribution.FlowSites,
+            };
         }
         return current with { Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal) };
     }

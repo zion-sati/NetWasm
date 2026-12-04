@@ -25,7 +25,7 @@ namespace System.ComponentModel
         {
             if (!type.IsEnum && !type.Equals(typeof(Enum)))
             {
-                throw new ArgumentException("Type provided must be an Enum.");
+                throw new ArgumentException(SR.EnumInvalidValue);
             }
 
             EnumType = type;
@@ -100,7 +100,7 @@ namespace System.ComponentModel
                 }
                 catch (Exception e)
                 {
-                    throw new FormatException(string.Format("{0} is not a valid value for {1}.", (string)value, EnumType.Name), e);
+                    throw new FormatException(SR.Format(SR.ConvertInvalidPrimitive, (string)value, EnumType.Name), e);
                 }
             }
             else if (value is Enum[])
@@ -129,7 +129,7 @@ namespace System.ComponentModel
                 // the enum isn't a flags style.
                 if (!EnumType.IsDefined(typeof(FlagsAttribute), false) && !Enum.IsDefined(EnumType, value))
                 {
-                    throw new ArgumentException(string.Format("The value '{0}' is not a valid value for the enum '{1}'.", value, EnumType.Name));
+                    throw new ArgumentException(SR.Format(SR.EnumConverterInvalidValue, value, EnumType.Name));
                 }
 
                 return Enum.Format(EnumType, value, "G");

@@ -13,7 +13,8 @@ internal interface ITypeRelationshipClassifierFactory
         ITypeDefinitionResolver typeDefinitions,
         ITypeIdentityResolver identities,
         IImplementedInterfaceResolver interfaces,
-        IBaseTypeResolver baseTypes);
+        IBaseTypeResolver baseTypes,
+        TypeNumbering numbering);
 }
 
 internal interface IUnrememberedTypeRelationshipClassifierFactory

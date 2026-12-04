@@ -112,7 +112,11 @@ internal sealed class ManagedMethodEmitter(
         var callResultLanes = lanes.CallResults;
         var argumentLanes = lanes.Arguments;
         // The struct arguments passed by their fields, and those read in place from their parameters.
-        var fieldArgumentPlan = fieldArgumentPlanner?.Plan(emissionStructure, method, effectiveSignature, returnShape) ??
+        // A stored argument writes its fields into a local's frame copy, which a local in lanes or promoted has not.
+        var laneLocals = lanes.Locals.Concat(promotedLocals)
+            .Concat(addressTakenAggregatePromotions?.PromotedLocals.Keys ?? []).ToHashSet();
+        var fieldArgumentPlan = fieldArgumentPlanner?.Plan(emissionStructure, method, effectiveSignature, returnShape,
+                laneLocals) ??
             SequentialArguments(method, effectiveSignature, structResults);
         var argumentParameters = fieldArgumentPlan.ArgumentParameters;
         var fieldArguments = fieldArgumentPlan.Copied;
@@ -240,12 +244,14 @@ internal sealed class ManagedMethodEmitter(
             ForwardedFieldArguments = fieldArgumentPlan.Forwarded,
             ForwardedArgumentLoads = forwardedLoads,
             ReturnedFieldArguments = fieldArgumentPlan.Returned,
+            StoredFieldArguments = fieldArgumentPlan.Stored,
             InPlaceFieldArguments = fieldArgumentsInPlace,
             ArgumentLanes = argumentLanes,
             ArgumentLaneLocals = laneLocalsByTemporary.ToImmutable(),
             ReturnLanes = returnLanes,
             CallResultLanes = callResultLanes,
             StackTraceMethodId = stackTraceMethodId,
+            JoinsCallerStackTraceFrame = method.LoopTwinOf is not null,
             RuntimeImportSelection = runtimeImportSelection,
             ManagedThrowFunction = managedThrowFunction,
             AuthoritativeRootSlots = authoritative.Slots,

@@ -289,12 +289,10 @@ namespace System.Xml
         }
 
         // Creates an instance of the XmlTextWriter class using the specified file.
-        // NetWasm: writing to a file name needs host file access, which System.Xml does not have (classified
-        // intentionally-unsupported); pass a Stream or TextWriter instead.
         public XmlTextWriter(string filename, Encoding? encoding)
-        : this()
+        : this(new FileStream(filename, FileMode.Create,
+                              FileAccess.Write, FileShare.Read), encoding)
         {
-            throw new PlatformNotSupportedException(SR.NetWasm_XmlFileUnsupported);
         }
 
         // Creates an instance of the XmlTextWriter class using the specified TextWriter.

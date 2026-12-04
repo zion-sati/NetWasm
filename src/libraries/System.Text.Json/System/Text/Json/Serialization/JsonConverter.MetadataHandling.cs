@@ -13,11 +13,6 @@ namespace System.Text.Json.Serialization
         /// </summary>
         internal JsonConverter? ResolvePolymorphicConverter(JsonTypeInfo jsonTypeInfo, ref ReadStack state)
         {
-            if (s_polymorphicTypesReachable is null)
-            {
-                return null;
-            }
-
             Debug.Assert(!IsValueType);
             Debug.Assert(CanHaveMetadata);
             Debug.Assert((state.Current.MetadataPropertyNames & MetadataPropertyName.Type) != 0 || state.PolymorphicResolvedType is not null);
@@ -108,7 +103,7 @@ namespace System.Text.Json.Serialization
                         polymorphicConverter = jsonTypeInfo.Converter;
                     }
 
-                    if (s_polymorphicTypesReachable is not null && jsonTypeInfo.PolymorphicTypeResolver is PolymorphicTypeResolver resolver)
+                    if (jsonTypeInfo.PolymorphicTypeResolver is PolymorphicTypeResolver resolver)
                     {
                         Debug.Assert(jsonTypeInfo.Converter.CanHaveMetadata);
 

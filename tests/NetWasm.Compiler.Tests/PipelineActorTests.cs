@@ -42,6 +42,7 @@ public sealed class PipelineActorTests
             var parameters = constructor.GetParameters();
             for (var index = 0; index < parameters.Length; index++)
             {
+                // A value may be left out.
                 if (parameters[index].ParameterType.IsValueType)
                 {
                     continue;
@@ -52,6 +53,12 @@ public sealed class PipelineActorTests
                     .ToArray();
                 arguments[index] = null!;
                 var exception = Record.Exception(() => constructor.Invoke(arguments));
+                // An optional collaborator whose default is null (such as the step recorder) takes its default instead.
+                if (parameters[index] is { HasDefaultValue: true, DefaultValue: null })
+                {
+                    Assert.True(exception is null, $"{actorType.Name} rejects a missing {parameters[index].Name}: {exception}");
+                    continue;
+                }
                 Assert.True(exception is TargetInvocationException { InnerException: ArgumentNullException },
                     $"{actorType.Name} accepts a null {parameters[index].Name}.");
             }

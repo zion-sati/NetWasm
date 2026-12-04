@@ -150,8 +150,7 @@ internal sealed record StackSlotProducers(
 
     // A branch. The walk meets only conditional ones, which may also fall through: the instruction after an unconditional
     // branch is reached only as a target, an entry the walk stops at first.
-    private static bool IsBranch(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.SwitchTargets or CilOperand.BranchTarget;
+    private static bool IsBranch(CilInstruction instruction) => instruction.Operand is CilOperand.BranchTarget;
 
     // Whether a conditional branch's target, which only that branch reaches, runs
     // into a throw that works only on values it pushes itself, as ThrowsAbove asks
@@ -179,7 +178,7 @@ internal sealed record StackSlotProducers(
             {
                 return Stacks[instruction.Offset].Length > start.Length;
             }
-            if (instruction.Operand is CilOperand.BranchTarget or CilOperand.SwitchTargets ||
+            if (instruction.Operand is CilOperand.BranchTarget ||
                 Pushed(instruction) is not { } pushed || index + 1 >= Body.Instructions.Length ||
                 !Stacks.TryGetValue(Body.Instructions[index + 1].Offset, out var next) ||
                 next.Length - pushed < start.Length)

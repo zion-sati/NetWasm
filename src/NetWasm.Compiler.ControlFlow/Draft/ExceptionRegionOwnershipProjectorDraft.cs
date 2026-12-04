@@ -90,9 +90,7 @@ internal sealed class ExceptionRegionOwnershipProjectorDraft(
                     .. sequence.Regions
                         .Where(region =>
                             region is not StructuredExceptionRegionDraft exception ||
-                            ReferenceEquals(
-                                parents.GetValueOrDefault(exception.Group),
-                                activeGroup))
+                            IsFormOf(parents.GetValueOrDefault(exception.Group), activeGroup))
                         .Select(region => ProjectRegion(region, activeGroup))
                 ]
             };
@@ -151,4 +149,11 @@ internal sealed class ExceptionRegionOwnershipProjectorDraft(
                     ]
                 };
     }
+
+    // A region belongs to the code of its parent group, in each form the group is laid out in: the forms of one group
+    // share its try range (ExceptionGroupParentMapBuilder).
+    private static bool IsFormOf(StructuredExceptionGroupDraft? parent, StructuredExceptionGroupDraft? activeGroup) =>
+        ReferenceEquals(parent, activeGroup) ||
+        (parent is not null && activeGroup is not null &&
+         (parent.TryOffset, parent.TryLength) == (activeGroup.TryOffset, activeGroup.TryLength));
 }

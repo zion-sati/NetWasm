@@ -7,6 +7,7 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal interface IContinuationExtentFinder
 {
-    // Where the code a protected block's continuations start at ends: the boundary, or the method's end.
-    int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int boundary, int methodEnd);
+    // Where the code a protected block's continuations start at ends: the boundary, or the method's end. Their code may
+    // begin before a target, from start on (a bottom-tested loop's body before its condition).
+    int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int start, int boundary, int methodEnd);
 }

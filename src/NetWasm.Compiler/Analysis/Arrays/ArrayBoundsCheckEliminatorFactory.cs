@@ -17,10 +17,14 @@ internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckElimi
         // The copy's span reads skip their null checks where the settings version loops for them.
         var marks = settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops ? nonZeroReads : null;
         // Versioning copies a loop, so it runs only where loops are unrolled, trading size for speed.
+        // A failed test calls the method's loop twin where the settings place versions so (LoopVersionPlacementPolicy).
+        Loops.ILoopVersionFallback fallback = settings.LoopVersionPlacement == LoopVersionPlacementPolicy.MethodTwin && marks is not null
+            ? new Loops.LoopTwinVersionFallback(new Loops.EffectFreeEntryPaths(graphs, marks.Intrinsics))
+            : Loops.InFunctionLoopVersionFallback.Instance;
         var versioner = settings.LoopUnrolling == LoopUnrollingPolicy.Bounded
             ? new ArrayLoopVersioner(graphs, stacks,
                 new ArrayLoopVersionPlanner(induction, marks is null ? null : new ArrayLoopNonZeroReadFinder(marks.CalledMethods, marks.Intrinsics)),
-                ArrayLoopVersioner.LoopInstructionBudget, marks?.Methods)
+                fallback, ArrayLoopVersioner.LoopInstructionBudget, marks?.Methods)
             : null;
         return new ArrayBoundsCheckEliminator(graphs, stacks,
             new ArrayBoundsCheckEliminationPlanner(induction, dominance),

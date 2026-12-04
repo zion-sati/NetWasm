@@ -107,8 +107,8 @@ internal sealed class UnsafeAccessorTypeAssignability(
             // CLR array compatibility also permits the matching signed/unsigned
             // storage pair, including enum underlying storage. Keep these rules
             // aligned with ordinary array assignment in TypeRelationshipClassifier.
-            var reduced = ReducedArrayElement(from);
-            return reduced is not null && reduced == ReducedArrayElement(to);
+            var reduced = ReducedArrayElement(from, definitions);
+            return reduced is not null && reduced == ReducedArrayElement(to, definitions);
         }
 
         bool Variant(CliTypeIdentity from, CliTypeIdentity to,
@@ -185,13 +185,15 @@ internal sealed class UnsafeAccessorTypeAssignability(
 
     private bool Same(CliTypeIdentity left, CliTypeIdentity right) => signatures.Compare(left, right, includeModifiers: false);
 
-    private static string? ReducedArrayElement(CliTypeIdentity type) => (type.StackStorageType ?? type).CanonicalName switch
-    {
-        "primitive:i1" or "primitive:u1" => "i1/u1",
-        "primitive:i2" or "primitive:u2" => "i2/u2",
-        "primitive:i4" or "primitive:u4" => "i4/u4",
-        "primitive:i8" or "primitive:u8" => "i8/u8",
-        "primitive:nativeint" or "primitive:nativeuint" => "nativeint/nativeuint",
-        _ => null,
-    };
+    // An enum element's underlying type comes from its definition where the identity lacks it (StackStorageTypes).
+    private static string? ReducedArrayElement(CliTypeIdentity type, ITypeDefinitionResolver definitions) =>
+        (StackStorageTypes.Of(type, definitions) ?? type).CanonicalName switch
+        {
+            "primitive:i1" or "primitive:u1" => "i1/u1",
+            "primitive:i2" or "primitive:u2" => "i2/u2",
+            "primitive:i4" or "primitive:u4" => "i4/u4",
+            "primitive:i8" or "primitive:u8" => "i8/u8",
+            "primitive:nativeint" or "primitive:nativeuint" => "nativeint/nativeuint",
+            _ => null,
+        };
 }

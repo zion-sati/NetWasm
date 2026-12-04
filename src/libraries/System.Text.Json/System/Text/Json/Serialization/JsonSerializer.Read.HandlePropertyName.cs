@@ -4,6 +4,7 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using System.Text.Json.Reflection;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 
@@ -118,10 +119,7 @@ namespace System.Text.Json
             if (extensionData is null || (isReadOnlyDictionary && extensionData is not null))
             {
                 // Create the appropriate dictionary type. We already verified the types.
-#if DEBUG && !NETWASM
-                // NetWasm source-generated metadata validates extension-data shapes
-                // without runtime generic reflection. Keep the upstream assertions
-                // only for targets that provide the reflection APIs they require.
+#if DEBUG
                 Type? underlyingIDictionaryType = jsonPropertyInfo.PropertyType.GetCompatibleGenericInterface(typeof(IDictionary<,>))
                     ?? jsonPropertyInfo.PropertyType.GetCompatibleGenericInterface(typeof(IReadOnlyDictionary<,>));
                 Debug.Assert(underlyingIDictionaryType is not null);
@@ -141,20 +139,14 @@ namespace System.Text.Json
 
                 if (createObjectForExtensionDataProp is null)
                 {
-#if !NETWASM
-                    // Avoid a reference to the JsonNode type for trimming.
+                    // Avoid a reference to the JsonNode type for trimming
                     if (jsonPropertyInfo.PropertyType.FullName == JsonTypeInfo.JsonObjectTypeName)
                     {
                         ThrowHelper.ThrowInvalidOperationException_NodeJsonObjectCustomConverterNotAllowedOnExtensionProperty();
                     }
                     // For IReadOnlyDictionary<string, object> or IReadOnlyDictionary<string, JsonElement> interface types,
                     // create a Dictionary<TKey, TValue> instance seeded with any existing contents.
-#else
-                    // NetWasm does not ship JsonNode or runtime type-name metadata;
-                    // source-generated dictionary extension-data support is handled
-                    // by the concrete interface branches below.
-#endif
-                    if (jsonPropertyInfo.PropertyType == typeof(IReadOnlyDictionary<string, object>))
+                    else if (jsonPropertyInfo.PropertyType == typeof(IReadOnlyDictionary<string, object>))
                     {
                         if (extensionData is not null)
                         {

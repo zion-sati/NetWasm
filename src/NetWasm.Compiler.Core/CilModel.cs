@@ -213,9 +213,18 @@ public sealed record CilMethodBody(
     ImmutableArray<CliValueKind> Locals,
     ImmutableArray<CilInstruction> Instructions)
 {
+    // Decoded IL holds no switch: the decoder lowers each one to compare-and-branch tests (CilSwitchLowerer) and no
+    // later pass makes one, so analyses, rewrites and emission handle none. A body made with one fails where it is made.
+    public ImmutableArray<CilInstruction> Instructions { get; init => field = WithoutSwitches(value); } =
+        WithoutSwitches(Instructions);
+
     public ArrayBoundsProof? ArrayBoundsProof { get; init; }
 
     public IntegerCheckProof? IntegerCheckProof { get; init; }
+
+    // The element stores exception discovery need not check for ArrayTypeMismatchException; emission plans its own
+    // checks on the final body with the same analysis.
+    public ArrayStoreProof? ArrayStoreProof { get; init; }
 
     public MethodInstanceModel? MethodInstance { get; init; }
 
@@ -240,6 +249,27 @@ public sealed record CilMethodBody(
     // Set when the method's IL names a member its declaring type lacks: the body then only throws
     // MissingMethodException or MissingFieldException, as .NET throws when it first compiles such a method.
     public MissingMemberReference? MissingMember { get; init; }
+
+    // Set on the body the generic cycle cutoff gives an instance it does not compile.
+    public GenericRecursionCut? GenericRecursion { get; init; }
+
+    private static ImmutableArray<CilInstruction> WithoutSwitches(ImmutableArray<CilInstruction> instructions)
+    {
+        if (instructions.IsDefault) return instructions;
+        foreach (var instruction in instructions)
+        {
+            if (instruction.Operation == CilOperation.Switch)
+            {
+                throw new InvalidOperationException(
+                    $"A method body holds a switch at IL_{instruction.Offset:x4}; switches are lowered when IL is decoded.");
+            }
+        }
+        return instructions;
+    }
+
+    // Set by a whole-program reduction whose rewrite the method optimizer should see: a body a reduction rewrote is
+    // otherwise only proved again, not optimized (ReachableMethodAnalyzer).
+    public bool OptimizesAgain { get; init; }
 }
 
 public enum MissingMemberKind
@@ -249,6 +279,10 @@ public enum MissingMemberKind
     // A type the IL names that its assembly lacks.
     Type,
 }
+
+// A method instance the generic cycle cutoff did not compile: its body throws TypeLoadException with the message, and
+// NW1021 reports it at build time, as Native AOT's IL3054 does.
+public sealed record GenericRecursionCut(string Method, string Message);
 
 // A member a method's IL names that its resolved declaring type lacks, or a type its assembly lacks: the member or
 // type as the reference names it, where the method names it, and the NW1016 message that reports it.

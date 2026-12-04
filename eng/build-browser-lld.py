@@ -15,6 +15,7 @@ import pathlib
 import shutil
 import subprocess
 import tarfile
+import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -42,6 +43,23 @@ def source_digest(root):
             continue
         result.update((path.relative_to(root).as_posix() + '\0' + payload + '\n').encode())
     return result.hexdigest()
+
+
+def download(url: str, archive: pathlib.Path, attempts: int = 4) -> None:
+    # A transient refusal or a cut-off transfer is retried; the archive appears only once complete, so a failed
+    # download never leaves a truncated file the next run would trust.
+    partial = archive.with_name(archive.name + '.partial')
+    for attempt in range(1, attempts + 1):
+        try:
+            with urllib.request.urlopen(url) as response, partial.open('wb') as output:
+                shutil.copyfileobj(response, output)
+            partial.replace(archive)
+            return
+        except OSError:
+            partial.unlink(missing_ok=True)
+            if attempt == attempts:
+                raise
+            time.sleep(5 * attempt)
 
 
 def main():
@@ -72,8 +90,7 @@ def main():
     source_receipt = cache / 'llvm-source.json'
     if not source_receipt.exists() or not source.exists():
         if not archive.exists():
-            with urllib.request.urlopen(url) as response, archive.open('wb') as output:
-                shutil.copyfileobj(response, output)
+            download(url, archive)
         with tarfile.open(archive) as tar:
             prefix = f'llvm-project-{commit}/'
             allowed = ('llvm/', 'lld/', 'cmake/', 'third-party/', 'libc/')

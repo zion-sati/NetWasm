@@ -54,15 +54,15 @@ namespace System.Buffers
         // Keep Length and Position unsupported to match the standard contract encoded by the
         // stream conformance tests for streams where CanSeek is false, even though the underlying
         // sequence can provide its length cheaply.
-        public override long Length => throw new NotSupportedException("Stream does not support seeking.");
+        public override long Length => throw new NotSupportedException(SR.NotSupported_UnseekableStream);
 
         /// <inheritdoc />
         /// <summary>Gets or sets the position within the current stream. This property is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
         public override long Position
         {
-            get => throw new NotSupportedException("Stream does not support seeking.");
-            set => throw new NotSupportedException("Stream does not support seeking.");
+            get => throw new NotSupportedException(SR.NotSupported_UnseekableStream);
+            set => throw new NotSupportedException(SR.NotSupported_UnseekableStream);
         }
 
         /// <inheritdoc />
@@ -183,27 +183,27 @@ namespace System.Buffers
         /// <inheritdoc />
         /// <summary>Writes a sequence of bytes to the stream. This method is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException("Stream does not support writing.");
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException(SR.NotSupported_UnwritableStream);
 
         /// <inheritdoc/>
         /// <summary>Writes a sequence of bytes to the stream. This method is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
-        public override void Write(ReadOnlySpan<byte> buffer) => throw new NotSupportedException("Stream does not support writing.");
+        public override void Write(ReadOnlySpan<byte> buffer) => throw new NotSupportedException(SR.NotSupported_UnwritableStream);
 
         /// <inheritdoc/>
         /// <summary>Asynchronously writes a sequence of bytes to the stream. This method is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
-        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => throw new NotSupportedException("Stream does not support writing.");
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => throw new NotSupportedException(SR.NotSupported_UnwritableStream);
 
         /// <inheritdoc/>
         /// <summary>Asynchronously writes a sequence of bytes to the stream. This method is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => throw new NotSupportedException("Stream does not support writing.");
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) => throw new NotSupportedException(SR.NotSupported_UnwritableStream);
 
         /// <inheritdoc/>
         /// <summary>Sets the current position of the stream. This method is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException("Stream does not support seeking.");
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException(SR.NotSupported_UnseekableStream);
 
         /// <inheritdoc />
         public override void Flush() { }
@@ -215,7 +215,7 @@ namespace System.Buffers
         /// <inheritdoc />
         /// <summary>Sets the length of the stream. This method is not supported and always throws a <see cref="NotSupportedException"/>.</summary>
         /// <exception cref="NotSupportedException">In all cases.</exception>
-        public override void SetLength(long value) => throw new NotSupportedException("Stream does not support writing.");
+        public override void SetLength(long value) => throw new NotSupportedException(SR.NotSupported_UnwritableStream);
 
         /// <inheritdoc />
         protected override void Dispose(bool disposing)

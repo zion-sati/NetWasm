@@ -104,13 +104,25 @@ internal sealed class StructuredExceptionValidator : IStructuredExceptionValidat
     {
         if (!method.ExceptionGroups.TryGetValue(id, out var group))
             throw new InvalidOperationException("Structured control flow references an unknown exception group.");
-        if (group.Parent != expectedParent)
+        if (!IsFormOf(group.Parent, expectedParent, method))
             throw new InvalidOperationException("A structured exception group has an inconsistent parent.");
         if (visited.Contains(id)) return;
         foreach (var (referenced, parent) in ReferencedGroups(group))
             Visit(referenced, parent, method, visited);
         visited.Add(id);
     }
+
+    // A group's parent is the group whose code holds it, or another form of that group: structuring can lay out one IL
+    // group in more than one form, copies that share its try range, and a nested group names one of them.
+    private static bool IsFormOf(
+        StructuredExceptionGroupId? parent,
+        StructuredExceptionGroupId? expected,
+        StructuredMethod method) =>
+        parent == expected ||
+        (parent is { } named && expected is { } holder &&
+         method.ExceptionGroups.TryGetValue(named, out var parentGroup) &&
+         method.ExceptionGroups.TryGetValue(holder, out var holderGroup) &&
+         (parentGroup.TryOffset, parentGroup.TryLength) == (holderGroup.TryOffset, holderGroup.TryLength));
 
     private static IEnumerable<(StructuredExceptionGroupId Group, StructuredExceptionGroupId? Parent)> ReferencedGroups(
         StructuredExceptionGroup group)

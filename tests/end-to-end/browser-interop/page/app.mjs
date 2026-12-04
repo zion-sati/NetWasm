@@ -145,7 +145,7 @@ try {
   document.body.dataset.testCase = "async";
   check(await first.later("ok") === 1002, "Task export with an async string import failed.");
   check(await first.segments() === "61:0,7,8,0", "An ArraySegment did not cross as a MemoryView.");
-  check(await first.importBound() === "function:fmt::refused:object",
+  check(await first.importBound() === "function:fmt::object",
     "JSHost.ImportAsync or JSHost.GlobalThis failed.");
   check(await first.shoutLater("ok") === "OK!", "Task<string> export result failed.");
   const scaledLater = await first.scaleLater(Float64Array.of(1.5, -2));

@@ -48,11 +48,9 @@ public sealed class MemberDescriptorBoundaryCompilationTests
                 try { Descriptor.Find(typeof(EntryPoint), true); } catch (PlatformNotSupportedException) { failures++; }
                 try { Descriptor.Find(typeof(EntryPoint), false); } catch (PlatformNotSupportedException) { failures++; }
                 try { Descriptor.FindPublic(typeof(EntryPoint)); } catch (PlatformNotSupportedException) { failures++; }
-                try { var value = descriptor.Category; } catch (PlatformNotSupportedException) { failures++; }
-                try { var value = descriptor.Description; } catch (PlatformNotSupportedException) { failures++; }
-                try { var value = descriptor.DisplayName; } catch (PlatformNotSupportedException) { failures++; }
-                try { var value = descriptor.IsBrowsable; } catch (PlatformNotSupportedException) { failures++; }
-                try { var value = descriptor.DesignTimeOnly; } catch (PlatformNotSupportedException) { failures++; }
+                // A member without these attributes answers with each attribute type's default, as on desktop.
+                if (descriptor.Category == CategoryAttribute.Default.Category && descriptor.Description == "" &&
+                    descriptor.DisplayName == "item" && descriptor.IsBrowsable && !descriptor.DesignTimeOnly) failures += 5;
                 try { Descriptor.Find(null, true); } catch (ArgumentNullException e) { if (e.ParamName == "componentClass") failures++; }
                 try { Descriptor.Invokee(null, descriptor); } catch (ArgumentNullException e) { if (e.ParamName == "componentClass") failures++; }
                 try { Descriptor.Invokee(typeof(Descriptor), null); } catch (ArgumentNullException e) { if (e.ParamName == "component") failures++; }

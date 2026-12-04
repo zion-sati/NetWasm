@@ -18,6 +18,7 @@ internal static class StructResultServiceCollectionExtensions
         services.TryAddSingleton<IValueTypeResultConventionFactory, ValueTypeResultConventionFactory>();
         services.TryAddSingleton<IValueTypeReturnConventionFactory, ValueTypeReturnConventionFactory>();
         services.TryAddSingleton<IStructConventionCallClassifier, StructConventionCallClassifier>();
+        services.TryAddSingleton<Methods.IStructLaneFieldResolver, Methods.StructLaneFieldResolver>();
         services.TryAddSingleton<IFieldArgumentPlanner, FieldArgumentPlanner>();
         services.TryAddSingleton<Methods.IStructLanePlanner, Methods.StructLanePlanner>();
         return services;

@@ -38,6 +38,58 @@ public sealed class ConstantCallEvaluatorTests
             .Evaluate(new(method, [new ScalarConstant.Int32(value)])));
     }
 
+    // A select picks its first value where its condition is true, its second where it is false.
+    [Theory]
+    [InlineData(1, 4)]
+    [InlineData(0, 5)]
+    public void SelectPicksTheValueItsConditionNames(int condition, int expected)
+    {
+        var facts = new MethodFacts();
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4);
+        var method = Method() with { Signature = signature };
+        method = method with { Definition = method.Definition with { Signature = signature } };
+        facts.Bodies[method.Definition.Key] = new(method.Definition, 3, [],
+        [
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(4)),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(5)),
+            Instruction(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.Select),
+            Instruction(4, CilOperation.Return),
+        ]);
+
+        Assert.Equal(new ScalarConstant.Int32(expected), AsEvaluator(Evaluator(facts))
+            .Evaluate(new(method, [new ScalarConstant.Int32(condition)])));
+        Assert.Null(AsEvaluator(Evaluator(facts)).Evaluate(new(method, [new UnmodeledConstant()])));
+    }
+
+    // A select missing any of its three values, or whose condition is a value with no known truth (a byte span),
+    // declines: only hand-written or rewritten IL reaches it that way.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void SelectWithoutThreeValuesOrAKnownConditionDeclines(int values)
+    {
+        var facts = new MethodFacts();
+        var core = new AssemblyIdentity("System.Private.CoreLib");
+        var bytes = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(core, "System", "ReadOnlySpan`1", true),
+            [CliTypeIdentity.Primitive("u1", CliValueKind.I4)]);
+        var signature = MethodSignatureModel.Create(CliTypeIdentity.Primitive("i4", CliValueKind.I4), bytes);
+        var method = Method() with { Signature = signature };
+        method = method with { Definition = method.Definition with { Signature = signature } };
+        CilInstruction[] pushes =
+        [
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(4)),
+            Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(5)),
+            Instruction(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+        ];
+        facts.Bodies[method.Definition.Key] = new(method.Definition, 3, [],
+            [.. pushes.Take(values), Instruction(values, CilOperation.Select), Instruction(values + 1, CilOperation.Return)]);
+
+        Assert.Null(AsEvaluator(Evaluator(facts)).Evaluate(new(method, [new ScalarConstant.Bytes([1])])));
+    }
+
     [Fact]
     public void UnmodeledConstantKindsCannotBecomeEvaluationProofs()
     {

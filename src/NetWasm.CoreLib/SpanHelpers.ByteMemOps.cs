@@ -26,9 +26,9 @@ namespace System
 #elif TARGET_ARM
         private const nuint MemmoveNativeThreshold = 512;
 #else
-        private const nuint MemmoveNativeThreshold = 64;
+        private const nuint MemmoveNativeThreshold = 2048;
 #endif
-        private const nuint ZeroMemoryNativeThreshold = 64;
+        private const nuint ZeroMemoryNativeThreshold = 1024;
 
 
 #if HAS_CUSTOM_BLOCKS
@@ -55,6 +55,9 @@ namespace System
             if (len <= 16)
                 goto MCPY02;
 #if NETWASM
+            // NetWasm: Wasm's memory.copy (MemmoveNative) runs faster than upstream's unrolled 16-byte blocks from 17
+            // bytes on (Wasmtime; upstream takes the native call only above 64), and the call inlines, so every copy
+            // over 16 bytes takes it. Upstream's 17- to 64-byte paths stay below for the other runtimes.
             goto PInvoke;
 #else
             if (len > 64)
@@ -289,6 +292,9 @@ namespace System
             if (len <= 16)
                 goto MZER02;
 #if NETWASM
+            // NetWasm: Wasm's memory.fill (ZeroMemoryNative) runs faster than upstream's unrolled 16-byte blocks from
+            // 17 bytes on (Wasmtime; upstream takes the native call only above 64), and the call inlines, so every
+            // clear over 16 bytes takes it. Upstream's 17- to 64-byte paths stay below for the other runtimes.
             goto PInvoke;
 #else
             if (len > 64)

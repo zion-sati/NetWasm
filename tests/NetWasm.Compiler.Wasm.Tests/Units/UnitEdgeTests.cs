@@ -14,10 +14,13 @@ public sealed class UnitFingerprintMemberTests
     private static readonly MethodDefinitionModel Definition = new(new EntityKey(UnitActorFixture.Assembly, 0x06000001),
         new EntityKey(UnitActorFixture.Assembly, 0x02000001), "Run", true, MethodSignatureModel.Create(CliValueKind.Void), 0);
 
-    private static UnitFingerprint Of(Action<UnitFingerprintBuilder> add)
+    private delegate void Adding(ref UnitFingerprintBuilder builder);
+
+    // The builder is passed by reference: a copy would gather content the original never fingerprints.
+    private static UnitFingerprint Of(Adding add)
     {
         var builder = new UnitFingerprintBuilder();
-        add(builder);
+        add(ref builder);
         return builder.Finish();
     }
 
@@ -29,10 +32,15 @@ public sealed class UnitFingerprintMemberTests
             new EntityKey(UnitActorFixture.Assembly, 0x02000001), "count", CliValueKind.I4, IsStatic: false),
             UnitActorFixture.Program, CliTypeIdentity.Primitive("i4", CliValueKind.I4));
 
-        Assert.Equal(Of(builder => builder.Add(method.CanonicalName)), Of(builder => builder.Add(method)));
-        Assert.Equal(Of(builder => builder.Add(field.CanonicalName)), Of(builder => builder.Add(field)));
-        Assert.Equal(Of(builder => builder.Add((string?)null)), Of(builder => builder.Add((MethodInstanceModel?)null)));
-        Assert.Equal(Of(builder => builder.Add((string?)null)), Of(builder => builder.Add((FieldInstanceModel?)null)));
+        Assert.Equal(Of((ref builder) => builder.Add(method.CanonicalName)), Of((ref builder) => builder.Add(method)));
+        Assert.Equal(Of((ref builder) => builder.Add(field.CanonicalName)), Of((ref builder) => builder.Add(field)));
+        Assert.Equal(Of((ref builder) => builder.Add((string?)null)),
+            Of((ref builder) => builder.Add((MethodInstanceModel?)null)));
+        Assert.Equal(Of((ref builder) => builder.Add((string?)null)),
+            Of((ref builder) => builder.Add((FieldInstanceModel?)null)));
+        Assert.NotEqual(Of((ref builder) => builder.Add(method)), Of((ref builder) => builder.Add(field)));
+        Assert.NotEqual(Of((ref builder) => builder.Add(method)),
+            Of((ref builder) => builder.Add((MethodInstanceModel?)null)));
     }
 }
 
@@ -89,13 +97,15 @@ public sealed class UnitExactTypeTests
 // to the closed set fails here until the fingerprint names it.
 public sealed class UnitFingerprintOperandTests
 {
+    // Every operand a method body can hold; a switch's table is the decoder's alone, since bodies hold no switch.
     [Fact]
     public void TheFingerprintNamesEveryOperandKind() =>
         Assert.Equal(
             ["ArrayInitializerData", "BranchTarget", "CallSite", "ConstantF4", "ConstantF8", "ConstantI4", "ConstantI8", "Entity",
                 "ExactType", "FieldInstance", "Index", "MethodInstance", "NeverRuns", "None", "NumericConversion", "ReadOnlySpanData",
-                "SwitchTargets", "TypeIdentity", "UserString"],
-            typeof(CilOperand).GetNestedTypes().Where(type => type.IsSubclassOf(typeof(CilOperand)) && !type.IsAbstract)
+                "TypeIdentity", "UserString"],
+            typeof(CilOperand).GetNestedTypes().Where(type => type.IsSubclassOf(typeof(CilOperand)) && !type.IsAbstract &&
+                    type != typeof(CilOperand.SwitchTargets))
                 .Select(type => type.Name).Order(StringComparer.Ordinal));
 }
 

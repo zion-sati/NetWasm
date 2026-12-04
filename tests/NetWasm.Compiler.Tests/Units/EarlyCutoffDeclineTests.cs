@@ -1,9 +1,12 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Frozen;
+using System.Collections.Immutable;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
 
@@ -20,6 +23,26 @@ public sealed class EarlyCutoffDeclineTests
             public static int Run(int input) => Twice(input) + 1;
 
             private static int Twice(int value) => value * 2;
+        }
+        """;
+
+    // Check allocates and throws on every path, so it collects only on its way out and Run publishes nothing around the
+    // call; the edit lets it return after allocating, with the same allocation, names and throw.
+    private const string ThrowsOnly = """
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                Check(input);
+                return input + 1;
+            }
+
+            private static void Check(int value)
+            {
+                var failure = new System.ArgumentException("large");
+                if (value > 50) throw failure;
+                throw failure;
+            }
         }
         """;
 
@@ -153,7 +176,103 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
+    // Virtual calls, dispatched by receiver flow: each field holds one allocated shape, and each call's targets are the
+    // shapes that reach it.
+    private const string Dispatched = """
+        public abstract class Shape { public abstract int Area(); }
+        public sealed class Square : Shape { public override int Area() => 4; }
+        public sealed class Circle : Shape { public override int Area() => 3; }
+        public static class EntryPoint
+        {
+            private static Shape First = null!;
+            private static Shape Second = null!;
+
+            public static int Run(int input)
+            {
+                Fill();
+                return Measure(input) * 10 + First.Area();
+            }
+
+            private static void Fill()
+            {
+                First = new Square();
+                Second = new Circle();
+            }
+
+            private static int Measure(int input)
+            {
+                var scaled = input;
+                return Second.Area() + scaled + 1;
+            }
+        }
+        """;
+
     // A generic virtual call, dispatched by receiver flow.
+    // Every kind of site receiver flow answers in one method: an interface call and a virtual call on locals, a generic
+    // virtual call, a delegate stored in a field and invoked, a type test and a cast.
+    private const string Mixed = """
+        using System;
+        public interface IShape { int Area(); }
+        public abstract class Shape : IShape { public abstract int Area(); public abstract T Echo<T>(T value); }
+        public sealed class Square : Shape { public override int Area() => 4; public override T Echo<T>(T value) => value; }
+        public sealed class Circle : Shape { public override int Area() => 3; public override T Echo<T>(T value) => value; }
+        public static class EntryPoint
+        {
+            private static Shape First = null!;
+            private static IShape Second = null!;
+            private static Func<int, int> Twice = null!;
+
+            public static int Run(int input)
+            {
+                First = new Square();
+                Second = new Circle();
+                Twice = value => value * 2;
+                return Measure(input);
+            }
+
+            private static int Measure(int input)
+            {
+                var offset = input;
+                Shape shape = First;
+                IShape other = Second;
+                var total = shape.Area();
+                total += other.Area();
+                total += shape.Echo(offset);
+                total += Twice(offset);
+                total += other is Square ? 100 : 0;
+                total += ((Shape)other).Area();
+                return total;
+            }
+        }
+        """;
+
+    // A virtual call on a value only null reaches (nothing the program allocates implements it) and GetType() of a value
+    // the program allocates one type for.
+    private const string Reduced = """
+        public abstract class Shape { public abstract int Area(); }
+        public sealed class Square : Shape { public override int Area() => 4; }
+        public abstract class Unused { public abstract int Size(); }
+        public static class EntryPoint
+        {
+            private static Shape First = null!;
+
+            public static int Run(int input)
+            {
+                First = new Square();
+                return Measure(input, null);
+            }
+
+            private static int Measure(int input, Unused? never)
+            {
+                var offset = input;
+                var total = First.Area() + offset;
+                if (input > 1000) total += never!.Size();
+                total += First.GetType() == typeof(Square) ? 1 : 0;
+                return total;
+            }
+        }
+        """;
+
     private const string Flowed = """
         public abstract class Shape { public abstract T Echo<T>(T value); }
         public sealed class Square : Shape { public override T Echo<T>(T value) => value; }
@@ -202,6 +321,86 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
+    // An instance field nothing writes, read through a receiver other than this: a full compile reads it as its
+    // default. With written, a store gives it a value, so nothing folds.
+    private static string ReceiverRead(bool written) => $$"""
+        public sealed class Box { public int Count; public int Seen; }
+        public static class EntryPoint
+        {
+            private static Box Value = null!;
+
+            public static int Run(int input)
+            {
+                Value = new Box();
+                Value.Seen = input;
+                {{(written ? "Value.Count = input + 4;" : "")}}
+                return Scaled(input) + Value.Seen;
+            }
+
+            private static int Scaled(int value) => value * 2 + Value.Count;
+        }
+        """;
+
+    // The same field of two instantiations, written only in Box<string>: a full compile reads Box<int>'s as its default.
+    // With written, Box<int>'s is written too.
+    private static string InstantiationRead(bool written) => $$"""
+        public sealed class Box<T> { public int Count; }
+        public static class EntryPoint
+        {
+            private static Box<int> Numbers = null!;
+            private static Box<string> Names = null!;
+
+            public static int Run(int input)
+            {
+                Numbers = new Box<int>();
+                Names = new Box<string>();
+                Names.Count = input;
+                {{(written ? "Numbers.Count = input + 4;" : "")}}
+                return Scaled(input) + Names.Count;
+            }
+
+            private static int Scaled(int value) => value * 2 + Numbers.Count;
+        }
+        """;
+
+    // InstantiationRead's program with Scaled first, so its read names Box<int>.Count before Run does whichever
+    // instantiation Run writes: moving the write keeps every token.
+    private static string WriteMoved(bool moved) => $$"""
+        public sealed class Box<T> { public int Count; }
+        public static class EntryPoint
+        {
+            private static Box<int> Numbers = null!;
+            private static Box<string> Names = null!;
+
+            private static int Scaled(int value) => value * 2 + Numbers.Count;
+
+            public static int Run(int input)
+            {
+                Numbers = new Box<int>();
+                Names = new Box<string>();
+                {{(moved ? "Numbers" : "Names")}}.Count = input;
+                return Scaled(input) + Names.Count;
+            }
+        }
+        """;
+
+    // A struct's field nothing names in a store: a struct is written whole, so no read of it folds.
+    private const string StructRead = """
+        public struct Pair { public int Count; public int Seen; }
+        public static class EntryPoint
+        {
+            private static Pair Value;
+
+            public static int Run(int input)
+            {
+                Value = new Pair { Seen = input };
+                return Scaled(input) + Value.Seen;
+            }
+
+            private static int Scaled(int value) => value * 2 + Value.Count;
+        }
+        """;
+
     public static TheoryData<string, string, string, string> Declines => new()
     {
         // The edit writes the field the last compile folded every load of; a generic type's field is named without its
@@ -212,8 +411,19 @@ public sealed class EarlyCutoffDeclineTests
         // The edited method, analyzed alone, keeps a load a full compile folds.
         { "folded read", FoldedRead, FoldedRead.Replace("value * 2", "value * 3", StringComparison.Ordinal),
             "Count, which nothing wrote in the last compile" },
-        { "flow", Flowed, Flowed.Replace("+ 1", "+ 2", StringComparison.Ordinal),
-            "[UnitCutoff]EntryPoint::0x06000005 has a call dispatched by receiver flow" },
+        // The same allocated shapes into the same fields, swapped: the methods name what they named, but what flows
+        // where, and so the targets of the calls on those fields, changed.
+        { "flow", Dispatched, Dispatched.Replace("First = new Square();\n        Second = new Circle();",
+            "First = new Circle();\n        Second = new Square();", StringComparison.Ordinal),
+            "changed what it adds to the program" },
+        // Another call on the same field: the same methods and fields named, one more call the flow follows.
+        { "added call", Dispatched, Dispatched.Replace("return Second.Area() + scaled + 1;",
+            "return Second.Area() + scaled + Second.Area();", StringComparison.Ordinal),
+            "changed what it adds to the program" },
+        // The edit lets a method that collected only on its way to throwing return after collecting: its callers' kept
+        // code would publish nothing around the call.
+        { "returns after collecting", ThrowsOnly, ThrowsOnly.Replace("        if (value > 50) throw failure;\n        throw failure;",
+            "        if (value > 50) throw failure;", StringComparison.Ordinal), "changed what it adds to the program" },
         // The edit no longer calls a method it called.
         { "contribution", Plain, Plain.Replace("Twice(input) + 1", "input + 1", StringComparison.Ordinal),
             $"{Run} changed what it adds to the program" },
@@ -228,7 +438,136 @@ public sealed class EarlyCutoffDeclineTests
             "has no instance of its own to analyze alone" },
         { "native", Native, Native.Replace("Add(input, 1)", "Add(input, 2)", StringComparison.Ordinal),
             "the last compile's plans cannot be replayed" },
+        // The edited method, analyzed alone, keeps a load of an instance field a full compile reads as its default:
+        // through a receiver other than this, and in the one instantiation of the field nothing writes.
+        { "folded receiver read", ReceiverRead(false), ReceiverRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal),
+            "Count, which nothing wrote in the last compile" },
+        { "folded instantiation read", InstantiationRead(false),
+            InstantiationRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal),
+            "Count, which nothing wrote in the last compile" },
+        // A write moved to the instantiation an unedited method reads, which the last compile folded there.
+        { "write moved to the folded instantiation", WriteMoved(false), WriteMoved(true),
+            "[UnitCutoff]EntryPoint::0x06000003 changed what it adds to the program" },
     };
+
+    // The same edits where nothing folds the read: the field is written, in the instantiation read, or a struct's.
+    public static TheoryData<string, string, string> FieldReadsServed => new()
+    {
+        { "written receiver read", ReceiverRead(true), ReceiverRead(true).Replace("value * 2", "value * 3", StringComparison.Ordinal) },
+        { "written instantiation read", InstantiationRead(true),
+            InstantiationRead(true).Replace("value * 2", "value * 3", StringComparison.Ordinal) },
+        { "struct read", StructRead, StructRead.Replace("value * 2", "value * 3", StringComparison.Ordinal) },
+    };
+
+    // A lock statement, whose entries a program that cannot observe them does not record. Held, first so the edit keeps
+    // the tokens, names Monitor's Enter and Exit in exits held all the same.
+    private const string Locked = """
+        public sealed class Held
+        {
+            public int Count;
+
+            public void Add(int value)
+            {
+                System.Threading.Monitor.Enter(this);
+                Count += value;
+                System.Threading.Monitor.Exit(this);
+                lock (this) { Count++; }
+            }
+        }
+
+        public static class EntryPoint
+        {
+            private static readonly object Gate = new();
+
+            public static int Run(int input)
+            {
+                var total = 0;
+                lock (Gate) { total += input; }
+                return total + Twice(input);
+            }
+
+            private static int Twice(int value)
+            {
+                var held = new Held();
+                held.Add(value);
+                return held.Count * 2;
+            }
+        }
+        """;
+
+    // The edit exits the monitor once more than it entered it: the last compile folded the record of entries away, and
+    // the edit names Monitor.Exit, which only an exit nothing proves held calls.
+    [Fact]
+    public void ALockEditedIntoAnExitTooManyIsDeclined()
+    {
+        using var assets = TestAssets.Create();
+        var plain = NetWasmCompiler.Compile(new CompilerOptions(assets.CompileOptimizedSource("UnitCutoffBase", Locked),
+            [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0));
+        Assert.DoesNotContain(plain.Program.Methods.Values, body => body.Method.DeclaringType.ToString()
+            .Contains("System.Threading.Monitor+LockState", StringComparison.Ordinal));
+
+        var report = Compile(assets, Locked, Locked.Replace("lock (Gate) { total += input; }",
+            "System.Threading.Monitor.Enter(Gate); total += input; System.Threading.Monitor.Exit(Gate); " +
+            "System.Threading.Monitor.Exit(Gate);", StringComparison.Ordinal), _ => { });
+
+        Assert.True(report.Contains("early cutoff: declined ([UnitCutoff]EntryPoint::0x06000003 changed what it adds to the program)",
+            StringComparison.Ordinal), report);
+    }
+
+    // MethodImplOptions.Synchronized is in the method's metadata row, not its IL, so an edit that only marks a method
+    // synchronized changes the assembly's shape and is compiled in full.
+    [Fact]
+    public void MarkingAMethodSynchronizedIsDeclined()
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, Locked, Locked.Replace("private static int Twice",
+            "[System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.Synchronized)] " +
+            "private static int Twice", StringComparison.Ordinal), _ => { });
+
+        Assert.True(report.Contains("early cutoff: declined (an assembly was added, removed or changed shape)",
+            StringComparison.Ordinal), report);
+    }
+
+    [Fact]
+    public void AnEditInsideALockIsServed()
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, Locked, Locked.Replace("total += input;", "total += input * 3;", StringComparison.Ordinal),
+            _ => { });
+
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions", StringComparison.Ordinal), report);
+    }
+
+    // With the unwritten-field folds off, a compile's plans record no writes, and the settings are not the ones the
+    // cutoff proves its method-local analysis for, so the next compile is a full one.
+    [Fact]
+    public void WithTheFoldsOffThePlansRecordNoWritesAndTheCutoffDeclines()
+    {
+        using var assets = TestAssets.Create();
+        var overrides = new NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationOverrides(
+            UnwrittenStaticFieldFolding: NetWasm.Compiler.ComponentModel.Optimization.ManagedUnwrittenStaticFieldFolding.Disabled);
+
+        var report = Compile(assets, ReceiverRead(false),
+            ReceiverRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal), _ => { },
+            options => options with { OptimizationOverrides = overrides });
+
+        Assert.True(report.Contains("early cutoff: declined (managed optimizations analyze across methods)",
+            StringComparison.Ordinal), report);
+    }
+
+    [Theory]
+    [MemberData(nameof(FieldReadsServed))]
+    public void AnEditedReadNothingFoldsIsServed(string name, string first, string second)
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, first, second, _ => { });
+
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions", StringComparison.Ordinal),
+            $"{name}: {report}");
+    }
 
     [Theory]
     [MemberData(nameof(Declines))]
@@ -256,6 +595,14 @@ public sealed class EarlyCutoffDeclineTests
         { "units", Guarded, "has no unit to compare its exception groups with" },
         { "patching", Plain, "the last compile's module cannot be patched" },
         { "function", Plain, $"{Run} has no function in the last compile's module" },
+        // The edited method's calls dispatched by receiver flow, as the kept inputs list them: none, to another method,
+        // and at the offset of its first call (a direct one, at IL_0001), which the last compile dispatched nowhere.
+        { "flow sites", Dispatched, "has 1 dispatched calls, where the last compile had 0" },
+        { "flow declaration", Dispatched, "where the last compile's called Damaged::Area" },
+        { "flow offset", Dispatched.Replace("var scaled = input;", "var scaled = Scale(input);", StringComparison.Ordinal)
+            .Replace("    private static int Measure(int input)",
+                "    private static int Scale(int value) => value * 3;\n\n    private static int Measure(int input)",
+                StringComparison.Ordinal), "the last compile has no call at" },
     };
 
     [Theory]
@@ -284,6 +631,15 @@ public sealed class EarlyCutoffDeclineTests
                 case "patching":
                     File.WriteAllBytes(Path.Combine(units, "module.wasm"), [0, 0x61, 0x73, 0x6D]);
                     break;
+                case "flow sites":
+                    DamageFlowSites(units, static _ => []);
+                    break;
+                case "flow declaration":
+                    DamageFlowSites(units, static sites => [.. sites.Select(static site => site with { Declaration = "Damaged::Area" })]);
+                    break;
+                case "flow offset":
+                    DamageFlowSites(units, static sites => [.. sites.Select(static site => site with { Offset = 1 })]);
+                    break;
                 case "function":
                     var path = Path.Combine(units, "functions.bin");
                     var functions = UnitFunctionIndices.Read(File.ReadAllBytes(path));
@@ -299,6 +655,20 @@ public sealed class EarlyCutoffDeclineTests
         });
 
         Assert.True(report.Contains(reason, StringComparison.Ordinal), $"{damage}: {report}");
+    }
+
+    // Rewrites the calls dispatched by receiver flow that each kept contribution lists.
+    private static void DamageFlowSites(string units,
+        Func<ImmutableArray<FlowSiteRecord>, ImmutableArray<FlowSiteRecord>> damage)
+    {
+        var path = Path.Combine(units, "inputs.bin");
+        var inputs = CompilationInputsFormat.Read(File.ReadAllBytes(path));
+        Assert.Contains(inputs.Contributions.Values, static record => !record.FlowSites.IsEmpty);
+        File.WriteAllBytes(path, CompilationInputsFormat.Write(inputs with
+        {
+            Contributions = inputs.Contributions.ToFrozenDictionary(static pair => pair.Key,
+                pair => pair.Value with { FlowSites = damage(pair.Value.FlowSites) }, StringComparer.Ordinal),
+        }));
     }
 
     // Stack traces name source lines: a line that moved, though no body changed, numbers the
@@ -362,6 +732,38 @@ public sealed class EarlyCutoffDeclineTests
         Assert.DoesNotContain("early cutoff: nothing changed", back, StringComparison.Ordinal);
         Assert.Contains("early cutoff: nothing changed", same, StringComparison.Ordinal);
         Assert.Contains("early cutoff: nothing changed", unnamed, StringComparison.Ordinal);
+    }
+
+    // An edit that keeps what every edited method gives the receiver flow is served, its calls dispatched by flow taking
+    // the last compile's targets at their offsets now: a literal, and code before the call that moves it.
+    public static TheoryData<string, string, string> FlowKept => new()
+    {
+        { "literal", Dispatched, Dispatched.Replace("scaled + 1;", "scaled + 2;", StringComparison.Ordinal) },
+        { "moved", Dispatched, Dispatched.Replace("var scaled = input;", "var scaled = input * 3 + 7;", StringComparison.Ordinal) },
+        { "generic", Flowed, Flowed.Replace("+ 1", "+ 2", StringComparison.Ordinal) },
+        // Every kind of site the flow answers, each moved by code inserted before it: interface and virtual calls
+        // through a local, a generic virtual call, a delegate's invoke, a type test and a cast.
+        { "every site moved", Mixed, Mixed.Replace("var offset = input;", "var offset = input * 5 - (input >> 2) + 11;",
+            StringComparison.Ordinal) },
+        // The same, with the sites' operands moved apart rather than the whole body shifted.
+        { "sites spread", Mixed, Mixed.Replace("var total = shape.Area();", "var total = shape.Area() + (offset ^ 3);",
+            StringComparison.Ordinal) },
+        // Sites the whole-program reducers rewrite from the flow (a virtual call no allocated type implements, GetType()
+        // of the one allocated type), moved: the served body takes the same rewrites a plain compile gives it.
+        { "reduced sites moved", Reduced, Reduced.Replace("var offset = input;", "var offset = input * 7 + 2;",
+            StringComparison.Ordinal) },
+    };
+
+    [Theory]
+    [MemberData(nameof(FlowKept))]
+    public void AnEditThatKeepsTheReceiverFlowIsServed(string name, string first, string second)
+    {
+        using var assets = TestAssets.Create();
+
+        var report = Compile(assets, first, second, _ => { });
+
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions", StringComparison.Ordinal),
+            $"{name}: {report}");
     }
 
     // An edited method's own dispatch and type-test sites answer the cutoff's replay.

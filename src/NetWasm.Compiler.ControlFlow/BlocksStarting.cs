@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.ControlFlow;
@@ -26,5 +27,34 @@ internal static class BlocksStarting
         var found = ImmutableHashSet.CreateBuilder<int>();
         for (var index = low; index < blocks.Length && blocks[index].StartOffset < end; index++) found.Add(blocks[index].Index);
         return found.ToImmutable();
+    }
+
+    // The blocks among those that the entry reaches by any edge (normal, exceptional or through a finally) without
+    // leaving them: every block that structuring from the entry can meet, and an edge from one of them leads into the
+    // range exactly when it leads to one of them. Listing the whole range instead cost each of a row of protected
+    // blocks' continuations, which run to the method's end, a walk over the rest of the method.
+    internal static ImmutableHashSet<int> ReachedBetween(ControlFlowGraph graph, int entry, int start, int end)
+    {
+        var found = ImmutableHashSet.CreateBuilder<int>();
+        var pending = new Stack<int>();
+        if (Within(entry)) pending.Push(entry);
+        while (pending.TryPop(out var block))
+        {
+            if (!found.Add(block)) continue;
+            Follow(graph.Successors[block]);
+            Follow(graph.ExceptionalSuccessors[block]);
+            Follow(graph.FinallySuccessors[block]);
+        }
+        return found.ToImmutable();
+
+        bool Within(int block) => graph.GetBlock(block).StartOffset >= start && graph.GetBlock(block).StartOffset < end;
+
+        void Follow(ImmutableArray<int> successors)
+        {
+            foreach (var successor in successors)
+            {
+                if (Within(successor) && !found.Contains(successor)) pending.Push(successor);
+            }
+        }
     }
 }

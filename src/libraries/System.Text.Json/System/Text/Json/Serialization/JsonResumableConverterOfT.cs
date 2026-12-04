@@ -12,11 +12,6 @@ namespace System.Text.Json.Serialization
     /// <typeparam name="T"></typeparam>
     internal abstract class JsonResumableConverter<T> : JsonConverter<T>
     {
-        protected JsonResumableConverter()
-        {
-            IsInternalConverter = true;
-        }
-
         public override bool HandleNull => false;
 
         public sealed override T? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)

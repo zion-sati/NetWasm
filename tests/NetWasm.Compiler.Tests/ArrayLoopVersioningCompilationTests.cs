@@ -31,9 +31,11 @@ public sealed class ArrayLoopVersioningCompilationTests
             OptimizationOverrides: new(
                 LoopUnrolling: enabled ? ManagedLoopUnrolling.Enabled : ManagedLoopUnrolling.Disabled)));
         // The test before a copy widens the bound unsigned; nothing else in these methods does.
-        foreach (var name in new[] { "Adler", "Gather", "Unsigned", "Predict", "Prefix" })
+        foreach (var name in new[] { "Adler", "Gather", "Unsigned", "Predict", "Prefix", "Fixed" })
         {
-            var method = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == name);
+            // The method's own body: at O3 its loop twin, which has its name, runs the loop as written.
+            var method = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == name &&
+                method.Method.Definition.LoopTwinOf is null);
             Assert.Equal(enabled, method.Body.Instructions.Any(instruction =>
                 instruction.Operation == CilOperation.ConvertInt64Unsigned));
         }
@@ -113,6 +115,26 @@ public sealed class ArrayLoopVersioningCompilationTests
                 var narrow = new int[3];
                 try { Prefix(narrow, input, 5); return 28; }
                 catch (IndexOutOfRangeException) { if (narrow[0] != 1 || narrow[2] != 3) return 29; }
+
+                // Reads at the index and at 50 and 25 every iteration but one, against the reference's arrays.
+                var bytes = new byte[100];
+                for (var i = 0; i < bytes.Length; i++) bytes[i] = (byte)(i * 37 + 11);
+                var written = new byte[100];
+                var reference = new byte[100];
+                if (Fixed(bytes, written, 100, 7) != ReferenceFixed(bytes, reference, 100, 7) ||
+                    !written.AsSpan().SequenceEqual(reference)) return 30;
+                if (Fixed(bytes.AsSpan(0, 51), written, 51, -1) != ReferenceFixed(bytes[..51], reference, 51, -1)) return 31;
+                // Length 50 has no element 50: the first iteration writes, then throws.
+                Array.Clear(written);
+                try { Fixed(bytes.AsSpan(0, 50), written, 50, -1); return 32; }
+                catch (IndexOutOfRangeException) { if (written[0] != bytes[0] || written[1] != 0) return 33; }
+                // Length 30 reads element 25 but not 50: the skipped first iteration passes, the second throws.
+                Array.Clear(written);
+                try { Fixed(bytes.AsSpan(0, 30), written, 5, 0); return 34; }
+                catch (IndexOutOfRangeException) { if (written[1] != (byte)(bytes[0] ^ bytes[1]) || written[2] != 0) return 35; }
+                // A loop that reads no fixed element runs to its end, however short the span.
+                if (Fixed(bytes.AsSpan(0, 40), written, 1, 0) != bytes[0]) return 36;
+                if (Fixed(bytes.AsSpan(0, 10), written, 0, -1) != 0) return 37;
                 return 42;
             }
 
@@ -151,6 +173,41 @@ public sealed class ArrayLoopVersioningCompilationTests
                     var at = start + index;
                     pixels[at] += (pixels[at - 1] + pixels[at - width]) >> 1;
                 }
+            }
+
+            // The micro benchmark IndexerBench.CoveredIndex3: every iteration but one also reads elements 50 and 25.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Fixed(ReadOnlySpan<byte> data, Span<byte> output, int end, int skip)
+            {
+                byte x = 0, y = 0, z = 0;
+                for (var index = 0; index < end; index++)
+                {
+                    x ^= data[index];
+                    output[index] = x;
+                    if (index != skip)
+                    {
+                        y ^= data[50];
+                        z ^= data[25];
+                    }
+                }
+                return x | y << 8 | z << 16;
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int ReferenceFixed(byte[] data, byte[] output, int end, int skip)
+            {
+                byte x = 0, y = 0, z = 0;
+                for (var index = 0; index < end; index++)
+                {
+                    x ^= data[index];
+                    output[index] = x;
+                    if (index != skip)
+                    {
+                        y ^= data[50];
+                        z ^= data[25];
+                    }
+                }
+                return x | y << 8 | z << 16;
             }
 
             // Sdcb.SimdCodecs.Png's Adler-32: each chunk's bytes are read at offset + index.

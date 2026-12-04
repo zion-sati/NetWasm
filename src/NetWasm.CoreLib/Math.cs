@@ -1274,7 +1274,10 @@ namespace System
         [Intrinsic]
         public static double ReciprocalEstimate(double d)
         {
-#if MONO
+#if MONO || NETWASM
+            // NetWasm, as Mono: upstream's body calls itself and relies on the JIT expanding the intrinsic into an
+            // estimate instruction; nwc has none to expand it to, so the method computes the exact value, which is a
+            // valid estimate (and the self-call would never return).
             return 1.0 / d;
 #else
             return ReciprocalEstimate(d);
@@ -1291,7 +1294,10 @@ namespace System
         [Intrinsic]
         public static double ReciprocalSqrtEstimate(double d)
         {
-#if MONO || TARGET_LOONGARCH64
+#if MONO || TARGET_LOONGARCH64 || NETWASM
+            // NetWasm, as Mono: upstream's body calls itself and relies on the JIT expanding the intrinsic into an
+            // estimate instruction; nwc has none to expand it to, so the method computes the exact value, which is a
+            // valid estimate (and the self-call would never return).
             return 1.0 / Sqrt(d);
 #else
             return ReciprocalSqrtEstimate(d);

@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -58,13 +61,15 @@ public sealed class UnitFingerprintTests
         [
             new CilOperand.None(), new CilOperand.ConstantI4(1), new CilOperand.ConstantI8(1), new CilOperand.ConstantF4(1),
             new CilOperand.ConstantF8(1), new CilOperand.Index(1), new CilOperand.BranchTarget(1),
-            new CilOperand.SwitchTargets([1, 2]), new CilOperand.Entity(method.Key), new CilOperand.MethodInstance(instance),
+            new CilOperand.Entity(method.Key), new CilOperand.MethodInstance(instance),
             new CilOperand.FieldInstance(field), new CilOperand.TypeIdentity(type), new CilOperand.ExactType(type),
             new CilOperand.CallSite(method.Signature), new CilOperand.NumericConversion(32, false, true, false, false),
             new CilOperand.UserString("text"), new CilOperand.ArrayInitializerData(field),
             new CilOperand.ReadOnlySpanData(field, type, type, 4), new CilOperand.NeverRuns(),
         ];
-        var kinds = typeof(CilOperand).GetNestedTypes().Where(nested => nested.IsSubclassOf(typeof(CilOperand)));
+        // A body holds no switch, so its table is no operand a unit fingerprints.
+        var kinds = typeof(CilOperand).GetNestedTypes()
+            .Where(nested => nested.IsSubclassOf(typeof(CilOperand)) && nested != typeof(CilOperand.SwitchTargets));
 
         Assert.Equal(kinds.Order(Comparer<Type>.Create((a, b) => string.CompareOrdinal(a.Name, b.Name))),
             operands.Select(operand => operand.GetType()).Order(Comparer<Type>.Create((a, b) => string.CompareOrdinal(a.Name, b.Name))));
@@ -72,7 +77,7 @@ public sealed class UnitFingerprintTests
         Assert.Equal(fingerprints.Length, fingerprints.Distinct().Count());
         Assert.Equal(fingerprints[3], Of(new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.ConstantF4(1))));
         // An unmanaged calli lowers to a different call than a managed one (issue 226).
-        Assert.NotEqual(fingerprints[13], Of(new CilInstruction(0, 1, CilOperation.Nop,
+        Assert.NotEqual(fingerprints[12], Of(new CilInstruction(0, 1, CilOperation.Nop,
             new CilOperand.CallSite(method.Signature, Unmanaged: true))));
     }
 
@@ -107,6 +112,65 @@ public sealed class UnitFingerprintTests
         empty.Add(ImmutableArray<int>.Empty);
 
         Assert.NotEqual(absent.Finish(), empty.Finish());
+    }
+
+    // The builder hashes its content in blocks once it outgrows what it stages: the fingerprint is still XXH3-128 of
+    // the whole content, whatever lengths the values have and wherever they cross a block.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(300)]
+    public void TheFingerprintIsTheContentsWhereverItsValuesCrossABlock(int repeat)
+    {
+        var builder = new UnitFingerprintBuilder();
+        var content = new List<byte>();
+        for (var index = 0; index < repeat; index++)
+        {
+            var text = new string((char)('a' + index % 26), index % 300) + (index % 7 == 0 ? "\u00e9" : "");
+            var data = Enumerable.Range(0, index * 3 % 400).Select(value => (byte)value).ToArray();
+            builder.Add(index);
+            builder.Add((long)index << 33);
+            builder.Add(index % 2 == 0);
+            builder.Add(text);
+            builder.Add(index % 5 == 0 ? null : "x");
+            builder.Add((ReadOnlySpan<byte>)data);
+            content.AddRange(BitConverter.GetBytes(index));
+            content.AddRange(BitConverter.GetBytes((long)index << 33));
+            content.AddRange(BitConverter.GetBytes(index % 2 == 0 ? 1 : 0));
+            content.AddRange(BitConverter.GetBytes(System.Text.Encoding.UTF8.GetByteCount(text)));
+            content.AddRange(System.Text.Encoding.UTF8.GetBytes(text));
+            content.AddRange(BitConverter.GetBytes(index % 5 == 0 ? -1 : 1));
+            if (index % 5 != 0) content.Add((byte)'x');
+            content.AddRange(BitConverter.GetBytes(data.Length));
+            content.AddRange(data);
+        }
+        var digest = System.IO.Hashing.XxHash128.HashToUInt128([.. content]);
+
+        Assert.Equal(new UnitFingerprint((ulong)(digest >> 64), (ulong)digest), builder.Finish());
+    }
+
+    // Finishing does not end the content: finishing again gives the same fingerprint, and adding after it fingerprints
+    // everything added.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(1000)]
+    public void FinishingAgainOrAddingAfterFinishingFingerprintsEverythingAdded(int length)
+    {
+        var text = new string('t', length);
+        var finished = new UnitFingerprintBuilder();
+        finished.Add(text);
+        var first = finished.Finish();
+        var again = finished.Finish();
+        finished.Add(7);
+        var whole = new UnitFingerprintBuilder();
+        whole.Add(text);
+        whole.Add(7);
+
+        Assert.Equal(first, again);
+        Assert.Equal(whole.Finish(), finished.Finish());
     }
 
     private static UnitFingerprint Of(CilInstruction instruction)

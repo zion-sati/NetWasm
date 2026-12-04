@@ -23,8 +23,10 @@ internal sealed class ReachabilityQueueDrainer(
     IManagedCallSiteLedgerWriter managedCallSites,
     ICompilerDiagnosticProvenanceBinder provenance,
     IReachabilityClosureObserver closureObserver,
-    IReachabilityProgressObserver progressObserver) : IReachabilityQueueDrainer
+    IReachabilityProgressObserver progressObserver,
+    IClosureWorkOrder workOrder) : IReachabilityQueueDrainer
 {
+    private readonly IClosureWorkOrder _workOrder = workOrder ?? throw new ArgumentNullException(nameof(workOrder));
     private readonly IReachableMethodApplier _methodApplier = methodApplier ??
         throw new ArgumentNullException(nameof(methodApplier));
     private readonly IReachabilityImportApplier _importApplier = importApplier ??
@@ -51,30 +53,35 @@ internal sealed class ReachabilityQueueDrainer(
             var resolvedDispatchCount = 0;
             var methodRequests =
                 ImmutableArray.CreateBuilder<ReachableMethodRequest>(session.State.Pending.Count);
-            while (session.State.Pending.TryDequeue(out var methodInstance))
+            // Each pass takes what is queued as one batch, in canonical order; what a pass queues is taken by the next.
+            for (var pending = new List<MethodInstanceModel>(); Take(session.State.Pending, pending, InstantiationSize, ByName) != 0;)
             {
-                var method = methodInstance.Definition;
-                session.State.MethodInstances.Add(methodInstance.CanonicalName, methodInstance);
-                session.State.Types.Add(method.DeclaringType);
-                // Every method is discovered as it is queued; a failure found then surfaces
-                // here, with the method's dependency path.
-                _ = session.DiscoveredRequests.Remove(methodInstance.CanonicalName, out var discoveredMethod);
-                var import = discoveredMethod!.Import!;
-                RunOnPath(session, methodInstance, (Discovered: discoveredMethod, Import: import, Applier: _importApplier),
-                    static (session, state) =>
-                    {
-                        state.Discovered.Failure?.Throw();
-                        state.Applier.Apply(session, state.Import);
-                    });
-                if (import.IsHandled)
+                foreach (var methodInstance in pending)
                 {
-                    continue;
+                    var method = methodInstance.Definition;
+                    session.State.MethodInstances.Add(methodInstance.CanonicalName, methodInstance);
+                    session.State.MethodInstanceOrder.Add(methodInstance);
+                    session.State.Types.Add(method.DeclaringType);
+                    // Every method is discovered as it is queued; a failure found then surfaces
+                    // here, with the method's dependency path.
+                    _ = session.DiscoveredRequests.Remove(methodInstance.CanonicalName, out var discoveredMethod);
+                    var import = discoveredMethod!.Import!;
+                    RunOnPath(session, methodInstance, (Discovered: discoveredMethod, Import: import, Applier: _importApplier),
+                        static (session, state) =>
+                        {
+                            state.Discovered.Failure?.Throw();
+                            state.Applier.Apply(session, state.Import);
+                        });
+                    if (import.IsHandled)
+                    {
+                        continue;
+                    }
+                    methodRequests.Add(discoveredMethod.Request!);
                 }
-                methodRequests.Add(discoveredMethod.Request!);
             }
-            while (session.IntrinsicAddressBodies.TryDequeue(out var addressBody))
+            for (var bodies = new List<ReachableMethodRequest>(); Take(session.IntrinsicAddressBodies, bodies, RequestSize, ByRequestName) != 0;)
             {
-                methodRequests.Add(addressBody);
+                methodRequests.AddRange(bodies);
             }
             foreach (var analysis in session.MethodAnalysis.Batches.Analyze(
                          methodRequests.ToImmutable()))
@@ -89,53 +96,57 @@ internal sealed class ReachabilityQueueDrainer(
             }
 
             var dispatchStarted = Stopwatch.GetTimestamp();
-            while (session.State.PendingDispatches.TryDequeue(out var work))
+            for (var dispatches = new List<(DispatchSlot Slot, DispatchDeclaration Declaration, CliTypeIdentity Receiver)>();
+                 Take(session.State.PendingDispatches, dispatches, DispatchSize, ByDispatchName) != 0;)
             {
-                dispatchCount++;
-                // A non-virtual call dispatches on its receiver only to the method it names.
-                var target = work.Declaration.Operation == CilOperation.Call
-                    ? new DispatchTargetModel(work.Receiver, work.Declaration.Declaration)
-                    : _dispatchTargets.Resolve(
-                        work.Declaration.Declaration,
-                        work.Receiver);
-                if (target is null)
+                foreach (var work in dispatches)
                 {
-                    continue;
-                }
-
-                resolvedDispatchCount++;
-
-                if (!session.State.DispatchTargets.TryGetValue(work.Slot, out var targets))
-                {
-                    targets = new Dictionary<string, DispatchTargetModel>(
-                        StringComparer.Ordinal);
-                    session.State.DispatchTargets.Add(work.Slot, targets);
-                }
-                targets.TryAdd(target.ReceiverType.CanonicalName, target);
-                // A delegate's Invoke has no body: its type's invoke helper serves it.
-                if (session.IsDelegateInvoke(target.Method))
-                {
-                    session.State.Types.Add(target.Method.Definition.DeclaringType);
-                }
-                else
-                {
-                    var previousPath = session.CurrentDependencyPath;
-                    session.CurrentDependencyPath = session.State.DispatchDependencyPaths.GetValueOrDefault(
-                        work.Slot, ImmutableStack<CompilerDependencyStep>.Empty);
-                    session.CurrentReceiver = work.Receiver;
-                    try
+                    dispatchCount++;
+                    // A non-virtual call dispatches on its receiver only to the method it names.
+                    var target = work.Declaration.Operation == CilOperation.Call
+                        ? new DispatchTargetModel(work.Receiver, work.Declaration.Declaration)
+                        : _dispatchTargets.Resolve(
+                            work.Declaration.Declaration,
+                            work.Receiver);
+                    if (target is null)
                     {
-                        session.VisitMethod(CilOperation.CallVirtual, target.Method);
+                        continue;
                     }
-                    finally
+
+                    resolvedDispatchCount++;
+
+                    if (!session.State.DispatchTargets.TryGetValue(work.Slot, out var targets))
                     {
-                        session.CurrentDependencyPath = previousPath;
-                        session.CurrentReceiver = null;
+                        targets = new Dictionary<string, DispatchTargetModel>(
+                            StringComparer.Ordinal);
+                        session.State.DispatchTargets.Add(work.Slot, targets);
                     }
-                }
-                if (work.Declaration.Operation == CilOperation.LoadVirtualFunction)
-                {
-                    session.AddCallable(target.Method);
+                    targets.TryAdd(target.ReceiverType.CanonicalName, target);
+                    // A delegate's Invoke has no body: its type's invoke helper serves it.
+                    if (session.IsDelegateInvoke(target.Method))
+                    {
+                        session.State.Types.Add(target.Method.Definition.DeclaringType);
+                    }
+                    else
+                    {
+                        var previousPath = session.CurrentDependencyPath;
+                        session.CurrentDependencyPath = session.State.DispatchDependencyPaths.GetValueOrDefault(
+                            work.Slot, ImmutableStack<CompilerDependencyStep>.Empty);
+                        session.CurrentReceiver = work.Receiver;
+                        try
+                        {
+                            session.VisitMethod(CilOperation.CallVirtual, target.Method);
+                        }
+                        finally
+                        {
+                            session.CurrentDependencyPath = previousPath;
+                            session.CurrentReceiver = null;
+                        }
+                    }
+                    if (work.Declaration.Operation == CilOperation.LoadVirtualFunction)
+                    {
+                        session.AddCallable(target.Method);
+                    }
                 }
             }
             var dispatchPublicationTicks = Stopwatch.GetTimestamp() - dispatchStarted;
@@ -148,6 +159,89 @@ internal sealed class ReachabilityQueueDrainer(
                 Stopwatch.GetElapsedTime(0, dispatchPublicationTicks),
                 Stopwatch.GetElapsedTime(iterationStarted)));
         }
+    }
+
+    // Moves what the queue holds into the batch, in canonical order; the count moved. The order work arrives in
+    // decides which generic instances the cycle cutoff keeps (the first discovered, up to its breadth), which method's
+    // path a discovery records and the order the receiver flow gate files candidates in; taken in canonical order, a
+    // batch gives the same closure whatever order its work was queued in. The work order (a test's shuffle) comes
+    // first, so only the sort makes the closure independent of it. Smaller instantiations come first, then the rest by
+    // name: the generic cycle cutoff's breadth keeps the first grown instances it meets, and discovery level by level
+    // gives those to the shallow ones real programs reach. By name alone the deep ones come first ("Pair<Pair<" sorts
+    // before "Pair<int"), take the breadth and multiply. Each item's size is counted once, not at every comparison.
+    private int Take<T>(Queue<T> queue, List<T> batch, Func<T, int> size, Comparison<T> byName)
+    {
+        batch.Clear();
+        while (queue.TryDequeue(out var item))
+        {
+            batch.Add(item);
+        }
+        _workOrder.Order(batch);
+        var sized = new (int Size, T Item)[batch.Count];
+        for (var index = 0; index < sized.Length; index++)
+        {
+            sized[index] = (size(batch[index]), batch[index]);
+        }
+        Array.Sort(sized, (first, second) =>
+            first.Size != second.Size ? first.Size.CompareTo(second.Size) : byName(first.Item, second.Item));
+        for (var index = 0; index < sized.Length; index++)
+        {
+            batch[index] = sized[index].Item;
+        }
+        return batch.Count;
+    }
+
+    private static int ByName(MethodInstanceModel first, MethodInstanceModel second) =>
+        string.CompareOrdinal(first.CanonicalName, second.CanonicalName);
+
+    private static int RequestSize(ReachableMethodRequest request) => InstantiationSize(request.Method);
+
+    private static int ByRequestName(ReachableMethodRequest first, ReachableMethodRequest second) =>
+        ByName(first.Method, second.Method);
+
+    private static int InstantiationSize(MethodInstanceModel method)
+    {
+        var size = TypeSize(method.DeclaringType);
+        foreach (var argument in method.MethodArguments)
+        {
+            size += TypeSize(argument);
+        }
+        return size;
+    }
+
+    private static int TypeSize(CliTypeIdentity type)
+    {
+        switch (type.Shape)
+        {
+            case CliTypeShape.GenericInstantiation:
+                var size = 1;
+                foreach (var argument in type.TypeArguments)
+                {
+                    size += TypeSize(argument);
+                }
+                return size;
+            case CliTypeShape.SzArray or CliTypeShape.Array or CliTypeShape.ManagedByReference or
+                CliTypeShape.UnmanagedPointer or CliTypeShape.Modified:
+                return 1 + TypeSize(type.ElementType!);
+            default:
+                return 1;
+        }
+    }
+
+    private static int DispatchSize((DispatchSlot Slot, DispatchDeclaration Declaration, CliTypeIdentity Receiver) work) =>
+        TypeSize(work.Receiver) + InstantiationSize(work.Declaration.Declaration);
+
+    private static int ByDispatchName(
+        (DispatchSlot Slot, DispatchDeclaration Declaration, CliTypeIdentity Receiver) first,
+        (DispatchSlot Slot, DispatchDeclaration Declaration, CliTypeIdentity Receiver) second)
+    {
+        var order = string.CompareOrdinal(first.Slot.Declaration, second.Slot.Declaration);
+        if (order == 0) order = first.Slot.Operation.CompareTo(second.Slot.Operation);
+        if (order == 0) order = string.CompareOrdinal(first.Receiver.CanonicalName, second.Receiver.CanonicalName);
+        if (order == 0) order = first.Declaration.Operation.CompareTo(second.Declaration.Operation);
+        if (order == 0) order = string.CompareOrdinal(first.Declaration.Declaration.CanonicalName, second.Declaration.Declaration.CanonicalName);
+        if (order == 0) order = string.CompareOrdinal(first.Declaration.Caller, second.Declaration.Caller);
+        return order == 0 ? first.Declaration.IlOffset.CompareTo(second.Declaration.IlOffset) : order;
     }
 
     // Runs one step for a method with the method's dependency path current. A failure the step raises carries that

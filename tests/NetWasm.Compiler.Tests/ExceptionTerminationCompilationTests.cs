@@ -312,7 +312,8 @@ public sealed class ExceptionTerminationCompilationTests
                     }
                     if (input == -2)
                     {
-                        throw new System.FormatException();
+                        // Exception() stores no message (a derived type's parameterless constructor stores its default).
+                        throw new System.Exception();
                     }
                     int result = 0;
                     var empty = new System.Exception();

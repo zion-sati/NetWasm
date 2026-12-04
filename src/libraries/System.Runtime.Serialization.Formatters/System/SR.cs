@@ -7,16 +7,117 @@ namespace System
 {
     internal static partial class SR
     {
-        internal const string Serialization_NoID = "Object has never been assigned an objectID.";
-        internal const string Serialization_FieldReflectionNotSupported = "Reading or writing an object's fields through reflection is not supported on NetWasm. Implement ISerializable or an ISerializationSurrogate to transfer the data explicitly.";
-        internal const string Serialization_TypeLoadNotSupported = "Resolving a type by name from an assembly is not supported on NetWasm.";
-        internal const string BinaryFormatter_Removed = "BinaryFormatter serialization and deserialization have been removed. See https://aka.ms/binaryformatter for more information.";
-        internal const string Serialization_TooManyElements = "The internal array cannot expand to greater than Int32.MaxValue elements.";
-        internal const string ArgumentOutOfRange_ObjectID = "objectID cannot be less than or equal to zero.";
-        internal const string Serialization_CallbackDiscoveryNotSupported = "Discovering an object's serialization callback methods is not supported on NetWasm.";
-        internal const string Serialization_ObjectGraphNotSupported = "Registering objects and fixups with ObjectManager is not supported on NetWasm: completing them needs reflection over the objects' fields, constructors and callback methods.";
-        internal const string Serialization_SurrogateCycle = "Adding selector will introduce a cycle.";
-        internal const string Serialization_SurrogateCycleInArgument = "Selector contained a cycle.";
-        internal const string Arg_HTCapacityOverflow = "Hashtable's capacity overflowed and went negative. Check load factor, capacity and the current size of the table.";
+        private static readonly bool s_usingResourceKeys = GetUsingResourceKeysSwitchValue();
+
+        // This method is a target of ILLink substitution.
+        private static bool GetUsingResourceKeysSwitchValue() => AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out bool usingResourceKeys) ? usingResourceKeys : false;
+
+        // This method is used to decide if we need to append the exception message parameters to the message when calling SR.Format.
+        // by default it returns the value of System.Resources.UseSystemResourceKeys AppContext switch or false if not specified.
+        // Native code generators can replace the value this returns based on user input at the time of native code generation.
+        // The trimming tools are also capable of replacing the value of this method when the application is being trimmed.
+        internal static bool UsingResourceKeys() => s_usingResourceKeys;
+
+        internal static string Format(string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(resourceFormat, p1);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(resourceFormat, p1, p2);
+        }
+
+        internal static string Format(string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1);
+            }
+
+            return string.Format(provider, resourceFormat, p1);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, object? p1, object? p2, object? p3)
+        {
+            if (UsingResourceKeys())
+            {
+                return string.Join(", ", resourceFormat, p1, p2, p3);
+            }
+
+            return string.Format(provider, resourceFormat, p1, p2, p3);
+        }
+
+        internal static string Format(IFormatProvider? provider, string resourceFormat, params object?[]? args)
+        {
+            if (args != null)
+            {
+                if (UsingResourceKeys())
+                {
+                    return resourceFormat + ", " + string.Join(", ", args);
+                }
+
+                return string.Format(provider, resourceFormat, args);
+            }
+
+            return resourceFormat;
+        }
+
+        internal static string Serialization_NoID => UsingResourceKeys() ? "Serialization_NoID" : "Object has never been assigned an objectID.";
+        internal static string Serialization_FieldReflectionNotSupported => UsingResourceKeys() ? "Serialization_FieldReflectionNotSupported" : "Reading or writing an object's fields through reflection is not supported on NetWasm. Implement ISerializable or an ISerializationSurrogate to transfer the data explicitly.";
+        internal static string Serialization_TypeLoadNotSupported => UsingResourceKeys() ? "Serialization_TypeLoadNotSupported" : "Resolving a type by name from an assembly is not supported on NetWasm.";
+        internal static string BinaryFormatter_Removed => UsingResourceKeys() ? "BinaryFormatter_Removed" : "BinaryFormatter serialization and deserialization have been removed. See https://aka.ms/binaryformatter for more information.";
+        internal static string Serialization_TooManyElements => UsingResourceKeys() ? "Serialization_TooManyElements" : "The internal array cannot expand to greater than Int32.MaxValue elements.";
+        internal static string ArgumentOutOfRange_ObjectID => UsingResourceKeys() ? "ArgumentOutOfRange_ObjectID" : "objectID cannot be less than or equal to zero.";
+        internal static string Serialization_CallbackDiscoveryNotSupported => UsingResourceKeys() ? "Serialization_CallbackDiscoveryNotSupported" : "Discovering an object's serialization callback methods is not supported on NetWasm.";
+        internal static string Serialization_ObjectGraphNotSupported => UsingResourceKeys() ? "Serialization_ObjectGraphNotSupported" : "Registering objects and fixups with ObjectManager is not supported on NetWasm: completing them needs reflection over the objects' fields, constructors and callback methods.";
+        internal static string Serialization_SurrogateCycle => UsingResourceKeys() ? "Serialization_SurrogateCycle" : "Adding selector will introduce a cycle.";
+        internal static string Serialization_SurrogateCycleInArgument => UsingResourceKeys() ? "Serialization_SurrogateCycleInArgument" : "Selector contained a cycle.";
+        internal static string Arg_HTCapacityOverflow => UsingResourceKeys() ? "Arg_HTCapacityOverflow" : "Hashtable's capacity overflowed and went negative. Check load factor, capacity and the current size of the table.";
     }
 }

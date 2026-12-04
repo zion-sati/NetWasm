@@ -123,9 +123,6 @@ public sealed class StructuredBlockDefinitionFactoryTests
         var badBranch = ManualValidated(
             [new BasicBlock(0, 0, [I(0, CilOperation.Branch)])],
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty.Add(0, []));
-        var unloweredSwitch = ManualValidated(
-            [new BasicBlock(0, 0, [I(0, CilOperation.Switch, new CilOperand.SwitchTargets([0]))])],
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty.Add(0, [CliValueKind.I4]));
 
         Assert.Throws<InvalidOperationException>(() =>
             ((New.IStructuredBlockDefinitionFactory)new New.StructuredBlockDefinitionFactory())
@@ -136,9 +133,6 @@ public sealed class StructuredBlockDefinitionFactoryTests
         Assert.Throws<InvalidOperationException>(() =>
             ((New.IStructuredBlockDefinitionFactory)new New.StructuredBlockDefinitionFactory())
                 .Create(badBranch));
-        Assert.Throws<InvalidOperationException>(() =>
-            ((New.IStructuredBlockDefinitionFactory)new New.StructuredBlockDefinitionFactory())
-                .Create(unloweredSwitch));
     }
 
     private static ValidatedControlFlowGraph ManualValidated(

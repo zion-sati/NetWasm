@@ -1,5 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// NetWasm's own: upstream's Environment reaches the operating system through per-platform partial files (Unix,
+// Windows, Browser). NetWasm's answers come from WASI (wasi:cli's environment, arguments, initial directory and exit)
+// and its single managed thread; each member notes where it follows upstream.
 
 using System.Runtime.CompilerServices;
 

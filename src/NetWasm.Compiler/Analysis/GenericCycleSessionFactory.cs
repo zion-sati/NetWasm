@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Text;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -30,10 +32,13 @@ internal interface IGenericCycleSession
 // instantiation. PLINQ's SortQueryOperator<T, TKey>.CreateOrderedEnumerable<TKey2> allocates a
 // SortQueryOperator<T, Pair<TKey, TKey2>>, whose CreateOrderedEnumerable then answers the same dispatch with a larger
 // one; Join's partition keys grow the same way through IPartitionedStreamRecipient<T>.Receive<TKey>. A closed world
-// cannot tell how many times the program goes round, so the closure would never end. As native AOT does, the growth
-// is cut at a depth and a breadth: an instance that has grown Limit times along its discovery chain, or a grown
-// instance past the first Breadth of its method definition, gets a body that throws NotSupportedException. The program
-// compiles, and only one that really reaches such an instance fails, when it does. Breadth matters where arguments grow
+// cannot tell how many times the program goes round, so the closure would never end. As Native AOT does, the growth
+// is cut at a depth and a breadth: an instance that has grown more than Limit times along its discovery chain, or a
+// grown instance past the first Breadth of its method definition, gets a body that throws TypeLoadException, and the
+// build warns (NW1021, as Native AOT's IL3054). The program compiles, and only one that really reaches such an instance
+// fails, when it does. Native AOT throws at the call that would make an instantiation nest a type more than four
+// times, so a program runs here whatever it runs there: the instances four levels deep compile, and only the call that
+// grows past them throws. Breadth matters where arguments grow
 // independently: Join's Receive grows in its left and right keys, whose combinations multiply at each level, and every
 // binary operator in a program multiplies them again. Discovery runs level by level, so the shallow instances real
 // programs reach come first. An instantiation the code writes out, however deep, is not reached by growing and is
@@ -56,7 +61,7 @@ internal sealed class GenericCycleSessionFactory(
     int limit = GenericCycleSessionFactory.DefaultLimit,
     int breadth = GenericCycleSessionFactory.DefaultBreadth) : IGenericCycleSessionFactory
 {
-    /// <summary>How many times an instantiation may grow along a cycle before its method is cut.</summary>
+    /// <summary>How many times an instantiation may grow along a cycle; an instance grown further is cut.</summary>
     public const int DefaultLimit = 4;
 
     /// <summary>How many grown instances of one method definition are compiled before the rest are cut.</summary>
@@ -68,20 +73,80 @@ internal sealed class GenericCycleSessionFactory(
         methodInstances ?? throw new ArgumentNullException(nameof(methodInstances));
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
     private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
-    private readonly int _limit = limit > 0
+    private readonly int _limit = limit >= 0
         ? limit
-        : throw new ArgumentOutOfRangeException(nameof(limit), limit, "The generic cycle limit must be positive.");
+        : throw new ArgumentOutOfRangeException(nameof(limit), limit, "The generic cycle limit must not be negative.");
     private readonly int _breadth = breadth > 0
         ? breadth
         : throw new ArgumentOutOfRangeException(nameof(breadth), breadth, "The generic cycle breadth must be positive.");
 
-    public IGenericCycleSession Create() => new Session(_limit, _breadth, ExceptionConstructor, NamedParameters);
+    public IGenericCycleSession Create() => new Session(_limit, _breadth, ExceptionConstructor, NamedParameters, Display);
 
-    // NotSupportedException(string), which the replacement body throws.
+    // The method as a user reads it, for NW1021 and the exception's message: its type and name, then its type arguments
+    // with C#'s names for primitives and without the assemblies, as Native AOT's IL3054 names it.
+    private string Display(MethodInstanceModel method)
+    {
+        var type = DisplayType(method.DeclaringType);
+        var arguments = method.MethodArguments.IsEmpty
+            ? ""
+            : $"<{string.Join(", ", method.MethodArguments.Select(DisplayType))}>";
+        return $"{type}.{method.Definition.Name}{arguments}";
+    }
+
+    // A type as a user reads it: without the assemblies its names start with ("[System.Runtime]"), and with C#'s names
+    // for primitives. An array's brackets hold nothing, '*' or commas, and stay.
+    private static string DisplayType(CliTypeIdentity type)
+    {
+        var name = type.CanonicalName;
+        var text = new StringBuilder(name.Length);
+        var index = 0;
+        while (index < name.Length)
+        {
+            var close = name[index] == '[' ? name.IndexOf(']', index) : -1;
+            if (close >= 0 && name.AsSpan(index + 1, close - index - 1).ContainsAnyExcept(",*"))
+            {
+                index = close + 1;
+            }
+            else if (name.AsSpan(index).StartsWith(PrimitivePrefix, StringComparison.Ordinal))
+            {
+                var start = index + PrimitivePrefix.Length;
+                index = start;
+                while (index < name.Length && char.IsAsciiLetterOrDigit(name[index])) index++;
+                var primitive = name[start..index];
+                text.Append(CSharpPrimitives.GetValueOrDefault(primitive, primitive));
+            }
+            else
+            {
+                text.Append(name[index++]);
+            }
+        }
+        return text.ToString();
+    }
+
+    private const string PrimitivePrefix = "primitive:";
+
+    // C#'s names for the primitives whose names differ (bool, char, string, object and void are the same).
+    private static readonly FrozenDictionary<string, string> CSharpPrimitives = new Dictionary<string, string>
+    {
+        ["i1"] = "sbyte",
+        ["u1"] = "byte",
+        ["i2"] = "short",
+        ["u2"] = "ushort",
+        ["i4"] = "int",
+        ["u4"] = "uint",
+        ["i8"] = "long",
+        ["u8"] = "ulong",
+        ["f4"] = "float",
+        ["f8"] = "double",
+        ["nativeint"] = "nint",
+        ["nativeuint"] = "nuint",
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    // TypeLoadException(string), which the replacement body throws, as Native AOT's code does where it stops the growth.
     private MethodInstanceModel ExceptionConstructor()
     {
         // ".ctor" names only instance constructors; the type initializer is ".cctor".
-        var constructor = _typeFinder.FindType("System.NotSupportedException").Methods
+        var constructor = _typeFinder.FindType("System.TypeLoadException").Methods
             .Select(_methods.GetMethod)
             .Where(static method => method.Name == ".ctor")
             .Single(static method => method.Signature.ParameterTypes.AsSpan().SequenceEqual([CliValueKind.ManagedReference]));
@@ -90,11 +155,14 @@ internal sealed class GenericCycleSessionFactory(
     }
 
     // Which of a method's type parameters (its declaring type's, then its own) the code of its definition names in the
-    // methods, fields and types its instructions use; null when the body cannot be read. A callee's signature is in the
-    // callee's own parameters, so only its declaring type and method arguments are this method's.
+    // methods, fields and types its instructions use; null when the definition has no IL of its own (an intrinsic or a
+    // body the compiler provides for each instance, which a definition alone cannot build) or its body cannot be read. A
+    // callee's signature is in the callee's own parameters, so only its declaring type and method arguments are this
+    // method's.
     private ImmutableArray<bool>? NamedParameters(MethodInstanceModel method)
     {
-        if (!_bodies.TryReadMethodBody(method.Definition, out var body))
+        if (method.Definition.IsIntrinsic || !method.Definition.HasManagedBody ||
+            !_bodies.TryReadMethodBody(method.Definition, out var body))
         {
             return null;
         }
@@ -159,7 +227,8 @@ internal sealed class GenericCycleSessionFactory(
         int limit,
         int breadth,
         Func<MethodInstanceModel> exceptionConstructor,
-        Func<MethodInstanceModel, ImmutableArray<bool>?> namedParameters) : IGenericCycleSession
+        Func<MethodInstanceModel, ImmutableArray<bool>?> namedParameters,
+        Func<MethodInstanceModel, string> display) : IGenericCycleSession
     {
         private readonly Dictionary<EntityKey, ImmutableArray<bool>?> _named = [];
         // Each recorded instance's chain: the nearest occurrence of every method definition that led to it, itself
@@ -202,14 +271,15 @@ internal sealed class GenericCycleSessionFactory(
                 return null;
             }
             var grown = _grown[method.Definition.Key] = _grown.GetValueOrDefault(method.Definition.Key) + 1;
-            return growth >= limit || grown > breadth ? Throwing(method) : null;
+            return growth > limit || grown > breadth ? Throwing(method) : null;
         }
 
         private CilMethodBody Throwing(MethodInstanceModel method)
         {
             var constructor = _exceptionConstructor ??= exceptionConstructor();
-            var message = $"{method.CanonicalName} is not compiled: its generic instantiation grows through its own " +
-                $"code, and NetWasm stops such growth after {limit} levels or {breadth} instances.";
+            var name = display(method);
+            var message = $"Generic expansion to '{name}' was aborted due to generic recursion: its " +
+                $"instantiation grows through its own code past {limit} levels or {breadth} instances of its method.";
             return new CilMethodBody(method.Definition, 1, [],
             [
                 new(0, 1, CilOperation.LoadString, new CilOperand.UserString(message)),
@@ -218,6 +288,7 @@ internal sealed class GenericCycleSessionFactory(
             ])
             {
                 MethodInstance = method,
+                GenericRecursion = new(name, message),
             };
         }
 

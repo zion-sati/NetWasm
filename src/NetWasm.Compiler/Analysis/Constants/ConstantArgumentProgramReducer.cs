@@ -10,25 +10,41 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-// Replaces a parameter every direct caller passes the same constant with that constant. Where the direct callers pass
+// Replaces a parameter every caller passes the same constant with that constant. A virtual call's callers are its
+// dispatch sites' (each passes its arguments to every target the site lists); a site sharing the object dispatch body,
+// a call on object's own methods, a constrained call left unresolved or a site the program no longer lists leaves its
+// targets open, as do methods called other than from IL (exports, callbacks, descriptors, generated callers). A span
+// parameter every caller passes empty answers its Length and IsEmpty reads: a number type's TryFormat that an object
+// hole calls with no format then keeps only its default format, not every format's parser. Where the direct callers pass
 // one of a few integer constants, or pass on a parameter of their own that holds one, a switch on the parameter keeps
 // only those cases: ThrowHelper.GetArgumentName's switch over every ExceptionArgument then keeps the names a program's
 // reachable throws pass, so a program carries only their strings, not every one CoreLib has. A rewrite folds branches
 // and calls, which can leave the callee's own calls passing constants, so the reducer takes its rewritten bodies'
 // analyses (through the closure's memo, which the next closure then reuses) and goes round again until no method
 // changes: one reduction instead of a closure rebuild per call level. Callers the rewrites made unreachable still
-// count until the closure drops them, so a later reduction may find more; it never finds fewer.
+// count until the closure drops them, so a later reduction may find more; it never finds fewer. A reference parameter
+// every caller passes one that is not null (a new object or array, a literal, or such a parameter of its own) has its
+// tests against null decided, so an exception's `message ?? SR.Default` keeps neither the default nor its string where
+// every throw passes a message, and a constructor's `?? throw new ArgumentNullException()` its throw where every caller
+// passes what it made, or what a call to methods that return no null gave it (NonNullReturnFinder): the console's
+// writers, composed from factories and a cached platform's streams.
 internal sealed class ConstantArgumentProgramReducer(
     ICallArgumentConstantCollector arguments,
+    INonNullReturnFinder returns,
     IMethodSpecializer rewrites,
-    IReachableMethodAnalyzer analyzer) : IReachableProgramReducer
+    IReachableMethodAnalyzer analyzer,
+    ICalledMethodResolver calls) : IReachableProgramReducer
 {
+    private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly ICallArgumentConstantCollector _arguments = arguments ?? throw new ArgumentNullException(nameof(arguments));
+    private readonly INonNullReturnFinder _returns = returns ?? throw new ArgumentNullException(nameof(returns));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
     private readonly IReachableMethodAnalyzer _analyzer = analyzer ?? throw new ArgumentNullException(nameof(analyzer));
 
     // More values than this are not worth tracking: a switch over them keeps most of its cases.
     internal const int MaximumValues = 64;
+
+    private const string ObjectType = "primitive:object";
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -37,93 +53,216 @@ internal sealed class ConstantArgumentProgramReducer(
         var bodies = program.Methods.Values.Concat(program.ConstructedMethods.Values).DistinctBy(body => body.Method.CanonicalName).ToArray();
         var boundaryKeys = roots.Methods.Concat(roots.InvokedMethods).Concat(program.Exports.Select(export => export.Method)).ToHashSet();
         if (program.EntryPoint is not null) boundaryKeys.Add(program.EntryPoint.Key);
-        var boundaries = program.CallableMethods.Keys.Concat(program.NativeCallbacks.Keys)
-            .Concat(program.MethodDescriptors.Values.Select(method => method.CanonicalName))
-            .Concat(program.DispatchCallSites.Values.SelectMany(site => site.Targets.Select(target => target.Method.CanonicalName)))
-            .ToHashSet(StringComparer.Ordinal);
-        var calls = new ImmutableArray<ConstantCallEvaluation>[bodies.Length];
-        for (var position = 0; position < bodies.Length; position++) calls[position] = _arguments.Collect(bodies[position]);
-
+        var sites = program.DispatchCallSites;
+        // Sites of one slot use with one bound and one admitted set share their targets array (ReachableProgramBuilder):
+        // each distinct declaration and array stands for all of them, so the targets below are read once per array, not
+        // once per site.
+        var distinctSites = sites.Values.DistinctBy(static site => (site.Declaration.CanonicalName, site.Targets, site.SharesObjectDispatch))
+            .ToArray();
+        // Each method's place in bodies, by name. Only a method in bodies has inputs, so what opens methods is kept as
+        // places, each targets array's found once a reduction.
+        var positions = new Dictionary<string, int>(bodies.Length, StringComparer.Ordinal);
+        var boundary = new bool[bodies.Length];
+        for (var position = 0; position < bodies.Length; position++)
+        {
+            positions.Add(bodies[position].Method.CanonicalName, position);
+            boundary[position] = boundaryKeys.Contains(bodies[position].Method.Definition.Key);
+        }
+        var places = new MethodPlaces(positions);
+        var targets = new TargetPlaces(places);
+        OpenBoundaries(boundary, program, distinctSites, positions, targets);
+        var declarations = distinctSites.ToLookup(static site => site.Declaration.CanonicalName, StringComparer.Ordinal);
+        var callees = new CalleeIndex(places, boundary, sites);
+        // What a call to a method that returns no null passes on is a reference. The returns are read once a reduction,
+        // from the bodies as they were: a rewrite keeps what a method returns.
+        var nonNull = _returns.Find(bodies, sites);
+        // A rewritten body's offsets may no longer be those its dispatch sites name.
+        var rewrittenNonNull = nonNull.WithoutSites();
+        // Collecting a body's calls reads only the body, so the bodies are collected on all cores.
+        var calls = OrderedParallel.Map(bodies.Length, position => _arguments.Collect(bodies[position], nonNull));
+        var callTargets = new int[]?[bodies.Length][];
+        for (var position = 0; position < bodies.Length; position++) callTargets[position] = callees.Of(calls[position]);
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         while (true)
         {
-            var open = new bool[bodies.Length];
-            for (var position = 0; position < bodies.Length; position++)
+            // A virtual call whose site is not listed may reach any target its declaration has anywhere, and a listed
+            // site no read body makes (generated code, a caller the closure compiled other than from IL) passes its
+            // targets what the reducer does not see.
+            // Each declaration and each targets array is opened once, however many calls and sites name it.
+            var open = (bool[])boundary.Clone();
+            var read = new HashSet<string>(StringComparer.Ordinal);
+            var unlisted = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var evaluations in calls)
             {
-                open[position] = boundaryKeys.Contains(bodies[position].Method.Definition.Key) ||
-                    boundaries.Contains(bodies[position].Method.CanonicalName);
+                foreach (var call in evaluations)
+                {
+                    if (call.DispatchSite is not { } site) continue;
+                    read.Add(site);
+                    if (!sites.ContainsKey(site)) unlisted.Add(call.Method.CanonicalName);
+                }
             }
-            var inputs = Inputs(bodies, calls, open);
+            var opened = new HashSet<ImmutableArray<DispatchTargetModel>>();
+            foreach (var declaration in unlisted)
+            {
+                foreach (var site in declarations[declaration])
+                {
+                    if (opened.Add(site.Targets)) Open(open, targets.Of(site.Targets));
+                }
+            }
+            foreach (var (key, site) in sites)
+            {
+                if (!read.Contains(key) && opened.Add(site.Targets)) Open(open, targets.Of(site.Targets));
+            }
+            var inputs = Inputs(calls, callTargets, open);
             var changed = false;
             for (var position = 0; position < bodies.Length; position++)
             {
                 var method = bodies[position];
-                if (open[position] || !inputs.TryGetValue(method.Method.CanonicalName, out var known)) continue;
+                if (open[position] || inputs[position] is not { } known) continue;
                 if (Specialize(method, known) is not { } rewritten) continue;
                 result[method.Method.CanonicalName] = rewritten;
                 bodies[position] = _analyzer.Analyze(new ReachableMethodRequest(method.Method) { RewrittenBody = rewritten }).Body;
-                calls[position] = _arguments.Collect(bodies[position]);
+                calls[position] = _arguments.Collect(bodies[position], rewrittenNonNull);
+                callTargets[position] = callees.Of(calls[position]);
                 changed = true;
             }
             if (!changed) return result.ToImmutable();
         }
     }
 
+    // Opens the methods open in every pass besides the roots: those called other than from IL (from the host, native
+    // callbacks, descriptors, generated callers), the targets of a site sharing the object dispatch body or declared on
+    // object, and a target whose parameters are not its declaration's (a delegate's closed or open-instance target), which
+    // does not take the site's arguments one for one.
+    private static void OpenBoundaries(bool[] boundary, ReachableProgram program, DispatchCallSiteModel[] distinctSites,
+        Dictionary<string, int> positions, TargetPlaces targets)
+    {
+        foreach (var name in program.CallableMethods.Keys.Concat(program.NativeCallbacks.Keys)
+                     .Concat(program.MethodDescriptors.Values.Select(static method => method.CanonicalName))
+                     .Concat(program.GeneratedCallees))
+        {
+            if (positions.TryGetValue(name, out var position)) boundary[position] = true;
+        }
+        foreach (var site in distinctSites)
+        {
+            if (site.SharesObjectDispatch || site.Declaration.DeclaringType.CanonicalName == ObjectType)
+                Open(boundary, targets.Of(site.Targets));
+        }
+        // Reading every site's targets' signatures is most of this and reads only the program, so it runs on all cores.
+        foreach (var places in OrderedParallel.Map(distinctSites.Length, index => Mismatched(distinctSites[index], positions)))
+        {
+            if (places is not null) Open(boundary, places);
+        }
+    }
+
+    // The places of a site's targets whose parameter count is not its declaration's.
+    private static int[]? Mismatched(DispatchCallSiteModel site, Dictionary<string, int> positions)
+    {
+        List<int>? found = null;
+        var count = site.Declaration.Signature.ParameterTypes.Length;
+        foreach (var target in site.Targets)
+        {
+            if (target.Method.Signature.ParameterTypes.Length != count &&
+                positions.TryGetValue(target.Method.CanonicalName, out var position))
+            {
+                (found ??= []).Add(position);
+            }
+        }
+        return found?.ToArray();
+    }
+
+    private static void Open(bool[] open, int[] places)
+    {
+        foreach (var place in places) open[place] = true;
+    }
+
     // The values each target's direct callers pass for each parameter: a set of constants, or null where a caller
     // passes anything else or a parameter of an open method (one called other than directly). A caller that passes on
-    // its own parameter passes what that parameter holds, so the sets grow until none does.
-    private static Dictionary<string, HashSet<ScalarConstant>?[]> Inputs(
-        ManagedMethodBody[] bodies, ImmutableArray<ConstantCallEvaluation>[] calls, bool[] open)
+    // its own parameter passes what that parameter holds, so the sets grow until none does. A method's calls that pass
+    // on its parameters are taken up again only when one of its own parameters' sets grows: each set only grows, or
+    // gives up once, so the work is bounded by the forwarding calls times the values a parameter can hold, not by the
+    // program's size times the longest chain of forwarding calls. Each call reaches the callees reached[position] lists
+    // for it, found when its body's calls were collected; an open callee's inputs are never read, so it is passed
+    // nothing.
+    private static HashSet<ScalarConstant>?[]?[] Inputs(ImmutableArray<ConstantCallEvaluation>[] calls,
+        int[]?[][] reached, bool[] open)
     {
-        var inputs = new Dictionary<string, HashSet<ScalarConstant>?[]>(StringComparer.Ordinal);
-        for (var position = 0; position < bodies.Length; position++)
+        var inputs = new HashSet<ScalarConstant>?[]?[calls.Length];
+        var forwards = new List<Forward>?[calls.Length];
+        for (var position = 0; position < calls.Length; position++)
         {
-            foreach (var call in calls[position])
+            var evaluations = calls[position];
+            for (var index = 0; index < evaluations.Length; index++)
             {
-                if (!inputs.TryGetValue(call.Method.CanonicalName, out var known))
+                if (reached[position][index] is not { } callees) continue;
+                foreach (var callee in callees)
                 {
-                    inputs.Add(call.Method.CanonicalName, known = new HashSet<ScalarConstant>?[call.Arguments.Length]);
-                    for (var index = 0; index < known.Length; index++) known[index] = [];
-                }
-                if (known.Length != call.Arguments.Length) throw new InvalidOperationException("Incoming calls disagree on their target signature.");
-                for (var index = 0; index < known.Length; index++)
-                {
-                    if (call.Arguments[index] is { } constant && known[index] is { } values) Add(known, index, values, constant);
-                    else if (call.Arguments[index] is null && Forwarded(call, index) < 0) known[index] = null;
+                    if (!open[callee]) Pass(position, evaluations[index], callee);
                 }
             }
         }
-        for (var grew = true; grew;)
+        var callers = new HashSet<ScalarConstant>?[]?[calls.Length];
+        var pending = new Queue<int>();
+        var queued = new bool[calls.Length];
+        for (var position = 0; position < calls.Length; position++)
         {
-            grew = false;
-            for (var position = 0; position < bodies.Length; position++)
+            callers[position] = open[position] ? null : inputs[position];
+            if (forwards[position] is null) continue;
+            pending.Enqueue(position);
+            queued[position] = true;
+        }
+        while (pending.TryDequeue(out var position))
+        {
+            queued[position] = false;
+            var caller = callers[position];
+            foreach (var forward in forwards[position]!)
             {
-                var caller = open[position] ? null : inputs.GetValueOrDefault(bodies[position].Method.CanonicalName);
-                foreach (var call in calls[position])
+                var known = forward.Known;
+                if (known[forward.Index] is not { } values) continue;
+                var grew = false;
+                if (caller?[forward.Parameter] is not { } passed)
                 {
-                    var known = inputs[call.Method.CanonicalName];
-                    for (var index = 0; index < known.Length; index++)
+                    known[forward.Index] = null;
+                    grew = true;
+                }
+                else
+                {
+                    foreach (var constant in passed)
                     {
-                        if (Forwarded(call, index) is var parameter && parameter < 0 || known[index] is not { } values) continue;
-                        if (caller?[parameter] is not { } passed)
-                        {
-                            known[index] = null;
-                            grew = true;
-                            continue;
-                        }
-                        foreach (var constant in passed)
-                        {
-                            if (!values.Contains(constant))
-                            {
-                                grew = true;
-                                if (!Add(known, index, values, constant)) break;
-                            }
-                        }
+                        if (values.Contains(constant)) continue;
+                        grew = true;
+                        if (!Add(known, forward.Index, values, constant)) break;
                     }
+                }
+                // A callee that passes none of its parameters on has nothing to carry further.
+                if (grew && forwards[forward.Callee] is not null && !queued[forward.Callee])
+                {
+                    queued[forward.Callee] = true;
+                    pending.Enqueue(forward.Callee);
                 }
             }
         }
         return inputs;
+
+        // What one call passes one of its callees, whose inputs are made the first time a call reaches it, with one set
+        // per argument.
+        void Pass(int position, ConstantCallEvaluation call, int callee)
+        {
+            var known = inputs[callee];
+            if (known is null)
+            {
+                inputs[callee] = known = new HashSet<ScalarConstant>?[call.Arguments.Length];
+                for (var index = 0; index < known.Length; index++) known[index] = [];
+            }
+            if (known.Length != call.Arguments.Length) throw new InvalidOperationException("Incoming calls disagree on their target signature.");
+            for (var index = 0; index < known.Length; index++)
+            {
+                if (call.Arguments[index] is { } constant && known[index] is { } values) Add(known, index, values, constant);
+                else if (call.Arguments[index] is null && Forwarded(call, index) < 0) known[index] = null;
+                if (Forwarded(call, index) is var parameter && parameter >= 0)
+                    (forwards[position] ??= []).Add(new(parameter, known, index, callee));
+            }
+        }
 
         static int Forwarded(ConstantCallEvaluation call, int index) =>
             call.ForwardedParameters.IsDefault ? -1 : call.ForwardedParameters[index];
@@ -138,6 +277,87 @@ internal sealed class ConstantArgumentProgramReducer(
         }
     }
 
+    // A call's argument that passes on its caller's parameter: the parameter, the callee's values for the argument, and
+    // the callee's place in bodies.
+    private readonly record struct Forward(int Parameter, HashSet<ScalarConstant>?[] Known, int Index, int Callee);
+
+    // The methods each call may pass its arguments to, by place in bodies: a direct call's method, or the targets of a
+    // virtual call's listed site that take as many arguments, each once (a site not listed passes nothing). Methods open
+    // in every pass are left out. Sites share their targets arrays (see Reduce), so an array's callees are found once a
+    // reduction for each argument count, not once per call and pass: finding them per call and pass took most of the
+    // reducer's time on the issue-253 three-app at O3.
+    private sealed class CalleeIndex(
+        MethodPlaces places,
+        bool[] boundary,
+        ImmutableDictionary<string, DispatchCallSiteModel> sites)
+    {
+        private readonly Dictionary<(ImmutableArray<DispatchTargetModel> Targets, int Count), int[]> _arrays = [];
+        private readonly int[]?[] _direct = new int[]?[boundary.Length];
+
+        internal int[]?[] Of(ImmutableArray<ConstantCallEvaluation> calls)
+        {
+            var reached = new int[]?[calls.Length];
+            for (var index = 0; index < calls.Length; index++) reached[index] = Of(calls[index]);
+            return reached;
+        }
+
+        private int[]? Of(ConstantCallEvaluation call)
+        {
+            if (call.DispatchSite is null)
+            {
+                var callee = places.Of(call.Method);
+                return callee >= 0 && !boundary[callee] ? _direct[callee] ??= [callee] : null;
+            }
+            if (!sites.TryGetValue(call.DispatchSite, out var site)) return null;
+            var key = (site.Targets, call.Arguments.Length);
+            if (_arrays.TryGetValue(key, out var callees)) return callees;
+            var found = new HashSet<int>();
+            var ordered = new List<int>();
+            foreach (var target in site.Targets)
+            {
+                if (target.Method.Signature.ParameterTypes.Length != call.Arguments.Length) continue;
+                var callee = places.Of(target.Method);
+                if (callee >= 0 && !boundary[callee] && found.Add(callee)) ordered.Add(callee);
+            }
+            _arrays.Add(key, callees = [.. ordered]);
+            return callees;
+        }
+    }
+
+    // Each method's place in bodies (-1 for none), by the method model: sites' targets arrays share their slot use's
+    // targets, so one model is asked about many times, and its canonical name is hashed only the first time.
+    private sealed class MethodPlaces(Dictionary<string, int> positions)
+    {
+        private readonly Dictionary<MethodInstanceModel, int> _places = new(ReferenceEqualityComparer.Instance);
+
+        internal int Of(MethodInstanceModel method)
+        {
+            if (_places.TryGetValue(method, out var place)) return place;
+            _places.Add(method, place = positions.TryGetValue(method.CanonicalName, out var position) ? position : -1);
+            return place;
+        }
+    }
+
+    // The places in bodies of a targets array's methods, found once a reduction for each array: sites share arrays (see
+    // Reduce), and each pass opens the arrays of the sites no read body makes.
+    private sealed class TargetPlaces(MethodPlaces methods)
+    {
+        private readonly Dictionary<ImmutableArray<DispatchTargetModel>, int[]> _places = [];
+
+        internal int[] Of(ImmutableArray<DispatchTargetModel> targets)
+        {
+            if (_places.TryGetValue(targets, out var places)) return places;
+            var found = new List<int>(targets.Length);
+            foreach (var target in targets)
+            {
+                var position = methods.Of(target.Method);
+                if (position >= 0) found.Add(position);
+            }
+            _places.Add(targets, places = [.. found]);
+            return places;
+        }
+    }
+
     // The method with its constant parameters' loads replaced, its switches on parameters pruned and the result folded,
     // or null when nothing changes.
     private CilMethodBody? Specialize(ManagedMethodBody method, HashSet<ScalarConstant>?[] inputs)
@@ -146,20 +366,25 @@ internal sealed class ConstantArgumentProgramReducer(
         var receiver = method.Method.Definition.IsStatic ? 0 : 1;
         var instructions = method.Body.Instructions;
         var values = (HashSet<ScalarConstant>?[])inputs.Clone();
-        foreach (var instruction in instructions)
+        for (var position = 0; position < instructions.Length; position++)
         {
-            if (instruction is { Operation: CilOperation.LoadArgumentAddress or CilOperation.StoreArgument, Operand: CilOperand.Index index } &&
-                (uint)(index.Value - receiver) < (uint)values.Length) values[index.Value - receiver] = null;
+            if (instructions[position] is { Operation: CilOperation.LoadArgumentAddress or CilOperation.StoreArgument, Operand: CilOperand.Index index } &&
+                (uint)(index.Value - receiver) < (uint)values.Length &&
+                !(instructions[position].Operation == CilOperation.LoadArgumentAddress &&
+                    CharSpanParameterReads.ReadsOnly(instructions, position, _calls)))
+                values[index.Value - receiver] = null;
         }
         // A parameter every caller passes the same constant is that constant.
         var known = values.Select(static set => set is { Count: 1 } ? set.Single() : null).ToArray();
         var pruned = PrunedSwitches(instructions, receiver, values);
+        var tested = NullTests(instructions, receiver, known);
 
         ImmutableArray<CilInstruction>.Builder? replaced = null;
         for (var position = 0; position < instructions.Length; position++)
         {
             var instruction = instructions[position];
-            var replacement = Replacement(method, instruction, receiver, known) ?? pruned.GetValueOrDefault(position);
+            var replacement = Replacement(method, instruction, receiver, known) ?? EmptySpanRead(instructions, position, receiver, known) ??
+                pruned.GetValueOrDefault(position) ?? tested.GetValueOrDefault(position);
             if (replacement is null)
             {
                 replaced?.Add(instruction);
@@ -172,19 +397,40 @@ internal sealed class ConstantArgumentProgramReducer(
             }
             replaced.Add(replacement);
         }
-        return replaced is null ? null : _rewrites.Rewrite(method.Body with { Instructions = replaced.MoveToImmutable() });
+        var rewritten = replaced is null ? instructions : replaced.MoveToImmutable();
+        var lengths = EmptySpanLengthLoads(instructions, receiver, known);
+        if (replaced is null && lengths.Count == 0) return null;
+        var body = method.Body with { Instructions = rewritten };
+        if (lengths.Count != 0)
+        {
+            // Each _length load of an empty span becomes its address's pop and the length, 0.
+            var lists = rewritten.Select(static instruction => new List<CilInstruction> { instruction }).ToArray();
+            foreach (var load in lengths)
+            {
+                lists[load] =
+                [
+                    rewritten[load] with { Operation = CilOperation.Pop, Operand = new CilOperand.None() },
+                    new CilInstruction(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                ];
+            }
+            body = RenumberedInstructions.Splice(body, lists);
+        }
+        return _rewrites.Rewrite(body);
     }
 
     // The reader lowers a switch to a test per case, each `dup; ldc.i4 i; bne.un next; pop; br case`, after the load of
-    // the value it switches on. On a parameter whose callers pass only some of the cases' values, the test for any other
-    // value never succeeds: its ldc.i4 becomes a pop and its bne.un a br to the next test, which leaves the stack as it
-    // was, and the case only that test reached becomes unreachable. A test that anything but the one before it enters
-    // may see another value, so the chain stops there.
+    // the value it switches on. On a parameter whose callers pass only some of the cases' values (one value included:
+    // branch folding does not see through the dup that keeps the switched-on value for the next test), the test for any
+    // other value never succeeds: its ldc.i4 becomes a pop and its bne.un a br to the next test, which leaves the stack as it
+    // was, and the case only that test reached becomes unreachable. Where every value the callers pass has a test in the
+    // chain, the last of those tests cannot fail, so its ldc.i4 becomes a pop and its bne.un a nop, and the default after
+    // the chain (string.Compare's OrdinalIgnoreCase for a caller passing Ordinal) becomes unreachable too. A test that
+    // anything but the one before it enters may see another value, so the chain stops there.
     private static Dictionary<int, CilInstruction> PrunedSwitches(
         ImmutableArray<CilInstruction> instructions, int receiver, HashSet<ScalarConstant>?[] values)
     {
         var pruned = new Dictionary<int, CilInstruction>();
-        if (!values.Any(static set => set is { Count: > 1 })) return pruned;
+        if (!values.Any(static set => set is { Count: > 0 })) return pruned;
         var entries = new Dictionary<int, int>();
         foreach (var instruction in instructions)
         {
@@ -195,18 +441,86 @@ internal sealed class ConstantArgumentProgramReducer(
         {
             if (instructions[position] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index index } ||
                 (uint)(index.Value - receiver) >= (uint)values.Length ||
-                values[index.Value - receiver] is not { Count: > 1 } set || !set.All(static value => value is ScalarConstant.Int32))
+                values[index.Value - receiver] is not { Count: > 0 } set || !set.All(static value => value is ScalarConstant.Int32))
             {
                 continue;
             }
+            var covered = new HashSet<ScalarConstant>();
+            var lastKept = -1;
             for (var test = position + 1; IsTest(instructions, test, entries, first: test == position + 1); test += 5)
             {
-                if (set.Contains(new ScalarConstant.Int32(((CilOperand.ConstantI4)instructions[test + 1].Operand).Value))) continue;
+                var value = new ScalarConstant.Int32(((CilOperand.ConstantI4)instructions[test + 1].Operand).Value);
+                if (set.Contains(value))
+                {
+                    covered.Add(value);
+                    lastKept = test;
+                    continue;
+                }
                 pruned[test + 1] = instructions[test + 1] with { Operation = CilOperation.Pop, Operand = new CilOperand.None() };
                 pruned[test + 2] = instructions[test + 2] with { Operation = CilOperation.Branch };
             }
+            if (lastKept >= 0 && covered.Count == set.Count)
+            {
+                pruned[lastKept + 1] = instructions[lastKept + 1] with { Operation = CilOperation.Pop, Operand = new CilOperand.None() };
+                pruned[lastKept + 2] = instructions[lastKept + 2] with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
+            }
         }
         return pruned;
+    }
+
+    // The tests against null of a reference parameter every caller passes one that is not null, decided: `ldarg;
+    // brtrue` (or brfalse) becomes a branch taken (or not), `ldarg; dup; brtrue` keeps the value it tests and branches,
+    // as `p ?? fallback` and `p ?? throw` do, and `ldarg; ldnull; ceq` (or cgt.un) pushes the answer. A test that a
+    // branch enters in the middle is left as it is.
+    private static Dictionary<int, CilInstruction> NullTests(
+        ImmutableArray<CilInstruction> instructions, int receiver, ScalarConstant?[] known)
+    {
+        var tested = new Dictionary<int, CilInstruction>();
+        if (!known.Any(static constant => constant is ScalarConstant.NonNull)) return tested;
+        var entered = instructions.Select(static instruction => instruction.Operand)
+            .OfType<CilOperand.BranchTarget>().Select(static target => target.Offset).ToHashSet();
+        for (var position = 0; position + 1 < instructions.Length; position++)
+        {
+            if (instructions[position] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index index } ||
+                (uint)(index.Value - receiver) >= (uint)known.Length || known[index.Value - receiver] is not ScalarConstant.NonNull ||
+                entered.Contains(instructions[position + 1].Offset))
+            {
+                continue;
+            }
+            var next = instructions[position + 1];
+            var after = position + 2 < instructions.Length && !entered.Contains(instructions[position + 2].Offset)
+                ? instructions[position + 2]
+                : null;
+            switch (next.Operation)
+            {
+                case CilOperation.BranchIfTrue:
+                    tested[position] = Nop(instructions[position]);
+                    tested[position + 1] = next with { Operation = CilOperation.Branch };
+                    break;
+                case CilOperation.BranchIfFalse:
+                    tested[position] = Nop(instructions[position]);
+                    tested[position + 1] = Nop(next);
+                    break;
+                // C# tests a value it keeps (?? and ?.) only with brtrue.
+                case CilOperation.Duplicate when after is { Operation: CilOperation.BranchIfTrue }:
+                    tested[position + 1] = Nop(next);
+                    tested[position + 2] = after with { Operation = CilOperation.Branch };
+                    break;
+                case CilOperation.LoadNull when after is { Operation: CilOperation.CompareEqual or CilOperation.CompareGreaterThanUnsigned }:
+                    tested[position] = Nop(instructions[position]);
+                    tested[position + 1] = Nop(next);
+                    tested[position + 2] = after with
+                    {
+                        Operation = CilOperation.LoadInt32,
+                        Operand = new CilOperand.ConstantI4(after.Operation == CilOperation.CompareEqual ? 0 : 1),
+                    };
+                    break;
+            }
+        }
+        return tested;
+
+        static CilInstruction Nop(CilInstruction instruction) =>
+            instruction with { Operation = CilOperation.Nop, Operand = new CilOperand.None() };
     }
 
     // A lowered case test at index at, entered only by falling into it (the first) or from the test before.
@@ -219,6 +533,40 @@ internal sealed class ConstantArgumentProgramReducer(
         next == instructions[at + 4].NextOffset &&
         instructions[at + 3].Operation == CilOperation.Pop &&
         instructions[at + 4].Operation == CilOperation.Branch;
+
+    // A span parameter every caller passes empty: ldarga becomes a nop and the Length or IsEmpty read after it its value.
+    private CilInstruction? EmptySpanRead(ImmutableArray<CilInstruction> instructions, int position, int receiver, ScalarConstant?[] known)
+    {
+        var address = instructions[position].Operation == CilOperation.LoadArgumentAddress ? position : position - 1;
+        if (address < 0 || instructions[address] is not { Operation: CilOperation.LoadArgumentAddress, Operand: CilOperand.Index index } ||
+            (uint)(index.Value - receiver) >= (uint)known.Length || known[index.Value - receiver] is not ScalarConstant.EmptySpan ||
+            CharSpanParameterReads.LengthProperty(instructions, address, _calls) is not { } read)
+            return null;
+        return address == position
+            ? instructions[position] with { Operation = CilOperation.Nop, Operand = new CilOperand.None() }
+            : instructions[position] with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(read == "get_Length" ? 0 : 1) };
+    }
+
+    // The _length loads, by position, that read a span parameter every caller passes empty (the address straight from its
+    // ldarga, or its scalarized copy's), where no branch enters between the ldarga and the load.
+    private static List<int> EmptySpanLengthLoads(ImmutableArray<CilInstruction> instructions, int receiver, ScalarConstant?[] known)
+    {
+        var loads = new List<int>();
+        if (!known.Any(static constant => constant is ScalarConstant.EmptySpan)) return loads;
+        var targets = instructions.Select(static instruction => instruction.Operand)
+            .OfType<CilOperand.BranchTarget>().Select(static target => target.Offset).ToHashSet();
+        for (var position = 0; position < instructions.Length; position++)
+        {
+            if (instructions[position] is not { Operation: CilOperation.LoadArgumentAddress, Operand: CilOperand.Index index } ||
+                (uint)(index.Value - receiver) >= (uint)known.Length || known[index.Value - receiver] is not ScalarConstant.EmptySpan ||
+                CharSpanParameterReads.LengthLoad(instructions, position) is not { } load)
+                continue;
+            var entered = false;
+            for (var between = position + 1; between <= load; between++) entered |= targets.Contains(instructions[between].Offset);
+            if (!entered) loads.Add(load);
+        }
+        return loads;
+    }
 
     private static CilInstruction? Replacement(ManagedMethodBody method, CilInstruction instruction, int receiver, ScalarConstant?[] known)
     {

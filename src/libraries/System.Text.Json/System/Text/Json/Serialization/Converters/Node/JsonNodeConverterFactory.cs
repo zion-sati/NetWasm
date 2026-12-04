@@ -13,16 +13,9 @@ namespace System.Text.Json.Serialization.Converters
         private static readonly JsonObjectConverter s_objectConverter = new JsonObjectConverter();
         private static readonly JsonValueConverter s_valueConverter = new JsonValueConverter();
 
-        public JsonNodeConverterFactory()
-        {
-            // NetWasm intentionally does not identify framework converters by reflection.
-            // This converter is part of this assembly's built-in converter set.
-            IsInternalConverter = true;
-        }
-
         public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options)
         {
-            if (typeToConvert == typeof(JsonValue))
+            if (typeof(JsonValue).IsAssignableFrom(typeToConvert))
             {
                 return s_valueConverter;
             }
@@ -41,10 +34,6 @@ namespace System.Text.Json.Serialization.Converters
             return JsonNodeConverter.Instance;
         }
 
-        public override bool CanConvert(Type typeToConvert) =>
-            typeToConvert == typeof(JsonNode) ||
-            typeToConvert == typeof(JsonObject) ||
-            typeToConvert == typeof(JsonArray) ||
-            typeToConvert == typeof(JsonValue);
+        public override bool CanConvert(Type typeToConvert) => typeof(JsonNode).IsAssignableFrom(typeToConvert);
     }
 }

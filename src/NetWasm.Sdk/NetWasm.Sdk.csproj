@@ -5,7 +5,7 @@
     <RootNamespace>NetWasm.Sdk</RootNamespace>
     <PackageId>NetWasm.Sdk</PackageId>
     <Version>0.4.2</Version>
-    <Description>MSBuild SDK for compiling C# and .NET CIL to standalone WebAssembly with the netwasm0.1 profile.</Description>
+    <Description>MSBuild SDK for compiling C# and .NET CIL to standalone WebAssembly with the net10.0-netwasm target framework.</Description>
     <PackageTags>netwasm;csharp;dotnet;webassembly;wasm;wasi;aot;msbuild;sdk;nuget</PackageTags>
     <PackageType>MSBuildSdk</PackageType>
     <PackageLicenseFile>LICENSE.txt</PackageLicenseFile>

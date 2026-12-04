@@ -79,7 +79,6 @@ public sealed class CilAddressUsesTests
     [InlineData("duplicated")]
     [InlineData("ldflda")]
     [InlineData("branch")]
-    [InlineData("switch")]
     [InlineData("unknown effect")]
     [InlineData("throw")]
     [InlineData("rethrow")]
@@ -105,13 +104,6 @@ public sealed class CilAddressUsesTests
             [
                 I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
                 I(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
-                I(4, CilOperation.Call, Call("Read", isStatic: false, Int32)),
-                I(5, CilOperation.Pop),
-            ],
-            "switch" =>
-            [
-                I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-                I(3, CilOperation.Switch, new CilOperand.SwitchTargets([4])),
                 I(4, CilOperation.Call, Call("Read", isStatic: false, Int32)),
                 I(5, CilOperation.Pop),
             ],

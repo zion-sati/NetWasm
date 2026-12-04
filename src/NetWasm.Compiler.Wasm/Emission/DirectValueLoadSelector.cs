@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 namespace NetWasm.Compiler.Wasm.Emission;
 
@@ -15,7 +16,11 @@ internal interface IDirectValueLoadSelector
     ImmutableHashSet<int> Select(StructuredMethod method);
 }
 
-internal sealed class DirectValueLoadSelector : IDirectValueLoadSelector
+// Without the struct classifier and call classifier no argument goes by its fields, so no array element is read in
+// place.
+internal sealed class DirectValueLoadSelector(
+    IStructResultClassifier? classifier = null,
+    IStructConventionCallClassifier? calls = null) : IDirectValueLoadSelector
 {
     public ImmutableHashSet<int> Select(StructuredMethod method)
     {
@@ -52,13 +57,18 @@ internal sealed class DirectValueLoadSelector : IDirectValueLoadSelector
         return selected.ToImmutable();
     }
 
-    private static void SelectStackTransfers(
+    private void SelectStackTransfers(
         StructuredMethod method,
         ImmutableHashSet<int>.Builder selected)
     {
         // A local or argument whose address is never taken changes only by its
         // own stores, so a call can read it in place: the callee owns no copy
         // it does not make, and one that writes its parameter copies it first.
+        // An array element changes only through memory, so a call that takes
+        // it by its fields reads them in place, at the call, when nothing
+        // between its load and the call writes memory, calls or collects: the
+        // fields are what the load would have copied, and no address into the
+        // array outlives the call's own reads.
         var addressedLocals = method.Header.Instructions
             .Where(instruction => instruction.Operation == CilOperation.LoadLocalAddress)
             .Select(CilOperandReader.GetIndex)
@@ -129,12 +139,19 @@ internal sealed class DirectValueLoadSelector : IDirectValueLoadSelector
                         }
                         break;
                     case CilOperation.LoadArrayElement:
+                        ConsumeArrayInputs(origins, 2, WholeElement(instruction));
+                        break;
                     case CilOperation.LoadArrayElementReference:
-                        ConsumeArrayInputs(origins, 2);
+                        ConsumeArrayInputs(origins, 2, null);
                         break;
                     case CilOperation.LoadRectangularArrayElement:
                         var array = ((CilOperand.TypeIdentity)instruction.Operand).Value;
-                        ConsumeArrayInputs(origins, array.ArrayRank + 1);
+                        ConsumeArrayInputs(origins, array.ArrayRank + 1, null);
+                        break;
+                    case CilOperation.LoadField or CilOperation.LoadArrayLength when origins.Count > 0:
+                        // Reads that write nothing and run no code; they may throw, which leaves every pending value
+                        // unread.
+                        origins[^1] = null;
                         break;
                     case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject
                         when instruction.Operand is CilOperand.MethodInstance { Value: var called }:
@@ -148,14 +165,29 @@ internal sealed class DirectValueLoadSelector : IDirectValueLoadSelector
                         }
                         // The receiver is an address or an object; the arguments
                         // after it are passed by value.
-                        for (var argument = origins.Count - parameters; argument < origins.Count; argument++)
+                        var first = origins.Count - parameters;
+                        for (var argument = first; argument < origins.Count; argument++)
                         {
-                            if (origins[argument] is { } origin && Unaddressed(origin))
+                            if (origins[argument] is not { } origin)
+                            {
+                                continue;
+                            }
+                            if (origin.Operation == CilOperation.LoadArrayElement
+                                ? TakesFields(instruction.Operation, called, argument - first)
+                                : Unaddressed(origin))
                             {
                                 selected.Add(origin.Offset);
                             }
                         }
                         origins.RemoveRange(origins.Count - consumed, consumed);
+                        // The call may write any element still waiting beneath its arguments.
+                        for (var slot = 0; slot < origins.Count; slot++)
+                        {
+                            if (origins[slot]?.Operation == CilOperation.LoadArrayElement)
+                            {
+                                origins[slot] = null;
+                            }
+                        }
                         if (instruction.Operation == CilOperation.NewObject ||
                             called.Signature.ReturnType != CliValueKind.Void)
                         {
@@ -173,7 +205,18 @@ internal sealed class DirectValueLoadSelector : IDirectValueLoadSelector
         }
     }
 
-    private static void ConsumeArrayInputs(List<CilInstruction?> origins, int count)
+    // The load of a whole element, which a call taking it by its fields (so a struct) may read in place.
+    private CilInstruction? WholeElement(CilInstruction load) =>
+        classifier is not null && calls is not null ? load : null;
+
+    // Whether the call passes the argument filling the parameter at the index by its fields, read at the call: a
+    // managed body's convention, or a virtual call's, whose targets all take it so.
+    private bool TakesFields(CilOperation operation, MethodInstanceModel called, int parameter) =>
+        operation is CilOperation.Call or CilOperation.CallVirtual &&
+        (calls!.CallsBody(called) || operation == CilOperation.CallVirtual && called.Definition.IsVirtual) &&
+        StructParameters.Shape(classifier, called.Signature.ParameterSignatureTypes[parameter]) is not null;
+
+    private static void ConsumeArrayInputs(List<CilInstruction?> origins, int count, CilInstruction? element)
     {
         // Array reads cannot mutate a suspended local/argument value. Their
         // existing null/bounds checks either return a value or unwind; the
@@ -184,6 +227,6 @@ internal sealed class DirectValueLoadSelector : IDirectValueLoadSelector
             return;
         }
         origins.RemoveRange(origins.Count - count, count);
-        origins.Add(null);
+        origins.Add(element);
     }
 }

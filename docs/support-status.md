@@ -166,9 +166,8 @@ frames from the constructor's caller, and each frame carries the method's displa
 name and, when requested and available, its document and line. IL and native
 offsets are unknown, and `StackFrame.GetMethod()` is unavailable because it needs
 reflection. Without the instrumentation, those constructors throw
-`PlatformNotSupportedException`. This is diagnostic stack-trace support, not
-source-level debugging or DWARF; see
-[deferred debug information](#deferred-debug-information-dwarf).
+`PlatformNotSupportedException`. Debug builds also give debuggers these
+frames' C# lines; see [debug information](#debug-information-dwarf).
 
 ### Type names
 
@@ -353,21 +352,29 @@ x86 and Arm intrinsics report `IsSupported` false, as they do on other hardware,
 so their guarded paths drop out of the program. `Vector64<T>`, `Vector256<T>`
 and `Vector512<T>` are not accelerated.
 
-## Deferred debug information (DWARF)
+## Debug information (DWARF)
 
-DWARF is not emitted today. The only planned DWARF mode is deterministic,
-unoptimized Debug output with truthful source line/function data for wasm32 and
-wasm64. Optimized or Release DWARF, reconstruction of optimized-away values,
-and a partial source-debugging experience are intentionally unsupported. The
-managed stack-trace sidecar (`<program>.wasm.method-symbols`) is separate and
-remains the available diagnostic facility.
+Debug builds carry debug information (`NetWasmDebugInfo`, on by default in
+Debug and off in Release): a name section naming each managed method and, with
+the managed stack-trace instrumentation that Debug also turns on, DWARF line
+information that maps the code to the C# lines it came from. Components, raw
+modules and JavaScript modules keep it. Wasmtime's trap backtraces show the
+managed frames with their files and lines, and LLDB under Wasmtime sets
+breakpoints on C# lines, steps and shows backtraces. See
+[debugging with Wasmtime and LLDB](diagnostics.md#debugging-with-wasmtime-and-lldb).
 
-The deferred debugger direction includes Rider and Visual Studio breakpoints,
-stepping, call stacks, Locals and a defined read-only Watch subset. The design
-retains portable PDBs as development inputs; emitted Wasm address/storage mappings and a
-debugger backend with IDE integration are also required. PDB retention or the
-exception-trace sidecar alone does not enable interactive debugging. Source-aware
-exception reporting is an independent immediate DX priority.
+A Release build carries debug information only when `NetWasmDebugInfo` is set,
+and its lines need `NetWasmManagedStackTrace` too. Frames of libraries that link
+their sources by URL (Source Link), NetWasm's own included, are named without
+lines.
+
+Not supported yet:
+
+- Variables and types. A debugger shows frames and lines, not locals,
+  parameters or the contents of objects.
+- Debugging in the browser, through Chrome's DWARF support.
+- Debugging from Rider or Visual Studio: breakpoints, stepping, call stacks,
+  Locals and Watch in the IDE.
 
 ## Non-collecting Bump allocator
 

@@ -77,7 +77,7 @@ namespace System.ComponentModel
                 }
                 catch (Exception e)
                 {
-                    throw new ArgumentException(string.Format("{0} is not a valid value for {1}.", text, TargetType.Name), nameof(value), e);
+                    throw new ArgumentException(SR.Format(SR.ConvertInvalidPrimitive, text, TargetType.Name), nameof(value), e);
                 }
             }
 

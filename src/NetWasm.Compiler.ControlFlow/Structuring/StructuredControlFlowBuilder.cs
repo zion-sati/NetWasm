@@ -24,6 +24,34 @@ internal sealed class StructuredControlFlowBuilder(
         int? start,
         int? stop,
         ImmutableHashSet<int> allowed,
+        HashSet<int> path) =>
+        Build(state, start, stop, allowed, path, fallsOutTo: stop);
+
+    // Falling out of the sequence goes on to fallsOutTo: its stop, or for a dispatcher's exit, where falling out of the
+    // dispatcher goes.
+    private StructuredSequenceDraft Build(ControlFlowStructuringState state,
+        int? start,
+        int? stop,
+        ImmutableHashSet<int> allowed,
+        HashSet<int> path,
+        int? fallsOutTo)
+    {
+        var enclosingFallsOutTo = state.FallsOutTo;
+        state.FallsOutTo = fallsOutTo;
+        try
+        {
+            return BuildSequence(state, start, stop, allowed, path);
+        }
+        finally
+        {
+            state.FallsOutTo = enclosingFallsOutTo;
+        }
+    }
+
+    private StructuredSequenceDraft BuildSequence(ControlFlowStructuringState state,
+        int? start,
+        int? stop,
+        ImmutableHashSet<int> allowed,
         HashSet<int> path)
     {
         var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
@@ -49,6 +77,16 @@ internal sealed class StructuredControlFlowBuilder(
             }
             if (!allowed.Contains(current.Value))
             {
+                // An enclosing loop's exit, reached inside a loop nested in it: ending the sequence here would continue
+                // the inner loop, so the code branches to the label after the enclosing loop. Where falling out of the
+                // sequence reaches the exit anyway (a dispatcher's exit, when the dispatcher ends the loop's exit code),
+                // the sequence just ends.
+                if (current != state.FallsOutTo &&
+                    state.EnclosingLoopExits.TryGetValue(current.Value, out var scope) && scope == state.LabelScope)
+                {
+                    regions.Add(new StructuredLabelBranchDraft(current.Value));
+                    state.BranchedLoopExits.Add(current.Value);
+                }
                 break;
             }
             // Every reachable cycle is claimed by the natural-loop or SCC
@@ -88,7 +126,22 @@ internal sealed class StructuredControlFlowBuilder(
         int? exitStop,
         HashSet<int> path)
     {
-        var shellBuild = _exceptionAwareDispatcherShells.Build(state, entry, component, allowed, exitStop);
+        // The dispatcher's blocks are emitted inside its loop, apart from the code around it, so they start their own
+        // label scope. Its exits are emitted where the code around it is (the branches out of the loop keep their
+        // depths), so an exit can branch to a label after an enclosing loop it leaves.
+        // Falling out of an exit goes where falling out of the dispatcher goes: to its join, or when it has none, where
+        // the sequence it ends falls out to.
+        var fallsOutTo = exitStop ?? state.FallsOutTo;
+        var enclosingScope = state.BeginLabelScope();
+        ExceptionAwareDispatcherShell shellBuild;
+        try
+        {
+            shellBuild = _exceptionAwareDispatcherShells.Build(state, entry, component, allowed, exitStop);
+        }
+        finally
+        {
+            state.EndLabelScope(enclosingScope);
+        }
         var shell = shellBuild.Dispatcher;
         state.ActiveDispatchers.Push(shellBuild.OwnedBlocks);
         try
@@ -102,7 +155,8 @@ internal sealed class StructuredControlFlowBuilder(
                             exit.TargetBlock,
                             stop: exitStop,
                             allowed,
-                            [.. path])))],
+                            [.. path],
+                            fallsOutTo)))],
             };
         }
         finally

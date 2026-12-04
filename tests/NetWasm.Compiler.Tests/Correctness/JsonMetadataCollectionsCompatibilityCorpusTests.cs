@@ -21,6 +21,7 @@ public sealed class JsonMetadataCollectionsCompatibilityCorpusTests(CorrectnessT
             ExecuteOptimizedWasm = true,
             // The concurrent collections' contention paths wait on the platform's waitable set.
             RequiresReactor = true,
+            FeatureSwitches = JsonPolymorphismCompatibilityCorpusTests.SdkJsonSwitches,
         });
 
     private const string Source = """

@@ -37,7 +37,7 @@ namespace System.Collections.Specialized
 
         protected virtual void OnDeserialization(object? sender) =>
             // Upstream rejects this callback when no formatter data was saved.
-            throw new System.Runtime.Serialization.SerializationException("OnDeserialization method was called while the object was not being deserialized.");
+            throw new System.Runtime.Serialization.SerializationException(SR.Serialization_InvalidOnDeser);
 
         private ArrayList? _objectsArray;
         private Hashtable? _objectsTable;
@@ -157,7 +157,7 @@ namespace System.Collections.Specialized
             {
                 if (_readOnly)
                 {
-                    throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                    throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
                 }
                 if (_objectsArray == null || index < 0 || index >= _objectsArray.Count)
                 {
@@ -188,7 +188,7 @@ namespace System.Collections.Specialized
             {
                 if (_readOnly)
                 {
-                    throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                    throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
                 }
                 Hashtable objectsTable = EnsureObjectsTable();
                 if (objectsTable.Contains(key))
@@ -223,7 +223,7 @@ namespace System.Collections.Specialized
         {
             if (_readOnly)
             {
-                throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
             }
             Hashtable objectsTable = EnsureObjectsTable();
             ArrayList objectsArray = EnsureObjectsArray();
@@ -238,7 +238,7 @@ namespace System.Collections.Specialized
         {
             if (_readOnly)
             {
-                throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
             }
             _objectsTable?.Clear();
             _objectsArray?.Clear();
@@ -309,7 +309,7 @@ namespace System.Collections.Specialized
         {
             if (_readOnly)
             {
-                throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
             }
             ArgumentOutOfRangeException.ThrowIfGreaterThan(index, Count);
             ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -326,7 +326,7 @@ namespace System.Collections.Specialized
         {
             if (_readOnly)
             {
-                throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
             }
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Count);
             ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -344,7 +344,7 @@ namespace System.Collections.Specialized
         {
             if (_readOnly)
             {
-                throw new NotSupportedException("The OrderedDictionary is read-only and cannot be modified.");
+                throw new NotSupportedException(SR.OrderedDictionary_ReadOnly);
             }
             ArgumentNullException.ThrowIfNull(key);
 
@@ -606,7 +606,7 @@ namespace System.Collections.Specialized
 
             private string GetNotSupportedErrorMessage()
             {
-                return IsKeys ? "Mutating a key collection derived from a dictionary is not allowed." : "Mutating a value collection derived from a dictionary is not allowed.";
+                return IsKeys ? SR.NotSupported_KeyCollectionSet : SR.NotSupported_ValueCollectionSet;
             }
         }
     }

@@ -278,8 +278,15 @@ public sealed class ReadOnlySpanCallRewriterTests
         public CilMethodBody Rewrite(CilMethodBody body) =>
             new CreateSpanCallRewriter(
                 new FixedCalledMethodResolver(_target),
-                new ReadOnlySpanDataResolver())
+                new ReadOnlySpanDataResolver(new NoDefinitions()))
                 .Rewrite(body);
+    }
+
+    // The fixture's elements are primitives, which need no definition.
+    private sealed class NoDefinitions : ITypeDefinitionResolver
+    {
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
+            throw new KeyNotFoundException(identity.CanonicalName);
     }
 
     private sealed class FixedCalledMethodResolver(MethodInstanceModel target) :

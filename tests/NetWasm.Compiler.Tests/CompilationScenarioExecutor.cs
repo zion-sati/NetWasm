@@ -36,6 +36,8 @@ internal sealed record CompilationScenario(
     internal string? ObserveMethodName { get; init; }
     internal bool EmitStackTrace { get; init; }
     internal bool EmitTypeNames { get; init; }
+    // Feature switches the compiler folds, as the SDK passes them.
+    internal ImmutableDictionary<string, bool> FeatureSwitches { get; init; } = ImmutableDictionary<string, bool>.Empty;
     internal bool EmitPortablePdb { get; init; }
     internal FinalWasmOptimization Optimization { get; init; } =
         TestOptimization.Default;
@@ -119,6 +121,7 @@ internal sealed class CompilationScenarioExecutor(TestAssets assets) :
         {
             // A qualification run of the scenarios under the receiver flow audit (RECEIVER_TYPE_FLOW_DESIGN.md, step B).
             ReceiverFlowAudit = ReceiverFlowAuditRun,
+            FeatureSwitches = scenario.FeatureSwitches,
         });
 
         CompilerTestSupport.ValidateWithNode(compilation.ApplicationModule, _assets.Directory);

@@ -667,4 +667,221 @@ public sealed class AsyncIoSemanticsCompilationTests
 
         Assert.Equal(42, observed);
     }
+
+    // With multithreading off, the base async methods of TextWriter, TextReader and Stream run their synchronous call in
+    // place (desktop queues it for the thread pool), with the outcome StartNew's task would have: the result, the
+    // exception, or cancellation by the method's token. The synchronized wrappers return the instance itself.
+    [Theory]
+    [MemberData(nameof(Configurations))]
+    public void BaseAsyncMethodsRunInPlaceWhileMultithreadingIsOff(
+        bool optimize,
+        WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        const string source = """
+            using System;
+            using System.IO;
+            using System.Text;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace InPlaceIoFixture;
+
+            public static class EntryPoint
+            {
+                private static int _failure;
+                private static bool _callbackRan;
+
+                public static int Run(int input)
+                {
+                    _failure = 0;
+                    var writer = new RecordingWriter { NewLine = "|" };
+                    var write = writer.WriteAsync("ab");
+                    Check(write.IsCompletedSuccessfully && writer.Text == "ab", 1);
+                    var line = writer.WriteLineAsync('c');
+                    Check(line.IsCompletedSuccessfully && writer.Text == "abc|", 2);
+                    var flush = writer.FlushAsync();
+                    Check(flush.IsCompletedSuccessfully && writer.Flushes == 1, 3);
+                    var failing = new FailingWriter().WriteAsync('x');
+                    Check(failing.IsFaulted && failing.Exception!.InnerException is InvalidOperationException, 4);
+                    using var canceled = new CancellationTokenSource();
+                    canceled.Cancel();
+                    var canceledWrite = writer.WriteAsync("x".AsMemory(), canceled.Token);
+                    Check(canceledWrite.IsCanceled && writer.Text == "abc|", 5);
+                    using var cancelInside = new CancellationTokenSource();
+                    var canceledInside = new CancelingWriter(cancelInside).WriteAsync("y".AsMemory(), cancelInside.Token);
+                    Check(canceledInside.IsCanceled, 6);
+                    var foreignCancel = new CancelingWriter(new CancellationTokenSource()).WriteAsync("z".AsMemory(), CancellationToken.None);
+                    Check(foreignCancel is { IsFaulted: true, IsCanceled: false }, 7);
+
+                    var reader = new OneLineReader("first");
+                    var readLine = reader.ReadLineAsync();
+                    Check(readLine.IsCompletedSuccessfully && readLine.Result == "first", 8);
+                    Check(ReferenceEquals(TextReader.Synchronized(reader), reader), 9);
+                    Check(ReferenceEquals(TextWriter.Synchronized(writer), writer), 10);
+
+                    var stream = new CountingStream();
+                    Check(ReferenceEquals(Stream.Synchronized(stream), stream), 11);
+                    var streamFlush = stream.FlushAsync();
+                    Check(streamFlush.IsCompletedSuccessfully && stream.Flushes == 1, 12);
+                    var streamRead = stream.ReadAsync(new byte[4], 0, 4);
+                    Check(streamRead.IsCompletedSuccessfully && streamRead.Result == 4, 13);
+                    var streamWrite = stream.WriteAsync(new byte[3], 0, 3);
+                    Check(streamWrite.IsCompletedSuccessfully && stream.Written == 3, 14);
+                    var begun = stream.BeginRead(new byte[2], 0, 2, _ => _callbackRan = true, null);
+                    Check(stream.EndRead(begun) == 2, 15);
+
+                    // A read loop that begins the next read in its callback, the classic APM shape: each callback runs
+                    // after the BeginRead that started it returned, so the loop never nests.
+                    _chunked = new ChunkedStream(1000);
+                    ReadNextChunk();
+                    return _failure;
+                }
+
+                public static int Observe(int input)
+                {
+                    Check(_callbackRan, 16);
+                    Check(_loopEnded && _chunks == 1000 && _maxDepth == 1, 17);
+                    return _failure == 0 ? input + 1 : _failure;
+                }
+
+                private static ChunkedStream? _chunked;
+                private static readonly byte[] Chunk = new byte[1];
+                private static int _depth;
+                private static int _maxDepth;
+                private static int _chunks;
+                private static bool _loopEnded;
+
+                private static void ReadNextChunk() => _chunked!.BeginRead(Chunk, 0, 1, OnChunk, null);
+
+                private static void OnChunk(IAsyncResult result)
+                {
+                    _depth++;
+                    _maxDepth = Math.Max(_maxDepth, _depth);
+                    if (_chunked!.EndRead(result) == 0)
+                    {
+                        _loopEnded = true;
+                    }
+                    else
+                    {
+                        _chunks++;
+                        ReadNextChunk();
+                    }
+
+                    _depth--;
+                }
+
+                private static void Check(bool condition, int code)
+                {
+                    if (!condition && _failure == 0)
+                    {
+                        _failure = code;
+                    }
+                }
+
+                private sealed class RecordingWriter : TextWriter
+                {
+                    private readonly StringBuilder _text = new();
+                    public int Flushes;
+                    public string Text => _text.ToString();
+                    public override Encoding Encoding => Encoding.UTF8;
+                    public override void Write(char value) => _text.Append(value);
+                    public override void Flush() => Flushes++;
+                }
+
+                private sealed class FailingWriter : TextWriter
+                {
+                    public override Encoding Encoding => Encoding.UTF8;
+                    public override void Write(char value) => throw new InvalidOperationException();
+                }
+
+                private sealed class CancelingWriter : TextWriter
+                {
+                    private readonly CancellationTokenSource _source;
+                    public CancelingWriter(CancellationTokenSource source) => _source = source;
+                    public override Encoding Encoding => Encoding.UTF8;
+                    public override void Write(char value)
+                    {
+                        _source.Cancel();
+                        throw new OperationCanceledException(_source.Token);
+                    }
+                }
+
+                private sealed class OneLineReader : TextReader
+                {
+                    private string? _line;
+                    public OneLineReader(string line) => _line = line;
+                    public override string? ReadLine()
+                    {
+                        var result = _line;
+                        _line = null;
+                        return result;
+                    }
+                }
+
+                private sealed class CountingStream : Stream
+                {
+                    public int Flushes;
+                    public int Written;
+                    public override bool CanRead => true;
+                    public override bool CanSeek => false;
+                    public override bool CanWrite => true;
+                    public override long Length => 0;
+                    public override long Position { get => 0; set => throw new NotSupportedException(); }
+                    public override void Flush() => Flushes++;
+                    public override int Read(byte[] buffer, int offset, int count) => count;
+                    public override void Write(byte[] buffer, int offset, int count) => Written += count;
+                    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+                    public override void SetLength(long value) => throw new NotSupportedException();
+                }
+
+                private sealed class ChunkedStream : Stream
+                {
+                    private int _remaining;
+                    public ChunkedStream(int length) => _remaining = length;
+                    public override bool CanRead => true;
+                    public override bool CanSeek => false;
+                    public override bool CanWrite => false;
+                    public override long Length => throw new NotSupportedException();
+                    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+                    public override void Flush() { }
+                    public override int Read(byte[] buffer, int offset, int count)
+                    {
+                        if (_remaining == 0)
+                        {
+                            return 0;
+                        }
+
+                        _remaining--;
+                        buffer[offset] = 1;
+                        return 1;
+                    }
+
+                    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+                    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+                    public override void SetLength(long value) => throw new NotSupportedException();
+                }
+            }
+            """;
+
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        var observed = executor.Execute(new CompilationScenario(
+            "InPlaceIoFixture",
+            source,
+            "InPlaceIoFixture.EntryPoint",
+            optimize,
+            target,
+            41,
+            [])
+        {
+            WitPath = Path.Combine(
+                assets.Root,
+                "wit",
+                "netwasm-platform-1.0.0"),
+            WitWorld = "netwasm:platform/platform@1.0.0",
+            ObserveMethodName = "Observe",
+        });
+
+        Assert.Equal(42, observed);
+    }
 }

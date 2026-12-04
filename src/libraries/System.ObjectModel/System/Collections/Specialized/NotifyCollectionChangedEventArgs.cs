@@ -28,7 +28,7 @@ namespace System.Collections.Specialized
         {
             if (action != NotifyCollectionChangedAction.Reset)
             {
-                throw new ArgumentException(string.Format("Constructor supports only the '{0}' action.", NotifyCollectionChangedAction.Reset), nameof(action));
+                throw new ArgumentException(SR.Format(SR.WrongActionForCtor, NotifyCollectionChangedAction.Reset), nameof(action));
             }
 
             _action = action;
@@ -57,11 +57,11 @@ namespace System.Collections.Specialized
                 case NotifyCollectionChangedAction.Reset:
                     if (changedItem != null)
                     {
-                        throw new ArgumentException("Reset action must be initialized with no changed items.", nameof(action));
+                        throw new ArgumentException(SR.ResetActionRequiresNullItem, nameof(action));
                     }
                     if (index != -1)
                     {
-                        throw new ArgumentException("Reset action must be initialized with index -1.", nameof(action));
+                        throw new ArgumentException(SR.ResetActionRequiresIndexMinus1, nameof(action));
                     }
                     break;
 
@@ -76,7 +76,7 @@ namespace System.Collections.Specialized
                     break;
 
                 default:
-                    throw new ArgumentException("Constructor only supports either a Reset, Add, or Remove action.", nameof(action));
+                    throw new ArgumentException(SR.MustBeResetAddOrRemoveActionForCtor, nameof(action));
             }
 
             _action = action;
@@ -105,11 +105,11 @@ namespace System.Collections.Specialized
                 case NotifyCollectionChangedAction.Reset:
                     if (changedItems != null)
                     {
-                        throw new ArgumentException("Reset action must be initialized with no changed items.", nameof(action));
+                        throw new ArgumentException(SR.ResetActionRequiresNullItem, nameof(action));
                     }
                     if (startingIndex != -1)
                     {
-                        throw new ArgumentException("Reset action must be initialized with index -1.", nameof(action));
+                        throw new ArgumentException(SR.ResetActionRequiresIndexMinus1, nameof(action));
                     }
                     break;
 
@@ -131,7 +131,7 @@ namespace System.Collections.Specialized
                     break;
 
                 default:
-                    throw new ArgumentException("Constructor only supports either a Reset, Add, or Remove action.", nameof(action));
+                    throw new ArgumentException(SR.MustBeResetAddOrRemoveActionForCtor, nameof(action));
             }
 
             _action = action;
@@ -159,7 +159,7 @@ namespace System.Collections.Specialized
         {
             if (action != NotifyCollectionChangedAction.Replace)
             {
-                throw new ArgumentException(string.Format("Constructor supports only the '{0}' action.", NotifyCollectionChangedAction.Replace), nameof(action));
+                throw new ArgumentException(SR.Format(SR.WrongActionForCtor, NotifyCollectionChangedAction.Replace), nameof(action));
             }
 
             _action = action;
@@ -190,7 +190,7 @@ namespace System.Collections.Specialized
         {
             if (action != NotifyCollectionChangedAction.Replace)
             {
-                throw new ArgumentException(string.Format("Constructor supports only the '{0}' action.", NotifyCollectionChangedAction.Replace), nameof(action));
+                throw new ArgumentException(SR.Format(SR.WrongActionForCtor, NotifyCollectionChangedAction.Replace), nameof(action));
             }
             ArgumentNullException.ThrowIfNull(newItems);
             ArgumentNullException.ThrowIfNull(oldItems);
@@ -212,7 +212,7 @@ namespace System.Collections.Specialized
         {
             if (action != NotifyCollectionChangedAction.Move)
             {
-                throw new ArgumentException(string.Format("Constructor supports only the '{0}' action.", NotifyCollectionChangedAction.Move), nameof(action));
+                throw new ArgumentException(SR.Format(SR.WrongActionForCtor, NotifyCollectionChangedAction.Move), nameof(action));
             }
             ArgumentOutOfRangeException.ThrowIfNegative(index);
 
@@ -233,7 +233,7 @@ namespace System.Collections.Specialized
         {
             if (action != NotifyCollectionChangedAction.Move)
             {
-                throw new ArgumentException(string.Format("Constructor supports only the '{0}' action.", NotifyCollectionChangedAction.Move), nameof(action));
+                throw new ArgumentException(SR.Format(SR.WrongActionForCtor, NotifyCollectionChangedAction.Move), nameof(action));
             }
             ArgumentOutOfRangeException.ThrowIfNegative(index);
 
@@ -295,14 +295,14 @@ namespace System.Collections.Specialized
         public object? this[int index]
         {
             get => _list[index];
-            set => throw new NotSupportedException("Collection is read-only.");
+            set => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
         }
 
         public object SyncRoot => _list.SyncRoot;
 
-        public int Add(object? value) => throw new NotSupportedException("Collection is read-only.");
+        public int Add(object? value) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
 
-        public void Clear() => throw new NotSupportedException("Collection is read-only.");
+        public void Clear() => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
 
         public bool Contains(object? value) => _list.Contains(value);
 
@@ -312,11 +312,11 @@ namespace System.Collections.Specialized
 
         public int IndexOf(object? value) => _list.IndexOf(value);
 
-        public void Insert(int index, object? value) => throw new NotSupportedException("Collection is read-only.");
+        public void Insert(int index, object? value) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
 
-        public void Remove(object? value) => throw new NotSupportedException("Collection is read-only.");
+        public void Remove(object? value) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
 
-        public void RemoveAt(int index) => throw new NotSupportedException("Collection is read-only.");
+        public void RemoveAt(int index) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
     }
 
     internal sealed class SingleItemReadOnlyList : IList
@@ -332,7 +332,7 @@ namespace System.Collections.Specialized
                 ArgumentOutOfRangeException.ThrowIfNotEqual(index, 0);
                 return _item;
             }
-            set => throw new NotSupportedException("Collection is read-only.");
+            set => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
         }
 
         public bool IsFixedSize => true;
@@ -360,10 +360,10 @@ namespace System.Collections.Specialized
             array.SetValue(_item, index);
         }
 
-        public int Add(object? value) => throw new NotSupportedException("Collection is read-only.");
-        public void Clear() => throw new NotSupportedException("Collection is read-only.");
-        public void Insert(int index, object? value) => throw new NotSupportedException("Collection is read-only.");
-        public void Remove(object? value) => throw new NotSupportedException("Collection is read-only.");
-        public void RemoveAt(int index) => throw new NotSupportedException("Collection is read-only.");
+        public int Add(object? value) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
+        public void Clear() => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
+        public void Insert(int index, object? value) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
+        public void Remove(object? value) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
+        public void RemoveAt(int index) => throw new NotSupportedException(SR.NotSupported_ReadOnlyCollection);
     }
 }

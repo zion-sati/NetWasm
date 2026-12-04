@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 
@@ -16,4 +18,28 @@ internal static class NwcDiagnosticLogging
         diagnostic.ToString()[(diagnostic.Id.Length + 2)..],
         null,
         static (text, _) => text);
+
+    // Logs a thrown failure's diagnostic. A compiler defect (NW1011) is a bug in nwc, so the lines after its error
+    // carry the defect's cause and the stack it was thrown from, as an unhandled failure's diagnostic carries its
+    // stack: a defect that does not come back on a rerun is still diagnosable from the build that met it.
+    public static void Report(this ILogger logger, CompilerException exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        logger.Report(exception.Diagnostic);
+        if (exception.Diagnostic.Code == DiagnosticCode.CompilerInvariant && Stack(exception) is { Length: > 0 } stack)
+        {
+            logger.Log(LogLevel.Information, default, stack, null, static (text, _) => text);
+        }
+    }
+
+    // The lines Exception.ToString writes after its first, which repeats the error's message.
+    private static string Stack(CompilerException exception)
+    {
+        var text = new StringBuilder();
+        if (exception.InnerException is { } cause)
+        {
+            text.Append(" ---> ").AppendLine(cause.ToString()).AppendLine("   --- End of inner exception stack trace ---");
+        }
+        return text.Append(exception.StackTrace).ToString().TrimEnd();
+    }
 }

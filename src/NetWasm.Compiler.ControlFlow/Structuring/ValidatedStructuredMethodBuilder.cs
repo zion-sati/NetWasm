@@ -13,6 +13,7 @@ internal sealed class ValidatedStructuredMethodBuilder(
     IControlFlowStructuringStateBuilder stateBuilder,
     IExceptionGroupStructurer exceptionGroups,
     IStructuredControlFlowBuilder structuredControlFlow,
+    IPlacedExceptionGroupSelector placedExceptionGroups,
     Draft.IExceptionRegionOwnershipProjectorDraft exceptionRegionOwnership,
     Draft.IStructuredControlFlowOwnershipResolverDraft ownership,
     Draft.IStructuredControlFlowValidatorDraft validator,
@@ -25,6 +26,8 @@ internal sealed class ValidatedStructuredMethodBuilder(
         exceptionGroups ?? throw new ArgumentNullException(nameof(exceptionGroups));
     private readonly IStructuredControlFlowBuilder _structuredControlFlow =
         structuredControlFlow ?? throw new ArgumentNullException(nameof(structuredControlFlow));
+    private readonly IPlacedExceptionGroupSelector _placedExceptionGroups =
+        placedExceptionGroups ?? throw new ArgumentNullException(nameof(placedExceptionGroups));
     private readonly Draft.IExceptionRegionOwnershipProjectorDraft _exceptionRegionOwnership =
         exceptionRegionOwnership ?? throw new ArgumentNullException(nameof(exceptionRegionOwnership));
     private readonly Draft.IStructuredControlFlowOwnershipResolverDraft _ownership =
@@ -60,7 +63,7 @@ internal sealed class ValidatedStructuredMethodBuilder(
         var draft = _ownership.Resolve(_exceptionRegionOwnership.Project(new Draft.StructuredMethodDraft(
             validated,
             body,
-            exceptionGroups,
+            _placedExceptionGroups.Select(state, validated, exceptionGroups, body),
             [])));
         _validator.Validate(draft);
         return _completer.Complete(draft);

@@ -1,6 +1,8 @@
-﻿// Licensed to the .NET Foundation under one or more agreements.
+// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Buffers/Text/Base64Decoder.cs
 
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using static System.Buffers.Text.Base64Helper;
@@ -25,10 +27,7 @@ namespace System.Buffers.Text
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static int GetMaxDecodedLength(int base64Length)
         {
-            if (base64Length < 0)
-            {
-                throw new ArgumentOutOfRangeException(nameof(base64Length));
-            }
+            ArgumentOutOfRangeException.ThrowIfNegative(base64Length);
 
             return (base64Length >> 2) * 3;
         }
@@ -87,10 +86,11 @@ namespace System.Buffers.Text
 
             if (status == OperationStatus.DestinationTooSmall)
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                throw new ArgumentException(SR.Argument_DestinationTooShort, nameof(destination));
             }
 
-            throw new FormatException("The input is not a valid Base-64 string.");
+            Debug.Assert(status == OperationStatus.InvalidData);
+            throw new FormatException(SR.Format_BadBase64Char);
         }
 
         /// <summary>
@@ -110,6 +110,7 @@ namespace System.Buffers.Text
                 : (rented = ArrayPool<byte>.Shared.Rent(upperBound));
 
             OperationStatus status = DecodeFromUtf8(source, destination, out _, out int bytesWritten);
+            Debug.Assert(status is OperationStatus.Done or OperationStatus.InvalidData);
             byte[] result = destination.Slice(0, bytesWritten).ToArray();
 
             if (rented is not null)
@@ -117,7 +118,7 @@ namespace System.Buffers.Text
                 ArrayPool<byte>.Shared.Return(rented);
             }
 
-            return status == OperationStatus.Done ? result : throw new FormatException("The input is not a valid Base-64 string.");
+            return status == OperationStatus.Done ? result : throw new FormatException(SR.Format_BadBase64Char);
         }
 
         /// <summary>
@@ -135,9 +136,10 @@ namespace System.Buffers.Text
 
             if (status == OperationStatus.InvalidData)
             {
-                throw new FormatException("The input is not a valid Base-64 string.");
+                throw new FormatException(SR.Format_BadBase64Char);
             }
 
+            Debug.Assert(status is OperationStatus.Done or OperationStatus.DestinationTooSmall);
             return status == OperationStatus.Done;
         }
 
@@ -194,10 +196,11 @@ namespace System.Buffers.Text
 
             if (status == OperationStatus.DestinationTooSmall)
             {
-                throw new ArgumentException("Destination is too short.", nameof(destination));
+                throw new ArgumentException(SR.Argument_DestinationTooShort, nameof(destination));
             }
 
-            throw new FormatException("The input is not a valid Base-64 string.");
+            Debug.Assert(status == OperationStatus.InvalidData);
+            throw new FormatException(SR.Format_BadBase64Char);
         }
 
         /// <summary>
@@ -215,9 +218,10 @@ namespace System.Buffers.Text
 
             if (status == OperationStatus.InvalidData)
             {
-                throw new FormatException("The input is not a valid Base-64 string.");
+                throw new FormatException(SR.Format_BadBase64Char);
             }
 
+            Debug.Assert(status is OperationStatus.Done or OperationStatus.DestinationTooSmall);
             return status == OperationStatus.Done;
         }
 
@@ -238,6 +242,7 @@ namespace System.Buffers.Text
                 : (rented = ArrayPool<byte>.Shared.Rent(upperBound));
 
             OperationStatus status = DecodeFromChars(source, destination, out _, out int bytesWritten);
+            Debug.Assert(status is OperationStatus.Done or OperationStatus.InvalidData);
             byte[] result = destination.Slice(0, bytesWritten).ToArray();
 
             if (rented is not null)
@@ -245,7 +250,7 @@ namespace System.Buffers.Text
                 ArrayPool<byte>.Shared.Return(rented);
             }
 
-            return status == OperationStatus.Done ? result : throw new FormatException("The input is not a valid Base-64 string.");
+            return status == OperationStatus.Done ? result : throw new FormatException(SR.Format_BadBase64Char);
         }
     }
 }

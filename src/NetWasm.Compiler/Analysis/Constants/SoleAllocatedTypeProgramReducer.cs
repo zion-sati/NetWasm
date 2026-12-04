@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
@@ -15,55 +16,82 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // nothing from StreamReader, then compares two constants. The receiver is `this`, an argument or a local, just before.
 internal sealed class SoleAllocatedTypeProgramReducer(
     ITypeRelationshipClassifier relationships,
+    ITypeRelationshipKeyResolver relationshipKeys,
     IMethodSpecializer rewrites) : IReachableProgramReducer
 {
     private readonly ITypeRelationshipClassifier _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
+    private readonly ITypeRelationshipKeyResolver _relationshipKeys =
+        relationshipKeys ?? throw new ArgumentNullException(nameof(relationshipKeys));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
         ArgumentNullException.ThrowIfNull(program);
-        var allocated = program.AllocatedTypes.Concat(program.UninitializedObjectTypes)
-            .DistinctBy(type => type.CanonicalName, StringComparer.Ordinal).ToArray();
-        var sole = new Dictionary<string, CliTypeIdentity?>(StringComparer.Ordinal);
-        var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
+        var allocated = new AssignableCandidateIndex<CliTypeIdentity>(
+            program.AllocatedTypes.Concat(program.UninitializedObjectTypes)
+                .DistinctBy(type => type.CanonicalName, StringComparer.Ordinal).ToArray(),
+            type => type, _relationshipKeys);
+        // The GetType sites, each method's in order, and the static types they name. A type's sole allocated type
+        // classifies it against the allocated types until two are assignable to it, which took 126 s of the issue-253
+        // three-app's O0 analysis on one thread, so the types are answered side by side, each against only the
+        // allocated types its relationship key admits: against every one, a type few are assignable to took 80 s of
+        // CPU over that analysis's reduction rounds.
+        var sites = new List<(ManagedMethodBody Method, HashSet<int> Targets, List<(int Index, CliTypeIdentity Type)> Sites)>();
+        var types = new Dictionary<string, int>(StringComparer.Ordinal);
+        var distinct = new List<CliTypeIdentity>();
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(body => body.Method.CanonicalName, StringComparer.Ordinal))
         {
-            var body = method.Body;
-            var instructions = body.Instructions;
-            ImmutableArray<CilInstruction>.Builder? rewritten = null;
+            var instructions = method.Body.Instructions;
             HashSet<int>? targets = null;
+            List<(int, CliTypeIdentity)>? found = null;
             for (var index = 1; index < instructions.Length; index++)
             {
                 if (instructions[index] is not { Operation: CilOperation.GetObjectType, Operand: CilOperand.None } getType) continue;
                 targets ??= CilBranchTargets.Of(instructions);
-                if (targets.Contains(getType.Offset) || StaticType(method.Method, body, instructions[index - 1]) is not { } type ||
+                if (targets.Contains(getType.Offset) ||
+                    StaticType(method.Method, method.Body, instructions[index - 1]) is not { } type ||
                     type.IsValueType || type.ContainsGenericParameters ||
                     type.Shape is CliTypeShape.SzArray or CliTypeShape.ManagedByReference)
                 {
                     continue;
                 }
-                if (!sole.TryGetValue(type.CanonicalName, out var exact))
-                {
-                    var admitted = allocated.Where(candidate => !candidate.IsValueType &&
-                        _relationships.Classify(candidate, type).IsAssignmentCompatible).Take(2).ToArray();
-                    // A shared array's GetType answers its element's array type, not the shared type's.
-                    sole[type.CanonicalName] = exact = admitted.Length == 1 && !SharedArrayShapes.IsShared(admitted[0])
-                        ? admitted[0]
-                        : null;
-                }
-                if (exact is null) continue;
+                (found ??= []).Add((index, type));
+                if (types.TryAdd(type.CanonicalName, distinct.Count)) distinct.Add(type);
+            }
+            if (found is not null) sites.Add((method, targets!, found));
+        }
+        var sole = OrderedParallel.Map(distinct.Count, position => Sole(distinct[position], allocated));
+
+        var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
+        foreach (var (method, targets, found) in sites)
+        {
+            var instructions = method.Body.Instructions;
+            ImmutableArray<CilInstruction>.Builder? rewritten = null;
+            foreach (var (index, type) in found)
+            {
+                if (sole[types[type.CanonicalName]] is not { } exact) continue;
                 rewritten ??= instructions.ToBuilder();
-                rewritten[index] = getType with { Operand = new CilOperand.ExactType(exact) };
+                rewritten[index] = instructions[index] with { Operand = new CilOperand.ExactType(exact) };
                 FoldComparison(instructions, rewritten, index, exact, targets);
             }
             if (rewritten is not null)
             {
-                result.Add(method.Method.CanonicalName, _rewrites.Rewrite(body with { Instructions = rewritten.ToImmutable() }));
+                result.Add(method.Method.CanonicalName,
+                    _rewrites.Rewrite(method.Body with { Instructions = rewritten.ToImmutable() }));
             }
         }
         return result.ToImmutable();
+    }
+
+    // The one allocated type a static type admits, if only one.
+    private CliTypeIdentity? Sole(CliTypeIdentity type, AssignableCandidateIndex<CliTypeIdentity> allocated)
+    {
+        // A boxed value type counts as allocated: an interface, Object, ValueType or Enum holder can hold one.
+        var admitted = allocated.Candidates(type).Where(candidate =>
+            _relationships.Classify(candidate, type).IsAssignmentCompatible).Take(2).ToArray();
+        // A shared array's GetType answers its element's array type, not the shared type's.
+        return admitted.Length == 1 && !SharedArrayShapes.IsShared(admitted[0]) ? admitted[0] : null;
     }
 
     // A comparison of the named type with typeof(U) right after it, `ldtoken U; MaterializeType; ceq` or the inlined

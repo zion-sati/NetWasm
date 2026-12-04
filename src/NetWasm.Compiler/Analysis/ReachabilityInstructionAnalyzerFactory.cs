@@ -33,7 +33,7 @@ internal sealed class ReachabilityInstructionAnalyzerFactory(
         IDispatchSiteKeyBuilder dispatchSiteKeys,
         IDelegateMethodClassifier delegateMethods,
         IRuntimeIntrinsicRegistry intrinsics) =>
-        new StaticInitializationDependencyDecorator(new ReachabilityInstructionAnalyzer(
+        new IntrinsicSelfCallDecorator(new StaticInitializationDependencyDecorator(new ReachabilityInstructionAnalyzer(
             typeFinder,
             typeIdentities,
             calledMethods,
@@ -43,5 +43,5 @@ internal sealed class ReachabilityInstructionAnalyzerFactory(
             nullableTypes,
             managedCallSites,
             nativeCallbacks,
-            new DispatchReceiverBoundResolver(typeOperands, nullableTypes), intrinsics), typeFinder);
+            new DispatchReceiverBoundResolver(typeOperands, nullableTypes), intrinsics), typeFinder), calledMethods, intrinsics);
 }

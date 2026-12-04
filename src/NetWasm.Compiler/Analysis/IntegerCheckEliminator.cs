@@ -22,27 +22,35 @@ internal interface IIntegerCheckEliminator
 // not emitted: a divisor that a loop starts at 3 and steps by 2 while it is at
 // most value / divisor is never zero, a dividend that the method has returned
 // for when below 2 is never MinValue, and a checked sum of two bytes always
-// fits. The proof describes the final instructions, so this runs after every
-// pass that rewrites them.
+// fits; a divisor a dominating branch tested is not zero either (GuardedDivisorProver).
+// A DivRem intrinsic call checks its operands as a division does. The
+// proof describes the final instructions, so this runs after every pass that
+// rewrites them; exception discovery reads it too, so a check it rules out
+// throws nothing the program has to carry.
 internal sealed class IntegerCheckEliminator(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IIntegerRangeAnalysis ranges,
+    IIntegerDivRemCalls divRems,
+    IGuardedDivisorProver guards,
     bool enabled) : IIntegerCheckEliminator
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IIntegerRangeAnalysis _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
+    private readonly IIntegerDivRemCalls _divRems = divRems ?? throw new ArgumentNullException(nameof(divRems));
+    private readonly IGuardedDivisorProver _guards = guards ?? throw new ArgumentNullException(nameof(guards));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var clean = body.IntegerCheckProof is null ? body : body with { IntegerCheckProof = null };
-        var checks = clean.Instructions.Where(static instruction => instruction.Operation is
+        var checks = clean.Instructions.Where(instruction => instruction.Operation is
             CilOperation.Divide or CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
             CilOperation.AddChecked or CilOperation.SubtractChecked or CilOperation.MultiplyChecked or
             CilOperation.AddCheckedUnsigned or CilOperation.SubtractCheckedUnsigned or CilOperation.MultiplyCheckedUnsigned ||
-            instruction.Operand is CilOperand.NumericConversion { Checked: true, Native: false }).ToArray();
+            instruction.Operand is CilOperand.NumericConversion { Checked: true, Native: false } ||
+            _divRems.ElementOf(instruction) is not null).ToArray();
         if (!enabled || checks.Length == 0) return clean;
         var controlFlow = _stacks.Validate(_graphs.Build(clean));
         var operands = _ranges.StacksAt(controlFlow, checks.Select(static check => check.Offset).ToHashSet());
@@ -76,11 +84,19 @@ internal sealed class IntegerCheckEliminator(
             }
             if (!top.Contains(0)) nonZero.Add(check.Offset);
             // Only a signed division of the most negative value by -1 overflows.
-            if (check.Operation is CilOperation.Divide or CilOperation.Remainder && (!top.Contains(-1) || left.Low > full.Low))
+            var signed = check.Operation is CilOperation.Divide or CilOperation.Remainder ||
+                _divRems.ElementOf(check) is { } element && IntegerDivRemCalls.CanOverflow(element);
+            if (signed && (!top.Contains(-1) || left.Low > full.Low))
             {
                 nonOverflowing.Add(check.Offset);
             }
         }
+        // A divisor a dominating branch found non-zero, which no range says.
+        var divisions = checks.Where(check => !nonZero.Contains(check.Offset) && (check.Operation is CilOperation.Divide or
+                CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned ||
+                _divRems.ElementOf(check) is not null))
+            .Select(static check => check.Offset).ToHashSet();
+        if (divisions.Count != 0) nonZero.UnionWith(_guards.Prove(controlFlow, divisions));
         return nonZero.Count == 0 && nonOverflowing.Count == 0 ? clean : clean with
         {
             IntegerCheckProof = new(clean.Instructions, nonZero.ToImmutable(), nonOverflowing.ToImmutable()),

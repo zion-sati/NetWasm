@@ -82,6 +82,24 @@ public sealed class ComponentOperationRunnerTests
         };
         if (memory64) expected.Add("--enable-memory64");
         Assert.Equal(expected, tools.Arguments);
+        // End-to-end runners that link or optimize modules themselves read their features from one list.
+        Assert.Equal(EndToEndFeatures(width), tools.Arguments.Where(argument => argument.StartsWith("--enable-", StringComparison.Ordinal)));
+    }
+
+    // tests/end-to-end/binaryen-features.txt for a target: its unscoped lines and those scoped to the target.
+    private static IEnumerable<string> EndToEndFeatures(string target)
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "NetWasm.slnx"))) directory = directory.Parent;
+        var list = Path.Combine(directory?.FullName ?? throw new InvalidOperationException("The repository root was not found."),
+            "tests", "end-to-end", "binaryen-features.txt");
+        foreach (var line in File.ReadLines(list))
+        {
+            if (line.Length == 0 || line.StartsWith('#')) continue;
+            var space = line.IndexOf(' ', StringComparison.Ordinal);
+            if (space < 0) yield return line;
+            else if (line[..space] == target) yield return line[(space + 1)..];
+        }
     }
 
     // wasm-merge keeps every input as it is, so the hints are selected into intermediate modules

@@ -26,6 +26,7 @@ public abstract partial class FieldInfo
 
     public override MemberTypes MemberType => MemberTypes.Field;
     public virtual FieldAttributes Attributes => throw UnsupportedMetadata();
+    [Obsolete(Obsoletions.LegacyFormatterMessage, DiagnosticId = Obsoletions.LegacyFormatterDiagId, UrlFormat = Obsoletions.SharedUrlFormat)]
     public bool IsNotSerialized => (Attributes & FieldAttributes.NotSerialized) != 0;
     public bool IsPinvokeImpl => (Attributes & FieldAttributes.PinvokeImpl) != 0;
     public bool IsSpecialName => (Attributes & FieldAttributes.SpecialName) != 0;

@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Serialization.Converters;
+using System.Threading;
 
 namespace System.Text.Json.Nodes
 {
@@ -315,10 +316,9 @@ namespace System.Text.Json.Nodes
                     list = new();
                 }
 
-                // NetWasm executes JSON DOM mutation on one reactor; publishing
-                // the materialized list before clearing the lazy element is
-                // sufficient and avoids requiring a cross-thread fence.
+                // Ensure _jsonElement is written to after _list
                 _list = list;
+                Interlocked.MemoryBarrier();
                 _jsonElement = null;
             }
 
@@ -335,6 +335,7 @@ namespace System.Text.Json.Nodes
             // however the order of read/write operations guarantees that that's only
             // possible if the value of _list is non-null.
             jsonElement = _jsonElement;
+            Interlocked.MemoryBarrier();
             list = _list;
         }
 

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Encoding;
 
@@ -85,14 +86,28 @@ public sealed record WasmInstructionOperand
     public static WasmInstructionOperand None { get; } =
         new(WasmInstructionOperandShape.None);
 
-    public static WasmInstructionOperand BlockType(byte value) =>
-        new(WasmInstructionOperandShape.BlockType, blockTypeValue: value);
+    // The operands of block types and of small immediates (locals, labels, constants, functions low in the index space)
+    // are shared: an operand is immutable and compares by value, and a body allocated one for nearly every instruction,
+    // about 6 GB of the issue-253 three-app's O0 emission.
+    private const int SharedImmediates = 1024;
+    private static readonly WasmInstructionOperand[] BlockTypes = [.. Enumerable.Range(0, byte.MaxValue + 1)
+        .Select(value => new WasmInstructionOperand(WasmInstructionOperandShape.BlockType, blockTypeValue: (byte)value))];
+    private static readonly WasmInstructionOperand[] Unsigneds = [.. Enumerable.Range(0, SharedImmediates)
+        .Select(value => new WasmInstructionOperand(WasmInstructionOperandShape.UnsignedLeb128, unsignedValue: (uint)value))];
+    private static readonly WasmInstructionOperand[] Signeds = [.. Enumerable.Range(0, SharedImmediates)
+        .Select(value => new WasmInstructionOperand(WasmInstructionOperandShape.SignedLeb128, signedValue: value))];
+
+    public static WasmInstructionOperand BlockType(byte value) => BlockTypes[value];
 
     public static WasmInstructionOperand Unsigned(uint value) =>
-        new(WasmInstructionOperandShape.UnsignedLeb128, unsignedValue: value);
+        value < SharedImmediates
+            ? Unsigneds[value]
+            : new(WasmInstructionOperandShape.UnsignedLeb128, unsignedValue: value);
 
     public static WasmInstructionOperand Signed(int value) =>
-        new(WasmInstructionOperandShape.SignedLeb128, signedValue: value);
+        (uint)value < SharedImmediates
+            ? Signeds[value]
+            : new(WasmInstructionOperandShape.SignedLeb128, signedValue: value);
 
     public static WasmInstructionOperand Signed64(long value) =>
         new(WasmInstructionOperandShape.SignedLeb12864, signed64Value: value);

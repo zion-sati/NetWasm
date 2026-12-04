@@ -22,7 +22,6 @@ public sealed class ExceptionGroupStructurerCoverageTests
         var ranges = new EmptyBlockRangeStructurer();
         var structurer = Assert.IsAssignableFrom<IExceptionGroupStructurer>(new ExceptionGroupStructurer(
             new ExceptionScopeFinder(),
-            new RecordingContinuationDispatcherBuilder(),
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
             ranges,
@@ -70,10 +69,8 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 6, 1, 7, 1, null, null));
         var state = CreateState(regions);
         var targets = targetAfterBoundary ? new[] { 5, 7 } : new[] { 5, 6 };
-        var dispatchers = new RecordingContinuationDispatcherBuilder();
         var structurer = new ExceptionGroupStructurer(
             new ExceptionScopeFinder(),
-            dispatchers,
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
             new EmptyBlockRangeStructurer(),
@@ -84,8 +81,8 @@ public sealed class ExceptionGroupStructurerCoverageTests
         var groups = structurer.Structure(state, regions);
 
         var parent = groups[0];
-        Assert.NotNull(parent.ContinuationDispatcher);
-        Assert.Equal(targets, dispatchers.Targets);
+        Assert.Null(parent.ContinuationDispatcher);
+        Assert.Equal(targets, parent.PendingContinuationDispatcher!.Targets);
         Assert.All(parent.NormalContinuations, continuation =>
             Assert.Empty(continuation.Body.Regions));
         Assert.Equal(targetAfterBoundary, parent.ContinuationJoinBlock is null);
@@ -102,10 +99,8 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 4, 1, 4, 1, null, null),
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 6, 1, 7, 1, null, null));
         var state = CreateState(regions);
-        var dispatchers = new RecordingContinuationDispatcherBuilder();
         var structurer = new ExceptionGroupStructurer(
             new ExceptionScopeFinder(),
-            dispatchers,
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
             new EmptyBlockRangeStructurer(),
@@ -115,8 +110,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
 
         var parent = structurer.Structure(state, regions)[0];
 
-        Assert.NotNull(parent.ContinuationDispatcher);
-        Assert.Equal(state.Graph.MethodBody.Instructions[^1].NextOffset, dispatchers.End);
+        Assert.Equal(state.Graph.MethodBody.Instructions[^1].NextOffset, parent.PendingContinuationDispatcher!.End);
         Assert.Null(parent.ContinuationJoinBlock);
     }
 
@@ -132,10 +126,8 @@ public sealed class ExceptionGroupStructurerCoverageTests
             [3], entryInsideBody ? [0, 3] : [3], entryInsideBody ? [2] : [0, 2]);
         state.LoopsByHeader.Add(loop.Header, loop);
         var loopContinuations = new RecordingLoopContinuationBuilder();
-        var dispatchers = new RecordingContinuationDispatcherBuilder();
         var structurer = new ExceptionGroupStructurer(
             new ExceptionScopeFinder(),
-            dispatchers,
             loopContinuations,
             new NonNestedFlowClassifier(),
             new EmptyBlockRangeStructurer(),
@@ -148,7 +140,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         if (entryInsideBody)
         {
             Assert.Equal([5], loopContinuations.Targets);
-            Assert.Null(group.ContinuationDispatcher);
+            Assert.Null(group.PendingContinuationDispatcher);
             Assert.Empty(group.NormalContinuations[0].Body.Regions);
             Assert.IsType<StructuredLoopBreakDraft>(
                 Assert.Single(group.NormalContinuations[1].Body.Regions));
@@ -156,8 +148,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         else
         {
             Assert.Empty(loopContinuations.Targets);
-            Assert.NotNull(group.ContinuationDispatcher);
-            Assert.Equal([2, 5], dispatchers.Targets);
+            Assert.Equal([2, 5], group.PendingContinuationDispatcher!.Targets);
             Assert.All(group.NormalContinuations, continuation => Assert.Empty(continuation.Body.Regions));
         }
     }
@@ -182,7 +173,6 @@ public sealed class ExceptionGroupStructurerCoverageTests
         var ranges = new EmptyBlockRangeStructurer();
         var structurer = new ExceptionGroupStructurer(
             new ExceptionScopeFinder(),
-            new RecordingContinuationDispatcherBuilder(),
             loopContinuations,
             new NonNestedFlowClassifier(),
             ranges,
@@ -245,28 +235,10 @@ public sealed class ExceptionGroupStructurerCoverageTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
     }
 
-    private sealed class RecordingContinuationDispatcherBuilder :
-        IContinuationDispatcherBuilder
-    {
-        public int[] Targets { get; private set; } = [];
-
-        public int End { get; private set; }
-
-        public StructuredDispatcherDraft Build(
-            ControlFlowStructuringState state,
-            IEnumerable<int> targets,
-            int end)
-        {
-            Targets = targets.ToArray();
-            End = end;
-            return new StructuredDispatcherDraft(null, [], []);
-        }
-    }
-
     // Ends continuations at the boundary unless a target lies past it, or always at the method's end when they run past it.
     private sealed class BoundaryContinuationExtentFinder(bool runsPast = false) : IContinuationExtentFinder
     {
-        public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int boundary, int methodEnd) =>
+        public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int start, int boundary, int methodEnd) =>
             runsPast || targets.Any(target => target > boundary) ? methodEnd : boundary;
     }
 
@@ -275,9 +247,9 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public List<int> Targets { get; } = [];
 
         public StructuredSequenceDraft Build(
-            ControlFlowStructuringState state, int offset, int length, LoopRegion loop)
+            ControlFlowStructuringState state, int entry, int start, int end, LoopRegion loop)
         {
-            Targets.Add(offset);
+            Targets.Add(entry);
             return new StructuredSequenceDraft([new StructuredLoopBreakDraft()]);
         }
     }
@@ -286,8 +258,9 @@ public sealed class ExceptionGroupStructurerCoverageTests
     {
         public StructuredSequenceDraft Build(
             ControlFlowStructuringState state,
-            int offset,
-            int length,
+            int entry,
+            int start,
+            int end,
             LoopRegion loop) => throw new InvalidOperationException();
     }
 
@@ -309,6 +282,12 @@ public sealed class ExceptionGroupStructurerCoverageTests
             int length)
         {
             Starts.Add(offset);
+            return StructuredSequenceDraft.Empty;
+        }
+
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+        {
+            Starts.Add(entry);
             return StructuredSequenceDraft.Empty;
         }
     }

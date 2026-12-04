@@ -18,6 +18,7 @@ internal sealed class ReachableMethodAnalyzer(
     IMethodSpecializer specializer,
     IManagedMethodOptimizer optimizer,
     IMethodBodyProver proofs,
+    IArrayStoreProver arrayStores,
     IImplicitExceptionDiscovery exceptionDiscovery,
     ITypedStackValidatorFactory stackValidators,
     IControlFlowGraphBuilder graphBuilder,
@@ -39,8 +40,10 @@ internal sealed class ReachableMethodAnalyzer(
         // A body whose virtual await a reduction turned back into reads of the task through its address
         // (VirtualDirectCallProgramReducer) is optimized again, so those reads inline and the task splits.
         // So is one whose GetType() a reduction named exactly (SoleAllocatedTypeProgramReducer): the branch it
-        // decides goes, and struct locals and arguments that only that branch kept whole split.
-        var optimized = request.RewrittenBody is null || ReadsAwaitedTaskAtAddress(body) || NamesObjectTypeExactly(body)
+        // decides goes, and struct locals and arguments that only that branch kept whole split. So is one a reduction
+        // asks to be (OptimizesAgain), as an attribute query's answer, an empty array a foreach goes over.
+        var optimized = request.RewrittenBody is null || body.OptimizesAgain || ReadsAwaitedTaskAtAddress(body) ||
+            NamesObjectTypeExactly(body)
             ? optimizer.Optimize(managed)
             : proofs.Prove(body);
         var original = body;
@@ -62,12 +65,15 @@ internal sealed class ReachableMethodAnalyzer(
             validated = stackValidators.Create(types, fields, methods).Validate(graph);
             managed = new(request.Method, validated);
         }
-        // Erasure keeps the terminators that shape unreachable blocks; they never run, so they throw nothing.
+        // Erasure keeps the terminators that shape unreachable blocks; they never run, so they throw nothing. The stores
+        // this final body makes into arrays of their exact element type are found on its own entry stacks, as emission
+        // finds them; the proof is discovery's alone.
         var exceptions = ImmutableArray.CreateBuilder<ReachabilityExceptionRequirement>();
+        var proved = arrayStores.Prove(body, validated.InstructionEntryStacks);
         foreach (var instruction in body.Instructions)
         {
             if (!validated.InstructionEntryStacks.ContainsKey(instruction.Offset)) continue;
-            exceptions.AddRange(exceptionDiscovery.Discover(instruction));
+            exceptions.AddRange(exceptionDiscovery.Discover(proved, instruction));
         }
         // A handler runs only when its try holds reachable code: the structurer lays out no other region.
         var regions = body.ExceptionRegions

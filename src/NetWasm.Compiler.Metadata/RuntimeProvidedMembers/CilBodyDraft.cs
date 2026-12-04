@@ -67,9 +67,6 @@ internal abstract record CilBodyElement
     // A branch, or leave, to a label.
     public sealed record Branch(CilOperation Operation, CilBodyLabel Target) : CilBodyElement;
 
-    // A switch to one label per case.
-    public sealed record Switch(ImmutableArray<CilBodyLabel> Targets) : CilBodyElement;
-
     // The label names the next instruction.
     public sealed record Mark(CilBodyLabel Label) : CilBodyElement;
 }

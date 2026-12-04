@@ -8,6 +8,11 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal interface IContinuationDispatcherBuilder
 {
-    // A dispatcher over the blocks the targets reach before end.
-    StructuredDispatcherDraft Build(ControlFlowStructuringState state, IEnumerable<int> targets, int end);
+    // A dispatcher over the blocks the targets reach before end, structured by the builder laying out the group that
+    // needs it.
+    StructuredDispatcherDraft Build(
+        IStructuredControlFlowBuilder structuredControlFlow,
+        ControlFlowStructuringState state,
+        IEnumerable<int> targets,
+        int end);
 }

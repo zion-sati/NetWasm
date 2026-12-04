@@ -21,8 +21,40 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal sealed class UnitModelWriter
 {
-    private readonly ArrayBufferWriter<byte> _bytes = new(256);
-    private readonly Dictionary<CliTypeIdentity, int> _types = new(UnitTypeComparer.Instance);
+    // A rented writer keeps the capacity earlier encodings on its thread grew it to, up to these.
+    private const int KeptBytes = 1 << 20;
+    private const int KeptTypes = 1024;
+
+    [ThreadStatic]
+    private static UnitModelWriter? t_spare;
+
+    private ArrayBufferWriter<byte> _bytes = new(256);
+    private Dictionary<CliTypeIdentity, int> _types = new(UnitTypeComparer.Instance);
+
+    // An empty writer for one encoding on this thread: a new writer for every answer grew a new buffer and type table
+    // each time, about 20 GB of the issue-253 three-app's O0 emission. An encoding inside another rents its own.
+    internal static UnitModelWriter Rent()
+    {
+        var writer = t_spare ?? new();
+        t_spare = null;
+        return writer;
+    }
+
+    // Takes back a rented writer, emptied, for the thread's next encoding.
+    internal static void Return(UnitModelWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        if (writer._bytes.Capacity > KeptBytes)
+            writer._bytes = new(256);
+        else
+            writer._bytes.ResetWrittenCount();
+        // Clearing a table costs its capacity, so a large one is dropped rather than cleared for every later answer.
+        if (writer._types.Capacity > KeptTypes)
+            writer._types = new(UnitTypeComparer.Instance);
+        else
+            writer._types.Clear();
+        t_spare = writer;
+    }
 
     internal byte[] ToArray() => _bytes.WrittenSpan.ToArray();
 

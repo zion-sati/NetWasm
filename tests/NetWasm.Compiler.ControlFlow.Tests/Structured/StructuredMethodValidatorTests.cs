@@ -235,22 +235,25 @@ public sealed class StructuredMethodValidatorTests
         var targets = new TargetProbe(calls);
         var exceptions = new ExceptionProbe(calls);
         var stacks = new StackProbe(calls);
+        var edges = new EdgeProbe(calls);
 
         var validator = new New.StructuredMethodValidator(
             instructions,
             ownership,
             targets,
             exceptions,
-            stacks);
+            stacks,
+            edges);
         ((New.IStructuredMethodValidator)validator).Validate(SimpleMethod());
 
-        Assert.Equal(["instructions", "ownership", "targets", "exceptions", "stacks"], calls);
+        Assert.Equal(["instructions", "ownership", "targets", "exceptions", "stacks", "edges"], calls);
         Assert.Throws<ArgumentNullException>(() => ((New.IStructuredMethodValidator)validator).Validate(null!));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(null!, ownership, targets, exceptions, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, null!, targets, exceptions, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, null!, exceptions, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, exceptions, null!));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(null!, ownership, targets, exceptions, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, null!, targets, exceptions, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, null!, exceptions, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, null!, stacks, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, exceptions, null!, edges));
+        Assert.Throws<ArgumentNullException>(() => new New.StructuredMethodValidator(instructions, ownership, targets, exceptions, stacks, null!));
     }
 
     [Fact]
@@ -881,6 +884,48 @@ public sealed class StructuredMethodValidatorTests
         });
     }
 
+    // A group laid out in two forms (as built, and without its own continuation dispatcher inside an enclosing one)
+    // shares its nested groups between them: a nested group's parent is one form, and reached from the other it is
+    // consistent too, as the forms share a try range. A parent with another try range (offset or length) is not. The
+    // protected block starts at offset 1, inside every form's range.
+    [Theory]
+    [InlineData(0, 4, true)]
+    [InlineData(0, 3, false)]
+    [InlineData(1, 4, false)]
+    public void ExceptionContractTakesTheFormsOfAGroupAsOneParent(int otherTryOffset, int otherTryLength, bool valid)
+    {
+        var method = SimpleMethod();
+        method = method with
+        {
+            Blocks = method.Blocks.SetItem(method.EntryBlock, method.Blocks[method.EntryBlock] with { StartOffset = 1 }),
+        };
+        var built = RootedGroup(method) with { TryOffset = 0, TryLength = 4 };
+        var nested = RootedGroup(method) with { Id = new(2), Parent = built.Id, TryOffset = 1, TryLength = 1 };
+        built = built with { ProtectedParts = [new New.StructuredNestedExceptionGroup(nested.Id)] };
+        var form = built with
+        {
+            Id = new(1),
+            TryOffset = otherTryOffset,
+            TryLength = otherTryLength,
+            ContinuationJoinBlock = method.EntryBlock,
+        };
+        var candidate = method with
+        {
+            Body = new([new New.StructuredExceptionRegion(built.Id, null), new New.StructuredExceptionRegion(form.Id, null)]),
+            ExceptionGroups = ImmutableDictionary<New.StructuredExceptionGroupId, New.StructuredExceptionGroup>.Empty
+                .Add(built.Id, built).Add(form.Id, form).Add(nested.Id, nested),
+            TopLevelExceptionGroups = [built.Id, form.Id],
+        };
+
+        if (valid)
+        {
+            ValidateExceptions(candidate);
+            return;
+        }
+        Assert.Contains("inconsistent parent",
+            Assert.Throws<InvalidOperationException>(() => ValidateExceptions(candidate)).Message);
+    }
+
     [Fact]
     public void StackContractRejectsEveryInconsistentStackFact()
     {
@@ -1165,5 +1210,10 @@ public sealed class StructuredMethodValidatorTests
     private sealed class StackProbe(List<string> calls) : New.IStructuredStackContractValidator
     {
         public void Validate(New.StructuredMethod method) => calls.Add("stacks");
+    }
+
+    private sealed class EdgeProbe(List<string> calls) : New.IStructuredEdgeValidator
+    {
+        public void Validate(New.StructuredMethod method) => calls.Add("edges");
     }
 }

@@ -13,6 +13,8 @@ public sealed class ContinuationExtentFinderTests
 {
     private const int Boundary = 12;
     private const int MethodEnd = 17;
+    // A start past every target: the continuations' code begins at them.
+    private const int NoEarlierCode = MethodEnd;
 
     private readonly ContinuationExtentFinder _finder = new(new ReachableBlockFinder(new ControlFlowDistanceFinder()));
 
@@ -55,9 +57,9 @@ public sealed class ContinuationExtentFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body(CilOperation.Branch, 16));
 
-        Assert.Equal(MethodEnd, _finder.End(graph, [6, 9], Boundary, MethodEnd));
-        Assert.Equal(MethodEnd, _finder.End(graph, [9], Boundary, MethodEnd));
-        Assert.Equal(Boundary, _finder.End(graph, [6], Boundary, MethodEnd));
+        Assert.Equal(MethodEnd, _finder.End(graph, [6, 9], NoEarlierCode, Boundary, MethodEnd));
+        Assert.Equal(MethodEnd, _finder.End(graph, [9], NoEarlierCode, Boundary, MethodEnd));
+        Assert.Equal(Boundary, _finder.End(graph, [6], NoEarlierCode, Boundary, MethodEnd));
     }
 
     [Fact]
@@ -65,7 +67,7 @@ public sealed class ContinuationExtentFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body(CilOperation.Branch, 11));
 
-        Assert.Equal(Boundary, _finder.End(graph, [6, 9], Boundary, MethodEnd));
+        Assert.Equal(Boundary, _finder.End(graph, [6, 9], NoEarlierCode, Boundary, MethodEnd));
     }
 
     // A leave ends the continuation's sequence; its target is the next block's to reach.
@@ -74,7 +76,45 @@ public sealed class ContinuationExtentFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body(CilOperation.Leave, 16));
 
-        Assert.Equal(Boundary, _finder.End(graph, [6, 9], Boundary, MethodEnd));
+        Assert.Equal(Boundary, _finder.End(graph, [6, 9], NoEarlierCode, Boundary, MethodEnd));
+    }
+
+    // A continuation entered at a bottom-tested loop's condition (10) reaches its body before it (9), which jumps past
+    // the boundary: from the start given on, the walk follows it there.
+    [Fact]
+    public void CodeBeforeATargetCountsFromTheStartOn()
+    {
+        var graph = ControlFlowGraphBuilder.Build(ControlFlowTestSupport.Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(3)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(10)),
+            I(3, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            I(4, CilOperation.Nop),
+            I(5, CilOperation.EndFinally),
+            I(6, CilOperation.Nop),
+            I(7, CilOperation.Branch, new CilOperand.BranchTarget(11)),
+            I(8, CilOperation.Nop),
+            I(9, CilOperation.Branch, new CilOperand.BranchTarget(16)),
+            I(10, CilOperation.Branch, new CilOperand.BranchTarget(9)),
+            I(11, CilOperation.Nop),
+            I(12, CilOperation.Nop),
+            I(13, CilOperation.Leave, new CilOperand.BranchTarget(16)),
+            I(14, CilOperation.Nop),
+            I(15, CilOperation.EndFinally),
+            I(16, CilOperation.Return)) with
+        {
+            ExceptionRegions =
+            [
+                new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 4, 4, 2, null, null),
+                new CilExceptionRegion(CilExceptionRegionKind.Finally, 12, 2, 14, 2, null, null),
+            ],
+        });
+
+        Assert.Equal(MethodEnd, _finder.End(graph, [10], 6, Boundary, MethodEnd));
+        Assert.Equal(Boundary, _finder.End(graph, [10], NoEarlierCode, Boundary, MethodEnd));
     }
 
     [Fact]
@@ -82,9 +122,9 @@ public sealed class ContinuationExtentFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body(CilOperation.Branch, 11));
 
-        Assert.Equal(MethodEnd, _finder.End(graph, [6, 16], Boundary, MethodEnd));
-        Assert.Equal(MethodEnd, _finder.End(graph, [6, 9], MethodEnd, MethodEnd));
-        Assert.Equal(Boundary, _finder.End(graph, [], Boundary, MethodEnd));
-        Assert.Equal(Boundary, _finder.End(graph, [Boundary], Boundary, MethodEnd));
+        Assert.Equal(MethodEnd, _finder.End(graph, [6, 16], NoEarlierCode, Boundary, MethodEnd));
+        Assert.Equal(MethodEnd, _finder.End(graph, [6, 9], NoEarlierCode, MethodEnd, MethodEnd));
+        Assert.Equal(Boundary, _finder.End(graph, [], NoEarlierCode, Boundary, MethodEnd));
+        Assert.Equal(Boundary, _finder.End(graph, [Boundary], NoEarlierCode, Boundary, MethodEnd));
     }
 }

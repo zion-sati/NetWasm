@@ -27,6 +27,22 @@ public sealed class ResourceKeysSwitchTests
 #endif
     }
 
+    // CoreLib's and the libraries' messages are their resource keys on NetWasm, as on desktop .NET with the switch on; the
+    // compiler folds the switch, so the project's value, not a later SetSwitch, picks them.
+    [Test]
+    public async Task MessagesAreResourceKeysOnNetWasmOnly()
+    {
+        var coreLib = new NullReferenceException().Message;
+        var library = new System.Transactions.TransactionAbortedException().Message;
+#if NETWASM
+        await Assert.That(coreLib).IsEqualTo("Arg_NullReferenceException");
+        await Assert.That(library).IsEqualTo("TransactionAborted");
+#else
+        await Assert.That(coreLib).IsEqualTo("Object reference not set to an instance of an object.");
+        await Assert.That(library).IsEqualTo("The transaction has aborted.");
+#endif
+    }
+
 #if NETWASM
     [Test]
     public async Task AnAppCanStillTurnResourceKeysOff()

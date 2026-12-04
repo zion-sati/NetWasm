@@ -12,6 +12,7 @@ NetWasm.Compiler.Tests.ArraySetValueContractCompilationTests
 NetWasm.Compiler.Tests.ArraySetValueLinkedCompilationTests
 NetWasm.Compiler.Tests.AsyncCompilationTests
 NetWasm.Compiler.Tests.AsyncDisposableConfigureAwaitCompilationTests
+NetWasm.Compiler.Tests.AttributeHashCodeAuditTests
 NetWasm.Compiler.Tests.BaseTypeResolverTests
 NetWasm.Compiler.Tests.BoxedValueCallCompilationTests
 NetWasm.Compiler.Tests.BranchValueFrameCompilationTests

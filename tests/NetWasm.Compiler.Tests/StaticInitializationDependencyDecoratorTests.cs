@@ -16,7 +16,7 @@ public sealed class StaticInitializationDependencyDecoratorTests
         var factory = Assert.IsAssignableFrom<IReachabilityInstructionAnalyzerFactory>(
             new ReachabilityInstructionAnalyzerFactory(null!, null!));
         // Instruction-specific collaborators are deliberately unused for an empty body.
-        var analyzer = factory.Create(metadata, metadata, metadata, null!, null!, null!, null!);
+        var analyzer = factory.Create(metadata, metadata, metadata, null!, null!, null!, new NoRuntimeIntrinsics());
         var owner = CliTypeIdentity.Named(Metadata.Assembly, "Example", "Owner", false);
         var method = Metadata.Method(7, ".cctor", owner);
 
@@ -101,6 +101,15 @@ public sealed class StaticInitializationDependencyDecoratorTests
             var definition = new MethodDefinitionModel(new(Assembly, token), Wrapper, name, name != ".ctor",
                 MethodSignatureModel.Create(CliValueKind.Void, Enumerable.Repeat(CliValueKind.ManagedReference, parameters).ToArray()), 1);
             return new(definition, owner, [], definition.Signature);
+        }
+    }
+
+    private sealed class NoRuntimeIntrinsics : IRuntimeIntrinsicRegistry
+    {
+        public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
+        {
+            intrinsic = default;
+            return false;
         }
     }
 }

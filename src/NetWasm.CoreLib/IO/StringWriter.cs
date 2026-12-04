@@ -1,39 +1,58 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Adapted from dotnet/runtime System.Private.CoreLib (commit
-// deae2e32bf0e018e09d64597b7c59b62b73bb3ce).
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/IO/StringWriter.cs
+// NetWasm: the constructors without a format provider capture the current culture through CurrentCultureMirror, so a
+// writer that never reads its FormatProvider does not reach CultureInfo (see the notes there).
 
-using System.Text;
 using System.Globalization;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace System.IO
 {
+    // This class implements a text writer that writes to a string buffer and allows
+    // the resulting sequence of characters to be presented as a string.
     public class StringWriter : TextWriter
     {
-        private readonly StringBuilder _builder;
+        private readonly StringBuilder _sb;
         private bool _isOpen;
-        private Encoding? _encoding;
+#if NETWASM
+        // NetWasm: set when the writer captured the invariant culture without reading CultureInfo (see the
+        // StringWriter(StringBuilder) constructor below), so FormatProvider still reports it as upstream's would.
         private readonly bool _capturedInvariantCulture;
+#endif
 
-        // NetWasm: upstream passes CultureInfo.CurrentCulture, capturing the current culture when the writer is
-        // created. The culture is captured from CurrentCultureMirror instead, which holds it unless it is the
-        // invariant culture, so a writer created with the default provider does not make CultureInfo reachable
-        // until its FormatProvider is read (by a numeric or formatted write, for example).
-        public StringWriter() : this(new StringBuilder()) { }
-        public StringWriter(IFormatProvider? formatProvider) : this(new StringBuilder(), formatProvider) { }
-        public StringWriter(StringBuilder builder) : this(builder, CurrentCultureMirror.Culture, capturesCurrentCulture: true) { }
-
-        public StringWriter(StringBuilder builder, IFormatProvider? formatProvider) : base(formatProvider)
+        // Constructs a new StringWriter. A new StringBuilder is automatically
+        // created and associated with the new StringWriter.
+        public StringWriter()
+#if NETWASM
+            // NetWasm: captures the current culture as StringWriter(StringBuilder) does below.
+            : this(new StringBuilder())
+#else
+            : this(new StringBuilder(), CultureInfo.CurrentCulture)
+#endif
         {
-            ArgumentNullException.ThrowIfNull(builder);
-            _builder = builder;
-            _isOpen = true;
         }
 
-        private StringWriter(StringBuilder builder, IFormatProvider? currentCulture, bool capturesCurrentCulture)
-            : this(builder, currentCulture)
+        public StringWriter(IFormatProvider? formatProvider)
+            : this(new StringBuilder(), formatProvider)
+        {
+        }
+
+        // Constructs a new StringWriter that writes to the given StringBuilder.
+        //
+#if NETWASM
+        // NetWasm: upstream passes CultureInfo.CurrentCulture, capturing the current culture when the writer is created.
+        // The culture is captured from CurrentCultureMirror instead, which holds it unless it is the invariant culture,
+        // so a writer created with the default provider does not make CultureInfo reachable until its FormatProvider is
+        // read (by a numeric or formatted write, for example).
+        public StringWriter(StringBuilder sb) : this(sb, CurrentCultureMirror.Culture, capturesCurrentCulture: true)
+        {
+        }
+
+        private StringWriter(StringBuilder sb, IFormatProvider? currentCulture, bool capturesCurrentCulture)
+            : this(sb, currentCulture)
         {
             _capturedInvariantCulture = capturesCurrentCulture && currentCulture is null;
         }
@@ -41,79 +60,148 @@ namespace System.IO
         // NetWasm: a writer that captured the invariant culture reports it, as upstream's captured provider would.
         public override IFormatProvider FormatProvider =>
             _capturedInvariantCulture ? CultureInfo.InvariantCulture : base.FormatProvider;
+#else
+        public StringWriter(StringBuilder sb) : this(sb, CultureInfo.CurrentCulture)
+        {
+        }
+#endif
 
-        public override void Close() => Dispose(true);
+        public StringWriter(StringBuilder sb, IFormatProvider? formatProvider) : base(formatProvider)
+        {
+            ArgumentNullException.ThrowIfNull(sb);
+
+            _sb = sb;
+            _isOpen = true;
+        }
+
+        public override void Close()
+        {
+            Dispose(true);
+        }
 
         protected override void Dispose(bool disposing)
         {
+            // Do not destroy _sb, so that we can extract this after we are
+            // done writing (similar to MemoryStream's GetBuffer & ToArray methods)
             _isOpen = false;
             base.Dispose(disposing);
         }
 
-        public override Encoding Encoding => _encoding ??= new UnicodeEncoding(false, false);
 
-        public virtual StringBuilder GetStringBuilder() => _builder;
+        public override Encoding Encoding => field ??= new UnicodeEncoding(false, false);
 
-        public override void Write(char value)
+        // Returns the underlying StringBuilder. This is either the StringBuilder
+        // that was passed to the constructor, or the StringBuilder that was
+        // automatically created.
+        //
+        public virtual StringBuilder GetStringBuilder()
         {
-            ThrowIfClosed();
-            _builder.Append(value);
+            return _sb;
         }
 
+        // Writes a character to the underlying string buffer.
+        //
+        public override void Write(char value)
+        {
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(value);
+        }
+
+        // Writes a range of a character array to the underlying string buffer.
+        // This method will write count characters of data into this
+        // StringWriter from the buffer character array starting at position
+        // index.
+        //
         public override void Write(char[] buffer, int index, int count)
         {
             ArgumentNullException.ThrowIfNull(buffer);
+
             ArgumentOutOfRangeException.ThrowIfNegative(index);
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             if (buffer.Length - index < count)
             {
-                throw new ArgumentException("Offset and length were out of bounds for the array.");
+                throw new ArgumentException(SR.Argument_InvalidOffLen);
+            }
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
             }
 
-            ThrowIfClosed();
-            _builder.Append(buffer, index, count);
+            _sb.Append(buffer, index, count);
         }
 
         public override void Write(ReadOnlySpan<char> buffer)
         {
             if (GetType() != typeof(StringWriter))
             {
+                // This overload was added after the Write(char[], ...) overload, and so in case
+                // a derived type may have overridden it, we need to delegate to it, which the base does.
                 base.Write(buffer);
                 return;
             }
 
-            ThrowIfClosed();
-            _builder.Append(buffer);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(buffer);
         }
 
+        // Writes a string to the underlying string buffer. If the given string is
+        // null, nothing is written.
+        //
         public override void Write(string? value)
         {
-            ThrowIfClosed();
-            _builder.Append(value);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            if (value != null)
+            {
+                _sb.Append(value);
+            }
         }
 
         public override void Write(StringBuilder? value)
         {
             if (GetType() != typeof(StringWriter))
             {
+                // This overload was added after the Write(char[], ...) overload, and so in case
+                // a derived type may have overridden it, we need to delegate to it, which the base does.
                 base.Write(value);
                 return;
             }
 
-            ThrowIfClosed();
-            _builder.Append(value);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(value);
         }
 
         public override void WriteLine(ReadOnlySpan<char> buffer)
         {
             if (GetType() != typeof(StringWriter))
             {
+                // This overload was added after the WriteLine(char[], ...) overload, and so in case
+                // a derived type may have overridden it, we need to delegate to it, which the base does.
                 base.WriteLine(buffer);
                 return;
             }
 
-            ThrowIfClosed();
-            _builder.Append(buffer);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(buffer);
             WriteLine();
         }
 
@@ -121,16 +209,22 @@ namespace System.IO
         {
             if (GetType() != typeof(StringWriter))
             {
+                // This overload was added after the WriteLine(char[], ...) overload, and so in case
+                // a derived type may have overridden it, we need to delegate to it, which the base does.
                 base.WriteLine(value);
                 return;
             }
 
-            ThrowIfClosed();
-            _builder.Append(value);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(value);
             WriteLine();
         }
 
-        public override string ToString() => _builder.ToString();
+        #region Task based Async APIs
 
         public override Task WriteAsync(char value)
         {
@@ -153,7 +247,9 @@ namespace System.IO
         public override Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
         {
             if (cancellationToken.IsCancellationRequested)
+            {
                 return Task.FromCanceled(cancellationToken);
+            }
 
             Write(buffer.Span);
             return Task.CompletedTask;
@@ -162,13 +258,23 @@ namespace System.IO
         public override Task WriteAsync(StringBuilder? value, CancellationToken cancellationToken = default)
         {
             if (GetType() != typeof(StringWriter))
+            {
+                // This overload was added after the WriteAsync(char[], ...) overload, and so in case
+                // a derived type may have overridden it, we need to delegate to it, which the base does.
                 return base.WriteAsync(value, cancellationToken);
+            }
 
             if (cancellationToken.IsCancellationRequested)
+            {
                 return Task.FromCanceled(cancellationToken);
+            }
 
-            ThrowIfClosed();
-            _builder.Append(value);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(value);
             return Task.CompletedTask;
         }
 
@@ -187,13 +293,23 @@ namespace System.IO
         public override Task WriteLineAsync(StringBuilder? value, CancellationToken cancellationToken = default)
         {
             if (GetType() != typeof(StringWriter))
+            {
+                // This overload was added after the WriteLineAsync(char[], ...) overload, and so in case
+                // a derived type may have overridden it, we need to delegate to it, which the base does.
                 return base.WriteLineAsync(value, cancellationToken);
+            }
 
             if (cancellationToken.IsCancellationRequested)
+            {
                 return Task.FromCanceled(cancellationToken);
+            }
 
-            ThrowIfClosed();
-            _builder.Append(value);
+            if (!_isOpen)
+            {
+                throw new ObjectDisposedException(null, SR.ObjectDisposed_WriterClosed);
+            }
+
+            _sb.Append(value);
             WriteLine();
             return Task.CompletedTask;
         }
@@ -207,20 +323,25 @@ namespace System.IO
         public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
         {
             if (cancellationToken.IsCancellationRequested)
+            {
                 return Task.FromCanceled(cancellationToken);
+            }
 
             WriteLine(buffer.Span);
             return Task.CompletedTask;
         }
 
-        public override Task FlushAsync() => Task.CompletedTask;
-
-        private void ThrowIfClosed()
+        public override Task FlushAsync()
         {
-            if (!_isOpen)
-            {
-                throw new ObjectDisposedException(null, "Cannot write to a closed writer.");
-            }
+            return Task.CompletedTask;
+        }
+
+        #endregion
+
+        // Returns a string containing the characters written to this TextWriter so far.
+        public override string ToString()
+        {
+            return _sb.ToString();
         }
     }
 }

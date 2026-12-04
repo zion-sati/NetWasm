@@ -60,33 +60,6 @@ public sealed class CilLoopHeadsTests
         Assert.Equal(2, CilLoopHeads.Head(body, 2, 5));
     }
 
-    // A switch entering the range counts as an entry like a branch does.
-    [Fact]
-    public void ASwitchIntoTheLoopIsAnEntry()
-    {
-        var body = Body(
-            (CilOperation.LoadLocal, new CilOperand.Index(0)),
-            (CilOperation.Switch, new CilOperand.SwitchTargets([5])),
-            (CilOperation.Branch, new CilOperand.BranchTarget(5)),
-            (CilOperation.Nop, new CilOperand.None()),
-            (CilOperation.Nop, new CilOperand.None()),
-            (CilOperation.LoadLocal, new CilOperand.Index(0)),
-            (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(3)),
-            (CilOperation.Return, new CilOperand.None()));
-        var twice = Body(
-            (CilOperation.LoadLocal, new CilOperand.Index(0)),
-            (CilOperation.Switch, new CilOperand.SwitchTargets([4])),
-            (CilOperation.Branch, new CilOperand.BranchTarget(5)),
-            (CilOperation.Nop, new CilOperand.None()),
-            (CilOperation.Nop, new CilOperand.None()),
-            (CilOperation.LoadLocal, new CilOperand.Index(0)),
-            (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(3)),
-            (CilOperation.Return, new CilOperand.None()));
-
-        Assert.Equal(5, CilLoopHeads.Head(body, 3, 6));
-        Assert.Equal(3, CilLoopHeads.Head(twice, 3, 6));
-    }
-
     // A handler inside the range whose protected block is outside it is entered from outside; the dispatch never
     // enters a handler, so the range keeps its start.
     [Fact]

@@ -1,94 +1,120 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/Buffers/Text/Utf8Formatter/Utf8Formatter.Date.cs
 
-// Scalar adaptation: the current profile exposes invariant DateTime text
-// directly, without the culture/ICU DateTimeFormat graph.
-
+using System.Diagnostics;
 using System.Text;
 
-namespace System.Buffers.Text;
-
-public static partial class Utf8Formatter
+namespace System.Buffers.Text
 {
-    private static bool TryWrite(string value, Span<byte> destination, out int bytesWritten)
+    public static partial class Utf8Formatter
     {
-        if (value.Length > destination.Length)
+        /// <summary>
+        /// Formats a DateTimeOffset as a UTF-8 string.
+        /// </summary>
+        /// <param name="value">Value to format</param>
+        /// <param name="destination">Buffer to write the UTF-8 formatted value to</param>
+        /// <param name="bytesWritten">Receives the length of the formatted text in bytes</param>
+        /// <param name="format">The standard format to use</param>
+        /// <returns>
+        /// true for success. "bytesWritten" contains the length of the formatted text in bytes.
+        /// false if buffer was too short. Iteratively increase the size of the buffer and retry until it succeeds.
+        /// </returns>
+        /// <exceptions>
+        /// <remarks>
+        /// Formats supported:
+        ///     default       05/25/2017 10:30:15 -08:00
+        ///     G             05/25/2017 10:30:15
+        ///     R             Tue, 03 Jan 2017 08:08:05 GMT       (RFC 1123)
+        ///     l             tue, 03 jan 2017 08:08:05 gmt       (Lowercase RFC 1123)
+        ///     O             2017-06-12T05:30:45.7680000-07:00   (Round-trippable)
+        /// </remarks>
+        /// <cref>System.FormatException</cref> if the format is not valid for this data type.
+        /// </exceptions>
+        public static bool TryFormat(DateTimeOffset value, Span<byte> destination, out int bytesWritten, StandardFormat format = default)
         {
-            bytesWritten = 0;
-            return false;
-        }
-
-        for (var index = 0; index < value.Length; index++)
-        {
-            var character = value[index];
-            if (character > 0x7F)
+            if (format.IsDefault)
             {
-                bytesWritten = 0;
-                return false;
+                return DateTimeFormat.TryFormatInvariantG(value.DateTime, value.Offset, destination, out bytesWritten);
             }
 
-            destination[index] = (byte)character;
+            switch (format.Symbol)
+            {
+                case 'R':
+                    return DateTimeFormat.TryFormatR(value.UtcDateTime, NullOffset, destination, out bytesWritten);
+
+                case 'O':
+                    return DateTimeFormat.TryFormatO(value.DateTime, value.Offset, destination, out bytesWritten);
+
+                case 'l':
+                    return TryFormatDateTimeL(value.UtcDateTime, destination, out bytesWritten);
+
+                case 'G':
+                    return DateTimeFormat.TryFormatInvariantG(value.DateTime, NullOffset, destination, out bytesWritten);
+
+                default:
+                    ThrowHelper.ThrowFormatException_BadFormatSpecifier();
+                    goto case 'R';
+            }
+            ;
         }
 
-        bytesWritten = value.Length;
-        return true;
-    }
-
-    public static bool TryFormat(DateTimeOffset value, Span<byte> destination, out int bytesWritten, StandardFormat format = default(System.Buffers.StandardFormat))
-    {
-        if (format.IsDefault)
+        /// <summary>
+        /// Formats a DateTime as a UTF-8 string.
+        /// </summary>
+        /// <param name="value">Value to format</param>
+        /// <param name="destination">Buffer to write the UTF-8 formatted value to</param>
+        /// <param name="bytesWritten">Receives the length of the formatted text in bytes</param>
+        /// <param name="format">The standard format to use</param>
+        /// <returns>
+        /// true for success. "bytesWritten" contains the length of the formatted text in bytes.
+        /// false if buffer was too short. Iteratively increase the size of the buffer and retry until it succeeds.
+        /// </returns>
+        /// <remarks>
+        /// Formats supported:
+        ///     G  (default)  05/25/2017 10:30:15
+        ///     R             Tue, 03 Jan 2017 08:08:05 GMT       (RFC 1123)
+        ///     l             tue, 03 jan 2017 08:08:05 gmt       (Lowercase RFC 1123)
+        ///     O             2017-06-12T05:30:45.7680000-07:00   (Round-trippable)
+        /// </remarks>
+        /// <exceptions>
+        /// <cref>System.FormatException</cref> if the format is not valid for this data type.
+        /// </exceptions>
+        public static bool TryFormat(DateTime value, Span<byte> destination, out int bytesWritten, StandardFormat format = default)
         {
-            return TryWrite(value.ToString(), destination, out bytesWritten);
+            switch (FormattingHelpers.GetSymbolOrDefault(format, 'G'))
+            {
+                case 'R':
+                    return DateTimeFormat.TryFormatR(value, NullOffset, destination, out bytesWritten);
+
+                case 'O':
+                    return DateTimeFormat.TryFormatO(value, NullOffset, destination, out bytesWritten);
+
+                case 'l':
+                    return TryFormatDateTimeL(value, destination, out bytesWritten);
+
+                case 'G':
+                    return DateTimeFormat.TryFormatInvariantG(value, NullOffset, destination, out bytesWritten);
+
+                default:
+                    ThrowHelper.ThrowFormatException_BadFormatSpecifier();
+                    goto case 'R'; // unreachable
+            }
         }
 
-        return format.Symbol switch
+        // Rfc1123 lowercased
+        private static bool TryFormatDateTimeL(DateTime value, Span<byte> destination, out int bytesWritten)
         {
-            'G' => TryWrite(value.DateTime.ToString("G"), destination, out bytesWritten),
-            'R' => TryWriteRfc1123(value.UtcDateTime, destination, out bytesWritten, lowercase: false),
-            'l' => TryWriteRfc1123(value.UtcDateTime, destination, out bytesWritten, lowercase: true),
-            'O' or 'o' => TryWrite(value.ToString("O"), destination, out bytesWritten),
-            _ => ThrowBadDateFormat(out bytesWritten),
-        };
-    }
+            if (DateTimeFormat.TryFormatR(value, NullOffset, destination, out bytesWritten))
+            {
+                Debug.Assert(bytesWritten == DateTimeFormat.FormatRLength);
+                Ascii.ToLowerInPlace(destination.Slice(0, bytesWritten), out bytesWritten);
+                return true;
+            }
 
-    public static bool TryFormat(DateTime value, Span<byte> destination, out int bytesWritten, StandardFormat format = default(System.Buffers.StandardFormat))
-    {
-        var symbol = format.IsDefault ? 'G' : format.Symbol;
-        return symbol switch
-        {
-            'G' => TryWrite(value.ToString("G"), destination, out bytesWritten),
-            'R' => TryWriteRfc1123(value, destination, out bytesWritten, lowercase: false),
-            'l' => TryWriteRfc1123(value, destination, out bytesWritten, lowercase: true),
-            'O' or 'o' => TryWrite(value.ToString("O"), destination, out bytesWritten),
-            _ => ThrowBadDateFormat(out bytesWritten),
-        };
-    }
-
-    private static bool TryWriteRfc1123(
-        DateTime value,
-        Span<byte> destination,
-        out int bytesWritten,
-        bool lowercase)
-    {
-        if (!TryWrite(
-                value.ToString("ddd, dd MMM yyyy HH:mm:ss 'GMT'"),
-                destination,
-                out bytesWritten))
-        {
             return false;
         }
 
-        if (lowercase)
-        {
-            Ascii.ToLowerInPlace(destination[..bytesWritten], out bytesWritten);
-        }
-        return true;
-    }
-
-    private static bool ThrowBadDateFormat(out int bytesWritten)
-    {
-        bytesWritten = 0;
-        ThrowHelper.ThrowFormatException_BadFormatSpecifier();
-        return false;
+        private static TimeSpan NullOffset => new TimeSpan(DateTimeFormat.NullOffset);
     }
 }

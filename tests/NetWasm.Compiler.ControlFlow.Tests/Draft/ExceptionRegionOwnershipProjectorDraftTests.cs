@@ -360,6 +360,47 @@ public sealed class ExceptionRegionOwnershipProjectorDraftTests
         Assert.Equal(detached.TryOffset, projected.ExceptionGroups[3].TryOffset);
     }
 
+    // A group laid out in two forms (as built, and without its own continuation dispatcher inside an enclosing one)
+    // keeps the groups nested in its protected code and in its handler in both: the forms share its try range and its
+    // nested groups, whose one parent is the form listed first.
+    [Fact]
+    public void BothFormsOfAGroupKeepTheirNestedGroups()
+    {
+        var protectedChild = GroupWithRegion(10, 5, 15, 1);
+        var handlerChild = GroupWithRegion(61, 5, 66, 1);
+        var built = GroupWithRegion(0, 50, 60, 20) with
+        {
+            ProtectedParts = [new StructuredExceptionCodeDraft(ExceptionRegion(protectedChild))],
+        };
+        built = built with
+        {
+            Clauses = [built.Clauses[0] with { HandlerBody = ExceptionRegion(handlerChild) }],
+        };
+        var form = built with { ContinuationJoinBlock = 7 };
+        var projector = Assert.IsAssignableFrom<IExceptionRegionOwnershipProjectorDraft>(
+            new ExceptionRegionOwnershipProjectorDraft(
+                new ExceptionGroupCollector(),
+                new ExceptionGroupParentMapBuilder(new ExceptionScopeFinder())));
+
+        var projected = projector.Project(CreateMethod() with
+        {
+            Body = new([new StructuredExceptionRegionDraft(built, null), new StructuredExceptionRegionDraft(form, null)]),
+            ExceptionGroups = [built, form],
+        });
+
+        Assert.Equal(2, projected.Body.Regions.Length);
+        foreach (var region in projected.Body.Regions)
+        {
+            var group = Assert.IsType<StructuredExceptionRegionDraft>(region).Group;
+            var code = Assert.IsType<StructuredExceptionCodeDraft>(Assert.Single(group.ProtectedParts));
+            Assert.Equal(protectedChild.TryOffset,
+                Assert.IsType<StructuredExceptionRegionDraft>(Assert.Single(code.Body.Regions)).Group.TryOffset);
+            Assert.Equal(handlerChild.TryOffset,
+                Assert.IsType<StructuredExceptionRegionDraft>(
+                    Assert.Single(Assert.Single(group.Clauses).HandlerBody.Regions)).Group.TryOffset);
+        }
+    }
+
     [Fact]
     public void ProjectRequiresAMethod()
     {
