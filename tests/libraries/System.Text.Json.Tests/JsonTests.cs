@@ -468,13 +468,13 @@ public sealed class JsonTests
         root["name"] = "after";
         items[0] = 7;
         items.Insert(1, "middle");
-#if DESKTOP_ORACLE
-        items.Add(9);
-#else
+#if NETWASM
         // The SDK turns System.Text.Json's reflection resolver off, as a trimmed or Native AOT app has it, and the
         // generic Add needs a resolver for a value that is not a node.
         await Assert.That(ThrowsNotSupported(() => { items.Add(9); return null; })).IsTrue();
         items.Add(JsonValue.Create(9));
+#else
+        items.Add(9);
 #endif
 
         await Assert.That(root["name"]!.GetValue<string>()).IsEqualTo("after");
