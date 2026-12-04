@@ -52,8 +52,18 @@ public sealed class ConstantCompositeFormatCompilationTests
             public static string Join(string key, object? arg0) => string.Join(", ", key, arg0);
             public static string Join(string key, object? arg0, object? arg1) => string.Join(", ", key, arg0, arg1);
             public static string Join(string key, object? arg0, object? arg1, object? arg2) => string.Join(", ", key, arg0, arg1, arg2);
-            // Not a join of keys: another separator.
+            // Its params overload: the key, then the array joined by ", ".
+            public static string Many(string key, params object?[]? args)
+            {
+                if (args != null)
+                {
+                    return key + ", " + string.Join(", ", args);
+                }
+                return key;
+            }
+            // Not joins of keys: another separator.
             public static string Semicolons(string key, object? arg0) => string.Join("; ", key, arg0);
+            public static string Elements(string key, params object?[]? args) => args is null ? key : key + "; " + string.Join("; ", args);
         }
 
         // Its ToString() and its formatted text differ: string.Join writes ToString().
@@ -468,7 +478,8 @@ public sealed class ConstantCompositeFormatCompilationTests
     // check's message names its parameter and value, a format error its offset and reason, a null parameter name
     // nothing, a value it holds as an object (a double here) its ToString(). A method shaped as SR.Format then is writes
     // the same text whether its call is rewritten (a key with braces, a null, a class, a char, a double, an enum, a type
-    // whose formatted text is not its ToString()) or not (another separator).
+    // whose formatted text is not its ToString()) or not (another separator). So does its params overload, given up to
+    // eight arguments, none, or more.
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
     [InlineData(FinalWasmOptimization.Oz)]
@@ -507,6 +518,17 @@ public sealed class ConstantCompositeFormatCompilationTests
                     if (Keys.Join("k", input + 0.5) != "k, 3.5") return 13;
                     if (Keys.Join("k", (DayOfWeek)input) != "k, Wednesday") return 14;
                     if (Keys.Join("k", (object?)null, (int?)null, (int?)input) != "k, , , 3") return 15;
+                    if (Keys.Many("k", (string?)null, input, "s", 'c') != "k, , 3, s, c") return 18;
+                    if (Keys.Many("k") != "k, ") return 19;
+                    if (Keys.Many("k", input, input + 1L, (object?)null, 2.5, "x") != "k, 3, 4, , 2.5, x") return 20;
+                    if (Keys.Many("{k}", new Both(), new Plain(), (DayOfWeek)input, input + 0.5, (object)new Both(), 'c', "s", (int?)input) !=
+                        "{k}, plain, pl, Wednesday, 3.5, plain, c, s, 3") return 21;
+                    if (Keys.Many("k", 1, 2, 3, 4, 5, 6, 7, 8, input) != "k, 1, 2, 3, 4, 5, 6, 7, 8, 3") return 22;
+                    if (Keys.Many("k", input, 'c', "s", 2.5, new Plain()) != "k, 3, c, s, 2.5, pl") return 24;
+                    if (Keys.Many("k", input, 'c', "s", 2.5, new Plain(), (long)input) != "k, 3, c, s, 2.5, pl, 3") return 25;
+                    if (Keys.Many("k", input, 'c', "s", 2.5, new Plain(), (long)input, (DayOfWeek)input) !=
+                        "k, 3, c, s, 2.5, pl, 3, Wednesday") return 26;
+                    if (Keys.Elements("k", input, 'c', "s", 2.5) != "k; 3; c; s; 2.5") return 23;
                     try { ArgumentOutOfRangeException.ThrowIfNegative(input - 4.5, "x"); return 16; }
                     catch (ArgumentOutOfRangeException e)
                     {
@@ -524,14 +546,21 @@ public sealed class ConstantCompositeFormatCompilationTests
         Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, result.StaticDataEnd));
     }
 
-    // A call of keys becomes StringCompositeFormat.Format whatever its arguments; a join by another separator stays as
-    // it is.
+    // A call of keys becomes StringCompositeFormat.Format whatever its arguments, a params one for up to eight it
+    // builds; a join by another separator, of no arguments or more than eight, or of an array C# leaves an element of
+    // unstored (a null literal), stays as it is.
     [Theory]
     [InlineData("Keys.Join(\"k\", input)", true)]
     [InlineData("Keys.Join(\"{k}\", (string?)null, input)", true)]
     [InlineData("Keys.Join(\"k\", 'c')", true)]
     [InlineData("Keys.Join(\"k\", (object)new Both(), input + 0.5, (DayOfWeek)input)", true)]
+    [InlineData("Keys.Many(\"k\", input, \"s\", 'c', input + 0.5)", true)]
+    [InlineData("Keys.Many(\"k\", (string?)null, input, \"s\", 'c')", false)]
+    [InlineData("Keys.Many(\"{k}\", new Both(), new Plain(), (DayOfWeek)input, input + 0.5, (object)new Both(), 'c', \"s\", (int?)input)", true)]
+    [InlineData("Keys.Many(\"k\", 1, 2, 3, 4, 5, 6, 7, 8, input)", false)]
+    [InlineData("Keys.Many(\"k\")", false)]
     [InlineData("Keys.Semicolons(\"k\", input)", false)]
+    [InlineData("Keys.Elements(\"k\", input, 'c', \"s\", 2.5)", false)]
     public void KeyJoinsOfStringHolesBecomeStringFormats(string expression, bool rewritten)
     {
         var calls = RunCalls($"public static int Run(int input) => ({expression}).Length;");

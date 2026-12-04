@@ -38,9 +38,11 @@ namespace NetWasm.Compiler.Analysis.CompositeFormats;
 // System.Resources.UseSystemResourceKeys, CoreLib's SR.Format writes the key and each argument's ToString() joined by
 // ", " (a call of keys): it is written as the format of the key, escaped, then ", {0}", ", {1}" and so on would be, on
 // the string path whatever its arguments, as Join writes each by its ToString() and nothing for null: an integer's box
-// becomes Text, any other box stays for its ToString(), and a reference is written by its ToString(). Join reads its
-// arguments back from an inline array of objects, which leaves no ToString() call a receiver type the program can name,
-// so every override a program instantiates would be reached by dispatch; the string path calls each argument's own.
+// becomes Text, any other box stays for its ToString(), and a reference is written by its ToString(). Its params
+// overload writes the key, ", " and the array's elements joined by ", ", the same text for an array the call builds.
+// Join reads its arguments back from an inline array or an array of objects, which leaves no ToString() call a receiver
+// type the program can name, so every override a program instantiates would be reached by dispatch; the string path
+// calls each argument's own.
 internal sealed class ConstantCompositeFormatRewriter(
     ICompositeFormatCallResolver formatCalls,
     IToStringOnlyTypeClassifier toStringOnly,
@@ -61,7 +63,8 @@ internal sealed class ConstantCompositeFormatRewriter(
     private const string ToStringHole = "System.Text.ToStringHole`1";
     private const string HexHole = "System.Text.HexHole`1";
 
-    // The most arguments TypedCompositeFormat.Format takes, and StringCompositeFormat.Format.
+    // The most arguments TypedCompositeFormat.Format and StringCompositeFormat.Format take, and the most a message
+    // other than one of keys passes to StringCompositeFormat.
     private const int MaximumArguments = 8;
     private const int MaximumStringArguments = 3;
 
@@ -305,7 +308,7 @@ internal sealed class ConstantCompositeFormatRewriter(
     // The type each argument of a call of keys has for StringCompositeFormat.Format: a boxed integer's is string, as Text
     // writes it; any other box stays and is an object's; a reference keeps its own. The call takes no provider, its key
     // format no item format or alignment, and it passes no more arguments than Format takes, as CompositeFormatCallResolver
-    // finds only such calls of keys.
+    // finds only such calls of keys and a params array the call builds has no more elements than that.
     private static CliTypeIdentity[] KeyArguments(CliTypeIdentity[] arguments, int?[] boxOf) =>
     [
         .. arguments.Select((type, argument) => boxOf[argument] is null ? type
