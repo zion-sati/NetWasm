@@ -28,7 +28,8 @@ internal interface IArrayLoopVersioner
 // and stays a counted loop for the passes after this one. Where the plan names runs of elements its reads lie in, the
 // test also fails when one may hold address 0, and the copy marks those reads NonZeroAddress, so their accesses check
 // nothing; that takes the methods that mark them. Where the fallback names one (the method's loop twin), a failed test
-// runs it in place of the loop as written, which then runs only in the twin (ILoopVersionFallback).
+// runs it in place of the loop as written, which then runs only in the twin (ILoopVersionFallback). A check at a
+// constant the loop reads every iteration rides along: (uint)length > the largest such constant joins the test.
 internal sealed class ArrayLoopVersioner(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
@@ -138,6 +139,16 @@ internal sealed class ArrayLoopVersioner(
                 Append(CilOperation.LoadLocal, new CilOperand.Index(range.Length));
                 Append(CilOperation.ConvertInt64, new CilOperand.None());
                 Append(CilOperation.CompareGreaterThanSigned, new CilOperand.None());
+                Failed();
+            }
+            foreach (var range in version.FixedRanges)
+            {
+                // (ulong)(uint)length < Highest + 1, a length no constant check up to Highest passes, runs the loop as
+                // written.
+                Append(CilOperation.LoadLocal, new CilOperand.Index(range.Length));
+                Append(CilOperation.ConvertInt64Unsigned, new CilOperand.None());
+                Append(CilOperation.LoadInt64, new CilOperand.ConstantI8((long)range.Highest + 1));
+                Append(CilOperation.CompareLessThanUnsigned, new CilOperand.None());
                 Failed();
             }
             // Each run whose reads the copy marks: from the reference, length elements, none at address 0.

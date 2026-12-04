@@ -33,7 +33,7 @@ public sealed class RootPublicationEmitterTests
             RootMap = new(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(source, 0),
                 ImmutableDictionary<int, SafepointRootMap>.Empty.Add(0,
                     new(0, live ? [source] : [], constructor ? [source] : []))),
-            RootValueElisions = ImmutableDictionary<int, ImmutableHashSet<int>>.Empty.Add(0, [0]),
+            RootValueElisions = ImmutableDictionary<int, RootSlotSet>.Empty.Add(0, RootSlotSet.Of(1, [0])),
         };
         var code = new RecordingInstructionWriter();
         CreateEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target)))
@@ -55,7 +55,7 @@ public sealed class RootPublicationEmitterTests
         {
             RootMap = new(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(source, 0),
                 ImmutableDictionary<int, SafepointRootMap>.Empty.Add(0, new(0, live ? [source] : [], []))),
-            RootClearElisions = ImmutableDictionary<(int, bool), ImmutableHashSet<int>>.Empty.Add((0, false), [0]),
+            RootClearElisions = ImmutableDictionary<(int, bool), RootSlotSet>.Empty.Add((0, false), RootSlotSet.Of(1, [0])),
         };
         var code = new RecordingInstructionWriter();
         CreateEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target)))
@@ -182,8 +182,8 @@ public sealed class RootPublicationEmitterTests
                     ImmutableDictionary<int, SafepointRootMap>.Empty.Add(0, new(0, roots, []))),
                 LazyRootFrame = new([], entered ? [0] : []),
                 RootClearElisions = knownZero
-                    ? ImmutableDictionary<(int, bool), ImmutableHashSet<int>>.Empty.Add((0, false), [0, 1])
-                    : ImmutableDictionary<(int, bool), ImmutableHashSet<int>>.Empty,
+                    ? ImmutableDictionary<(int, bool), RootSlotSet>.Empty.Add((0, false), RootSlotSet.Of(2, [0, 1]))
+                    : ImmutableDictionary<(int, bool), RootSlotSet>.Empty,
             };
             var code = new RecordingInstructionWriter();
             CreateEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target))).Emit(
@@ -231,8 +231,8 @@ public sealed class RootPublicationEmitterTests
                     ImmutableDictionary<int, SafepointRootMap>.Empty.Add(0, new(0, [root], []) { Deferrable = [root] })),
                 LazyRootFrame = new([], entered ? [0] : []),
                 RootClearElisions = knownZero
-                    ? ImmutableDictionary<(int, bool), ImmutableHashSet<int>>.Empty.Add((0, false), [0])
-                    : ImmutableDictionary<(int, bool), ImmutableHashSet<int>>.Empty,
+                    ? ImmutableDictionary<(int, bool), RootSlotSet>.Empty.Add((0, false), RootSlotSet.Of(1, [0]))
+                    : ImmutableDictionary<(int, bool), RootSlotSet>.Empty,
             };
             var code = new RecordingInstructionWriter();
             CreateEmitter(new RecordingLayoutProvider(WasmTargetLayout.For(target))).Emit(

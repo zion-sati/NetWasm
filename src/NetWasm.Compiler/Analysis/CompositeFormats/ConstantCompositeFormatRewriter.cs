@@ -34,7 +34,13 @@ namespace NetWasm.Compiler.Analysis.CompositeFormats;
 // text is the same without CompositeFormatBuilder, so an error message naming a parameter, a type or an index costs the
 // program no formatting code beyond the integer's ToString(). The integer is written where it was boxed, before the
 // arguments after it are evaluated: only an argument that changes the current culture between the two could tell. Two
-// forward analyses of the body, each linear in it for the few values a stack holds, serve every call in it.
+// forward analyses of the body, each linear in it for the few values a stack holds, serve every call in it. Under
+// System.Resources.UseSystemResourceKeys, CoreLib's SR.Format writes the key and each argument's ToString() joined by
+// ", " (a call of keys): it is written as the format of the key, escaped, then ", {0}", ", {1}" and so on would be, on
+// the string path whatever its arguments, as Join writes each by its ToString() and nothing for null: an integer's box
+// becomes Text, any other box stays for its ToString(), and a reference is written by its ToString(). Join reads its
+// arguments back from an inline array of objects, which leaves no ToString() call a receiver type the program can name,
+// so every override a program instantiates would be reached by dispatch; the string path calls each argument's own.
 internal sealed class ConstantCompositeFormatRewriter(
     ICompositeFormatCallResolver formatCalls,
     IToStringOnlyTypeClassifier toStringOnly,
@@ -127,7 +133,8 @@ internal sealed class ConstantCompositeFormatRewriter(
                     Operation: CilOperation.LoadString,
                     Operand: CilOperand.UserString { Value: var format },
                 } ||
-                !CompositeFormatParser.TryParse(format, out var indexed, out var itemFormatted, out var otherThanHex, out var encoded) ||
+                !CompositeFormatParser.TryParse(call.Keys ? KeyFormat(format, count) : format, out var indexed, out var itemFormatted,
+                    out var otherThanHex, out var encoded) ||
                 indexed > count ||
                 encoded is null ||
                 !producers.IsOnlyReadBy(formatProducer, index))
@@ -176,9 +183,11 @@ internal sealed class ConstantCompositeFormatRewriter(
                 }
             }
 
+            var texts = call.Keys
+                ? KeyArguments(arguments, boxOf)
+                : StringArguments(call, count, itemFormatted, encoded, arguments, boxOf);
             rewritten ??= body.Instructions.ToBuilder();
             rewritten[formatProducer] = body.Instructions[formatProducer] with { Operand = new CilOperand.UserString(encoded) };
-            var texts = StringArguments(call, count, itemFormatted, encoded, arguments, boxOf);
             foreach (var box in boxes.Where(box => texts is null || !boxOf.Contains(box)).Concat(removed))
             {
                 rewritten[box] = body.Instructions[box] with
@@ -191,7 +200,7 @@ internal sealed class ConstantCompositeFormatRewriter(
             {
                 for (var argument = 0; argument < count; argument++)
                 {
-                    if (boxOf[argument] is { } box)
+                    if (boxOf[argument] is { } box && ReferenceEquals(texts[argument], String))
                     {
                         rewritten[box] = body.Instructions[box] with
                         {
@@ -281,6 +290,28 @@ internal sealed class ConstantCompositeFormatRewriter(
 
     private CliTypeIdentity Hole(string hole, CliTypeIdentity type) =>
         CliTypeIdentity.GenericInstantiation(CliTypeIdentity.FromDefinition(types.FindType(hole)), [type]);
+
+    // The composite format whose text a call of keys writes: the key as literal text, then each argument after ", ".
+    private static string KeyFormat(string key, int count)
+    {
+        var format = new System.Text.StringBuilder(key.Replace("{", "{{", StringComparison.Ordinal).Replace("}", "}}", StringComparison.Ordinal));
+        for (var argument = 0; argument < count; argument++)
+        {
+            format.Append(", {").Append(argument.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append('}');
+        }
+        return format.ToString();
+    }
+
+    // The type each argument of a call of keys has for StringCompositeFormat.Format: a boxed integer's is string, as Text
+    // writes it; any other box stays and is an object's; a reference keeps its own. The call takes no provider, its key
+    // format no item format or alignment, and it passes no more arguments than Format takes, as CompositeFormatCallResolver
+    // finds only such calls of keys.
+    private static CliTypeIdentity[] KeyArguments(CliTypeIdentity[] arguments, int?[] boxOf) =>
+    [
+        .. arguments.Select((type, argument) => boxOf[argument] is null ? type
+            : PrimitiveIntegers.Contains(type.CanonicalName) ? String
+            : Object),
+    ];
 
     // The type each argument has for StringCompositeFormat.Format, a boxed integer's being string as Text writes it;
     // null where the call keeps TypedCompositeFormat: a provider, an item format, an alignment, more arguments than it

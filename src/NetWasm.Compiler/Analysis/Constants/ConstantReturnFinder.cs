@@ -13,17 +13,19 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // takes its value from wherever the branch came from, so it decides nothing; a ret after a ret, throw or branch that no
 // branch enters never runs. Only a body that is what runs counts (BodiesThatRun).
 internal sealed class ConstantReturnFinder(
-    IControlFlowGraphBuilder graphs, IConstantValueFlow flow, IRuntimeIntrinsicRegistry intrinsics) : IConstantReturnFinder
+    IControlFlowGraphBuilder graphs, IConstantValueFlow flow, IRuntimeIntrinsicRegistry intrinsics, IProgramFactQueries queries)
+    : IConstantReturnFinder
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IConstantValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IProgramFactQueries _queries = queries ?? throw new ArgumentNullException(nameof(queries));
 
     public KnownConstant? Find(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var kind = body.Method.Signature.ReturnType;
-        if (kind is not (CliValueKind.I4 or CliValueKind.ManagedReference) || !BodiesThatRun.Runs(body.Method, _intrinsics)) return null;
+        if (kind is not (CliValueKind.I4 or CliValueKind.ManagedReference) || !BodiesThatRun.Runs(body.Method, _intrinsics, _queries)) return null;
         var instructions = body.Instructions;
         var targets = ControlTargets.Of(body);
         KnownConstant? answer = null;

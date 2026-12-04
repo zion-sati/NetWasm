@@ -301,7 +301,8 @@ public sealed class ClosureReceiverFlowReplayTests
 
     private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(Unused<ICalledMethodResolver>(),
         Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
-        Unused<ITypeRelationshipClassifier>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), Unused<IRuntimeWrittenFields>(),
+        Unused<ITypeRelationshipClassifier>(), Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(),
+        Unused<IRuntimeWrittenFields>(),
         Unused<IReflectionObjectBounds>(), new TypeNumbering());
 
     // A build that applies a body asks whether its method is an intrinsic.

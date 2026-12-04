@@ -302,6 +302,34 @@ public sealed class RootValueElisionPlannerTests
         Assert.Equal(0, RootValueElisionPlanner.KeptStackPositions(Method(instructions), instructions, 0));
     }
 
+    // A call keeps every position below its height after it when it returns nothing, and loses the top one when it
+    // returns a value, as does a call whose target is not a method instance; a store keeps every position below its
+    // height after it.
+    [Fact]
+    public void ACallOrStoreKeepsThePositionItPushesIntoOnlyWhenItPushesNothing()
+    {
+        var instructions = ImmutableArray.Create(Call(0, CliValueKind.Void), Call(1, CliValueKind.I4),
+            I(2, CilOperation.CallVirtual), I(3, CilOperation.Nop));
+        var method = Method(instructions, [3, 2, 3, 3]);
+        Assert.Equal(2, RootValueElisionPlanner.KeptStackPositions(method, instructions, 0));
+        Assert.Equal(2, RootValueElisionPlanner.KeptStackPositions(method, instructions, 1));
+        Assert.Equal(2, RootValueElisionPlanner.KeptStackPositions(method, instructions, 2));
+        var stores = ImmutableArray.Create(I(0, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.StoreField), I(2, CilOperation.StoreStaticField), I(3, CilOperation.Nop));
+        var storing = Method(stores, [4, 3, 1, 0]);
+        Assert.Equal(3, RootValueElisionPlanner.KeptStackPositions(storing, stores, 0));
+        Assert.Equal(1, RootValueElisionPlanner.KeptStackPositions(storing, stores, 1));
+        Assert.Equal(0, RootValueElisionPlanner.KeptStackPositions(storing, stores, 2));
+
+        static CilInstruction Call(int offset, CliValueKind result)
+        {
+            var target = new FakeProgram().GetMethod(EntryKey);
+            var signature = new MethodSignatureModel(result, []);
+            return I(offset, CilOperation.Call, new CilOperand.MethodInstance(new(
+                target with { Signature = signature }, CliTypeIdentity.Named(Assembly, "Test", "Type", false), [], signature)));
+        }
+    }
+
     // A root a throw-only point left unpublished (its slot known null there) is not in its slot afterwards, so the next
     // point that collects stores it; one that point published is skipped at the next as usual.
     [Theory]
@@ -311,8 +339,8 @@ public sealed class RootValueElisionPlannerTests
     {
         var context = Context([new(0, [Source], []) { Deferrable = [Source] }, new(1, [Source], [])]) with
         {
-            RootClearElisions = ImmutableDictionary<(int Offset, bool ConstructorCall), ImmutableHashSet<int>>.Empty
-                .Add((0, false), deferred ? [0] : []),
+            RootClearElisions = ImmutableDictionary<(int Offset, bool ConstructorCall), RootSlotSet>.Empty
+                .Add((0, false), RootSlotSet.Of(1, deferred ? [0] : [])),
         };
 
         var plan = _planner.Plan(Method([I(0, CilOperation.Call), I(1, CilOperation.Call)]), context);

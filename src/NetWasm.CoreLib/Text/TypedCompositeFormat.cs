@@ -490,8 +490,9 @@ namespace System.Text
     // encodes from what ValueStringBuilder.AppendFormatHelper reads, then the hole's value as its hole type appends it,
     // padded to the hole's alignment. It writes to a stack buffer and moves to an array of its own when the text outgrows it, so
     // formatting needs no array pool and most texts allocate only the string.
-    // What a constant composite format becomes where every hole writes its argument's ToString() (a string, or a class
-    // nothing makes IFormattable), with no alignment or item format, and no provider can bring a custom formatter: the
+    // What a constant composite format becomes where every hole writes its argument's ToString() (a string, a class
+    // nothing makes IFormattable, or any argument of a message of resource keys, which string.Join writes so), with no
+    // alignment or item format, and no provider can bring a custom formatter: the
     // text is the format's with each hole replaced by that string, nothing for null. Each argument's ToString() is read
     // once, at its first hole, and never for an argument no hole names; the compiler repeats a hole only for a string,
     // whose ToString() is itself. An integer hole's box becomes Text, which writes the integer as string.Format does

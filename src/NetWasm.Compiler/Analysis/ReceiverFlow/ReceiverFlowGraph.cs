@@ -18,7 +18,10 @@ internal sealed record FlowValue(ImmutableArray<FlowObject> Objects, ImmutableAr
 // The receiver flow graph (RECEIVER_TYPE_FLOW_DESIGN.md, 4.5): nodes hold sets of objects and top bounds, edges carry
 // them through casts, and only what a node newly gains travels on. Sets only grow and are capped, so propagation
 // ends; each value crosses each edge once.
-internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationships, TypeNumbering typeNumbering)
+internal sealed class ReceiverFlowGraph(
+    ITypeRelationshipClassifier relationships,
+    ITypeRelationshipKeyResolver relationshipKeys,
+    TypeNumbering typeNumbering)
 {
     // More objects than this make a node top, bounded by its declared type.
     internal const int MaximumObjects = 64;
@@ -28,6 +31,8 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
 
     private readonly ITypeRelationshipClassifier _relationships =
         relationships ?? throw new ArgumentNullException(nameof(relationships));
+    private readonly ITypeRelationshipKeyResolver _relationshipKeys =
+        relationshipKeys ?? throw new ArgumentNullException(nameof(relationshipKeys));
     private readonly Dictionary<FlowNodeKey, int> _ids = [];
     private readonly List<Node> _nodes = [];
     private readonly Dictionary<FlowObject, int> _objectIds = [];
@@ -256,10 +261,21 @@ internal sealed class ReceiverFlowGraph(ITypeRelationshipClassifier relationship
     {
         if (type.Equals(target)) return true;
         if (_passes.TryGet(type, target, out var known)) return known != 0;
-        var passes = MayRelateArguments(type, target) &&
+        var passes = MayReach(type, target) && MayRelateArguments(type, target) &&
             _relationships.Classify(type, target).Characteristics is not TypeRelationshipCharacteristics.None;
         _passes.Add(type, target, passes ? (byte)1 : (byte)0);
         return passes;
+    }
+
+    // A target whose key is not among the type's keys is never assignable from it (TypeRelationshipKeys), so the pair is
+    // not classified: on the issue-253 three-app at O0, classifying pairs no cast had asked before was a quarter of the
+    // first closure's receiver flow, most of them unrelated.
+    private bool MayReach(CliTypeIdentity type, CliTypeIdentity target)
+    {
+        var keys = _relationshipKeys.Resolve(type);
+        if (keys.Unbounded) return true;
+        var targetKeys = _relationshipKeys.Resolve(target);
+        return targetKeys.Unbounded || keys.Reachable.Contains(targetKeys.Own);
     }
 
     private static bool SameCasts(ImmutableArray<CliTypeIdentity> first, ImmutableArray<CliTypeIdentity> second)

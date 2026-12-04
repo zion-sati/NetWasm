@@ -105,7 +105,7 @@ internal static class BranchShapes
         {
             var instruction = body.Instructions[position];
             if (!entryStacks.TryGetValue(instruction.Offset, out var entry) ||
-                Effect(body, instruction, entry) is not { } effect ||
+                Effect(body, instruction, entry, ConstantDivisor(body.Instructions, start, position)) is not { } effect ||
                 depth < effect.Pops)
             {
                 return null;
@@ -125,11 +125,14 @@ internal static class BranchShapes
 
     // What an instruction that only computes a number consumes, and the kind of the one value it produces; null for
     // anything that reads memory, calls, may trap, or produces a reference. Wasm masks a shift count, so a shift
-    // never traps; a conversion to an integer must start from one, since a floating-point value may not fit.
+    // never traps; a conversion to an integer must start from one, since a floating-point value may not fit. An
+    // integer division or remainder traps only for a divisor of 0, or -1 when signed (MinValue / -1 overflows), so one
+    // whose divisor is a known constant other than those never traps (`x % 2 == 0`).
     internal static (int Pops, CliValueKind Result)? Effect(
         CilMethodBody body,
         CilInstruction instruction,
-        ImmutableArray<CliValueKind> entry)
+        ImmutableArray<CliValueKind> entry,
+        long? divisor)
     {
         // The entry stack holds what the instruction pops.
         CliValueKind Top(int depth) => entry[^(depth + 1)];
@@ -154,6 +157,10 @@ internal static class BranchShapes
             CilOperation.LoadFloat32 => (0, CliValueKind.F4),
             CilOperation.LoadFloat64 => (0, CliValueKind.F8),
             CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply => Binary(),
+            CilOperation.Divide or CilOperation.Remainder when Integer(0) && Integer(1) && divisor is { } value &&
+                value is not (0 or -1) => Binary(),
+            CilOperation.DivideUnsigned or CilOperation.RemainderUnsigned when Integer(0) && Integer(1) &&
+                divisor is { } value && value != 0 => Binary(),
             CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor when Integer(0) && Integer(1) => Binary(),
             CilOperation.ShiftLeft or CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned when
                 Integer(1) && Top(0) is CliValueKind.I4 or CliValueKind.NativeInt => Numeric(2, Top(1)),
@@ -170,6 +177,37 @@ internal static class BranchShapes
             CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned => Convert(CliValueKind.F8),
             CilOperation.ConvertNumeric when instruction.Operand is CilOperand.NumericConversion { Checked: false } conversion =>
                 Convert(conversion.Native ? CliValueKind.NativeInt : conversion.BitWidth == 64 ? CliValueKind.I8 : CliValueKind.I4),
+            _ => null,
+        };
+    }
+
+    // The value on top of the stack before instructions[position] when the instructions from start load it as a
+    // constant: an integer constant, or an int32 constant widened as Roslyn writes a small long or nint one
+    // (`ldc.i4.s 10; conv.i8`). A zero-extended constant counts only when it is not negative, so its value does not
+    // depend on the target's pointer width. Every caller of PureValue has ruled out a branch into its range after the
+    // first instruction, so these instructions are what computed the value.
+    internal static long? ConstantDivisor(ImmutableArray<CilInstruction> instructions, int start, int position)
+    {
+        if (position - 1 < start)
+        {
+            return null;
+        }
+        switch (instructions[position - 1])
+        {
+            case { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var value } }:
+                return value;
+            case { Operation: CilOperation.LoadInt64, Operand: CilOperand.ConstantI8 { Value: var value } }:
+                return value;
+        }
+        if (position - 2 < start ||
+            instructions[position - 2] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var constant } })
+        {
+            return null;
+        }
+        return instructions[position - 1].Operation switch
+        {
+            CilOperation.ConvertInt64 or CilOperation.ConvertNativeInt => constant,
+            CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeUInt when constant >= 0 => constant,
             _ => null,
         };
     }

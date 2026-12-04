@@ -4,7 +4,6 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
-using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 
@@ -12,42 +11,63 @@ namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal interface IRootValueElisionPlanner
 {
-    ImmutableDictionary<int, ImmutableHashSet<int>> Plan(StructuredMethod method, MethodEmissionContext context);
+    IReadOnlyDictionary<int, RootSlotSet> Plan(StructuredMethod method, MethodEmissionContext context);
 }
 
+// The facts are the values slots hold, by slot. A block's facts are never changed once its transfer returns them, so
+// they are plain dictionaries; a transfer copies its entry's before it changes them.
 internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader predecessors) : IRootValueElisionPlanner
 {
+    private static readonly IReadOnlyDictionary<int, RootSource> Nothing = ImmutableDictionary<int, RootSource>.Empty;
+
     private readonly IStructuredBlockPredecessorReader _predecessors =
         predecessors ?? throw new ArgumentNullException(nameof(predecessors));
 
     // Whether two exits hold the same value in every slot.
     internal static bool HoldTheSameValues(
-        ImmutableDictionary<int, RootSource> left, ImmutableDictionary<int, RootSource> right) =>
-        left.Count == right.Count &&
-        left.All(pair => right.TryGetValue(pair.Key, out var other) && other == pair.Value);
+        IReadOnlyDictionary<int, RootSource> left, IReadOnlyDictionary<int, RootSource> right)
+    {
+        if (left.Count != right.Count) return false;
+        foreach (var (slot, source) in left)
+        {
+            if (!right.TryGetValue(slot, out var other) || other != source) return false;
+        }
+        return true;
+    }
 
-    public ImmutableDictionary<int, ImmutableHashSet<int>> Plan(StructuredMethod method, MethodEmissionContext context)
+    // The values both exits hold.
+    internal static IReadOnlyDictionary<int, RootSource> Meet(
+        IReadOnlyDictionary<int, RootSource> left, IReadOnlyDictionary<int, RootSource> right)
+    {
+        if (left.Count == 0 || right.Count == 0) return Nothing;
+        var met = new Dictionary<int, RootSource>();
+        foreach (var (slot, source) in left)
+        {
+            if (right.TryGetValue(slot, out var other) && other == source) met.Add(slot, source);
+        }
+        return met;
+    }
+
+    public IReadOnlyDictionary<int, RootSlotSet> Plan(StructuredMethod method, MethodEmissionContext context)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
-        var result = ImmutableDictionary.CreateBuilder<int, ImmutableHashSet<int>>();
+        var count = context.RootMap.SlotCount;
+        var result = new Dictionary<int, RootSlotSet>();
+        var skips = new List<int>();
         // A slot holding the same stable variable's value at the end of every ordinary predecessor
         // holds it at a block's entry. Nothing is known at the method's entry, at an opaque block's,
         // or anywhere when the root frame is entered inside a terminal arm.
-        var empty = ImmutableDictionary<int, RootSource>.Empty;
         var entries = context.TerminalBranchValueFramePlacement is { Plan.DefersRootFrame: true }
             ? null
-            : RootFactFlow.Solve(method, _predecessors.Read(method), empty,
-                (left, right) => left.Where(pair => right.TryGetValue(pair.Key, out var other) && other == pair.Value)
-                    .ToImmutableDictionary(),
-                HoldTheSameValues,
-                (block, published) => Transfer(block, published, record: false));
+            : RootFactFlow.Solve<IReadOnlyDictionary<int, RootSource>>(method, _predecessors.Read(method), Nothing,
+                Meet, HoldTheSameValues, (block, published) => Transfer(block, published, record: false));
         foreach (var (id, block) in method.Blocks)
-            Transfer(block, entries?[id] ?? empty, record: true);
-        return result.ToImmutable();
+            Transfer(block, entries?[id] ?? Nothing, record: true);
+        return result;
 
-        ImmutableDictionary<int, RootSource> Transfer(
-            StructuredBlockDefinition block, ImmutableDictionary<int, RootSource> entry, bool record)
+        IReadOnlyDictionary<int, RootSource> Transfer(
+            StructuredBlockDefinition block, IReadOnlyDictionary<int, RootSource> entry, bool record)
         {
             var published = new Dictionary<int, RootSource>(entry);
             var instructions = block.Exit is StructuredTerminalExit terminal
@@ -62,7 +82,7 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
                 }
                 if (context.RootMap.Safepoints.TryGetValue(instruction.Offset, out var point))
                 {
-                    var skips = ImmutableHashSet.CreateBuilder<int>();
+                    skips.Clear();
                     var next = new Dictionary<int, RootSource>();
                     if (point.ConstructorCallRoots.IsEmpty)
                     {
@@ -80,17 +100,21 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
                     }
                     if (record)
                     {
-                        var proof = skips.ToImmutable();
+                        var proof = RootSlotSet.Of(count, skips);
                         result[instruction.Offset] = result.TryGetValue(instruction.Offset, out var existing)
                             ? existing.Intersect(proof) : proof;
                     }
                     // An allocation that bumps its run inline publishes only when it
                     // calls the collector, so a slot keeps a known value afterwards
                     // only if it held that value before.
-                    published = context.ConditionalAllocationRoots && instruction.Operation == CilOperation.NewObject
-                        ? next.Where(pair => published.TryGetValue(pair.Key, out var before) && before == pair.Value)
-                            .ToDictionary(pair => pair.Key, pair => pair.Value)
-                        : next;
+                    if (context.ConditionalAllocationRoots && instruction.Operation == CilOperation.NewObject)
+                    {
+                        foreach (var (slot, source) in next)
+                        {
+                            if (!published.TryGetValue(slot, out var before) || before != source) next.Remove(slot);
+                        }
+                    }
+                    published = next;
                 }
                 RootSource? assigned = instruction.Operation switch
                 {
@@ -100,16 +124,18 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
                 };
                 if (assigned is { } value && context.RootMap.Slots.TryGetValue(value, out var assignedSlot))
                     published.Remove(assignedSlot);
-                // An evaluation-stack value stays until the stack drops to its position.
+                if (published.Count == 0) continue;
+                // An evaluation-stack value stays until the stack drops to its position. A dictionary's
+                // enumeration survives removing the entry it is at.
                 var kept = KeptStackPositions(method, instructions, position);
-                foreach (var (slot, source) in published.ToArray())
+                foreach (var (slot, source) in published)
                 {
                     if (source.Kind is RootSourceKind.EvaluationStack or RootSourceKind.ManagedAddressEvaluationStack &&
                         source.Index >= kept)
                         published.Remove(slot);
                 }
             }
-            return published.ToImmutableDictionary();
+            return published.Count == 0 ? Nothing : published;
         }
     }
 

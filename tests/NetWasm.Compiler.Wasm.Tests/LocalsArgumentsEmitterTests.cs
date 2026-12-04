@@ -11,6 +11,7 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
 using NetWasm.Compiler.Wasm.Emission.Values;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -302,6 +303,77 @@ public sealed class LocalsArgumentsEmitterTests
         Emit(CreateEmitter(), request, new RecordingInstructionWriter());
 
         Assert.Empty(request.Stack);
+    }
+
+    // An argument in place stored whole into a value local writes its parameters, field by field and then the padding,
+    // into the local's frame copy; a local another store path owns fails the method instead.
+    [Theory]
+    [InlineData("frame")]
+    [InlineData("authoritative")]
+    [InlineData("transfer")]
+    [InlineData("promoted")]
+    [InlineData("filter")]
+    public void AnArgumentStoredWholeWritesItsParametersIntoTheLocal(string owner)
+    {
+        var valueType = CreateValueType();
+        var shape = new StructResultShape(valueType,
+        [
+            new StructResultField(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4),
+            new StructResultField(8, 8, CliTypeIdentity.Primitive("i8", CliValueKind.I8), CliValueKind.I8),
+        ], 16);
+        var context = CreateContext() with
+        {
+            StoredFieldArguments = ImmutableDictionary<int, int>.Empty.Add(0, 0),
+            InPlaceFieldArguments = ImmutableDictionary<int, FieldArgument>.Empty.Add(0, new FieldArgument(shape, 7)),
+        };
+        context = owner switch
+        {
+            "authoritative" => context with
+            {
+                AuthoritativeRootSlots = ImmutableDictionary<RootSource, int>.Empty.Add(new(RootSourceKind.Local, 0), 1),
+            },
+            "transfer" => context with
+            {
+                TransientAggregatePromotions = new(TransientAggregatePromotionPlan.Empty with { LocalTransferOffsets = [0] },
+                    ImmutableDictionary<int, TransientAggregateScalarLocals>.Empty),
+            },
+            "promoted" => context with
+            {
+                AddressTakenAggregatePromotions = new(new AddressTakenAggregatePromotionPlan(
+                    ImmutableDictionary<int, AddressTakenAggregateLocalPlan>.Empty.Add(0,
+                        AddressTakenAggregateLocalPlan.CreateI4Storage(valueType, 12)), [], []),
+                    ImmutableDictionary<int, ImmutableArray<int>>.Empty.Add(0, [40, 41, 42])),
+            },
+            "filter" => context with
+            {
+                FilterEnvironment = new FilterEnvironmentLayout(8, 0, 0,
+                    ImmutableDictionary<CapturedSlot, FilterCapture>.Empty.Add(new CapturedSlot(false, 0),
+                        new FilterCapture(new CapturedSlot(false, 0), valueType, 16, []))),
+            },
+            _ => context,
+        };
+        var request = Request(CreateBody() with { LocalSignatureTypes = [valueType] }, CilOperation.StoreLocal, 0,
+            [CliValueKind.ValueType], context);
+        var code = new RecordingInstructionWriter();
+
+        if (owner != "frame")
+        {
+            var failure = Assert.Throws<InvalidOperationException>(() => Emit(CreateEmitter(valueType), request, code));
+            Assert.Contains("IL_0000 goes to local 0", failure.Message);
+            return;
+        }
+        Emit(CreateEmitter(valueType), request, code);
+
+        Assert.Empty(request.Stack);
+        var local = (uint)context.LocalBase;
+        Assert.Equal(
+        [
+            (WasmOpcodes.LocalGet, local), (WasmOpcodes.LocalGet, 7u), (WasmOpcodes.I32Store, 0u),
+            (WasmOpcodes.LocalGet, local), (WasmOpcodes.LocalGet, 8u), (WasmOpcodes.I64Store, 8u),
+            (WasmOpcodes.LocalGet, local), (WasmOpcodes.I32Constant, 0u), (WasmOpcodes.I32Store, 4u),
+        ], code.ToInstructions().Select(static instruction => (instruction.Opcode,
+            instruction.Opcode is WasmOpcodes.LocalGet ? instruction.Operand.UnsignedValue
+            : instruction.Opcode is WasmOpcodes.I32Constant ? 0u : instruction.Operand.Offset)));
     }
 
     [Fact]

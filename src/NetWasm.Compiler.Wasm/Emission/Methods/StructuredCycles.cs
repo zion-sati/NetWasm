@@ -17,6 +17,16 @@ internal static class StructuredCycles
     public static ImmutableHashSet<int> Offsets(StructuredMethod method)
     {
         ArgumentNullException.ThrowIfNull(method);
+        return Blocks(method)
+            .SelectMany(id => method.Blocks[id].Instructions.Select(static instruction => instruction.Offset)
+                .Concat(StructuredBlockEdges.ExitOffset(method.Blocks[id].Exit)))
+            .ToImmutableHashSet();
+    }
+
+    // The blocks themselves.
+    public static ImmutableHashSet<StructuredBlockId> Blocks(StructuredMethod method)
+    {
+        ArgumentNullException.ThrowIfNull(method);
         var index = new Dictionary<StructuredBlockId, int>();
         var low = new Dictionary<StructuredBlockId, int>();
         var onStack = new HashSet<StructuredBlockId>();
@@ -53,10 +63,7 @@ internal static class StructuredCycles
                 if (component.Count > 1) cyclic.UnionWith(component);
             }
         }
-        return cyclic
-            .SelectMany(id => method.Blocks[id].Instructions.Select(static instruction => instruction.Offset)
-                .Concat(StructuredBlockEdges.ExitOffset(method.Blocks[id].Exit)))
-            .ToImmutableHashSet();
+        return cyclic.ToImmutableHashSet();
 
         void Visit(StructuredBlockId block)
         {

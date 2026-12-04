@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -86,8 +87,10 @@ internal interface IUnitDependencyRecorder
 /// </summary>
 internal sealed class UnitDependencyLog : IUnitDependencyRecorder
 {
-    // One table, cleared for each method, so its capacity is grown once per worker.
-    private readonly Dictionary<(UnitQueryKind Kind, string Key), (UnitFingerprint Answer, object? Value)> _table = [];
+    // One table, cleared for each method, so its capacity is grown once per worker. A query already recorded is found
+    // with one lookup.
+    private readonly Dictionary<(UnitQueryKind Kind, string Key), (UnitFingerprint Answer, object? Value)> _table =
+        new(UnitQueryKeyComparer.Instance);
     private Dictionary<(UnitQueryKind Kind, string Key), (UnitFingerprint Answer, object? Value)>? _answers;
 
     internal void Begin()
@@ -113,7 +116,10 @@ internal sealed class UnitDependencyLog : IUnitDependencyRecorder
     {
         // Outside a recorded method (planning, generated helpers) queries are not unit inputs.
         if (_answers is null) return;
-        if (!_answers.TryAdd((kind, key), (answer, value)) && _answers[(kind, key)].Answer != answer)
+        ref var recorded = ref CollectionsMarshal.GetValueRefOrAddDefault(_answers, (kind, key), out var exists);
+        if (!exists)
+            recorded = (answer, value);
+        else if (recorded.Answer != answer)
             throw new InvalidOperationException(
                 $"Query {kind} '{key}' answered differently within one method.");
     }

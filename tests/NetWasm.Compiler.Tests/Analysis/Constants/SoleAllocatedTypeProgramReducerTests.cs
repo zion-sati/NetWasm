@@ -39,7 +39,7 @@ public sealed class SoleAllocatedTypeProgramReducerTests
         { MethodInstance = method };
         var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-        var reducer = AsReducer(new SoleAllocatedTypeProgramReducer(new Compatible(), new Unchanged()));
+        var reducer = AsReducer(new SoleAllocatedTypeProgramReducer(new Compatible(), new Unbounded(), new Unchanged()));
 
         var result = reducer.Reduce(ConstantArgumentProgramReducerTests.Program(managed) with { AllocatedTypes = [Sole] }, ReachabilityRoots.Empty);
 
@@ -89,7 +89,8 @@ public sealed class SoleAllocatedTypeProgramReducerTests
             AllocatedTypes = [.. allocated],
         };
 
-        var result = new SoleAllocatedTypeProgramReducer(new Assignable(assignable), new Unchanged()).Reduce(program, ReachabilityRoots.Empty);
+        var result = new SoleAllocatedTypeProgramReducer(new Assignable(assignable), new Unbounded(),
+            new Unchanged()).Reduce(program, ReachabilityRoots.Empty);
 
         Assert.Equal(Count - Count / 5, result.Count);
         for (var index = 0; index < Count; index++)
@@ -103,6 +104,36 @@ public sealed class SoleAllocatedTypeProgramReducerTests
             }
             Assert.Equal(new CilOperand.ExactType(Named($"Derived{index}")), result[name].Instructions[1].Operand);
         }
+    }
+
+    // Only the allocated types filed under the static type's relationship key are classified: one the classifier would
+    // admit but whose keys do not reach the static type's is never assignable to it, so the type filed there is sole.
+    [Fact]
+    public void OnlyTheAllocatedTypesTheStaticTypesKeyAdmitsAreClassified()
+    {
+        var method = Method();
+        var body = new CilMethodBody(method.Definition, 4, [],
+        [
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.GetObjectType),
+            Instruction(2, CilOperation.Pop),
+            Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            Instruction(4, CilOperation.Return),
+        ])
+        { MethodInstance = method };
+        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        var other = Named("Other");
+        var keys = new KeyedByName(new()
+        {
+            [Sole] = new("sole", new HashSet<string> { "sole", "static" }, false),
+            [other] = new("other", new HashSet<string> { "other" }, false),
+        });
+
+        var result = new SoleAllocatedTypeProgramReducer(new Compatible(), keys, new Unchanged()).Reduce(
+            ConstantArgumentProgramReducerTests.Program(managed) with { AllocatedTypes = [other, Sole] }, ReachabilityRoots.Empty);
+
+        Assert.Equal(new CilOperand.ExactType(Sole), Assert.Single(result).Value.Instructions[1].Operand);
     }
 
     private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(Assembly, "Fixture", name, false);
@@ -120,6 +151,19 @@ public sealed class SoleAllocatedTypeProgramReducerTests
     {
         public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target) =>
             new(pairs.Contains((candidate, target)) ? TypeRelationshipCharacteristics.Hierarchy : TypeRelationshipCharacteristics.None);
+    }
+
+    // Every type's keys are unknown, so every allocated type is classified.
+    private sealed class Unbounded : ITypeRelationshipKeyResolver
+    {
+        public TypeRelationshipKeys Resolve(CliTypeIdentity type) => new(type.CanonicalName, new HashSet<string>(), true);
+    }
+
+    // The listed types' keys; any other type is the static type, keyed "static".
+    private sealed class KeyedByName(Dictionary<CliTypeIdentity, TypeRelationshipKeys> keys) : ITypeRelationshipKeyResolver
+    {
+        public TypeRelationshipKeys Resolve(CliTypeIdentity type) =>
+            keys.GetValueOrDefault(type) ?? new("static", new HashSet<string> { "static" }, false);
     }
 
     private sealed class Unchanged : IMethodSpecializer

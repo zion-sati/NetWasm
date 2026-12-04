@@ -112,11 +112,14 @@ internal static class DiagnosticsServiceCollectionExtensions
             provider.GetRequiredService<ILogger<CollectingCompilerMemoryReleaser>>()));
         services.TryAddSingleton<ICompilerMemoryWatch, UnwatchedCompilerMemory>();
         services.AddSingleton<ICompilerProgressReporter>(static provider => new MemoryReleasingProgressReporter(
-            new MemoryReportingProgressReporter(
-                ActivatorUtilities.CreateInstance<CompilerDiagnosticProgressReporter>(provider),
-                provider.GetRequiredService<ICompilerMemoryReader>(),
-                provider.GetRequiredService<ILogger<MemoryReportingProgressReporter>>(),
-                provider.GetRequiredService<TimeProvider>()),
+            new WorkTotalsProgressReporter(
+                new MemoryReportingProgressReporter(
+                    ActivatorUtilities.CreateInstance<CompilerDiagnosticProgressReporter>(provider),
+                    provider.GetRequiredService<ICompilerMemoryReader>(),
+                    provider.GetRequiredService<ILogger<MemoryReportingProgressReporter>>(),
+                    provider.GetRequiredService<TimeProvider>()),
+                new ProcessCompilerWorkReader(),
+                provider.GetRequiredService<ILogger<WorkTotalsProgressReporter>>()),
             new CollectingCompilerMemoryReleaser(
                 hasProcess: !(OperatingSystem.IsBrowser() | OperatingSystem.IsWasi()),
                 provider.GetRequiredService<ICompilerMemoryReader>(),

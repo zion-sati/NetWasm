@@ -226,7 +226,7 @@ public sealed class ReceiverFlowGraphTests
         Assert.True(graph.Within(Stone, new FlowBound([], "unknown")));
     }
 
-    private static ReceiverFlowGraph Graph() => new(new Hierarchy(), new TypeNumbering());
+    private static ReceiverFlowGraph Graph() => new(new Hierarchy(), UnboundedTypeRelationshipKeys.Instance, new TypeNumbering());
 
     private static FlowNodeKey Key(string name) => new(FlowNodeKind.Local, name);
 

@@ -931,15 +931,16 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         return id;
     }
 
-    // A shared tail's place in the blob, writing it the first time.
+    // A shared tail's place in the blob, writing it the first time. It is looked up by its bytes in place: most tails
+    // are already written, and copying each to look it up allocated gigabytes.
     private long Tail(ReadOnlySpan<byte> tail)
     {
-        var bytes = tail.ToArray();
-        if (_tails.TryGetValue(bytes, out var reference))
+        var tails = _tails.GetAlternateLookup<ReadOnlySpan<byte>>();
+        if (tails.TryGetValue(tail, out var reference))
             return reference;
-        reference = UnitStoreFormat.Pack((int)_blob.WrittenCount, bytes.Length);
-        _blob.Write(bytes);
-        _tails.Add(bytes, reference);
+        reference = UnitStoreFormat.Pack((int)_blob.WrittenCount, tail.Length);
+        _blob.Write(tail);
+        tails.TryAdd(tail, reference);
         return reference;
     }
 
@@ -959,12 +960,18 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         BinaryPrimitives.WriteInt64LittleEndian(record[at..], reference);
 }
 
-/// <summary>Compares shared answer tails by their bytes.</summary>
-internal sealed class UnitTailComparer : IEqualityComparer<byte[]>
+/// <summary>Compares shared answer tails by their bytes, held or in place.</summary>
+internal sealed class UnitTailComparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
 {
     internal static UnitTailComparer Instance { get; } = new();
 
     public bool Equals(byte[]? left, byte[]? right) => left.AsSpan().SequenceEqual(right);
 
-    public int GetHashCode(byte[] bytes) => (int)XxHash3.HashToUInt64(bytes);
+    public int GetHashCode(byte[] bytes) => GetHashCode((ReadOnlySpan<byte>)bytes);
+
+    public bool Equals(ReadOnlySpan<byte> alternate, byte[] other) => alternate.SequenceEqual(other);
+
+    public int GetHashCode(ReadOnlySpan<byte> alternate) => (int)XxHash3.HashToUInt64(alternate);
+
+    public byte[] Create(ReadOnlySpan<byte> alternate) => alternate.ToArray();
 }

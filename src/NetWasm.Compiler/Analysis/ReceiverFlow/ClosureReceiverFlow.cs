@@ -125,7 +125,8 @@ internal sealed class ClosureReceiverFlowFactory(
             _admissions = _first.Admitted();
             _first = null;
         }
-        _replayWithin ??= new ReceiverFlowGraph(_services.Relationships, _services.TypeNumbering).Within;
+        _replayWithin ??= new ReceiverFlowGraph(_services.Relationships, _services.RelationshipKeys,
+            _services.TypeNumbering).Within;
         return ClosureReceiverFlow.Replay(_admissions!, _replayWithin, ledger, policy, _expansions);
     }
 }

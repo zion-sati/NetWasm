@@ -25,6 +25,11 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 // A check at `index + k` alone, as a span is read at `values[index]` in a loop bounded by a count rather than by the
 // span's length, is an OffsetRange with no start: bound + High - lookahead <= length proves it, and initial + Low is
 // known not to be negative when it is planned.
+//
+// A check at a constant c >= 0, as `data[50]` reads one element every iteration, rides along with a loop versioned for
+// its index's checks: (uint)Highest < (uint)length, tested once, proves every such check against that length
+// (FixedRanges). A loop with no other check keeps them, as the null-check versioner keeps a loop that reads only fixed
+// elements.
 internal sealed record ArrayLoopVersion(
     ArrayLoopInduction Loop,
     ImmutableArray<(int Start, int Length)> Ranges,
@@ -32,6 +37,8 @@ internal sealed record ArrayLoopVersion(
     ImmutableArray<int> Entries)
 {
     public ImmutableArray<ArrayLoopOffsetRange> OffsetRanges { get; init; } = [];
+
+    public ImmutableArray<ArrayLoopFixedRange> FixedRanges { get; init; } = [];
 
     // The runs the test also proves free of address 0, and the reads in them the copy marks (ArrayLoopNonZeroReadFinder).
     public ArrayLoopNonZeroReads NonZeroReads { get; init; } = ArrayLoopNonZeroReads.None;
@@ -43,6 +50,9 @@ internal sealed record ArrayLoopOffsetRange(int Start, int Length, int Low, int 
 {
     public const int NoStart = -1;
 }
+
+// The checks at constants from 0 to Highest against Length.
+internal sealed record ArrayLoopFixedRange(int Length, int Highest);
 
 internal interface IArrayLoopVersionPlanner
 {
@@ -81,6 +91,8 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
             var ranges = new HashSet<(int Start, int Length)>();
             var offsetRanges = new Dictionary<(int Start, int Length, int? Term, bool TermNegated), (int Low, int High)>();
             var checks = ImmutableHashSet.CreateBuilder<int>();
+            var fixedRanges = new Dictionary<int, int>();
+            var fixedChecks = new List<int>();
             // Each check's block and the local holding the length it tests: the proven ones, and those the copy makes
             // against a length the loop leaves alone.
             var tested = new Dictionary<int, ArrayLoopCheck>();
@@ -157,6 +169,18 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                         checks.Add(instruction.Offset);
                         tested[instruction.Offset] = ArrayLoopCheck.Of(blockIndex, measured, instruction);
                     }
+                    // `if ((uint)c >= (uint)length) throw` at a constant, as `data[50]` is read every iteration. Its read
+                    // lies in the length's run too.
+                    else if (instruction.Operation is CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned &&
+                             stack[^1] == CliValueKind.I4 && stack[^2] == CliValueKind.I4 &&
+                             origins[^2] is { Local: null, Constant: true, Offset: >= 0 and var element } &&
+                             origins[^1] is { Local: { } fixedLength, Offset: 0, Constant: false, Length: false, Base: null, Term: null } &&
+                             Invariant(fixedLength))
+                    {
+                        fixedRanges[fixedLength] = Math.Max(fixedRanges.GetValueOrDefault(fixedLength), element);
+                        fixedChecks.Add(instruction.Offset);
+                        tested[instruction.Offset] = ArrayLoopCheck.Of(blockIndex, fixedLength, instruction);
+                    }
                     // Any other check against a length the loop leaves alone, as `table[values[index] & 255]` checks an
                     // index read from memory: the copy still makes it, so its read lies in the length's run too.
                     else if (instruction.Operation is CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned &&
@@ -170,6 +194,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                 }
             }
             if (checks.Count == 0 || LiveAfter(graph, loop)) continue;
+            checks.UnionWith(fixedChecks);
             // The test replaces the loop's entries, each an unconditional branch to its guard; the initialization that
             // dominates the guard makes the loop reachable, so it has one.
             var entries = graph.Predecessors[loop.GuardBlock].Where(block => !loop.LoopBlocks.Contains(block))
@@ -186,6 +211,7 @@ internal sealed class ArrayLoopVersionPlanner(IArrayLoopInductionAnalyzer induct
                         .OrderBy(range => range.Start).ThenBy(range => range.Length)
                         .ThenBy(range => range.Term ?? -1).ThenBy(range => range.TermNegated),
                 ],
+                FixedRanges = [.. fixedRanges.OrderBy(pair => pair.Key).Select(pair => new ArrayLoopFixedRange(pair.Key, pair.Value))],
                 NonZeroReads = nonZeroReads?.Find(controlFlow, loop, tested, Invariant) ?? ArrayLoopNonZeroReads.None,
             });
         }

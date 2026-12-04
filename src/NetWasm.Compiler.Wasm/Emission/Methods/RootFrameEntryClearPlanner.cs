@@ -48,9 +48,10 @@ internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears
     // leave unpublished only where a slot is known null.
     private static int NullStores(
         MethodEmissionContext context,
-        ImmutableDictionary<(int Offset, bool ConstructorCall), ImmutableHashSet<int>> elisions)
+        IReadOnlyDictionary<(int Offset, bool ConstructorCall), RootSlotSet> elisions)
     {
         var roots = context.RootMap;
+        var all = RootSlotSet.All(roots.SlotCount);
         var stores = 0;
         foreach (var (offset, point) in roots.Safepoints)
         {
@@ -64,10 +65,8 @@ internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears
 
         int Inactive(ImmutableArray<RootSource> live, (int, bool) site)
         {
-            var occupied = live.Select(source => roots.Slots[source]).ToHashSet();
-            elisions.TryGetValue(site, out var knownNull);
-            return Enumerable.Range(0, roots.SlotCount).Count(slot =>
-                !occupied.Contains(slot) && knownNull?.Contains(slot) != true);
+            var inactive = all.Except(RootSlotSet.Of(roots.SlotCount, live.Select(source => roots.Slots[source])));
+            return (elisions.TryGetValue(site, out var knownNull) ? inactive.Except(knownNull) : inactive).Count;
         }
     }
 }

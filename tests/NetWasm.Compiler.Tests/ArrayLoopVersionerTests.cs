@@ -271,6 +271,93 @@ public sealed class ArrayLoopVersionerTests
         _ = Validate(result);
     }
 
+    // `x ^= data[index]; y ^= data[50]; z ^= data[25];`: checks at constants against a length the loop leaves alone
+    // ride along with the index's check, proven by one test of the largest, in either branch form.
+    [Theory]
+    [InlineData(CilOperation.BranchIfLessThanUnsigned)]
+    [InlineData(CilOperation.BranchIfGreaterThanOrEqualUnsigned)]
+    public void ConstantChecksRideAlongWithTheIndexCheck(CilOperation operation)
+    {
+        var shape = new Shape { Fixed = [50, 25], FixedOperation = operation };
+        var version = Assert.Single(Planner().Plan(Validate(Body(shape))));
+        Assert.Equal([new ArrayLoopFixedRange(Length, 50)], version.FixedRanges);
+        Assert.Equal([shape.Check, .. shape.FixedChecks], version.Checks.Order());
+    }
+
+    // A loop whose only provable checks are at constants is not copied for them; a negative constant, which no length
+    // passes, a signed compare, and a length the loop writes are no such checks.
+    public static TheoryData<string, Shape, bool> FixedChecksKept => new()
+    {
+        { "no index check to ride along with", new() { LengthIsIndex = true, Fixed = [50] }, false },
+        { "a negative constant", new() { Fixed = [-1] }, true },
+        { "a signed compare", new() { Fixed = [50], FixedOperation = CilOperation.BranchIfLessThanSigned }, true },
+        { "the loop writes the length", new() { Fixed = [50], FixedLength = Index }, true },
+    };
+
+    [Theory]
+    [MemberData(nameof(FixedChecksKept))]
+    public void ConstantChecksItCannotProveAreKept(string reason, Shape shape, bool versioned)
+    {
+        Assert.NotEmpty(reason);
+        var versions = Planner().Plan(Validate(Body(shape)));
+        if (!versioned)
+        {
+            Assert.Empty(versions);
+            return;
+        }
+        var version = Assert.Single(versions);
+        Assert.Empty(version.FixedRanges);
+        Assert.Equal([shape.Check], version.Checks);
+    }
+
+    // The test: (ulong)(uint)length < 51 runs the loop as written; the copy's checks at 50 and 25 are proven.
+    [Fact]
+    public void TestsTheLargestConstantAgainstItsLength()
+    {
+        var shape = new Shape { Fixed = [50, 25] };
+        var body = Body(shape);
+        var (result, proven) = Versioner().Version(body);
+
+        var test = body.Instructions[^1].NextOffset;
+        var fixedTest = result.Instructions[test..].Select((instruction, at) => (instruction, at))
+            .First(pair => pair.instruction is { Operation: CilOperation.LoadInt64, Operand: CilOperand.ConstantI8 { Value: 51 } }).at + test;
+        Assert.Equal(
+            [
+                CilOperation.LoadLocal, CilOperation.ConvertInt64Unsigned, CilOperation.LoadInt64,
+                CilOperation.CompareLessThanUnsigned, CilOperation.BitwiseOr, CilOperation.BranchIfTrue,
+            ],
+            result.Instructions[(fixedTest - 2)..(fixedTest + 4)].Select(instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.Index(Length), result.Instructions[fixedTest - 2].Operand);
+        Assert.Equal([shape.Check, .. shape.FixedChecks],
+            proven.Select(offset => result.Instructions[offset].OriginalOffset).Order());
+        _ = Validate(result);
+    }
+
+    // The eliminator folds the copy's constant checks with their loads; the loop as written keeps all three.
+    [Fact]
+    public void TheCopysConstantChecksFoldAway()
+    {
+        var (graphs, stacks) = Collaborators();
+        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.Preserve,
+            WasmInlineAnnotationSelection.Preserve)
+        {
+            ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,
+            LoopUnrolling = LoopUnrollingPolicy.Bounded,
+        };
+        var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), settings);
+        var body = Body(new() { Fixed = [50, 25] });
+
+        var result = eliminator.Rewrite(body);
+
+        Assert.Equal(3, result.Instructions.Count(instruction => instruction.Operation == CilOperation.BranchIfLessThanUnsigned));
+        Assert.Equal(2, body.Instructions.Count(instruction => instruction is
+        { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 50 or 25 } }));
+        Assert.Equal(2, result.Instructions.Count(instruction => instruction is
+        { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 50 or 25 } }));
+        _ = Validate(result);
+    }
+
     // if ((index & 1) != 0) sum++: the copy's branch skips to the copy's increment.
     [Fact]
     public void ABranchInTheBodyBranchesWithinTheCopy()
@@ -569,10 +656,14 @@ public sealed class ArrayLoopVersionerTests
         public bool Term { get; init; }
         public bool TermAdded { get; init; }
         public int? SecondAhead { get; init; }
+        public int[] Fixed { get; init; } = [];
+        public CilOperation FixedOperation { get; init; } = CilOperation.BranchIfLessThanUnsigned;
+        public int FixedLength { get; init; } = Length;
 
         public int Entry { get; set; }
         public int Check { get; set; }
         public int Guard { get; set; }
+        public List<int> FixedChecks { get; } = [];
     }
 
     // Locals: index, start, length, count, sum, and an int array the array-bound shape measures.
@@ -640,6 +731,16 @@ public sealed class ArrayLoopVersionerTests
                 new(CilOperation.LoadLocal, Local(Length)), new(shape.CheckOperation, To("second")),
                 new(CilOperation.LoadNull), new(CilOperation.Throw), new(CilOperation.Nop) { Label = "second" },
             } : [],
+            // Checks at constants, as `data[50]` is read every iteration: past a throw, or to one after the method.
+            .. shape.Fixed.SelectMany((element, at) => Skips(shape.FixedOperation) ? new Line[]
+            {
+                new(CilOperation.LoadInt32, new CilOperand.ConstantI4(element)), new(CilOperation.LoadLocal, Local(shape.FixedLength)),
+                new(shape.FixedOperation, To($"fixed{at}")) { Label = $"fixedcheck{at}" },
+                new(CilOperation.LoadNull), new(CilOperation.Throw), new(CilOperation.Nop) { Label = $"fixed{at}" },
+            } : [
+                new(CilOperation.LoadInt32, new CilOperand.ConstantI4(element)), new(CilOperation.LoadLocal, Local(shape.FixedLength)),
+                new(shape.FixedOperation, To("fixedfail")) { Label = $"fixedcheck{at}" },
+            ]),
             .. shape.LongCompare ? new Line[]
             {
                 new(CilOperation.LoadLocal, Local(Sum)),
@@ -712,6 +813,11 @@ public sealed class ArrayLoopVersionerTests
             code.Add(new(CilOperation.LoadNull) { Label = "fail" });
             code.Add(new(CilOperation.Throw));
         }
+        if (shape.Fixed.Length != 0 && !Skips(shape.FixedOperation))
+        {
+            code.Add(new(CilOperation.LoadNull) { Label = "fixedfail" });
+            code.Add(new(CilOperation.Throw));
+        }
         if (shape.Exposed >= 0)
         {
             code.AddRange(
@@ -726,6 +832,7 @@ public sealed class ArrayLoopVersionerTests
         shape.Entry = labels.GetValueOrDefault("entry", -1);
         shape.Check = labels["check"];
         shape.Guard = labels["guard"];
+        for (var at = 0; at < shape.Fixed.Length; at++) shape.FixedChecks.Add(labels[$"fixedcheck{at}"]);
         return Assemble(code);
     }
 

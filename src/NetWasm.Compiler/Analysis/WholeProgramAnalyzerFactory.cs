@@ -134,6 +134,8 @@ internal sealed class WholeProgramAnalyzerFactory(
         IMethodRewriteRule ConstantCalls() => parts.ConstantCalls();
         var constantCallFolding = parts.ConstantCallFolding;
         var reducers = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
+        // The queries a fact reducer answers, whose as-written returns no return analysis reads.
+        var factQueries = new ProgramFactQueries(typeFinder, methodRepository);
         // A reducing closure builds the program again after each reduction, so the analyzers
         // share a memo and analyze again only the bodies a reduction rewrote.
         var reducerMemo = new ReachableMethodAnalysisMemo();
@@ -173,7 +175,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             var nonNullValues = new NonNullValueFlow(calls, new StackEffectResolver(calls));
             reducers.Add(new ConstantArgumentProgramReducer(
                 new CallArgumentConstantCollector(calls, nonNullValues),
-                new NonNullReturnFinder(nonNullValues, intrinsics),
+                new NonNullReturnFinder(nonNullValues, intrinsics, factQueries),
                 new MethodSpecializer(
                 [
                     ConstantCalls(),
@@ -243,7 +245,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             {
                 reducers.Add(new ConstantReturnProgramReducer(
                     new ConstantReturnFinder(graphBuilders.Create(),
-                        new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)), intrinsics),
+                        new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)), intrinsics, factQueries),
                     new MethodSpecializer(
                     [
                         ConstantCalls(),
@@ -256,7 +258,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())]),
                 auditsReceivers: receiverFlowAuditFailure is not null));
             // GetType() of a value the program allocates one type for names that type.
-            reducers.Add(new SoleAllocatedTypeProgramReducer(relationships,
+            reducers.Add(new SoleAllocatedTypeProgramReducer(relationships, relationshipKeys,
                 new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilders.Create())])));
             // The same fact about every write answers whether the program can change an ambient context, which decides
             // whether a direct runtime-async call needs its callee's catch.
@@ -332,7 +334,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             relationships,
             baseTypes);
         var receiverFlowServices = new ReceiverFlow.ReceiverFlowServices(calls, types, fieldRepository,
-            delegateTypeRecognizer, dispatchSiteKeys, relationships, intrinsics,
+            delegateTypeRecognizer, dispatchSiteKeys, relationships, relationshipKeys, intrinsics,
             new ReceiverFlow.RuntimeWrittenFields(typeRepository),
             new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities), parts.TypeNumbering);
         // The presets the early cutoff serves, with every virtual call dispatched by flow, record what each method gives
@@ -432,7 +434,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                 optimizationSettings.ReceiverFlowDispatch, failOnUnreachedBodies: receiverFlowAuditFailure is not null,
                 flowSummaries is null ? ReceiverFlow.IgnoredReceiverFlowSummaries.Instance : flowSummaries,
                 new ReceiverFlow.ReplayedExpansions(verifiesRoundReuse,
-                    () => new ReceiverFlow.ReceiverFlowGraph(relationships, parts.TypeNumbering).Within)),
+                    () => new ReceiverFlow.ReceiverFlowGraph(relationships, relationshipKeys, parts.TypeNumbering)
+                        .Within)),
             flowSummaries is null
                 ? new ReceiverFlow.NoMethodFlowContributions()
                 : new ReceiverFlow.MethodFlowContributionRecorder(flowSummaries, parts.FlowFingerprints));

@@ -2,11 +2,17 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>Answers type layout queries and records each one as a unit dependency.</summary>
+/// <remarks>
+/// The layouts a compile gives types do not change, so each type's answer and its fingerprint are kept once asked: a
+/// type test site asks for the layout of every type it matches, which looked up and fingerprinted each again for every
+/// site. A provider serves one emission worker, so its answers are kept unlocked.
+/// </remarks>
 internal sealed class RecordingTypeLayoutProvider(
     ITypeLayoutProvider inner,
     IUnitDependencyRecorder recorder) : ITypeLayoutProvider
@@ -14,6 +20,8 @@ internal sealed class RecordingTypeLayoutProvider(
     private readonly ITypeLayoutProvider _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IUnitDependencyRecorder _recorder = recorder ??
         throw new ArgumentNullException(nameof(recorder));
+    private readonly Dictionary<CliTypeIdentity, (ObjectLayout Layout, UnitFingerprint Answer)> _layouts = [];
+    private readonly Dictionary<CliTypeIdentity, (UnitLookup<ObjectLayout> Lookup, UnitFingerprint Answer)> _lookups = [];
 
     public int StringTypeId => Recorded(UnitQueryKind.StringTypeId, _inner.StringTypeId);
 
@@ -22,23 +30,31 @@ internal sealed class RecordingTypeLayoutProvider(
     public ObjectLayout GetObjectLayout(CliTypeIdentity type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        var layout = _inner.GetObjectLayout(type);
-        var answer = new UnitFingerprintBuilder();
-        answer.Add(layout);
-        _recorder.Record(UnitQueryKind.ObjectLayout, type.CanonicalName, answer.Finish(), layout);
-        return layout;
+        if (!_layouts.TryGetValue(type, out var known))
+        {
+            var layout = _inner.GetObjectLayout(type);
+            var answer = new UnitFingerprintBuilder();
+            answer.Add(layout);
+            _layouts.Add(type, known = (layout, answer.Finish()));
+        }
+        _recorder.Record(UnitQueryKind.ObjectLayout, type.CanonicalName, known.Answer, known.Layout);
+        return known.Layout;
     }
 
     public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
     {
         ArgumentNullException.ThrowIfNull(type);
-        var found = _inner.GetObjectLayout(type, out layout);
-        var answer = new UnitFingerprintBuilder();
-        answer.Add(found);
-        if (found) answer.Add(layout);
-        _recorder.Record(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, answer.Finish(),
-            new UnitLookup<ObjectLayout>(found, layout));
-        return found;
+        if (!_lookups.TryGetValue(type, out var known))
+        {
+            var found = _inner.GetObjectLayout(type, out var answered);
+            var answer = new UnitFingerprintBuilder();
+            answer.Add(found);
+            if (found) answer.Add(answered);
+            _lookups.Add(type, known = (new UnitLookup<ObjectLayout>(found, answered), answer.Finish()));
+        }
+        _recorder.Record(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, known.Answer, known.Lookup);
+        layout = known.Lookup.Value;
+        return known.Lookup.Found;
     }
 
     public ObjectLayout GetObjectLayout(EntityKey type)

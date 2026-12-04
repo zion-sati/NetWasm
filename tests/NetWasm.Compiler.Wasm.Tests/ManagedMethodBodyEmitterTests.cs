@@ -412,7 +412,8 @@ public sealed class ManagedMethodBodyEmitterTests
                     new StructuredConditionValueEmitter(layouts),
                     new ControlFlowDispatcherEmitter(
                         new DispatcherBranchTablePlanner()),
-                    new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses, new ImplicitExceptionEmitter(layouts))),
+                    new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses, new ImplicitExceptionEmitter(layouts)),
+                    new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())),
                 new StructuredLeaveEmitter(),
                 new BranchComparisonEmitter(
                     layouts,

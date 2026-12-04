@@ -18,6 +18,7 @@ internal sealed class ReceiverFlowServices(
     IDelegateTypeRecognizer delegates,
     IDispatchSiteKeyBuilder siteKeys,
     ITypeRelationshipClassifier relationships,
+    ITypeRelationshipKeyResolver relationshipKeys,
     IRuntimeIntrinsicRegistry intrinsics,
     IRuntimeWrittenFields runtimeFields,
     IReflectionObjectBounds reflectionObjects,
@@ -29,6 +30,7 @@ internal sealed class ReceiverFlowServices(
     public IDelegateTypeRecognizer Delegates { get; } = delegates;
     public IDispatchSiteKeyBuilder SiteKeys { get; } = siteKeys;
     public ITypeRelationshipClassifier Relationships { get; } = relationships;
+    public ITypeRelationshipKeyResolver RelationshipKeys { get; } = relationshipKeys;
     public IRuntimeIntrinsicRegistry Intrinsics { get; } = intrinsics;
     public IRuntimeWrittenFields RuntimeFields { get; } = runtimeFields;
     public IReflectionObjectBounds ReflectionObjects { get; } = reflectionObjects;
@@ -48,9 +50,12 @@ internal sealed class ReceiverFlowEngine
 
     // A dispatched call's targets by receiver type, shared by the calls whose target lists are one list (the program
     // builder selects one list per slot use and bound; a closure has one per slot use), and grown as the list grows.
-    private sealed class TargetIndex(int number)
+    private sealed class TargetIndex(int number, Func<CliTypeIdentity, FlowBound, bool> within)
     {
         public Dictionary<CliTypeIdentity, List<DispatchTargetModel>> ByReceiver { get; } = [];
+
+        // The calls by what reached their receivers, numbered by their place in Sites.
+        public FlowSiteIndex Calls { get; } = new(within);
 
         public HashSet<string> Methods { get; } = new(StringComparer.Ordinal);
 
@@ -81,7 +86,11 @@ internal sealed class ReceiverFlowEngine
             foreach (var target in targets)
             {
                 if (!_known.Add((target.ReceiverType, target.Method.CanonicalName))) continue;
-                if (!ByReceiver.TryGetValue(target.ReceiverType, out var list)) ByReceiver.Add(target.ReceiverType, list = []);
+                if (!ByReceiver.TryGetValue(target.ReceiverType, out var list))
+                {
+                    ByReceiver.Add(target.ReceiverType, list = []);
+                    Calls.AddReceiver(target.ReceiverType);
+                }
                 list.Add(target);
                 Methods.Add(target.Method.CanonicalName);
                 added.Add(target);
@@ -95,6 +104,8 @@ internal sealed class ReceiverFlowEngine
         public FlowSite Site { get; } = site;
         public string Caller { get; } = caller;
         public TargetIndex? Index { get; } = index;
+        // The call's place among its index's sites.
+        public int Position { get; set; }
         public HashSet<string> Targets { get; } = [];
         // The receiver types dispatched for, those that arrived (with a target or not yet), and the bounds of what
         // arrived unfollowed.
@@ -141,7 +152,7 @@ internal sealed class ReceiverFlowEngine
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
-        Graph = new ReceiverFlowGraph(services.Relationships, services.TypeNumbering);
+        Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.TypeNumbering);
         _summarizer = new ReceiverFlowSummarizer(services.Calls, services.TypeOperands, services.Fields,
             services.Delegates, services.SiteKeys, view.DispatchSites.Contains, new ReachingLocalStores(),
             services.RuntimeFields, services.ReflectionObjects);
@@ -418,7 +429,7 @@ internal sealed class ReceiverFlowEngine
             var (list, targets) = _view.DispatchTargets.Required(site.Key);
             if (!_indexes.TryGetValue(list, out index))
             {
-                index = new TargetIndex(_indexes.Count);
+                index = new TargetIndex(_indexes.Count, Graph.Within);
                 _indexes.Add(list, index);
             }
             // A list the index has read is read again only when it grew, which happens between settles, and each
@@ -435,21 +446,23 @@ internal sealed class ReceiverFlowEngine
         var receiver = Graph.Id(new FlowNodeKey(FlowNodeKind.Receiver, site.Key), site.Declaration.DeclaringType);
         if (site.Kind == FlowSiteKind.Dispatch)
         {
-            index!.Sites.Add(state);
+            state.Position = index!.Sites.Count;
+            index.Sites.Add(state);
             if (index.Shared) Share(index, state);
             Graph.Watch(receiver, (item, bound) =>
             {
                 if (item is not null)
                 {
-                    state.Arrived.Add(item.Type);
+                    if (state.Arrived.Add(item.Type)) index.Calls.Arrived(state.Position, item.Type);
                     if (index.ByReceiver.TryGetValue(item.Type, out var targets)) Dispatch(state, item.Type, targets);
                 }
                 if (bound is null) return;
                 state.TopCause ??= bound.Cause;
                 state.Bounds.Add(bound);
-                foreach (var (type, targetsOfType) in index.ByReceiver)
+                // The list's receivers within the bound, in the order the list gained them.
+                foreach (var type in index.Calls.Bounded(state.Position, bound))
                 {
-                    if (!state.Dispatched.Contains(type) && Graph.Within(type, bound)) Dispatch(state, type, targetsOfType);
+                    if (!state.Dispatched.Contains(type)) Dispatch(state, type, index.ByReceiver[type]);
                 }
             });
             return;
@@ -500,19 +513,13 @@ internal sealed class ReceiverFlowEngine
             {
                 foreach (var state in index.Sites) Share(index, state);
             }
-            // Only the new targets: each serves the calls whose receivers include its type or whose bounds admit it.
+            // Only the new targets: each serves the calls whose receivers include its type or whose bounds admit it (a
+            // call dispatches only for a type that arrived or is within one of its bounds), in the order they joined.
             foreach (var target in added)
             {
                 DispatchTargetModel[] one = [target];
-                foreach (var state in index.Sites)
-                {
-                    var type = target.ReceiverType;
-                    if (state.Arrived.Contains(type) || state.Dispatched.Contains(type) ||
-                        state.Bounds.Any(bound => Graph.Within(type, bound)))
-                    {
-                        Dispatch(state, type, one, again: true);
-                    }
-                }
+                foreach (var site in index.Calls.Sites(target.ReceiverType))
+                    Dispatch(index.Sites[site], target.ReceiverType, one, again: true);
             }
         }
     }

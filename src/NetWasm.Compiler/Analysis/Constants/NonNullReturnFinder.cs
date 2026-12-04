@@ -17,10 +17,12 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // A method stays while every method it needs does: the greatest such set, since a call that returns has a finite call
 // tree, and the deepest call in it returns what needs nothing further. Removing a method removes those needing it, once
 // each, so the work is linear in the bodies and the calls they need.
-internal sealed class NonNullReturnFinder(INonNullValueFlow flow, IRuntimeIntrinsicRegistry intrinsics) : INonNullReturnFinder
+internal sealed class NonNullReturnFinder(INonNullValueFlow flow, IRuntimeIntrinsicRegistry intrinsics, IProgramFactQueries queries)
+    : INonNullReturnFinder
 {
     private readonly INonNullValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IProgramFactQueries _queries = queries ?? throw new ArgumentNullException(nameof(queries));
 
     public NonNullCalls Find(IReadOnlyList<ManagedMethodBody> bodies, IReadOnlyDictionary<string, DispatchCallSiteModel> sites)
     {
@@ -65,7 +67,7 @@ internal sealed class NonNullReturnFinder(INonNullValueFlow flow, IRuntimeIntrin
     // The methods a body needs to return no null, or null when it is no candidate: it returns no reference, its body is
     // not what runs, or a return may be null whatever its callees return.
     private ImmutableHashSet<string>? Needs(ManagedMethodBody method, IReadOnlyDictionary<string, DispatchCallSiteModel> sites) =>
-        method.Method.Signature.ReturnType == CliValueKind.ManagedReference && BodiesThatRun.Runs(method.Method.Definition, _intrinsics)
+        method.Method.Signature.ReturnType == CliValueKind.ManagedReference && BodiesThatRun.Runs(method.Method.Definition, _intrinsics, _queries)
             ? _flow.Solve(method, sites).Returns
             : null;
 }

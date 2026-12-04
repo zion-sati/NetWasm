@@ -18,6 +18,7 @@ internal sealed class StructuredControlFlowEmitter(
     IStructuredConditionValueEmitter conditions,
     IControlFlowDispatcherEmitter dispatchers,
     IArrayMetadataSnapshotEmitter arraySnapshots,
+    ILazyRootFrameEmitter lazyRootFrames,
     ILogger<WasmModuleEmitterFactory>? diagnosticLogger = null) :
     IStructuredControlFlowEmitter
 {
@@ -35,6 +36,9 @@ internal sealed class StructuredControlFlowEmitter(
 
     private readonly ILogger<WasmModuleEmitterFactory> _diagnosticLogger =
         diagnosticLogger ?? NullLogger<WasmModuleEmitterFactory>.Instance;
+
+    private readonly ILazyRootFrameEmitter _lazyRootFrames =
+        lazyRootFrames ?? throw new ArgumentNullException(nameof(lazyRootFrames));
 
     public void Emit(
         IWasmInstructionWriter code,
@@ -153,6 +157,7 @@ internal sealed class StructuredControlFlowEmitter(
                         dispatcherContinueDepth, labelDepths);
                     break;
                 case StructuredLabeledLoop labeled:
+                    EnterBeforeLoop(code, labeled, context);
                     EmitLabeled(code, WasmOpcodes.Loop, labeled.Header, labeled.Body, method, context, emitBlock,
                         emitExceptionRegion, loopBreakDepth, loopContinueDepth, exceptionLeaveDepth,
                         dispatcherContinueDepth, labelDepths);
@@ -232,6 +237,7 @@ internal sealed class StructuredControlFlowEmitter(
                     break;
                 case StructuredLoop { Condition: { } rotatedCondition } loop
                     when Rotates(context.LoopRotation, method, rotatedCondition.Block):
+                    EnterBeforeLoop(code, loop, context);
                     arraySnapshots.Emit(code, context, rotatedCondition.Block);
                     EmitRotatedLoop(
                         code,
@@ -248,6 +254,7 @@ internal sealed class StructuredControlFlowEmitter(
                         labelDepths);
                     break;
                 case StructuredLoop loop:
+                    EnterBeforeLoop(code, loop, context);
                     if (loop.Condition is { } loopCondition)
                     {
                         arraySnapshots.Emit(code, context, loopCondition.Block);
@@ -266,6 +273,7 @@ internal sealed class StructuredControlFlowEmitter(
                         labelDepths);
                     break;
                 case StructuredPostTestLoop loop:
+                    EnterBeforeLoop(code, loop, context);
                     arraySnapshots.Emit(code, context, loop.Condition.Block);
                     EmitPostTestLoop(
                         code,
@@ -768,4 +776,13 @@ internal sealed class StructuredControlFlowEmitter(
         MethodEmissionContext context,
         ConditionValue condition)
         => conditions.Emit(code, context, condition);
+
+    // A loop the lazy frame plan names enters the frame before it begins, so its passes run with it entered.
+    private void EnterBeforeLoop(IWasmInstructionWriter code, StructuredRegion loop, MethodEmissionContext context)
+    {
+        if (context.LazyRootFrame?.EntryLoops.Contains(loop) == true)
+        {
+            _lazyRootFrames.Emit(code, LazyRootFrameStep.Ensure, context);
+        }
+    }
 }

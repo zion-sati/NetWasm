@@ -475,6 +475,53 @@ public sealed class RootMapTests
                 null!)));
     }
 
+    // Collection reaches a caller however many calls away it is, and returning after collecting reaches each caller
+    // that returns after the call; a method that calls only itself and never collects stays out of both.
+    [Fact]
+    public void AllocationCapabilityReachesEveryLevelOfCallersButNoCycleThatNeverCollects()
+    {
+        var program = new FakeProgram();
+        var methods = new Dictionary<EntityKey, StructuredMethod>
+        {
+            [EntryKey] = Structured(program, Method(EntryKey),
+                I(0, CilOperation.Call, new CilOperand.Entity(LeafKey)),
+                I(1, CilOperation.Return)),
+            [LeafKey] = Structured(program, Method(LeafKey),
+                I(0, CilOperation.LoadString, new CilOperand.UserString("receiver")),
+                I(1, CilOperation.Call, new CilOperand.Entity(ReferenceVirtualKey)),
+                I(2, CilOperation.Return)),
+            [ReferenceVirtualKey] = Structured(program, Method(ReferenceVirtualKey, isStatic: false),
+                I(0, CilOperation.LoadString, new CilOperand.UserString("root")),
+                I(1, CilOperation.Call, new CilOperand.Entity(AllocatorKey)),
+                I(2, CilOperation.Return)),
+            [AllocatorKey] = StructuredWithLocals(
+                program,
+                Method(AllocatorKey),
+                [CliValueKind.ManagedReference],
+                1,
+                I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                I(1, CilOperation.NewObject, new CilOperand.Entity(ConstructorKey)),
+                I(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+                I(3, CilOperation.Return)),
+            [ConstructorKey] = StructuredWithLocals(program,
+                Method(ConstructorKey, isStatic: false, name: ".ctor", parameters: [CliValueKind.I4]), [], 2,
+                I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                I(1, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                I(2, CilOperation.Call, new CilOperand.Entity(ConstructorKey)),
+                I(3, CilOperation.Return)),
+        }.ToImmutableDictionary();
+
+        var capabilities = CreateAllocationAnalyzer(program).Analyze(
+            new AllocationCapabilityAnalysisRequest(
+                methods,
+                ImmutableDictionary<string, StructuredMethod>.Empty,
+                ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
+
+        int[] collecting = Tokens(EntryKey, LeafKey, ReferenceVirtualKey, AllocatorKey);
+        Assert.Equal(collecting, Tokens([.. capabilities.Methods]));
+        Assert.Equal(collecting, Tokens([.. capabilities.ReturnsAfterCollecting]));
+    }
+
     // A method that allocates only what it throws collects, but never returns after collecting, and neither does one
     // that calls it where nothing here catches what it throws: a call to either needs its caller's roots only where a
     // handler there reads them.

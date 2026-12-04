@@ -51,7 +51,11 @@ public sealed class StructuredCyclesTests
     }
 
     [Fact]
-    public void RejectsAMissingMethod() => Assert.Throws<ArgumentNullException>(() => StructuredCycles.Offsets(null!));
+    public void RejectsAMissingMethod()
+    {
+        Assert.Throws<ArgumentNullException>(() => StructuredCycles.Offsets(null!));
+        Assert.Throws<ArgumentNullException>(() => StructuredCycles.Blocks(null!));
+    }
 
     private static StructuredBlockDefinition Block(int id, ImmutableArray<CilInstruction> instructions, StructuredBlockExit exit) =>
         new(new(id), id, instructions, [], exit) { EndOffset = id + instructions.Length };

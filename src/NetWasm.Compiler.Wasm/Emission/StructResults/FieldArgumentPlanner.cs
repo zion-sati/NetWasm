@@ -14,8 +14,9 @@ namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 // How a method receives its struct arguments that the convention passes by their fields (StructParameters): each
 // argument's first Wasm parameter; those whose fields the entry stores into a frame copy (Copied); and those read in
 // place from their parameters (InPlace), with the field loads that read a parameter, the whole loads a call takes as
-// an argument (Forwarded, pushing the parameters) or a ret returns (Returned), and the arguments used only in the
-// entry block before anything that could collect (Confined), which are no root.
+// an argument (Forwarded, pushing the parameters), a ret returns (Returned) or an stloc stores into a value local in
+// the frame (Stored, writing the parameters into the local's fields), and the arguments used only in the entry block
+// before anything that could collect (Confined), which are no root.
 internal sealed record FieldArgumentPlan(
     ImmutableArray<int> ArgumentParameters,
     ImmutableDictionary<int, FieldArgument> Copied,
@@ -25,12 +26,17 @@ internal sealed record FieldArgumentPlan(
     ImmutableDictionary<(int Call, int Argument), int> Forwarded,
     ImmutableHashSet<int> ForwardedLoads,
     ImmutableDictionary<int, int> Returned,
-    ImmutableHashSet<int> Confined);
+    ImmutableHashSet<int> Confined)
+{
+    // The stloc offsets that store an argument in place whole into a value local, and the argument each stores.
+    public ImmutableDictionary<int, int> Stored { get; init; } = ImmutableDictionary<int, int>.Empty;
+}
 
 internal interface IFieldArgumentPlanner
 {
+    // laneLocals: the value locals kept in lanes or promoted, whose stores do not write a frame copy.
     FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
-        StructResultShape? returnShape);
+        StructResultShape? returnShape, IReadOnlySet<int> laneLocals);
 }
 
 internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, Methods.IStructLaneFieldResolver fields,
@@ -41,11 +47,12 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, M
     private readonly Methods.IStructLaneFieldResolver _fields = fields ?? throw new ArgumentNullException(nameof(fields));
 
     public FieldArgumentPlan Plan(StructuredMethod method, MethodDefinitionModel definition, MethodSignatureModel signature,
-        StructResultShape? returnShape)
+        StructResultShape? returnShape, IReadOnlySet<int> laneLocals)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(signature);
+        ArgumentNullException.ThrowIfNull(laneLocals);
         // The struct arguments passed by their fields, and each argument's first Wasm parameter.
         var argumentParameters = ImmutableArray.CreateBuilder<int>();
         var fieldArguments = ImmutableDictionary.CreateBuilder<int, FieldArgument>();
@@ -80,6 +87,7 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, M
         var parameterFieldLoads = ImmutableDictionary.CreateBuilder<int, (int, CliValueKind)>();
         var forwardedArguments = ImmutableDictionary.CreateBuilder<(int, int), int>();
         var returnedArguments = ImmutableDictionary.CreateBuilder<int, int>();
+        var storedArguments = ImmutableDictionary.CreateBuilder<int, int>();
         var forwardedLoads = ImmutableHashSet.CreateBuilder<int>();
         var confinedArguments = new HashSet<int>();
         var hasFilters = method.ExceptionGroups.Values.Any(group => group.Clauses.Any(clause => clause.FilterOffset is not null));
@@ -90,6 +98,7 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, M
                 var loads = new List<(int, int, CliValueKind)>();
                 var forwards = new List<((int, int) Call, int Load)>();
                 var returns = new List<(int Return, int Load)>();
+                var stores = new List<(int Store, int Load)>();
                 var only = true;
                 var confined = true;
                 foreach (var block in method.Blocks.Values)
@@ -126,6 +135,15 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, M
                                 returns.Add((exit.Offset, instruction.Offset));
                                 continue;
                             }
+                        }
+                        // Stored whole into a value local of its type that lives in the frame: the stloc writes the
+                        // parameters into the local's fields, so no copy of the argument is read back. Without
+                        // filters, so the local is no filter's capture.
+                        if (instruction.Operation == CilOperation.LoadArgument && !hasFilters &&
+                            StoringLocal(method, instructions, index, fieldArgument.Shape.Type, laneLocals) is { } store)
+                        {
+                            stores.Add((store, instruction.Offset));
+                            continue;
                         }
                         // The address goes to one ldfld, or, as the scalar replacer's entry copy of a split argument
                         // reads it, through a chain of `dup; ldfld f; stloc` ending in an ldfld (nops between).
@@ -184,6 +202,11 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, M
                     returnedArguments[ret] = argument;
                     forwardedLoads.Add(load);
                 }
+                foreach (var (store, load) in stores)
+                {
+                    storedArguments[store] = argument;
+                    forwardedLoads.Add(load);
+                }
                 parameterFieldAddresses.UnionWith(addresses);
                 foreach (var (at, parameter, kind) in loads) parameterFieldLoads[at] = (parameter, kind);
                 // Read in place: no frame copy, so not a field argument for the frame.
@@ -193,7 +216,25 @@ internal sealed class FieldArgumentPlanner(IStructResultClassifier classifier, M
         }
         return new([.. argumentParameters], fieldArguments.ToImmutable(), fieldArgumentsInPlace.ToImmutableDictionary(),
             parameterFieldAddresses.ToImmutable(), parameterFieldLoads.ToImmutable(), forwardedArguments.ToImmutable(),
-            forwardedLoads.ToImmutable(), returnedArguments.ToImmutable(), [.. confinedArguments]);
+            forwardedLoads.ToImmutable(), returnedArguments.ToImmutable(), [.. confinedArguments])
+        {
+            Stored = storedArguments.ToImmutable(),
+        };
+    }
+
+    // The stloc offset when the whole load at the index goes, past nops, to an stloc of a value local of the
+    // argument's type that is neither in lanes nor promoted; or null.
+    private static int? StoringLocal(StructuredMethod method, ImmutableArray<CilInstruction> instructions, int index,
+        CliTypeIdentity type, IReadOnlySet<int> laneLocals)
+    {
+        var next = index + 1;
+        while (next < instructions.Length && instructions[next].Operation == CilOperation.Nop) next++;
+        if (next >= instructions.Length || instructions[next].Operation != CilOperation.StoreLocal) return null;
+        var local = CilOperandReader.GetIndex(instructions[next]);
+        var locals = method.Header.LocalSignatureTypes;
+        return local < locals.Length && locals[local].CanonicalName == type.CanonicalName && !laneLocals.Contains(local)
+            ? instructions[next].Offset
+            : null;
     }
 
     // The call, and the argument position among the values it takes (the receiver first), of a managed call

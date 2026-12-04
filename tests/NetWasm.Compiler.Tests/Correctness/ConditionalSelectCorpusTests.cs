@@ -109,6 +109,23 @@ public sealed class ConditionalSelectCorpusTests(CorrectnessTestRunner runner)
                     Mix(a > b || a > c ? 6 : 7);
                     Mix(la != 0 && lb != 0 ? 8 : 9);
 
+                    // Second conditions that divide: by a constant other than 0 and -1 they never trap, so they are
+                    // computed whatever the first says; by -1 or by a variable they stay behind it, and int.MinValue
+                    // / -1 or a zero divisor would throw if they ran.
+                    int m = input == -12 ? int.MinValue : input == 12 ? int.MaxValue : input;
+                    long lm = input == -11 ? long.MinValue : la;
+                    Mix(p != 0 && m % 2 == 0 ? 10 : 11);
+                    Mix(p == 0 || m % 3 != 0 ? 12 : 13);
+                    Mix(q != 0 && m / -2 > 1 ? 14 : 15);
+                    Mix(p != 0 && unchecked((uint)m) % 3u == 1u ? 16 : 17);
+                    Mix(q == 0 || unchecked((uint)m) / 7u > 3u ? 18 : 19);
+                    Mix(p != 0 && lm % 10L == 0 ? 20 : 21);
+                    Mix(q != 0 && lm / -3L < 0 ? 22 : 23);
+                    Mix(m != int.MinValue && m % -1 == 0 ? 24 : 25);
+                    Mix(lm != long.MinValue && lm / -1L > 0 ? 26 : 27);
+                    Mix(q != 0 && m / q > 1 ? 28 : 29);
+                    Mix(q == 0 || m % q == 0 ? 30 : 31);
+
                     // Returns, nesting and the predictor PNG's Paeth filter is built on.
                     Mix(Max(a, b));
                     Mix(Clamp(c, -5, 5));

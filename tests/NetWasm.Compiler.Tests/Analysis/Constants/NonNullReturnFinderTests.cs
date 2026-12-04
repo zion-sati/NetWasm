@@ -104,6 +104,7 @@ public sealed class NonNullReturnFinderTests
         var twoRefused = Method(15, parameters: [Int32]);
         var nullFirst = Method(16, parameters: [Int32]);
         var nullSecond = Method(17, parameters: [Int32]);
+        var query = Method(18);
         var bodies = new[]
         {
             Body(none, [(CilOperation.LoadNull, null), Ret()]),
@@ -114,6 +115,8 @@ public sealed class NonNullReturnFinderTests
             Body(bodilessCaller, [Call(bodiless), Ret()]),
             Body(intrinsic, [New(Owner), Ret()]),
             Body(intrinsicCaller, [Call(intrinsic), Ret()]),
+            // A query the compiler answers from the whole program returns no fact about its calls.
+            Body(query, [New(Owner), Ret()]),
             Body(integer, [Int(1), Ret()]),
             // A local whose address is taken may change through it.
             Body(addressed, [New(Owner), (CilOperation.StoreLocal, new CilOperand.Index(0)), (CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
@@ -128,7 +131,7 @@ public sealed class NonNullReturnFinderTests
                 New(Owner), Ret()]),
         };
 
-        Assert.Empty(Find(bodies, intrinsics: [intrinsic.Definition.Key]));
+        Assert.Empty(Find(bodies, intrinsics: [intrinsic.Definition.Key], queries: [query.Definition.Key]));
     }
 
     // A method needing a refused one is refused, once, however many refused methods it needs.
@@ -236,8 +239,9 @@ public sealed class NonNullReturnFinderTests
     [Fact]
     public void RejectsMissingInputsAndAStackItsValidationDoesNotHold()
     {
-        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(null!, new Intrinsics([])));
-        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(Flow(), null!));
+        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(null!, new Intrinsics([]), new Queries([])));
+        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(Flow(), null!, new Queries([])));
+        Assert.Throws<ArgumentNullException>(() => new NonNullReturnFinder(Flow(), new Intrinsics([]), null!));
         Assert.Throws<ArgumentNullException>(() => Finder([]).Find(null!, ImmutableDictionary<string, DispatchCallSiteModel>.Empty));
         Assert.Throws<ArgumentNullException>(() => Finder([]).Find([], null!));
         var method = Method(1);
@@ -302,11 +306,17 @@ public sealed class NonNullReturnFinderTests
     }
 
     private static string[] Find(ManagedMethodBody[] bodies, IReadOnlyDictionary<string, DispatchCallSiteModel>? sites = null,
-        EntityKey[]? intrinsics = null) =>
-        [.. Finder(intrinsics ?? []).Find(bodies, sites ?? ImmutableDictionary<string, DispatchCallSiteModel>.Empty).Methods
+        EntityKey[]? intrinsics = null, EntityKey[]? queries = null) =>
+        [.. Finder(intrinsics ?? [], queries ?? []).Find(bodies, sites ?? ImmutableDictionary<string, DispatchCallSiteModel>.Empty).Methods
             .Order(StringComparer.Ordinal)];
 
-    private static NonNullReturnFinder Finder(EntityKey[] intrinsics) => new(Flow(), new Intrinsics([.. intrinsics]));
+    private static NonNullReturnFinder Finder(EntityKey[] intrinsics, EntityKey[]? queries = null) =>
+        new(Flow(), new Intrinsics([.. intrinsics]), new Queries([.. queries ?? []]));
+
+    private sealed class Queries(HashSet<EntityKey> queries) : IProgramFactQueries
+    {
+        public bool IsQuery(MethodDefinitionModel method) => queries.Contains(method.Key);
+    }
 
     private static string[] Names(params MethodInstanceModel[] methods) =>
         [.. methods.Select(static method => method.CanonicalName).Order(StringComparer.Ordinal)];

@@ -16,7 +16,7 @@ public sealed class ReceiverFlowGraphTests
     [Fact]
     public void ALateWatcherHearsDeliveredBoundsAndAnEdgeWithoutCastsCarriesThem()
     {
-        var graph = new ReceiverFlowGraph(new Compatible(), new TypeNumbering());
+        var graph = new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypeNumbering());
         var first = new FlowNodeKey(FlowNodeKind.Parameter, "M", 0);
         var second = new FlowNodeKey(FlowNodeKind.Parameter, "M", 1);
         var node = graph.Id(first);
@@ -33,6 +33,51 @@ public sealed class ReceiverFlowGraphTests
         var nowhere = graph.Value(new FlowNodeKey(FlowNodeKind.Parameter, "Nowhere", 0));
         Assert.Empty(nowhere.Objects);
         Assert.Empty(nowhere.Tops);
+    }
+
+    // A cast the types' keys rule out fails without asking the classifier; one with an unbounded side is classified.
+    [Fact]
+    public void ACastTheKeysRuleOutIsNotClassified()
+    {
+        var (dog, cat, animal, parameter) = (Named("Dog"), Named("Cat"), Named("Animal"), Named("T"));
+        var keys = new KeyTable(new()
+        {
+            [dog] = new("Dog", Set("Dog", "Animal"), false),
+            [cat] = new("Cat", Set("Cat", "Animal"), false),
+            [animal] = new("Animal", Set("Animal"), false),
+            [parameter] = new("T", Set(), true),
+        });
+        var classifier = new Counting();
+        var graph = new ReceiverFlowGraph(classifier, keys, new TypeNumbering());
+
+        Assert.False(graph.Passes(dog, cat));
+        Assert.Empty(classifier.Asked);
+        Assert.True(graph.Passes(dog, animal));
+        Assert.True(graph.Passes(parameter, cat));
+        Assert.True(graph.Passes(cat, parameter));
+        Assert.False(graph.Within(dog, new FlowBound([animal, cat], "test")));
+        Assert.Equal([(dog, animal), (parameter, cat), (cat, parameter)], classifier.Asked);
+    }
+
+    private static CliTypeIdentity Named(string name) =>
+        CliTypeIdentity.Named(new AssemblyIdentity("FlowGraph"), "Fixture", name, false);
+
+    private static HashSet<string> Set(params string[] keys) => keys.ToHashSet(StringComparer.Ordinal);
+
+    private sealed class KeyTable(Dictionary<CliTypeIdentity, TypeRelationshipKeys> keys) : ITypeRelationshipKeyResolver
+    {
+        public TypeRelationshipKeys Resolve(CliTypeIdentity type) => keys[type];
+    }
+
+    private sealed class Counting : ITypeRelationshipClassifier
+    {
+        public List<(CliTypeIdentity, CliTypeIdentity)> Asked { get; } = [];
+
+        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target)
+        {
+            Asked.Add((candidate, target));
+            return new(TypeRelationshipCharacteristics.Hierarchy);
+        }
     }
 
     private sealed class Compatible : ITypeRelationshipClassifier

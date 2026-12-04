@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -109,6 +112,65 @@ public sealed class UnitFingerprintTests
         empty.Add(ImmutableArray<int>.Empty);
 
         Assert.NotEqual(absent.Finish(), empty.Finish());
+    }
+
+    // The builder hashes its content in blocks once it outgrows what it stages: the fingerprint is still XXH3-128 of
+    // the whole content, whatever lengths the values have and wherever they cross a block.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    [InlineData(300)]
+    public void TheFingerprintIsTheContentsWhereverItsValuesCrossABlock(int repeat)
+    {
+        var builder = new UnitFingerprintBuilder();
+        var content = new List<byte>();
+        for (var index = 0; index < repeat; index++)
+        {
+            var text = new string((char)('a' + index % 26), index % 300) + (index % 7 == 0 ? "\u00e9" : "");
+            var data = Enumerable.Range(0, index * 3 % 400).Select(value => (byte)value).ToArray();
+            builder.Add(index);
+            builder.Add((long)index << 33);
+            builder.Add(index % 2 == 0);
+            builder.Add(text);
+            builder.Add(index % 5 == 0 ? null : "x");
+            builder.Add((ReadOnlySpan<byte>)data);
+            content.AddRange(BitConverter.GetBytes(index));
+            content.AddRange(BitConverter.GetBytes((long)index << 33));
+            content.AddRange(BitConverter.GetBytes(index % 2 == 0 ? 1 : 0));
+            content.AddRange(BitConverter.GetBytes(System.Text.Encoding.UTF8.GetByteCount(text)));
+            content.AddRange(System.Text.Encoding.UTF8.GetBytes(text));
+            content.AddRange(BitConverter.GetBytes(index % 5 == 0 ? -1 : 1));
+            if (index % 5 != 0) content.Add((byte)'x');
+            content.AddRange(BitConverter.GetBytes(data.Length));
+            content.AddRange(data);
+        }
+        var digest = System.IO.Hashing.XxHash128.HashToUInt128([.. content]);
+
+        Assert.Equal(new UnitFingerprint((ulong)(digest >> 64), (ulong)digest), builder.Finish());
+    }
+
+    // Finishing does not end the content: finishing again gives the same fingerprint, and adding after it fingerprints
+    // everything added.
+    [Theory]
+    [InlineData(10)]
+    [InlineData(1000)]
+    public void FinishingAgainOrAddingAfterFinishingFingerprintsEverythingAdded(int length)
+    {
+        var text = new string('t', length);
+        var finished = new UnitFingerprintBuilder();
+        finished.Add(text);
+        var first = finished.Finish();
+        var again = finished.Finish();
+        finished.Add(7);
+        var whole = new UnitFingerprintBuilder();
+        whole.Add(text);
+        whole.Add(7);
+
+        Assert.Equal(first, again);
+        Assert.Equal(whole.Finish(), finished.Finish());
     }
 
     private static UnitFingerprint Of(CilInstruction instruction)

@@ -11,6 +11,18 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class WasmInstructionEncodingTests
 {
+    // Small immediates and block types are shared operands, equal to any other of the same value.
+    [Fact]
+    public void SmallImmediatesAndBlockTypesAreShared()
+    {
+        Assert.Same(WasmInstructionOperand.Unsigned(1023), WasmInstructionOperand.Unsigned(1023));
+        Assert.Same(WasmInstructionOperand.Signed(0), WasmInstructionOperand.Signed(0));
+        Assert.Same(WasmInstructionOperand.BlockType(0x7f), WasmInstructionOperand.BlockType(0x7f));
+        Assert.NotSame(WasmInstructionOperand.Unsigned(1024), WasmInstructionOperand.Unsigned(1024));
+        Assert.Equal(WasmInstructionOperand.Unsigned(1024), WasmInstructionOperand.Unsigned(1024));
+        Assert.NotEqual(WasmInstructionOperand.Unsigned(5), WasmInstructionOperand.Signed(5));
+    }
+
     public static TheoryData<WasmInstruction, byte[]> EveryOperandShape => new()
     {
         { new WasmInstruction(0x01), [0x01] },
@@ -23,8 +35,20 @@ public sealed class WasmInstructionEncodingTests
             [0x03, 0x80, 0x01]
         },
         {
+            WasmInstruction.WithOperand(0x03, WasmInstructionOperand.Unsigned(1024)),
+            [0x03, 0x80, 0x08]
+        },
+        {
             WasmInstruction.WithOperand(0x04, WasmInstructionOperand.Signed(-1)),
             [0x04, 0x7f]
+        },
+        {
+            WasmInstruction.WithOperand(0x04, WasmInstructionOperand.Signed(1023)),
+            [0x04, 0xff, 0x07]
+        },
+        {
+            WasmInstruction.WithOperand(0x04, WasmInstructionOperand.Signed(1024)),
+            [0x04, 0x80, 0x08]
         },
         {
             WasmInstruction.WithOperand(0x06, WasmInstructionOperand.Signed64(-64)),

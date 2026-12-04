@@ -140,8 +140,8 @@ public sealed class AuthoritativeRootSourceSelectorTests
 
     private sealed class NoValueFacts : IRootValueElisionPlanner
     {
-        public ImmutableDictionary<int, ImmutableHashSet<int>> Plan(StructuredMethod method, MethodEmissionContext context) =>
-            ImmutableDictionary<int, ImmutableHashSet<int>>.Empty;
+        public IReadOnlyDictionary<int, RootSlotSet> Plan(StructuredMethod method, MethodEmissionContext context) =>
+            ImmutableDictionary<int, RootSlotSet>.Empty;
     }
 
     private static MethodEmissionContext Context(MethodRootMap roots) => CreateMethodEmissionContext() with { RootMap = roots };

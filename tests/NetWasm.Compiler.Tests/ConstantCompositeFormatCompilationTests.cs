@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using System.Globalization;
 using System.Text;
 using NetWasm.Compiler.ComponentModel;
@@ -37,6 +38,29 @@ public sealed class ConstantCompositeFormatCompilationTests
             // Nor are these: a call to another method, and a body that starts with something other than a parameter.
             public static string Concatenated(string format, object? arg0) => string.Concat(format, arg0);
             public static string Fixed(string format, object? arg0) => string.Format("{0:N1}", arg0);
+            // Five forwarders deep, one more than the rewrite follows.
+            public static string Deep1(string format, object? arg0) => Deep2(format, arg0);
+            public static string Deep2(string format, object? arg0) => Deep3(format, arg0);
+            public static string Deep3(string format, object? arg0) => Deep4(format, arg0);
+            public static string Deep4(string format, object? arg0) => Deep5(format, arg0);
+            public static string Deep5(string format, object? arg0) => string.Format(format, arg0);
+        }
+
+        // Shaped as CoreLib's SR.Format under System.Resources.UseSystemResourceKeys: the key and its objects joined by ", ".
+        public static class Keys
+        {
+            public static string Join(string key, object? arg0) => string.Join(", ", key, arg0);
+            public static string Join(string key, object? arg0, object? arg1) => string.Join(", ", key, arg0, arg1);
+            public static string Join(string key, object? arg0, object? arg1, object? arg2) => string.Join(", ", key, arg0, arg1, arg2);
+            // Not a join of keys: another separator.
+            public static string Semicolons(string key, object? arg0) => string.Join("; ", key, arg0);
+        }
+
+        // Its ToString() and its formatted text differ: string.Join writes ToString().
+        public sealed class Both : IFormattable
+        {
+            public override string ToString() => "plain";
+            public string ToString(string? format, IFormatProvider? provider) => "formatted";
         }
 
         public sealed class IntegerFormatter : IFormatProvider, ICustomFormatter
@@ -396,6 +420,7 @@ public sealed class ConstantCompositeFormatCompilationTests
     [InlineData("Messages.Swapped(\"{0} {1:N2}\", input, input)", true, true)]
     [InlineData("Messages.Concatenated(\"{0:N2}\", input) + string.Format(\"{0}\", input)", false, false)]
     [InlineData("Messages.Fixed(\"{0}\", input)", false, true)]
+    [InlineData("Messages.Deep1(\"{0}\", input)", true, true)]
     public void ConstantFormatsReachOnlyTheirArgumentsFormatting(string expression, bool compositeParser, bool formatParser)
     {
         var reached = ReachedMethods($"public static int Run(int input) => ({expression}).Length;");
@@ -437,6 +462,117 @@ public sealed class ConstantCompositeFormatCompilationTests
         Assert.DoesNotContain("System.Text.ValueStringBuilder::AppendFormatHelper",
             ReachedMethods($"public static int Run(int input) => ({expression}).Length;"));
     }
+
+    // Under System.Resources.UseSystemResourceKeys (the SDK's default) CoreLib's messages are the key and each argument's
+    // ToString() joined by ", ", as desktop writes them with the switch on (the text here is desktop's): an argument
+    // check's message names its parameter and value, a format error its offset and reason, a null parameter name
+    // nothing, a value it holds as an object (a double here) its ToString(). A method shaped as SR.Format then is writes
+    // the same text whether its call is rewritten (a key with braces, a null, a class, a char, a double, an enum, a type
+    // whose formatted text is not its ToString()) or not (another separator).
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void KeyMessagesWriteAsDesktopDoes(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("KeyMessagesFixture", $$"""
+            using System;
+            {{Types}}
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    try { ArgumentOutOfRangeException.ThrowIfNegative(input - 4, "count"); return 1; }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        if (e.Message != "ArgumentOutOfRange_Generic_MustBeNonNegative, count, -1 Arg_ParamName_Name, count\nArgumentOutOfRange_ActualValue, -1") return 2;
+                    }
+                    try { _ = string.Format(input > 100 ? "{0}" : "{x}", input); return 3; }
+                    catch (FormatException e)
+                    {
+                        if (e.Message != "Format_InvalidStringWithOffsetAndReason, 1, Format_ExpectedAsciiDigit") return 4;
+                    }
+                    try { ArgumentOutOfRangeException.ThrowIfGreaterThan(input + 4L, 2L, null); return 5; }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        if (e.Message != "ArgumentOutOfRange_Generic_MustBeLessOrEqual, , 7, 2\nArgumentOutOfRange_ActualValue, 7") return 6;
+                    }
+                    if (Keys.Join("{k}", input) != "{k}, 3") return 7;
+                    if (Keys.Join("k", 'c') != "k, c") return 8;
+                    if (Keys.Semicolons("k", input) != "k; 3") return 9;
+                    if (Keys.Join("k", (string?)null, input) != "k, , 3") return 10;
+                    if (Keys.Join("k", new Plain(), (long)-input) != "k, pl, -3") return 11;
+                    if (Keys.Join("k", (object)new Both()) != "k, plain") return 12;
+                    if (Keys.Join("k", input + 0.5) != "k, 3.5") return 13;
+                    if (Keys.Join("k", (DayOfWeek)input) != "k, Wednesday") return 14;
+                    if (Keys.Join("k", (object?)null, (int?)null, (int?)input) != "k, , , 3") return 15;
+                    try { ArgumentOutOfRangeException.ThrowIfNegative(input - 4.5, "x"); return 16; }
+                    catch (ArgumentOutOfRangeException e)
+                    {
+                        if (e.Message != "ArgumentOutOfRange_Generic_MustBeNonNegative, x, -1.5 Arg_ParamName_Name, x\nArgumentOutOfRange_ActualValue, -1.5") return 17;
+                    }
+                    return 42;
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: WasmTarget.Wasm32, Optimization: optimization) with
+        { FeatureSwitches = ResourceKeys });
+
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, result.StaticDataEnd));
+    }
+
+    // A call of keys becomes StringCompositeFormat.Format whatever its arguments; a join by another separator stays as
+    // it is.
+    [Theory]
+    [InlineData("Keys.Join(\"k\", input)", true)]
+    [InlineData("Keys.Join(\"{k}\", (string?)null, input)", true)]
+    [InlineData("Keys.Join(\"k\", 'c')", true)]
+    [InlineData("Keys.Join(\"k\", (object)new Both(), input + 0.5, (DayOfWeek)input)", true)]
+    [InlineData("Keys.Semicolons(\"k\", input)", false)]
+    public void KeyJoinsOfStringHolesBecomeStringFormats(string expression, bool rewritten)
+    {
+        var calls = RunCalls($"public static int Run(int input) => ({expression}).Length;");
+
+        Assert.Equal(rewritten, calls.Any(static method => method.StartsWith("System.Text.StringCompositeFormat::", StringComparison.Ordinal)));
+        Assert.Equal(!rewritten, calls.Any(static method => method.StartsWith("Keys::", StringComparison.Ordinal)));
+    }
+
+    // Under keys an argument check that throws writes its message, the value it was given included, without string.Join
+    // over objects: no object's ToString() is reached by dispatch, so no exception's ToString() (with its stack trace and
+    // type names) either.
+    [Fact]
+    public void KeyMessagesReachNoObjectToString()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("KeyReachFixture", """
+            using System;
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    try { ArgumentOutOfRangeException.ThrowIfNegative(input); return 1; }
+                    catch (ArgumentOutOfRangeException e) { return e.Message.Length; }
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: WasmTarget.Wasm32) with
+        { FeatureSwitches = ResourceKeys });
+
+        var reached = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
+            .Select(static body => $"{body.Method.DeclaringType.FullName}::{body.Method.Definition.Name}")
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("System.Text.StringCompositeFormat::Format", reached);
+        Assert.DoesNotContain("System.String::JoinCore", reached);
+        Assert.DoesNotContain("System.Exception::ToString", reached);
+    }
+
+    private static readonly ImmutableDictionary<string, bool> ResourceKeys =
+        ImmutableDictionary<string, bool>.Empty.Add("System.Resources.UseSystemResourceKeys", true);
 
     // Every call in a body of thousands is rewritten, in one pass over it.
     [Fact]

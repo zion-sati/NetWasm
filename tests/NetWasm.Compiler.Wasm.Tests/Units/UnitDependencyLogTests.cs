@@ -39,6 +39,35 @@ public sealed class UnitDependencyLogTests
         Assert.Throws<InvalidOperationException>(() => log.End());
     }
 
+    // A type's layout is asked of the provider once; every method that asks records it, with the same answer.
+    [Fact]
+    public void ATypesLayoutIsAskedOnceAndRecordedForEveryMethodThatAsks()
+    {
+        var log = new UnitDependencyLog();
+        var inner = new CountingLayouts();
+        var layouts = new RecordingTypeLayoutProvider(inner, log);
+
+        log.Begin();
+        var first = layouts.GetObjectLayout(Point);
+        Assert.True(layouts.GetObjectLayout(Point, out var found));
+        Assert.False(layouts.GetObjectLayout(Missing, out _));
+        var firstAnswers = log.End();
+        log.Begin();
+        var second = layouts.GetObjectLayout(Point);
+        Assert.True(layouts.GetObjectLayout(Point, out var foundAgain));
+        Assert.False(layouts.GetObjectLayout(Missing, out _));
+        var secondAnswers = log.End();
+
+        Assert.Equal(first, second);
+        Assert.Equal(found, foundAgain);
+        Assert.Equal(new ObjectLayout(9, 16, []) { LastSubtypeId = 9 }.TypeId, found.TypeId);
+        Assert.Equal(firstAnswers.Select(answer => (answer.Kind, answer.Key, answer.Answer)),
+            secondAnswers.Select(answer => (answer.Kind, answer.Key, answer.Answer)));
+        Assert.Equal(3, secondAnswers.Length);
+        Assert.Equal(1, inner.Layouts);
+        Assert.Equal(2, inner.Lookups);
+    }
+
     [Fact]
     public void OneQueryAnsweredTwoWaysWithinAMethodIsAnError()
     {
@@ -103,6 +132,30 @@ public sealed class UnitDependencyLogTests
         public System.Collections.Immutable.ImmutableArray<DataSegment> DataSegments => [new(16, [1, 2])];
         public IEntryLookup<string, int> TypeObjectAddresses =>
             Lookups.Of(new Dictionary<string, int> { ["Program::Point"] = 128 });
+    }
+
+    // Finds Point only, and counts what it is asked.
+    private sealed class CountingLayouts : ITypeLayoutProvider
+    {
+        public int Layouts { get; private set; }
+        public int Lookups { get; private set; }
+        public int StringTypeId => 2;
+        public int TypeTypeId => 3;
+
+        public ObjectLayout GetObjectLayout(CliTypeIdentity type)
+        {
+            Layouts++;
+            return new(9, 16, []) { LastSubtypeId = 9 };
+        }
+
+        public bool GetObjectLayout(CliTypeIdentity type, out ObjectLayout layout)
+        {
+            Lookups++;
+            layout = type == Point ? new(9, 16, []) { LastSubtypeId = 9 } : default;
+            return type == Point;
+        }
+
+        public ObjectLayout GetObjectLayout(EntityKey type) => new(10, 24, [8]);
     }
 
     private sealed class FixedLayouts : ITypeLayoutProvider

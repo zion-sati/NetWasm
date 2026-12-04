@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -14,13 +15,14 @@ internal interface ICompositeFormatCallResolver
     // object...) with one to three objects, directly or through a method whose body only passes its parameters on to
     // it, as each library's SR.Format does; null for any other instruction. CoreLib's SR.Format writes its arguments
     // after the key instead under System.Resources.UseSystemResourceKeys, so its body is read past the branch the
-    // project's switches decide.
+    // project's switches decide: where they leave `string.Join(", ", resourceFormat, p1...)`, the call is one of keys.
     CompositeFormatCall? Resolve(CilInstruction instruction);
 }
 
 // How many objects follow the format, and whether a provider comes before it; for the params overload, an array of
-// them, whose length the call site decides.
-internal readonly record struct CompositeFormatCall(int Arguments, bool Provider, bool Params = false);
+// them, whose length the call site decides. Keys: the format is a resource key the call writes, each argument's
+// ToString() after it, all separated by ", " (nothing for null), as string.Join over the key and the objects does.
+internal readonly record struct CompositeFormatCall(int Arguments, bool Provider, bool Params = false, bool Keys = false);
 
 internal sealed class CompositeFormatCallResolver(
     ICalledMethodResolver calledMethods,
@@ -48,9 +50,10 @@ internal sealed class CompositeFormatCallResolver(
 
     // The call a method makes when it is string.Format or forwards to it, through at most MaximumForwarders others.
     private CompositeFormatCall? Call(MethodInstanceModel method, int forwarders) =>
-        Shape(method) is { } shape && (IsFormat(method) || forwarders < MaximumForwarders && Forwards(method, shape, forwarders))
-            ? shape
-            : null;
+        Shape(method) is not { } shape ? null
+        : IsFormat(method) ? shape
+        : forwarders < MaximumForwarders ? Forwards(method, shape, forwarders)
+        : null;
 
     // A static, non-virtual, non-generic method returning a string of an optional IFormatProvider, a string and one to
     // three objects or an array of objects. A static virtual one answers by the type its constrained. prefix names.
@@ -88,16 +91,21 @@ internal sealed class CompositeFormatCallResolver(
         method.Definition.Name == "Format" && method.DeclaringType.CanonicalName == "primitive:string";
 
     // Its body loads each parameter in order, calls string.Format (or a forwarder to it) with them and returns what it
-    // returns. A params forwarder may first return the format for a null array, as `args is null ? format :
-    // string.Format(format, args)` does: a call that passes an array it builds reaches string.Format all the same.
-    private bool Forwards(MethodInstanceModel method, CompositeFormatCall shape, int forwarders)
+    // returns, the call it reaches; or it joins the key and its objects (Joins), a call of keys. A params forwarder may
+    // first return the format for a null array, as `args is null ? format : string.Format(format, args)` does: a call
+    // that passes an array it builds reaches string.Format all the same.
+    private CompositeFormatCall? Forwards(MethodInstanceModel method, CompositeFormatCall shape, int forwarders)
     {
         var parameters = (shape.Params ? 1 : shape.Arguments) + (shape.Provider ? 2 : 1);
         if (!calleeBodies.TryReadMethodBody(method, out var read) || !read.ExceptionRegions.IsEmpty)
         {
-            return false;
+            return null;
         }
         var body = switchDecided.Prune(read);
+        if (!shape.Params && !shape.Provider && Joins(body, parameters))
+        {
+            return shape with { Keys = true };
+        }
         if (shape.Params && body.Instructions.Length == parameters + 6 &&
             Loads(body.Instructions[0], parameters - 1) &&
             body.Instructions[1] is { Operation: CilOperation.BranchIfFalse, Operand: CilOperand.BranchTarget { Offset: var nullTarget } } &&
@@ -109,13 +117,13 @@ internal sealed class CompositeFormatCallResolver(
         }
         if (body.Instructions.Length != parameters + 2)
         {
-            return false;
+            return null;
         }
         for (var index = 0; index < parameters; index++)
         {
             if (!Loads(body.Instructions[index], index))
             {
-                return false;
+                return null;
             }
         }
         var call = body.Instructions[parameters];
@@ -123,9 +131,57 @@ internal sealed class CompositeFormatCallResolver(
         // in-order loads cannot fill in valid IL) has no call, so no forwarder reaches it.
         return call.Operation == CilOperation.Call &&
             calledMethods.Resolve(call) is { } target &&
-            Call(target, forwarders + 1) == shape &&
-            body.Instructions[parameters + 1].Operation == CilOperation.Return;
+            Call(target, forwarders + 1) is { } reached && reached with { Keys = false } == shape &&
+            body.Instructions[parameters + 1].Operation == CilOperation.Return
+                ? reached
+                : null;
     }
+
+    // `string.Join(", ", p0, p1...)` over the parameters as C# builds it: the separator, an inline array of objects
+    // made in local 0, each parameter in order stored to its element, the array read as a span and passed to
+    // string.Join(string, ReadOnlySpan<object>), whose string is returned. What follows the return (the branch the
+    // switches left out) never runs, as no branch leaves the instructions before it.
+    private static bool Joins(CilMethodBody body, int parameters)
+    {
+        var steps = JoinSteps(parameters);
+        return body.Instructions.Length >= steps.Length &&
+            body.Instructions.Take(steps.Length).Select(Step).SequenceEqual(steps, StringComparer.Ordinal);
+    }
+
+    private static string[] JoinSteps(int parameters) =>
+    [
+        Step(CilOperation.LoadString, new CilOperand.UserString(", ")),
+        Step(CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+        nameof(CilOperation.InitializeObject),
+        .. Enumerable.Range(0, parameters).SelectMany(static parameter => new[]
+        {
+            Step(CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+            Step(CilOperation.LoadInt32, new CilOperand.ConstantI4(parameter)),
+            "Call InlineArrayElementRef",
+            Step(CilOperation.LoadArgument, new CilOperand.Index(parameter)),
+            Step(CilOperation.StoreObject, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference))),
+        }),
+        Step(CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
+        Step(CilOperation.LoadInt32, new CilOperand.ConstantI4(parameters)),
+        "Call InlineArrayAsReadOnlySpan",
+        "Call string.Join(primitive:string,[NetWasm.CoreLib]System.ReadOnlySpan`1<primitive:object>)",
+        Step(CilOperation.Return, new CilOperand.None()),
+    ];
+
+    // An instruction as JoinSteps names it: a call by its method's name (a string method's with its parameter types),
+    // initobj without the type it makes (CoreLib's InlineArray2 or a compiler-made one), anything else as it reads.
+    private static string Step(CilInstruction instruction) => instruction.Operation switch
+    {
+        CilOperation.Call => "Call " + Called(((CilOperand.MethodInstance)instruction.Operand).Value),
+        CilOperation.InitializeObject => nameof(CilOperation.InitializeObject),
+        _ => Step(instruction.Operation, instruction.Operand),
+    };
+
+    private static string Step(CilOperation operation, CilOperand? operand) => $"{operation} {operand}";
+
+    private static string Called(MethodInstanceModel method) => IsString(method.DeclaringType)
+        ? $"string.{method.Definition.Name}({string.Join(",", method.Definition.Signature.ParameterSignatureTypes.Select(static type => type.CanonicalName))})"
+        : method.Definition.Name;
 
     private static bool IsString(CliTypeIdentity type) => type.CanonicalName == "primitive:string";
 

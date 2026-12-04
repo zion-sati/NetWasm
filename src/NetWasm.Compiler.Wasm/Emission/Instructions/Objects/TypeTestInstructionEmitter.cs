@@ -120,25 +120,37 @@ internal sealed class TypeTestInstructionEmitter(
     // the target's subtype interval holds it; the rest are returned in shared for the runtime to check.
     private List<(int First, int Last)> Runs(TypeTestSiteModel site, out List<int> shared)
     {
-        var ids = site.MatchingTypes
-            .Where(type => !SharedArrayShapes.IsShared(type))
-            .Select(type => typeLayouts.GetObjectLayout(type).TypeId)
-            .ToHashSet();
+        // Layouts are asked in the order the unit records them: the unshared types', the target's, the shared types'.
+        var matches = new List<(int First, int Last)>(site.MatchingTypes.Length + 1);
+        List<CliTypeIdentity>? sharedTypes = null;
+        foreach (var type in site.MatchingTypes)
+        {
+            if (SharedArrayShapes.IsShared(type))
+            {
+                (sharedTypes ??= []).Add(type);
+                continue;
+            }
+            var id = typeLayouts.GetObjectLayout(type).TypeId;
+            matches.Add((id, id));
+        }
         var target = nullableTypes.Resolve(site.TargetType) ?? site.TargetType;
-        var matches = ids.Select(id => (First: id, Last: id)).ToList();
         var interval = (First: 1, Last: 0);
         if (typeLayouts.GetObjectLayout(target, out var layout) && layout.LastSubtypeId >= layout.TypeId &&
-            ids.Any(id => id >= layout.TypeId && id <= layout.LastSubtypeId))
+            matches.Exists(match => match.First >= layout.TypeId && match.First <= layout.LastSubtypeId))
         {
             interval = (layout.TypeId, layout.LastSubtypeId);
             matches.Add(interval);
         }
-        shared = [.. site.MatchingTypes
-            .Where(SharedArrayShapes.IsShared)
-            .Select(type => typeLayouts.GetObjectLayout(type).TypeId)
-            .Where(id => id < interval.First || id > interval.Last)];
+        shared = [];
+        foreach (var type in sharedTypes ?? [])
+        {
+            var id = typeLayouts.GetObjectLayout(type).TypeId;
+            if (id < interval.First || id > interval.Last) shared.Add(id);
+        }
+        // Sorted by first id, the matches merge into the same runs whatever order equal starts take.
+        matches.Sort(static (left, right) => left.First.CompareTo(right.First));
         var runs = new List<(int First, int Last)>();
-        foreach (var (first, last) in matches.OrderBy(match => match.First))
+        foreach (var (first, last) in matches)
         {
             if (runs.Count != 0 && first <= runs[^1].Last + 1)
             {

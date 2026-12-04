@@ -83,22 +83,8 @@ internal sealed class ValueFrameEntryEmitter(
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalTee,
                     WasmInstructionOperand.Unsigned((uint)context.ArgumentLocal(argumentIndex))));
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.Drop));
-                var fields = fieldArgument.Shape.Fields;
-                for (var field = 0; field < fields.Length; field++)
-                {
-                    code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
-                        WasmInstructionOperand.Unsigned((uint)context.ArgumentLocal(argumentIndex))));
-                    code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
-                        WasmInstructionOperand.Unsigned((uint)(fieldArgument.FirstParameter + field))));
-                    // A Vector3 field arrives as a v128 and stores 12 bytes, through the method's vector scratch.
-                    ManagedMemoryEmitter.EmitStoreByType(code, layouts.Target, fields[field].Offset, fields[field].Type,
-                        fields[field].Size, context.VectorScratch);
-                }
-                // The padding the fields do not cover is zero, as a whole copy of the argument would leave it.
-                var argumentLocal = context.ArgumentLocal(argumentIndex);
-                StructResults.StructPaddingEmitter.Emit(code, layouts.Target, fieldArgument.Shape, writer =>
-                    writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet,
-                        WasmInstructionOperand.Unsigned((uint)argumentLocal))));
+                StructResults.FieldArgumentStoreEmitter.Emit(code, layouts.Target, fieldArgument,
+                    context.ArgumentLocal(argumentIndex), context.VectorScratch);
                 if (aggregateValues.TryInitializeArgument(code, header, context, argumentIndex))
                 {
                     addresses.Emit(code, context, offset);

@@ -45,6 +45,46 @@ public sealed class UnitModelTypeTests
         _ => CliTypeIdentity.Named(Program, "Shapes", "Color", isValueType: true).WithStackStorageType(Int32),
     };
 
+    // A rented writer is empty and writes what a new one does, type table included; one rented while another is out is
+    // a writer of its own, and the last returned is the next rented.
+    [Fact]
+    public void ARentedWriterIsEmptyAndWritesAsANewOne()
+    {
+        var first = UnitModelWriter.Rent();
+        first.Type(Point);
+        first.Int(5);
+        var nested = UnitModelWriter.Rent();
+        UnitModelWriter.Return(nested);
+        UnitModelWriter.Return(first);
+        var again = UnitModelWriter.Rent();
+        again.Type(Point);
+        var fresh = new UnitModelWriter();
+        fresh.Type(Point);
+
+        Assert.NotSame(first, nested);
+        Assert.Same(first, again);
+        Assert.Equal(fresh.ToArray(), again.ToArray());
+        UnitModelWriter.Return(again);
+    }
+
+    // A writer grown past what is kept is emptied as well, its buffer and type table replaced.
+    [Fact]
+    public void AWriterGrownPastWhatIsKeptIsEmptiedAsWell()
+    {
+        var grown = UnitModelWriter.Rent();
+        for (var index = 0; index < 2000; index++)
+            grown.Type(CliTypeIdentity.Named(Program, "Shapes", $"Type{index}", isValueType: false));
+        grown.Bytes(new byte[(1 << 20) + 1]);
+        UnitModelWriter.Return(grown);
+        var again = UnitModelWriter.Rent();
+        again.Type(CliTypeIdentity.Named(Program, "Shapes", "Type0", isValueType: false));
+        var fresh = new UnitModelWriter();
+        fresh.Type(CliTypeIdentity.Named(Program, "Shapes", "Type0", isValueType: false));
+
+        Assert.Equal(fresh.ToArray(), again.ToArray());
+        UnitModelWriter.Return(again);
+    }
+
     [Theory]
     [MemberData(nameof(Shapes))]
     public void ATypeOfEveryShapeReadsBackAsItWasWritten(string shape)

@@ -23,30 +23,8 @@ internal sealed class TypeTestPlanner(
         IEnumerable<CliTypeIdentity> allocatedTypes)
     {
         // Each site classifies only the allocated types filed under its target's key.
-        var allocated = allocatedTypes.ToList();
-        var byKey = new Dictionary<string, List<CliTypeIdentity>>(StringComparer.Ordinal);
-        var unbounded = new List<CliTypeIdentity>();
-        foreach (var allocatedType in allocated)
-        {
-            var keys = relationshipKeys.Resolve(allocatedType);
-            if (keys.Unbounded)
-            {
-                unbounded.Add(allocatedType);
-                continue;
-            }
-            foreach (var key in keys.Reachable)
-            {
-                if (!byKey.TryGetValue(key, out var filed))
-                {
-                    byKey.Add(key, filed = []);
-                }
-                filed.Add(allocatedType);
-            }
-        }
-        IEnumerable<CliTypeIdentity> Candidates(CliTypeIdentity target) =>
-            relationshipKeys.Resolve(target) is { Unbounded: false } keys
-                ? (byKey.GetValueOrDefault(keys.Own) ?? []).Concat(unbounded)
-                : allocated;
+        var candidates = new AssignableCandidateIndex<CliTypeIdentity>(
+            allocatedTypes.ToList(), type => type, relationshipKeys);
         var sites = methods
             .SelectMany(method => method.Body.Instructions
                 .Where(instruction => instruction.Operation is
@@ -80,7 +58,7 @@ internal sealed class TypeTestPlanner(
         var matching = OrderedParallel.Map(distinct.Count, index =>
         {
             var target = distinct[index];
-            ImmutableArray<CliTypeIdentity> types = [.. Candidates(target)
+            ImmutableArray<CliTypeIdentity> types = [.. candidates.Candidates(target)
                 .Where(allocatedType => relationships
                     .Classify(allocatedType, target)
                     .IsAssignmentCompatible)

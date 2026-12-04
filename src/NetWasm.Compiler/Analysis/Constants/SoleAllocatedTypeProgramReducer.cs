@@ -16,19 +16,26 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // nothing from StreamReader, then compares two constants. The receiver is `this`, an argument or a local, just before.
 internal sealed class SoleAllocatedTypeProgramReducer(
     ITypeRelationshipClassifier relationships,
+    ITypeRelationshipKeyResolver relationshipKeys,
     IMethodSpecializer rewrites) : IReachableProgramReducer
 {
     private readonly ITypeRelationshipClassifier _relationships = relationships ?? throw new ArgumentNullException(nameof(relationships));
+    private readonly ITypeRelationshipKeyResolver _relationshipKeys =
+        relationshipKeys ?? throw new ArgumentNullException(nameof(relationshipKeys));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
         ArgumentNullException.ThrowIfNull(program);
-        var allocated = program.AllocatedTypes.Concat(program.UninitializedObjectTypes)
-            .DistinctBy(type => type.CanonicalName, StringComparer.Ordinal).ToArray();
+        var allocated = new AssignableCandidateIndex<CliTypeIdentity>(
+            program.AllocatedTypes.Concat(program.UninitializedObjectTypes)
+                .DistinctBy(type => type.CanonicalName, StringComparer.Ordinal).ToArray(),
+            type => type, _relationshipKeys);
         // The GetType sites, each method's in order, and the static types they name. A type's sole allocated type
         // classifies it against the allocated types until two are assignable to it, which took 126 s of the issue-253
-        // three-app's O0 analysis on one thread, so the types are answered side by side.
+        // three-app's O0 analysis on one thread, so the types are answered side by side, each against only the
+        // allocated types its relationship key admits: against every one, a type few are assignable to took 80 s of
+        // CPU over that analysis's reduction rounds.
         var sites = new List<(ManagedMethodBody Method, HashSet<int> Targets, List<(int Index, CliTypeIdentity Type)> Sites)>();
         var types = new Dictionary<string, int>(StringComparer.Ordinal);
         var distinct = new List<CliTypeIdentity>();
@@ -78,10 +85,10 @@ internal sealed class SoleAllocatedTypeProgramReducer(
     }
 
     // The one allocated type a static type admits, if only one.
-    private CliTypeIdentity? Sole(CliTypeIdentity type, CliTypeIdentity[] allocated)
+    private CliTypeIdentity? Sole(CliTypeIdentity type, AssignableCandidateIndex<CliTypeIdentity> allocated)
     {
         // A boxed value type counts as allocated: an interface, Object, ValueType or Enum holder can hold one.
-        var admitted = allocated.Where(candidate =>
+        var admitted = allocated.Candidates(type).Where(candidate =>
             _relationships.Classify(candidate, type).IsAssignmentCompatible).Take(2).ToArray();
         // A shared array's GetType answers its element's array type, not the shared type's.
         return admitted.Length == 1 && !SharedArrayShapes.IsShared(admitted[0]) ? admitted[0] : null;

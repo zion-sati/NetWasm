@@ -221,12 +221,7 @@ internal sealed class ReachableProgramBuilder(
         }
 
         var targets = SelectTargets(selections);
-        var admittedTargets = OrderedParallel.Map(admissions.Count, index =>
-        {
-            var (use, receivers) = admissions[index];
-            ImmutableArray<DispatchTargetModel> admitted = [.. targets[use].Where(target => receivers.Contains(target.ReceiverType))];
-            return admitted;
-        });
+        var admittedTargets = AdmittedDispatchTargets.Select(targets, admissions);
         var models = ImmutableDictionary.CreateBuilder<string, DispatchCallSiteModel>(StringComparer.Ordinal);
         foreach (var (key, declaration, use, admission, bounded) in sites)
         {

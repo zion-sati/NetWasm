@@ -73,6 +73,7 @@ public sealed class ConstantReturnTests
     [InlineData("runtime async body of")]
     [InlineData("resumer")]
     [InlineData("feature switch")]
+    [InlineData("fact query")]
     [InlineData("no IL")]
     public void BodiesThatAreNotWhatRunsGiveNothing(string marker)
     {
@@ -89,8 +90,9 @@ public sealed class ConstantReturnTests
             _ => body.Method,
         };
         var registry = new Registry(marker == "registered" ? body.Method.Key : null);
+        var queries = new Queries(marker == "fact query" ? body.Method.Key : null);
 
-        Assert.Null(Finder(registry).Find(body with { Method = definition }));
+        Assert.Null(Finder(registry, queries).Find(body with { Method = definition }));
     }
 
     [Fact]
@@ -135,6 +137,56 @@ public sealed class ConstantReturnTests
         Assert.Equal(new CilOperand.ConstantI4(7), rewritten.Instructions[2].Operand);
     }
 
+    // Inner returns 7, Middle returns Inner's result and Outer Middle's: once Middle reads 7 after its call it returns 7
+    // too, and so on up the chain, all in one reduction rather than one rebuild of the program per method. A caller of
+    // two of them is rewritten once per wave that knows a new one.
+    [Fact]
+    public void AChainOfConstantReturnsSettlesInOneReduction()
+    {
+        var inner = Callee(CliValueKind.I4, Returning("int"));
+        var middle = Callee(CliValueKind.I4, [I(0, CilOperation.Call, Operand(inner)), I(0, CilOperation.Return)]);
+        var outer = Callee(CliValueKind.I4, [I(0, CilOperation.Call, Operand(middle)), I(0, CilOperation.Return)]);
+        // A constant return of its own that also calls one: rewritten, and already known.
+        var known = Callee(CliValueKind.I4,
+        [
+            I(0, CilOperation.Call, Operand(inner)),
+            I(0, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+            I(0, CilOperation.Return),
+        ]);
+        var caller = Caller(
+            I(0, CilOperation.Call, Operand(outer)),
+            I(0, CilOperation.Pop),
+            I(0, CilOperation.Call, Operand(inner)),
+            I(0, CilOperation.Call, Operand(inner)),
+            I(0, CilOperation.Pop),
+            I(0, CilOperation.Pop),
+            I(0, CilOperation.Call, Operand(outer)),
+            I(0, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(0, CilOperation.Return));
+        var rewrites = new Recording();
+
+        var reduced = new ConstantReturnProgramReducer(Finder(), rewrites)
+            .Reduce(Program(outer, caller, middle, inner, known), ReachabilityRoots.Empty);
+
+        Assert.Equal(
+            new[] { middle, outer, caller, known }.Select(static body => body.MethodInstance!.CanonicalName).Order(),
+            reduced.Keys.Order());
+        foreach (var rewritten in new[] { middle, outer })
+        {
+            Assert.Equal([CilOperation.Call, CilOperation.Pop, CilOperation.LoadInt32, CilOperation.Return],
+                reduced[rewritten.MethodInstance!.CanonicalName].Instructions.Select(static instruction => instruction.Operation));
+        }
+        // The caller: inner's first call (the one not dropped) is rewritten in the first wave, outer's second in the third;
+        // the calls whose results are dropped stay.
+        Assert.Equal(
+            [CilOperation.Call, CilOperation.Pop, CilOperation.Call, CilOperation.Pop, CilOperation.LoadInt32,
+             CilOperation.Call, CilOperation.Pop, CilOperation.Pop, CilOperation.Call, CilOperation.Pop,
+             CilOperation.LoadInt32, CilOperation.StoreLocal, CilOperation.Return],
+            reduced[caller.MethodInstance!.CanonicalName].Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(5, rewrites.Bodies.Count);
+    }
+
     [Fact]
     public void AProgramWithoutConstantReturnsIsLeftAlone()
     {
@@ -150,9 +202,10 @@ public sealed class ConstantReturnTests
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var flow = Flow();
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(null!, flow, new Registry(null)));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, null!, new Registry(null)));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(null!, flow, new Registry(null), new Queries(null)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, null!, new Registry(null), new Queries(null)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, null!, new Queries(null)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, new Registry(null), null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
         Assert.Throws<ArgumentNullException>(() => new ConstantReturnProgramReducer(null!, new Recording()));
         Assert.Throws<ArgumentNullException>(() => new ConstantReturnProgramReducer(Finder(), null!));
@@ -234,8 +287,13 @@ public sealed class ConstantReturnTests
 
     private static ConstantValueFlow Flow() => new(new StackEffectResolver(OperandCalledMethodResolver.Instance));
 
-    private static ConstantReturnFinder Finder(Registry? registry = null) =>
-        new(new ControlFlowGraphBuilderFactory().Create(), Flow(), registry ?? new Registry(null));
+    private static ConstantReturnFinder Finder(Registry? registry = null, Queries? queries = null) =>
+        new(new ControlFlowGraphBuilderFactory().Create(), Flow(), registry ?? new Registry(null), queries ?? new Queries(null));
+
+    private sealed class Queries(EntityKey? query) : IProgramFactQueries
+    {
+        public bool IsQuery(MethodDefinitionModel method) => method.Key == query;
+    }
 
     private sealed class Registry(EntityKey? intrinsic) : IRuntimeIntrinsicRegistry
     {
