@@ -1,8 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/IO/TextWriter.cs
-// NetWasm: the base async methods run the synchronous call through AsyncOverSync, which runs it in place when
-// multithreading is off instead of queuing it for the thread pool.
 
 using System.Buffers;
 using System.Diagnostics;
@@ -589,11 +587,11 @@ namespace System.IO
 
         #region Task based Async APIs
         public virtual Task WriteAsync(char value) =>
-            AsyncOverSync.Run(static state =>
+            Task.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextWriter, char>)state!;
                 t.Item1.Write(t.Item2);
-            }, new TupleSlim<TextWriter, char>(this, value), CancellationToken.None);
+            }, new TupleSlim<TextWriter, char>(this, value), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         /// <summary>
         /// Writes a rune to the text stream asynchronously.
@@ -606,23 +604,23 @@ namespace System.IO
 
             if (valueChars.Length > 1)
             {
-                return AsyncOverSync.Run(static state =>
+                return Task.Factory.StartNew(static state =>
                 {
                     var t = (TupleSlim<TextWriter, char, char>)state!;
                     t.Item1.Write(t.Item2);
                     t.Item1.Write(t.Item3);
-                }, new TupleSlim<TextWriter, char, char>(this, valueChars[0], valueChars[1]), CancellationToken.None);
+                }, new TupleSlim<TextWriter, char, char>(this, valueChars[0], valueChars[1]), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
             }
 
             return WriteAsync(valueChars[0]);
         }
 
         public virtual Task WriteAsync(string? value) =>
-            AsyncOverSync.Run(static state =>
+            Task.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextWriter, string?>)state!;
                 t.Item1.Write(t.Item2);
-            }, new TupleSlim<TextWriter, string?>(this, value), CancellationToken.None);
+            }, new TupleSlim<TextWriter, string?>(this, value), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         /// <summary>
         /// Writes a string to the text stream asynchronously.
@@ -666,28 +664,28 @@ namespace System.IO
         }
 
         public virtual Task WriteAsync(char[] buffer, int index, int count) =>
-            AsyncOverSync.Run(static state =>
+            Task.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextWriter, char[], int, int>)state!;
                 t.Item1.Write(t.Item2, t.Item3, t.Item4);
-            }, new TupleSlim<TextWriter, char[], int, int>(this, buffer, index, count), CancellationToken.None);
+            }, new TupleSlim<TextWriter, char[], int, int>(this, buffer, index, count), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         public virtual Task WriteAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
             cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
             MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array) ?
                 WriteAsync(array.Array!, array.Offset, array.Count) :
-                AsyncOverSync.Run(static state =>
+                Task.Factory.StartNew(static state =>
                 {
                     var t = (TupleSlim<TextWriter, ReadOnlyMemory<char>>)state!;
                     t.Item1.Write(t.Item2.Span);
-                }, new TupleSlim<TextWriter, ReadOnlyMemory<char>>(this, buffer), cancellationToken);
+                }, new TupleSlim<TextWriter, ReadOnlyMemory<char>>(this, buffer), cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         public virtual Task WriteLineAsync(char value) =>
-            AsyncOverSync.Run(static state =>
+            Task.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextWriter, char>)state!;
                 t.Item1.WriteLine(t.Item2);
-            }, new TupleSlim<TextWriter, char>(this, value), CancellationToken.None);
+            }, new TupleSlim<TextWriter, char>(this, value), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         /// <summary>
         /// Writes a rune followed by a line terminator to the text stream asynchronously.
@@ -700,23 +698,23 @@ namespace System.IO
 
             if (valueChars.Length > 1)
             {
-                return AsyncOverSync.Run(static state =>
+                return Task.Factory.StartNew(static state =>
                 {
                     var t = (TupleSlim<TextWriter, char, char>)state!;
                     t.Item1.Write(t.Item2);
                     t.Item1.WriteLine(t.Item3);
-                }, new TupleSlim<TextWriter, char, char>(this, valueChars[0], valueChars[1]), CancellationToken.None);
+                }, new TupleSlim<TextWriter, char, char>(this, valueChars[0], valueChars[1]), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
             }
 
             return WriteLineAsync(valueChars[0]);
         }
 
         public virtual Task WriteLineAsync(string? value) =>
-            AsyncOverSync.Run(static state =>
+            Task.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextWriter, string?>)state!;
                 t.Item1.WriteLine(t.Item2);
-            }, new TupleSlim<TextWriter, string?>(this, value), CancellationToken.None);
+            }, new TupleSlim<TextWriter, string?>(this, value), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         /// <summary>
         /// Writes a string followed by a line terminator to the text stream asynchronously.
@@ -761,21 +759,21 @@ namespace System.IO
         }
 
         public virtual Task WriteLineAsync(char[] buffer, int index, int count) =>
-            AsyncOverSync.Run(static state =>
+            Task.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextWriter, char[], int, int>)state!;
                 t.Item1.WriteLine(t.Item2, t.Item3, t.Item4);
-            }, new TupleSlim<TextWriter, char[], int, int>(this, buffer, index, count), CancellationToken.None);
+            }, new TupleSlim<TextWriter, char[], int, int>(this, buffer, index, count), CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         public virtual Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default) =>
             cancellationToken.IsCancellationRequested ? Task.FromCanceled(cancellationToken) :
             MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array) ?
                 WriteLineAsync(array.Array!, array.Offset, array.Count) :
-                AsyncOverSync.Run(static state =>
+                Task.Factory.StartNew(static state =>
                 {
                     var t = (TupleSlim<TextWriter, ReadOnlyMemory<char>>)state!;
                     t.Item1.WriteLine(t.Item2.Span);
-                }, new TupleSlim<TextWriter, ReadOnlyMemory<char>>(this, buffer), cancellationToken);
+                }, new TupleSlim<TextWriter, ReadOnlyMemory<char>>(this, buffer), cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         public virtual Task WriteLineAsync()
         {
@@ -792,8 +790,8 @@ namespace System.IO
 
         public virtual Task FlushAsync()
         {
-            return AsyncOverSync.Run(static state => ((TextWriter)state!).Flush(), this,
-                CancellationToken.None);
+            return Task.Factory.StartNew(static state => ((TextWriter)state!).Flush(), this,
+                CancellationToken.None, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
         }
 
         /// <summary>
