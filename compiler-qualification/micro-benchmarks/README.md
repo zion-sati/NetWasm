@@ -82,7 +82,7 @@ NuGet.org:
 ```sh
 python3 compiler-qualification/micro-benchmarks/run.py \
   --performance <performance> \
-  --feed <empty-directory> 0.16.0 \
+  --feed <empty-directory> 0.16.1 \
   --mono-aot <dotnet-root> <wasi-sdk-root> \
   --output <new-directory>
 ```

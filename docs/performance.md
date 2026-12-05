@@ -5,8 +5,8 @@ Mono AOT, compiled from the same C# source and run by the same Wasmtime. With
 NetWasmGC it also takes less time than desktop .NET 11's JIT and desktop
 NativeAOT on all three workloads. Without allocation, NetWasm takes less time
 than Mono AOT on three of the four workloads and ties on the fourth. On async
-code, compiled with runtime async on both sides, NetWasm takes 0.64 of desktop
-.NET 11's JIT time and 0.79 of NativeAOT's, and less than a fifth of Mono
+code, compiled with runtime async on both sides, NetWasm takes 0.62 of desktop
+.NET 11's JIT time and 0.76 of NativeAOT's, and less than a fifth of Mono
 AOT's (geometric means).
 
 ## Results
@@ -15,21 +15,21 @@ Median time of 15 runs in milliseconds, with the fastest and slowest run:
 
 | Workload | NetWasm, NetWasmGC | NetWasm, Compact | Mono AOT | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Full transaction | **25.9** (25.7–26.8) | 39.0 (38.8–39.7) | 56.9 (56.2–57.8) | 49.5 (48.5–50.6) | 32.4 (32.2–33.0) |
-| Retained object graph | **4.3** (4.3–4.5) | 11.8 (11.7–12.2) | 14.1 (14.0–15.2) | 9.7 (9.6–9.8) | 7.5 (7.4–7.7) |
-| UI churn | **5.1** (5.1–5.1) | 19.7 (19.6–19.9) | 26.5 (26.4–27.8) | 8.5 (8.5–9.3) | 6.6 (6.5–6.6) |
+| Full transaction | **25.3** (25.2–25.3) | 38.1 (37.9–38.6) | 56.4 (56.1–57.4) | 49.3 (48.9–50.0) | 32.1 (31.9–33.3) |
+| Retained object graph | **4.3** (4.3–4.4) | 11.8 (11.7–11.9) | 14.1 (14.1–14.6) | 9.7 (9.6–10.2) | 7.4 (7.4–7.6) |
+| UI churn | **5.1** (5.1–5.2) | 19.7 (19.6–19.8) | 26.5 (26.4–27.1) | 8.6 (8.5–8.7) | 6.6 (6.5–6.8) |
 
-NetWasm with NetWasmGC takes 54%, 70% and 81% less time than Mono AOT on the
-three workloads and 48%, 56% and 40% less than the desktop JIT. It also takes
-less time than desktop NativeAOT on all three: 20% less on the full transaction,
-43% on the object graph and 22% on UI churn. Compact, the size-first default, takes less time than Mono AOT on all
+NetWasm with NetWasmGC takes 55%, 69% and 81% less time than Mono AOT on the
+three workloads and 49%, 55% and 40% less than the desktop JIT. It also takes
+less time than desktop NativeAOT on all three: 21% less on the full transaction,
+42% on the object graph and 22% on UI churn. Compact, the size-first default, takes less time than Mono AOT on all
 three workloads.
 
 | Wasm build | Program size (Brotli 11) | Peak linear memory: transaction, graph, churn |
 | --- | ---: | ---: |
-| NetWasm, NetWasmGC | 101,710–186,742 B (25,576–46,446 B) | 20.9, 15.7 and 7.3 MiB |
-| NetWasm, Compact | 90,892–173,299 B (22,447–43,036 B) | 17.9, 12.5 and 1.7 MiB |
-| Mono AOT | 7,775,551–7,857,739 B (1,584,828–1,595,529 B) | 50, 50 and 50 MiB |
+| NetWasm, NetWasmGC | 100,620–176,719 B (25,793–45,523 B) | 20.9, 15.7 and 7.3 MiB |
+| NetWasm, Compact | 90,686–164,954 B (22,769–42,320 B) | 17.9, 12.5 and 1.7 MiB |
+| Mono AOT | 7,775,551–7,857,739 B (1,583,588–1,593,123 B) | 50, 50 and 50 MiB |
 
 Mono reserves 50 MiB of linear memory when it starts, so its peak on every
 workload is that reservation rather than its live data. Desktop .NET runs
@@ -55,15 +55,15 @@ with the fastest and slowest run:
 
 | Workload | NetWasm, NetWasmGC | NetWasm, Compact | Mono AOT | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Preallocated transaction | **12.3** (12.3–12.5) | 12.3 (12.3–13.0) | 22.5 (22.3–23.4) | 11.2 (11.0–11.6) | 7.7 (7.7–7.8) |
-| n-body | **52.6** (52.4–52.7) | 52.3 (52.3–52.8) | 54.2 (53.2–54.2) | 63.3 (63.3–67.7) | 62.8 (62.7–63.2) |
-| Quicksort | **54.0** (53.9–54.1) | 53.8 (53.7–54.2) | 59.6 (59.4–59.8) | 48.6 (48.3–49.0) | 48.6 (48.6–48.9) |
-| CRC-32 | 47.8 (47.7–48.1) | 47.4 (47.4–48.0) | 47.3 (47.3–47.5) | 47.0 (46.9–47.5) | 47.3 (47.1–47.5) |
+| Preallocated transaction | **12.0** (12.0–12.1) | 12.1 (12.1–12.6) | 22.4 (22.3–22.6) | 11.0 (11.0–11.1) | 7.6 (7.6–7.9) |
+| n-body | **52.3** (52.3–53.0) | 52.3 (52.3–52.7) | 53.2 (53.2–53.5) | 63.2 (63.1–63.4) | 62.8 (62.7–63.0) |
+| Quicksort | **53.5** (53.4–57.5) | 53.8 (53.7–54.8) | 59.5 (59.4–59.8) | 48.6 (48.4–49.5) | 48.3 (48.1–48.7) |
+| CRC-32 | 47.4 (47.3–47.6) | 47.4 (47.3–47.7) | 47.3 (47.3–47.9) | 46.9 (46.9–47.5) | 46.9 (46.8–46.9) |
 
-Without allocation, NetWasm takes 45% less time than Mono AOT on the
-transaction's library work, 9% less on the quicksort and 3% less on n-body.
+Without allocation, NetWasm takes 46% less time than Mono AOT on the
+transaction's library work, 10% less on the quicksort and 2% less on n-body.
 Desktop .NET runs the preallocated transaction and the quicksort faster than
-either Wasm build, and every build, Mono AOT's included, is within 1.7% on
+either Wasm build, and every build, Mono AOT's included, is within 1.2% on
 CRC-32. So much of NetWasm's lead over desktop .NET on the allocating
 workloads comes from allocation and collection.
 
@@ -102,41 +102,41 @@ fastest build in each row is in bold:
 
 | Scenario | NetWasm, NetWasmGC | NetWasm, Compact | Mono AOT | Desktop .NET 11 JIT | Desktop .NET 11 NativeAOT |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `async-completed` | 0.83 (0.83–0.93) | 0.88 (0.87–0.91) | 18.4 (18.4–18.7) | **0.47** (0.46–0.49) | 0.81 (0.81–0.92) |
-| `async-valuetask-completed` | 0.61 (0.61–0.62) | **0.60** (0.59–0.60) | 21.1 (21.0–21.1) | 0.81 (0.81–0.93) | 1.12 (1.12–1.13) |
-| `async-chain` | 0.32 (0.32–0.33) | **0.32** (0.32–0.33) | 19.7 (19.7–21.0) | 0.74 (0.73–0.77) | 1.15 (1.15–1.26) |
-| `yield` | **7.60** (7.58–7.82) | 15.9 (15.9–16.3) | 25.3 (25.1–25.9) | 24.8 (18.9–27.5) | 22.8 (19.4–25.7) |
-| `value-task-source` | **10.3** (10.3–10.7) | 20.4 (20.4–21.9) | 46.1 (45.8–47.8) | 36.7 (28.2–38.5) | 31.3 (30.5–39.0) |
-| `ping-pong` | **13.7** (13.6–14.2) | 29.8 (29.5–31.8) | 35.3 (35.0–35.9) | 35.9 (28.1–40.3) | 24.2 (19.5–33.3) |
-| `async-iterator` | 4.93 (4.92–5.12) | 5.23 (5.22–5.36) | 24.8 (24.8–24.9) | 9.23 (9.00–10.2) | **4.20** (4.02–4.41) |
-| `when-all` | **15.6** (15.4–15.9) | 39.2 (39.1–39.7) | 36.1 (36.0–36.4) | 33.6 (31.3–36.7) | 32.0 (30.6–33.3) |
-| `yield-chain` | **5.88** (5.87–5.91) | 13.5 (13.5–13.9) | 53.7 (53.2–54.3) | 14.7 (14.1–17.9) | 14.8 (14.2–18.5) |
-| `exception-chain` | **4.05** (4.04–4.16) | 4.12 (4.10–4.18) | 439.8 (437.8–441.2) | 22.6 (22.1–23.1) | 9.19 (9.11–9.23) |
-| `exception-chain-yield` | 7.89 (7.85–8.20) | 8.93 (8.89–9.38) | 201.0 (200.3–202.1) | 6.88 (6.65–7.68) | **3.59** (3.52–4.29) |
-| `stream-copy` | **7.55** (7.52–7.61) | 13.2 (13.0–13.8) | 27.0 (26.9–27.3) | 8.84 (8.47–11.6) | 8.69 (8.31–9.08) |
-| `read-lines` | 8.35 (8.31–8.43) | 15.2 (15.0–15.4) | 35.9 (35.5–36.5) | 7.49 (7.28–9.39) | **6.97** (6.78–10.0) |
-| `read-exactly` | **8.79** (8.56–8.97) | 16.2 (16.1–16.5) | 34.5 (34.2–35.9) | 22.5 (20.3–26.9) | 14.9 (14.1–15.9) |
-| `buffered-read` | 8.50 (8.47–8.56) | 15.0 (14.8–15.2) | 29.1 (28.8–29.6) | 7.34 (7.23–9.78) | **6.61** (5.95–9.13) |
-| `stream-writer` | 8.44 (8.41–8.52) | 18.2 (17.9–18.6) | 23.1 (22.9–23.5) | 6.39 (6.31–7.51) | **5.70** (5.62–8.33) |
-| `semaphore` | **7.80** (7.79–7.89) | 17.3 (17.1–17.7) | 16.4 (16.2–16.9) | 13.1 (12.7–14.8) | 10.1 (9.76–13.4) |
-| `json-write` | 9.37 (9.10–9.46) | 11.3 (11.3–11.8) | 18.3 (18.0–18.9) | 9.08 (8.49–10.9) | **6.25** (6.17–7.01) |
-| `json-read` | 8.53 (8.29–8.91) | 11.0 (10.9–11.7) | 19.7 (19.5–20.1) | 10.2 (9.79–10.5) | **5.92** (5.77–6.18) |
-| `json-read-ready` | 10.3 (9.91–10.8) | 12.2 (12.1–13.0) | 19.4 (19.3–20.4) | 8.13 (8.02–8.28) | **4.45** (4.42–4.64) |
-| `pipe` | **9.54** (9.26–9.79) | 15.5 (15.5–15.8) | 21.7 (21.5–22.0) | 17.0 (15.9–17.9) | 14.1 (8.67–15.7) |
-| `channel` | **8.87** (8.82–9.12) | 17.2 (17.2–17.6) | 71.0 (70.6–71.9) | 23.5 (22.7–28.1) | 18.7 (11.8–20.0) |
-| `deflate-read` | 9.55 (9.28–9.63) | 11.8 (11.8–12.3) | 18.4 (18.3–18.7) | 8.16 (7.92–9.41) | **7.16** (7.04–7.40) |
+| `async-completed` | 0.81 (0.81–0.82) | 0.85 (0.85–0.87) | 18.6 (18.4–18.9) | **0.47** (0.46–0.49) | 0.81 (0.81–0.81) |
+| `async-valuetask-completed` | **0.61** (0.61–0.61) | 0.61 (0.61–0.62) | 21.0 (21.0–21.5) | 0.82 (0.81–0.83) | 1.12 (1.12–1.13) |
+| `async-chain` | **0.32** (0.32–0.32) | 0.32 (0.32–0.33) | 19.8 (19.7–20.2) | 0.74 (0.73–0.76) | 1.17 (1.17–1.18) |
+| `yield` | **7.43** (7.41–7.65) | 15.8 (15.8–16.2) | 25.4 (25.2–26.3) | 24.1 (19.0–25.7) | 23.0 (18.9–25.0) |
+| `value-task-source` | **10.3** (10.3–10.6) | 20.4 (20.4–20.4) | 46.0 (45.8–46.5) | 32.3 (27.4–38.4) | 29.1 (28.7–38.4) |
+| `ping-pong` | **12.7** (12.7–13.0) | 29.3 (29.2–29.8) | 35.2 (34.9–35.7) | 31.5 (27.8–41.0) | 25.7 (19.4–33.7) |
+| `async-iterator` | 4.94 (4.92–4.97) | 5.27 (5.26–5.30) | 24.8 (24.7–24.9) | 9.19 (8.98–9.64) | **4.22** (4.13–4.30) |
+| `when-all` | **14.9** (14.9–15.1) | 38.4 (38.2–38.9) | 36.1 (35.9–37.4) | 32.8 (31.4–37.9) | 31.4 (29.8–34.2) |
+| `yield-chain` | **5.78** (5.77–5.88) | 13.5 (13.5–14.6) | 53.7 (53.5–54.1) | 14.8 (14.3–19.6) | 14.7 (14.3–18.8) |
+| `exception-chain` | **4.04** (4.03–4.19) | 4.13 (4.11–4.20) | 439.7 (438.3–440.6) | 22.2 (22.1–22.4) | 9.15 (9.13–9.20) |
+| `exception-chain-yield` | 7.85 (7.83–7.95) | 8.89 (8.86–9.00) | 201.3 (200.7–202.9) | 6.77 (6.62–7.73) | **3.59** (3.43–3.69) |
+| `stream-copy` | **7.40** (7.38–7.45) | 12.8 (12.7–13.3) | 27.1 (26.8–27.6) | 8.78 (8.45–12.3) | 8.42 (8.12–10.9) |
+| `read-lines` | 7.87 (7.82–7.95) | 14.8 (14.7–14.8) | 35.9 (35.6–36.6) | 7.48 (7.32–7.98) | **6.85** (6.76–7.39) |
+| `read-exactly` | **8.64** (8.60–8.70) | 15.9 (15.9–16.0) | 34.3 (33.8–34.8) | 22.0 (19.5–27.5) | 14.3 (14.0–14.6) |
+| `buffered-read` | 8.02 (7.99–8.08) | 14.3 (14.2–14.4) | 29.2 (28.9–30.0) | 7.31 (7.18–9.62) | **6.54** (5.87–6.82) |
+| `stream-writer` | 6.31 (6.27–6.38) | 12.5 (12.5–12.6) | 23.0 (22.9–23.2) | 6.39 (6.24–6.83) | **5.76** (5.56–5.86) |
+| `semaphore` | **7.46** (7.45–7.57) | 16.6 (16.6–16.7) | 16.3 (16.2–16.6) | 13.8 (12.6–15.0) | 10.2 (9.59–10.9) |
+| `json-write` | 8.41 (8.37–8.46) | 10.8 (10.7–10.9) | 18.3 (18.1–18.8) | 8.67 (8.11–10.2) | **6.21** (6.06–7.33) |
+| `json-read` | 7.70 (7.66–7.83) | 10.2 (10.2–10.3) | 19.6 (19.5–20.7) | 9.74 (9.51–11.7) | **5.92** (5.69–7.19) |
+| `json-read-ready` | 9.07 (9.03–9.14) | 11.0 (11.0–11.1) | 19.5 (19.4–20.3) | 8.13 (8.05–8.30) | **4.43** (4.41–4.46) |
+| `pipe` | **8.98** (8.95–9.04) | 15.2 (15.2–15.6) | 21.7 (21.5–22.0) | 16.2 (15.3–18.6) | 13.8 (8.55–16.8) |
+| `channel` | **8.80** (8.79–9.08) | 17.0 (16.9–17.6) | 71.1 (70.6–71.6) | 22.2 (14.5–26.5) | 18.1 (11.8–20.5) |
+| `deflate-read` | 9.18 (9.17–9.27) | 11.7 (11.6–11.8) | 18.4 (18.3–18.8) | 8.23 (7.98–9.30) | **7.13** (7.04–8.06) |
 
-Across the 23 scenarios, NetWasm with NetWasmGC takes 0.64 of the desktop
-JIT's time and 0.79 of desktop NativeAOT's (geometric means): less time than
-the JIT in 15 scenarios and than NativeAOT in 13. It takes 0.18 of Mono AOT's
-time, less in all 23. By workload, against NativeAOT, it takes 0.57 of the time
-on the async patterns, 0.98 on CoreLib's loops and 1.14 on the libraries'.
-Compact, the size-first default collector, takes up to 2.5 times as long on
+Across the 23 scenarios, NetWasm with NetWasmGC takes 0.62 of the desktop
+JIT's time and 0.76 of desktop NativeAOT's (geometric means): less time than
+the JIT in 17 scenarios and than NativeAOT in 13. It takes 0.17 of Mono AOT's
+time, less in all 23. By workload, against NativeAOT, it takes 0.56 of the time
+on the async patterns, 0.92 on CoreLib's loops and 1.07 on the libraries'.
+Compact, the size-first default collector, takes up to 2.6 times as long on
 the scenarios that suspend on every iteration. Every run's checksum matched
 desktop .NET's.
 
-The async patterns' NetWasmGC module is 242,653 bytes (47,440 with Brotli-11),
-against Mono AOT's 8,645,373 (1,771,847).
+The async patterns' NetWasmGC module is 231,474 bytes (46,722 with Brotli-11),
+against Mono AOT's 8,645,373 (1,770,549).
 
 ## Micro-benchmarks
 
@@ -153,18 +153,18 @@ runtime's, lower is faster:
 
 | Family | Cases | NetWasm / Mono AOT | NetWasm / desktop .NET 11 JIT |
 | --- | ---: | ---: | ---: |
-| Async | 171 | 0.12 | 0.74 |
-| NetWasm workloads | 10 | 0.46 | 0.81 |
-| Runtime | 384 | 0.40 | 0.72 |
-| Math | 96 | 0.75 | 1.23 |
-| `System.Memory` spans | 370 | 0.42 | 1.59 |
-| `System.Numerics` vectors | 770 | 0.28 | 2.32 |
-| `System.Runtime.Intrinsics` | 588 | 0.20 | 1.88 |
-| All | 2,389 | 0.28 | 1.54 |
+| Async | 171 | 0.11 | 0.71 |
+| NetWasm workloads | 10 | 0.45 | 0.79 |
+| Runtime | 384 | 0.39 | 0.70 |
+| Math | 96 | 0.73 | 1.19 |
+| `System.Memory` spans | 370 | 0.41 | 1.54 |
+| `System.Numerics` vectors | 770 | 0.24 | 1.88 |
+| `System.Runtime.Intrinsics` | 588 | 0.20 | 1.85 |
+| All | 2,389 | 0.27 | 1.41 |
 
 Five cases never use what they compute, and Mono AOT's LLVM removes their work
 and times an empty loop. They are left out of the NetWasm / Mono AOT means;
-counting them, the overall ratio is 0.29.
+counting them, the overall ratio is still 0.27.
 
 [Micro-benchmark results](micro-benchmarks.md) lists every case. The three
 runtimes ran interleaved: the cases went in chunks of 25, each chunk ran on
@@ -203,7 +203,7 @@ small Wasmtime host that follows every memory's growth.
 
 ## Versions and settings
 
-- **NetWasm:** 0.16.0, `NetWasmOptimization=O3` and `NetWasmOptimizerConverge=true`,
+- **NetWasm:** 0.16.1, `NetWasmOptimization=O3` and `NetWasmOptimizerConverge=true`,
   with `NetWasmGarbageCollector` set to `NetWasm` or `Compact`. The figures are the lower median of two
   15-run cohorts.
 - **Mono AOT:** .NET 11 (SDK 11.0.100) with the
@@ -233,7 +233,7 @@ restores the released NetWasm packages from NuGet.org:
 
 ```sh
 python3 compiler-qualification/runtime-performance/collectors.py \
-  --feed <empty-directory> 0.16.0 --output <new-directory> \
+  --feed <empty-directory> 0.16.1 --output <new-directory> \
   --collectors NetWasm Compact \
   --mono-aot <dotnet-root> <wasi-sdk-root> \
   --desktop jit aot

@@ -3,14 +3,14 @@
 ## C# with precise GC: less than half Rust's size profile
 
 The measured Release/Oz `Console.WriteLine(42)` WASI 0.3 component is
-**26,444 bytes (25.8 KiB)** with the default precise Compact collector, or
-**11,285 bytes with Brotli quality 11**. The same print-`42` workload with
+**25,691 bytes (25.1 KiB)** with the default precise Compact collector, or
+**11,113 bytes with Brotli quality 11**. The same print-`42` workload with
 Rust 1.100.0's size-oriented profile produces a **63,528-byte** WASI 0.3
-component, or **19,519 bytes with Brotli quality 11**. NetWasm is **37,084 bytes
-(58.4%) smaller raw** and **8,234 bytes (42.2%) smaller compressed**, including
+component, or **19,519 bytes with Brotli quality 11**. NetWasm is **37,837 bytes
+(59.6%) smaller raw** and **8,406 bytes (43.1%) smaller compressed**, including
 its linked runtime and reachable precise-GC support.
 
-These NetWasm figures were reproduced using the released 0.16.0 SDK and template
+These NetWasm figures were reproduced using the released 0.16.1 SDK and template
 packages from NuGet.org. All four collector variants execute and print `42`.
 The retained Rust reference uses
 the exact toolchain and Cargo profile documented below; it is not a claim about
@@ -32,7 +32,7 @@ The released-package reproduction ran on macOS arm64 under Wasmtime 50.0.1.
 The ordinary released-SDK reproduction is:
 
 ```sh
-dotnet new install NetWasm.Templates@0.16.0
+dotnet new install NetWasm.Templates@0.16.1
 dotnet new netwasm-app -n NetWasmApp
 cd NetWasmApp
 dotnet restore
@@ -49,10 +49,10 @@ ordinary SDK users do not need a maintainer Emscripten installation.
 
 | Collector | Uncompressed component | Brotli quality 11 |
 | --- | ---: | ---: |
-| Compact (default) | 26,444 bytes | 11,285 bytes |
-| NetWasmGC | 30,449 bytes | 13,011 bytes |
-| NetWasmGen | 33,705 bytes | 14,425 bytes |
-| Bump | 21,842 bytes | 9,261 bytes |
+| Compact (default) | 25,691 bytes | 11,113 bytes |
+| NetWasmGC | 29,695 bytes | 12,802 bytes |
+| NetWasmGen | 32,891 bytes | 14,269 bytes |
+| Bump | 21,088 bytes | 9,080 bytes |
 
 These are complete optimized components for the same application and command
 WIT, not isolated collector sizes. Brotli uses generic mode with `lgwin=22`.
@@ -185,8 +185,8 @@ loaded, their uncompressed response lengths matched the published totals,
 `42` appeared in the console, the empty component rendered, and no browser
 errors occurred.
 
-Relative to the 26,444-byte NetWasm component, these retained
-Blazor Wasm payloads are about 464x and 578x as large. The Blazor builds were
+Relative to the 25,691-byte NetWasm component, these retained
+Blazor Wasm payloads are about 478x and 595x as large. The Blazor builds were
 measured on the date above. KiB means 1,024 bytes; MiB means 1,048,576 bytes.
 Neither total includes JavaScript, HTML or the host engine.
 
@@ -217,7 +217,7 @@ fn main() {
 
 | Toolchain and build | Final component | Brotli 11 |
 | --- | ---: | ---: |
-| NetWasm, Release/Oz, Compact (WASI 0.3) | 26,444 bytes | 11,285 bytes |
+| NetWasm, Release/Oz, Compact (WASI 0.3) | 25,691 bytes | 11,113 bytes |
 | Rust 1.100.0, `wasm32-wasip3`, ordinary Cargo release | 102,875 bytes | 29,450 bytes |
 | Rust 1.100.0, `wasm32-wasip3`, size-oriented profile below | 63,528 bytes | 19,519 bytes |
 | Rust 1.100.0, `wasm32-wasip2`, ordinary Cargo release | 89,908 bytes | 26,245 bytes |
@@ -325,7 +325,7 @@ are **not equivalent deployment formats or collector boundaries**:
 
 | Build | Artifact | Raw bytes | Brotli 11 | Collector boundary |
 | --- | --- | ---: | ---: | --- |
-| NetWasm Release/Oz, Compact | WASI 0.3 component | 26,444 | 11,285 | Precise Compact GC included in the artifact |
+| NetWasm Release/Oz, Compact | WASI 0.3 component | 25,691 | 11,113 | Precise Compact GC included in the artifact |
 | Rust 1.100.0 size profile | WASI 0.3 component | 63,528 | 19,519 | No tracing GC in this workload |
 | Rust 1.100.0 size profile, for context | WASI 0.2 component | 53,382 | 16,725 | No tracing GC in this workload |
 | Kotlin 2.4.0 production `wasmWasi` | WASI Preview 1 core module | 79,293 | 22,655 | WasmGC supplied by the host engine, not the artifact |
@@ -426,7 +426,7 @@ System.Text.Json workloads produced:
 These are historical scenario measurements, not current component sizes,
 not incremental package costs, and not minimum sizes for arbitrary JSON
 programs. Do not compare their 54,230-byte baseline directly with the current
-26,444-byte Compact component. `JsonDocument` is also not the mutable `JsonNode` API.
+25,691-byte Compact component. `JsonDocument` is also not the mutable `JsonNode` API.
 
 The useful result is granularity: choosing a different JSON workload retains
 a different closure. Adding a package reference alone is not the same thing

@@ -4,6 +4,7 @@ Every NetWasm release, newest first. Each version links to its release notes.
 
 | Version | Highlights |
 | --- | --- |
+| [0.16.1](releases/0.16.1.md) | Large applications compile faster, library packages carry their JavaScript modules, .NET 11's `System.Text.Json` and primitive types, smaller programs |
 | [0.16.0](releases/0.16.0.md) | Runtime async in WebAssembly, debugging by C# line, calls that dispatch to what reaches them |
 | [0.15.2](releases/0.15.2.md) | HTTP service handlers that finish under the JavaScript host |
 | [0.15.1](releases/0.15.1.md) | Loops in exception handlers, `Math` as .NET computes it, a JavaScript host that releases what calls held |
