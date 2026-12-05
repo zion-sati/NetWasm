@@ -1,7 +1,7 @@
 <svg role="img" aria-labelledby="chart-title chart-description"
      xmlns="http://www.w3.org/2000/svg" width="960" height="600" viewBox="0 0 960 600">
   <title id="chart-title">DoomSharp in the browser: NetWasm against Mono AOT, faster and a fraction of the download</title>
-  <desc id="chart-description">DoomSharp, David Fowler's C# Doom engine, in headless Chromium on an Apple M1 Max. Rendering 120 frames, warmed up, takes 1,655 ms with NetWasm and 2,343 ms with its Blazor WebAssembly build, which is Mono AOT. The page downloads 0.45 MiB with NetWasm and 4.03 MiB with Mono AOT, every file it loads compressed at Brotli quality 11, not counting the game's WAD file, which both load. Lower is better.</desc>
+  <desc id="chart-description">DoomSharp, David Fowler's C# Doom engine, in headless Chromium on an Apple M1 Max. Rendering 120 frames, warmed up, takes 1,628 ms with NetWasm and 2,314 ms with its Blazor WebAssembly build, which is Mono AOT. The page downloads 0.43 MiB with NetWasm and 4.03 MiB with Mono AOT, every file it loads compressed at Brotli quality 11, not counting the game's WAD file, which both load. Lower is better.</desc>
   <defs>
     <linearGradient id="background" x1="0" y1="0" x2="960" y2="600" gradientUnits="userSpaceOnUse">
       <stop offset="0" stop-color="#080b10"/>
@@ -35,19 +35,19 @@
 
   <text x="90" y="205" fill="#67e8f9" class="section">RENDER 120 FRAMES, WARMED UP</text>
   <text x="90" y="240" class="label">NetWasm</text>
-  <text x="870" y="240" class="value">1,655 ms</text>
-  <rect x="90" y="252" width="516.4" height="26" rx="6" fill="url(#netwasm-bar)" stroke="#67e8f9" filter="url(#bar-shadow)"/>
+  <text x="870" y="240" class="value">1,628 ms</text>
+  <rect x="90" y="252" width="507.9" height="26" rx="6" fill="url(#netwasm-bar)" stroke="#67e8f9" filter="url(#bar-shadow)"/>
   <text x="90" y="310" class="label">Mono AOT (Blazor WebAssembly)</text>
-  <text x="870" y="310" class="value">2,343 ms</text>
-  <rect x="90" y="322" width="731.0" height="26" rx="6" fill="url(#mono-bar)" stroke="#b19aff" filter="url(#bar-shadow)"/>
+  <text x="870" y="310" class="value">2,314 ms</text>
+  <rect x="90" y="322" width="721.9" height="26" rx="6" fill="url(#mono-bar)" stroke="#b19aff" filter="url(#bar-shadow)"/>
 
   <text x="90" y="395" fill="#67e8f9" class="section">DOWNLOAD, BROTLI 11</text>
   <text x="90" y="430" class="label">NetWasm</text>
-  <text x="870" y="430" class="value">0.45 MiB</text>
-  <rect x="90" y="442" width="78.4" height="26" rx="6" fill="url(#netwasm-bar)" stroke="#67e8f9" filter="url(#bar-shadow)"/>
+  <text x="870" y="430" class="value">0.43 MiB</text>
+  <rect x="90" y="442" width="74.2" height="26" rx="6" fill="url(#netwasm-bar)" stroke="#67e8f9" filter="url(#bar-shadow)"/>
   <text x="90" y="500" class="label">Mono AOT (Blazor WebAssembly)</text>
   <text x="870" y="500" class="value">4.03 MiB</text>
-  <rect x="90" y="512" width="699.2" height="26" rx="6" fill="url(#mono-bar)" stroke="#b19aff" filter="url(#bar-shadow)"/>
+  <rect x="90" y="512" width="698.2" height="26" rx="6" fill="url(#mono-bar)" stroke="#b19aff" filter="url(#bar-shadow)"/>
 
   <text x="90" y="575" class="muted" font-size="12">Apple M1 Max, headless Chromium, median of six page loads. Download: every file the page loads, not counting the game's WAD, which both load.</text>
 </svg>
