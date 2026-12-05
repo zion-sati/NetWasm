@@ -668,12 +668,13 @@ public sealed class AsyncIoSemanticsCompilationTests
         Assert.Equal(42, observed);
     }
 
-    // With multithreading off, the base async methods of TextWriter, TextReader and Stream run their synchronous call in
-    // place (desktop queues it for the thread pool), with the outcome StartNew's task would have: the result, the
-    // exception, or cancellation by the method's token. The synchronized wrappers return the instance itself.
+    // The base async methods of TextWriter, TextReader and Stream queue their synchronous call, as desktop queues it for
+    // the thread pool: each returns before the call ran, and the task completes on a later turn with the call's result,
+    // its exception, or cancellation by the method's token. So a stream whose caller supplies the data after starting
+    // ReadAsync reads that data. TextReader.Synchronized and Stream.Synchronized return a wrapper.
     [Theory]
     [MemberData(nameof(Configurations))]
-    public void BaseAsyncMethodsRunInPlaceWhileMultithreadingIsOff(
+    public void BaseAsyncMethodsQueueTheirSynchronousCall(
         bool optimize,
         WasmTarget target)
     {
@@ -685,51 +686,74 @@ public sealed class AsyncIoSemanticsCompilationTests
             using System.Threading;
             using System.Threading.Tasks;
 
-            namespace InPlaceIoFixture;
+            namespace QueuedIoFixture;
 
             public static class EntryPoint
             {
                 private static int _failure;
                 private static bool _callbackRan;
+                private static RecordingWriter? _writer;
+                private static Task? _write;
+                private static Task? _line;
+                private static Task? _flush;
+                private static Task? _failing;
+                private static CancellationTokenSource? _cancelInside;
+                private static Task? _canceledInside;
+                private static Task? _foreignCancel;
+                private static OneLineReader? _reader;
+                private static Task<string?>? _readLine;
+                private static CountingStream? _stream;
+                private static Task? _streamFlush;
+                private static Task<int>? _streamRead;
+                private static Task? _streamWrite;
+                private static byte[]? _lateBuffer;
+                private static Task<int>? _lateRead;
 
                 public static int Run(int input)
                 {
                     _failure = 0;
-                    var writer = new RecordingWriter { NewLine = "|" };
-                    var write = writer.WriteAsync("ab");
-                    Check(write.IsCompletedSuccessfully && writer.Text == "ab", 1);
-                    var line = writer.WriteLineAsync('c');
-                    Check(line.IsCompletedSuccessfully && writer.Text == "abc|", 2);
-                    var flush = writer.FlushAsync();
-                    Check(flush.IsCompletedSuccessfully && writer.Flushes == 1, 3);
-                    var failing = new FailingWriter().WriteAsync('x');
-                    Check(failing.IsFaulted && failing.Exception!.InnerException is InvalidOperationException, 4);
+                    _writer = new RecordingWriter { NewLine = "|" };
+                    _write = _writer.WriteAsync("ab");
+                    Check(!_write.IsCompleted && _writer.Text.Length == 0, 1);
+                    _line = _writer.WriteLineAsync('c');
+                    Check(!_line.IsCompleted && _writer.Text.Length == 0, 2);
+                    _flush = _writer.FlushAsync();
+                    Check(!_flush.IsCompleted && _writer.Flushes == 0, 3);
+                    _failing = new FailingWriter().WriteAsync('x');
+                    Check(!_failing.IsCompleted, 4);
                     using var canceled = new CancellationTokenSource();
                     canceled.Cancel();
-                    var canceledWrite = writer.WriteAsync("x".AsMemory(), canceled.Token);
-                    Check(canceledWrite.IsCanceled && writer.Text == "abc|", 5);
-                    using var cancelInside = new CancellationTokenSource();
-                    var canceledInside = new CancelingWriter(cancelInside).WriteAsync("y".AsMemory(), cancelInside.Token);
-                    Check(canceledInside.IsCanceled, 6);
-                    var foreignCancel = new CancelingWriter(new CancellationTokenSource()).WriteAsync("z".AsMemory(), CancellationToken.None);
-                    Check(foreignCancel is { IsFaulted: true, IsCanceled: false }, 7);
+                    var canceledWrite = _writer.WriteAsync("x".AsMemory(), canceled.Token);
+                    Check(canceledWrite.IsCanceled && _writer.Text.Length == 0, 5);
+                    _cancelInside = new CancellationTokenSource();
+                    _canceledInside = new CancelingWriter(_cancelInside).WriteAsync("y".AsMemory(), _cancelInside.Token);
+                    Check(!_canceledInside.IsCompleted, 6);
+                    _foreignCancel = new CancelingWriter(new CancellationTokenSource()).WriteAsync("z".AsMemory(), CancellationToken.None);
+                    Check(!_foreignCancel.IsCompleted, 7);
 
-                    var reader = new OneLineReader("first");
-                    var readLine = reader.ReadLineAsync();
-                    Check(readLine.IsCompletedSuccessfully && readLine.Result == "first", 8);
-                    Check(ReferenceEquals(TextReader.Synchronized(reader), reader), 9);
-                    Check(ReferenceEquals(TextWriter.Synchronized(writer), writer), 10);
+                    _reader = new OneLineReader("first");
+                    _readLine = _reader.ReadLineAsync();
+                    Check(!_readLine.IsCompleted && _reader.Reads == 0, 8);
+                    Check(!ReferenceEquals(TextReader.Synchronized(_reader), _reader), 9);
+                    Check(ReferenceEquals(TextWriter.Synchronized(_writer), _writer), 10);
 
-                    var stream = new CountingStream();
-                    Check(ReferenceEquals(Stream.Synchronized(stream), stream), 11);
-                    var streamFlush = stream.FlushAsync();
-                    Check(streamFlush.IsCompletedSuccessfully && stream.Flushes == 1, 12);
-                    var streamRead = stream.ReadAsync(new byte[4], 0, 4);
-                    Check(streamRead.IsCompletedSuccessfully && streamRead.Result == 4, 13);
-                    var streamWrite = stream.WriteAsync(new byte[3], 0, 3);
-                    Check(streamWrite.IsCompletedSuccessfully && stream.Written == 3, 14);
-                    var begun = stream.BeginRead(new byte[2], 0, 2, _ => _callbackRan = true, null);
-                    Check(stream.EndRead(begun) == 2, 15);
+                    _stream = new CountingStream();
+                    Check(!ReferenceEquals(Stream.Synchronized(_stream), _stream), 11);
+                    _streamFlush = _stream.FlushAsync();
+                    Check(!_streamFlush.IsCompleted && _stream.Flushes == 0, 12);
+                    _streamRead = _stream.ReadAsync(new byte[4], 0, 4);
+                    Check(!_streamRead.IsCompleted && _stream.Reads == 0, 13);
+                    _streamWrite = _stream.WriteAsync(new byte[3], 0, 3);
+                    Check(!_streamWrite.IsCompleted && _stream.Written == 0, 14);
+                    var apm = new CountingStream();
+                    var begun = apm.BeginRead(new byte[2], 0, 2, _ => _callbackRan = true, null);
+                    Check(apm.EndRead(begun) == 2, 15);
+
+                    // The caller supplies the data after starting the read: the queued Read sees it.
+                    var late = new LateStream();
+                    _lateBuffer = new byte[1];
+                    _lateRead = late.ReadAsync(_lateBuffer, 0, 1);
+                    late.Data = 7;
 
                     // A read loop that begins the next read in its callback, the classic APM shape: each callback runs
                     // after the BeginRead that started it returned, so the loop never nests.
@@ -740,8 +764,22 @@ public sealed class AsyncIoSemanticsCompilationTests
 
                 public static int Observe(int input)
                 {
-                    Check(_callbackRan, 16);
-                    Check(_loopEnded && _chunks == 1000 && _maxDepth == 1, 17);
+                    Check(_write is { IsCompletedSuccessfully: true } &&
+                        _line is { IsCompletedSuccessfully: true } &&
+                        _flush is { IsCompletedSuccessfully: true } &&
+                        _writer is { Text: "abc|", Flushes: 1 }, 16);
+                    Check(_failing is { IsFaulted: true } &&
+                        _failing.Exception!.InnerException is InvalidOperationException, 17);
+                    Check(_canceledInside is { IsCanceled: true }, 18);
+                    Check(_foreignCancel is { IsFaulted: true, IsCanceled: false }, 19);
+                    Check(_readLine is { IsCompletedSuccessfully: true, Result: "first" } && _reader is { Reads: 1 }, 20);
+                    Check(_streamFlush is { IsCompletedSuccessfully: true } &&
+                        _streamRead is { IsCompletedSuccessfully: true, Result: 4 } &&
+                        _streamWrite is { IsCompletedSuccessfully: true } &&
+                        _stream is { Flushes: 1, Reads: 1, Written: 3 }, 21);
+                    Check(_callbackRan, 22);
+                    Check(_lateRead is { IsCompletedSuccessfully: true, Result: 1 } && _lateBuffer![0] == 7, 23);
+                    Check(_loopEnded && _chunks == 1000 && _maxDepth == 1, 24);
                     return _failure == 0 ? input + 1 : _failure;
                 }
 
@@ -810,9 +848,11 @@ public sealed class AsyncIoSemanticsCompilationTests
                 private sealed class OneLineReader : TextReader
                 {
                     private string? _line;
+                    public int Reads;
                     public OneLineReader(string line) => _line = line;
                     public override string? ReadLine()
                     {
+                        Reads++;
                         var result = _line;
                         _line = null;
                         return result;
@@ -822,6 +862,7 @@ public sealed class AsyncIoSemanticsCompilationTests
                 private sealed class CountingStream : Stream
                 {
                     public int Flushes;
+                    public int Reads;
                     public int Written;
                     public override bool CanRead => true;
                     public override bool CanSeek => false;
@@ -829,8 +870,34 @@ public sealed class AsyncIoSemanticsCompilationTests
                     public override long Length => 0;
                     public override long Position { get => 0; set => throw new NotSupportedException(); }
                     public override void Flush() => Flushes++;
-                    public override int Read(byte[] buffer, int offset, int count) => count;
+                    public override int Read(byte[] buffer, int offset, int count)
+                    {
+                        Reads++;
+                        return count;
+                    }
+
                     public override void Write(byte[] buffer, int offset, int count) => Written += count;
+                    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+                    public override void SetLength(long value) => throw new NotSupportedException();
+                }
+
+                // Overrides only Read, so ReadAsync is the base implementation: Read copies what the caller set.
+                private sealed class LateStream : Stream
+                {
+                    public byte Data;
+                    public override bool CanRead => true;
+                    public override bool CanSeek => false;
+                    public override bool CanWrite => false;
+                    public override long Length => throw new NotSupportedException();
+                    public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+                    public override void Flush() { }
+                    public override int Read(byte[] buffer, int offset, int count)
+                    {
+                        buffer[offset] = Data;
+                        return 1;
+                    }
+
+                    public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
                     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
                     public override void SetLength(long value) => throw new NotSupportedException();
                 }
@@ -866,18 +933,15 @@ public sealed class AsyncIoSemanticsCompilationTests
 
         ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
         var observed = executor.Execute(new CompilationScenario(
-            "InPlaceIoFixture",
+            $"QueuedIo_{target}_{optimize}",
             source,
-            "InPlaceIoFixture.EntryPoint",
+            "QueuedIoFixture.EntryPoint",
             optimize,
             target,
             41,
             [])
         {
-            WitPath = Path.Combine(
-                assets.Root,
-                "wit",
-                "netwasm-platform-1.0.0"),
+            WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld = "netwasm:platform/platform@1.0.0",
             ObserveMethodName = "Observe",
         });

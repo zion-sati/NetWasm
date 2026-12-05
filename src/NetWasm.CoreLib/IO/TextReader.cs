@@ -1,9 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/IO/TextReader.cs
-// NetWasm: the base async methods run the synchronous call through AsyncOverSync, which runs it in place when
-// multithreading is off instead of queuing it for the thread pool; Synchronized returns the reader itself while
-// multithreading is off, as upstream's TextWriter.Synchronized does.
 
 using System.Buffers;
 using System.Runtime.CompilerServices;
@@ -223,8 +220,8 @@ namespace System.IO
             new ValueTask<string?>(ReadLineCoreAsync(cancellationToken));
 
         private Task<string?> ReadLineCoreAsync(CancellationToken cancellationToken) =>
-            AsyncOverSync.Run<string?>(static state => ((TextReader)state!).ReadLine(), this,
-                cancellationToken);
+            Task<string?>.Factory.StartNew(static state => ((TextReader)state!).ReadLine(), this,
+                cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default);
 
         public virtual Task<string> ReadToEndAsync() => ReadToEndAsync(default);
 
@@ -278,18 +275,18 @@ namespace System.IO
         public virtual ValueTask<int> ReadAsync(Memory<char> buffer, CancellationToken cancellationToken = default) =>
             new ValueTask<int>(MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array) ?
                 ReadAsync(array.Array!, array.Offset, array.Count) :
-                AsyncOverSync.Run<int>(static state =>
+                Task<int>.Factory.StartNew(static state =>
                 {
                     var t = (TupleSlim<TextReader, Memory<char>>)state!;
                     return t.Item1.Read(t.Item2.Span);
-                }, new TupleSlim<TextReader, Memory<char>>(this, buffer), cancellationToken));
+                }, new TupleSlim<TextReader, Memory<char>>(this, buffer), cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default));
 
         internal virtual ValueTask<int> ReadAsyncInternal(Memory<char> buffer, CancellationToken cancellationToken) =>
-            new ValueTask<int>(AsyncOverSync.Run<int>(static state =>
+            new ValueTask<int>(Task<int>.Factory.StartNew(static state =>
             {
                 var t = (TupleSlim<TextReader, Memory<char>>)state!;
                 return t.Item1.Read(t.Item2.Span);
-            }, new TupleSlim<TextReader, Memory<char>>(this, buffer), cancellationToken));
+            }, new TupleSlim<TextReader, Memory<char>>(this, buffer), cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default));
 
         public virtual Task<int> ReadBlockAsync(char[] buffer, int index, int count)
         {
@@ -308,11 +305,11 @@ namespace System.IO
         public virtual ValueTask<int> ReadBlockAsync(Memory<char> buffer, CancellationToken cancellationToken = default) =>
             new ValueTask<int>(MemoryMarshal.TryGetArray(buffer, out ArraySegment<char> array) ?
                 ReadBlockAsync(array.Array!, array.Offset, array.Count) :
-                AsyncOverSync.Run<int>(static state =>
+                Task<int>.Factory.StartNew(static state =>
                 {
                     var t = (TupleSlim<TextReader, Memory<char>>)state!;
                     return t.Item1.ReadBlock(t.Item2.Span);
-                }, new TupleSlim<TextReader, Memory<char>>(this, buffer), cancellationToken));
+                }, new TupleSlim<TextReader, Memory<char>>(this, buffer), cancellationToken, TaskCreationOptions.DenyChildAttach, TaskScheduler.Default));
 
         internal async ValueTask<int> ReadBlockAsyncInternal(Memory<char> buffer, CancellationToken cancellationToken)
         {
@@ -331,10 +328,7 @@ namespace System.IO
         {
             ArgumentNullException.ThrowIfNull(reader);
 
-            // NetWasm: as TextWriter.Synchronized, a reader needs no synchronized wrapper while multithreading is off.
-            return !RuntimeFeature.IsMultithreadingSupported || reader is SyncTextReader
-                    ? reader
-                    : new SyncTextReader(reader);
+            return reader is SyncTextReader ? reader : new SyncTextReader(reader);
         }
 
         internal sealed class SyncTextReader : TextReader

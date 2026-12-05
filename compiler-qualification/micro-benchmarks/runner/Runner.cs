@@ -28,20 +28,27 @@ internal static class Runner
         s_count++;
         if (s_checking)
         {
-            // Only values whose text needs no runtime type name: NetWasm's
-            // Object.ToString throws without compiler-generated name facts.
-            s_last = value switch
-            {
-                null => "null",
-                string or bool or char or IFormattable => value.ToString(),
-                Array array => $"array[{array.Length}]",
-                _ => "object",
-            };
+            // The type tests fold for a value type, so a struct with no text, such as
+            // Quaternion, leaves the value unused here: a JIT then need not spill it
+            // on every timed call to pass it to Describe.
+            s_last = value is null or string or bool or char or IFormattable or Array ? Describe(value) : "object";
             return;
         }
         if (typeof(T).IsValueType) return;
         s_sink = value;
     }
+
+    // A function of its own, so an optimizer that inlines a large ToString,
+    // such as Vector<T>'s, does not make every timed Consume call pay for it.
+    // Consume passes only values whose text needs no runtime type name:
+    // NetWasm's Object.ToString throws without compiler-generated name facts.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static string Describe<T>(T value) => value switch
+    {
+        null => "null",
+        Array array => $"array[{array.Length}]",
+        _ => value.ToString()!,
+    };
 
     // Span results, which a ref struct cannot pass as T: the length is the observable result.
     [MethodImpl(MethodImplOptions.NoInlining)]
