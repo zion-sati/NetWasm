@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { NetWasmHostError } from "./managed-errors.mjs";
+import { bindLazyPieceInstance } from "./lazy-piece-loader.mjs";
 
 const dependencyKeys = [
   "bindCanonicalInstance",
@@ -184,6 +185,7 @@ export function createRawExportSessionOpener(dependencies) {
         const result = await instantiate(Object.freeze({ module, imports }));
         throwIfFailed();
         const instance = readInstance(result);
+        bindLazyPieceInstance(instance, module);
         const boundary = readBoundary(interop.bindInstance(instance));
         throwIfFailed();
         dependencies.bindCanonicalInstance({ binding: canonicalBinding, instance });

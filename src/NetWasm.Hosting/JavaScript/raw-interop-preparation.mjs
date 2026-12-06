@@ -177,6 +177,7 @@ export function prepareParsedNetWasmInterop({
         errors,
         exceptionReporter,
         handles,
+        readInstance: readers.readInstance,
         readMemory: readers.readMemory,
       });
       const imports = { ...runtimeModules, [builtinModule]: builtins };
