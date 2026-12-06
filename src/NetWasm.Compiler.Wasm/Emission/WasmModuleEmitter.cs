@@ -385,6 +385,7 @@ internal sealed class WasmModuleEmitter(
             NativeImports = plan.NativeImports,
             NativeCallbacks = plan.NativeCallbacks,
             BuildId = target.BuildId,
+            FunctionIndices = plan.FunctionIndices,
         });
     }
 

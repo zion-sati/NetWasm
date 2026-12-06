@@ -49,9 +49,12 @@ internal sealed class CompilationPipelineExecutor(
     IUnitKeptCompileCommitter keptCompiles,
     INativeImportBinderFactory nativeBinders,
     INativeVariadicCallPlannerFactory nativeVariadics,
-    IImportParityVerifier importParity) :
+    IImportParityVerifier importParity,
+    Splitting.ICodeSplittingPartitioner splitting) :
     ICompilationPipelineExecutor
 {
+    private readonly Splitting.ICodeSplittingPartitioner _splitting = splitting ??
+        throw new ArgumentNullException(nameof(splitting));
     private readonly IImportParityVerifier _importParity = importParity ??
         throw new ArgumentNullException(nameof(importParity));
     private readonly INativeImportBinderFactory _nativeBinders = nativeBinders ??
@@ -183,7 +186,9 @@ internal sealed class CompilationPipelineExecutor(
                     assemblySources = metadata.Assemblies.Select(assembly =>
                         new CompilationAssemblySource(assembly.Identity, assembly.Path)).ToImmutableArray();
                 _metadataStage.ValidateAndWrite(options, metadata);
-                var inputs = _inputDetector.Detect(options, metadata);
+                // A split compile is cut after emission, which the compiled units and the early cutoff do not
+                // record, so it is always compiled whole.
+                var inputs = options.CodeSplitting ? null : _inputDetector.Detect(options, metadata);
                 var symbolFormatter = _symbols.Create(metadata);
                 metrics?.Counters.Count("referenceAssemblies", options.ReferencePaths.Length);
                 _progress.Report(CompilerProgressStage.Metadata);
@@ -236,6 +241,9 @@ internal sealed class CompilationPipelineExecutor(
                     _importParity.Verify(analyzed.Program, reference.Program, symbolFormatter);
                     stage = "analysis";
                 }
+                var partition = options.CodeSplitting
+                    ? _splitting.Partition(metadata, prepared, analyzed.Program)
+                    : Splitting.CodeSplittingPartition.Empty;
                 _programArtifacts.WriteProgram(
                     options,
                     symbolFormatter,
@@ -299,6 +307,15 @@ internal sealed class CompilationPipelineExecutor(
                         patched.AsSpan().CommonPrefixLength(emitted.Result.Module).ToString(CultureInfo.InvariantCulture) +
                         $" ({cutoff.Account.TrimEnd()}).");
                 }
+                var applicationModule = emitted.Result.Module;
+                var pieces = ImmutableArray<CodeSplittingPiece>.Empty;
+                if (!partition.Pieces.IsEmpty)
+                {
+                    stage = "code splitting";
+                    var methodModels = metadata.Methods.ToDictionary(method => method.Key);
+                    (applicationModule, pieces) = Splitting.CodeSplittingModuleCutter.Cut(
+                        partition, emitted.Result, key => symbolFormatter.Format(methodModels[key]));
+                }
                 _progress.Report(CompilerProgressStage.Emission);
 
                 stage = "complexity";
@@ -343,7 +360,7 @@ internal sealed class CompilationPipelineExecutor(
                 metrics?.Stages.Start(CompilerMetricStage.ResultProjectionAndBinding);
                 var result = _symbolSidecars.Bind(
                     new CompilationResult(
-                        emitted.Result.Module,
+                        applicationModule,
                         mappedProgram,
                         compiledLayouts.Snapshot,
                         interopManifest,
@@ -353,6 +370,7 @@ internal sealed class CompilationPipelineExecutor(
                         NativeImports = emitted.Result.NativeImports,
                         RuntimeFeatures = emitted.Result.RuntimeFeatures,
                         NativeCallbackSupport = emitted.Result.NativeCallbackSupport,
+                        Pieces = pieces,
                     },
                     emitted.TypeSymbols,
                     emitted.Result.BuildId,

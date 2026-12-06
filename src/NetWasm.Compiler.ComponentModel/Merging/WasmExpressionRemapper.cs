@@ -13,6 +13,20 @@ internal sealed record WasmMergeIndices(
     int[]? Elements)
 {
     public static WasmMergeIndices None { get; } = new(null, null, null, null, null, null, null, null);
+
+    // Told of each index an expression names, by index space, as it is read; the code splitter learns from it what a
+    // function it moves refers to.
+    public IWasmIndexObserver? Observer { get; init; }
+}
+
+internal enum WasmIndexSpace : byte { Type, Function, Table, Memory, Global, Tag, Data, Element }
+
+internal interface IWasmIndexObserver
+{
+    // A function index names a call's target (call, return_call) or takes a reference (ref.func: reference is true).
+    void Function(uint index, bool reference);
+
+    void Index(WasmIndexSpace space, uint index);
 }
 
 /// <summary>
@@ -43,7 +57,7 @@ internal static class WasmExpressionRemapper
     private static readonly AtomicImmediate[] AtomicOpcodes = AtomicImmediates();
 
     // A function body: its locals, then its instructions to the end of the body.
-    public static void Body(ReadOnlySpan<byte> code, int start, int length, WasmMergeIndices indices, WasmMergeSink sink) =>
+    public static void Body(ReadOnlySpan<byte> code, int start, int length, WasmMergeIndices indices, WasmMergeSink? sink) =>
         Instructions(code, start, Locals(code, start), start + length, false, indices, sink);
 
     // Each instruction of a function body, by its offset and its opcode (a prefixed instruction by its prefix), as the
@@ -99,26 +113,28 @@ internal static class WasmExpressionRemapper
                     WasmMergeRead.Skip(code, ref at);
                     break;
                 case Immediate.Function:
+                    if (indices.Observer is { } observer)
+                        observer.Function(Peek(code, at), opcode == 0xd2);
                     Index(code, ref at, ref copied, indices.Functions, sink);
                     break;
                 case Immediate.CallIndirect:
-                    Index(code, ref at, ref copied, indices.Types, sink);
-                    Index(code, ref at, ref copied, indices.Tables, sink);
+                    Observed(code, ref at, ref copied, indices.Types, sink, indices, WasmIndexSpace.Type);
+                    Observed(code, ref at, ref copied, indices.Tables, sink, indices, WasmIndexSpace.Table);
                     break;
                 case Immediate.Type:
-                    Index(code, ref at, ref copied, indices.Types, sink);
+                    Observed(code, ref at, ref copied, indices.Types, sink, indices, WasmIndexSpace.Type);
                     break;
                 case Immediate.Global:
-                    Index(code, ref at, ref copied, indices.Globals, sink);
+                    Observed(code, ref at, ref copied, indices.Globals, sink, indices, WasmIndexSpace.Global);
                     break;
                 case Immediate.Table:
-                    Index(code, ref at, ref copied, indices.Tables, sink);
+                    Observed(code, ref at, ref copied, indices.Tables, sink, indices, WasmIndexSpace.Table);
                     break;
                 case Immediate.MemArg:
                     MemArg(code, ref at, ref copied, indices, sink);
                     break;
                 case Immediate.Memory:
-                    Index(code, ref at, ref copied, indices.Memories, sink);
+                    Observed(code, ref at, ref copied, indices.Memories, sink, indices, WasmIndexSpace.Memory);
                     break;
                 case Immediate.F32:
                     WasmMergeRead.Bytes(code, ref at, 4);
@@ -134,7 +150,7 @@ internal static class WasmExpressionRemapper
                         WasmMergeRead.ValueType(code, ref at);
                     break;
                 case Immediate.Tag:
-                    Index(code, ref at, ref copied, indices.Tags, sink);
+                    Observed(code, ref at, ref copied, indices.Tags, sink, indices, WasmIndexSpace.Tag);
                     break;
                 case Immediate.TryTable:
                     TypeReference(code, ref at, ref copied, indices, sink);
@@ -142,7 +158,7 @@ internal static class WasmExpressionRemapper
                     {
                         var kind = WasmMergeRead.Byte(code, ref at);
                         if (kind > 3) throw WasmMergeRead.Invalid($"a core module holds a try_table catch of kind {kind}");
-                        if (kind < 2) Index(code, ref at, ref copied, indices.Tags, sink);
+                        if (kind < 2) Observed(code, ref at, ref copied, indices.Tags, sink, indices, WasmIndexSpace.Tag);
                         WasmMergeRead.Skip(code, ref at);
                     }
                     break;
@@ -174,32 +190,32 @@ internal static class WasmExpressionRemapper
             case MiscImmediate.None:
                 break;
             case MiscImmediate.MemoryInit:
-                Index(code, ref at, ref copied, indices.Data, sink);
-                Index(code, ref at, ref copied, indices.Memories, sink);
+                Observed(code, ref at, ref copied, indices.Data, sink, indices, WasmIndexSpace.Data);
+                Observed(code, ref at, ref copied, indices.Memories, sink, indices, WasmIndexSpace.Memory);
                 break;
             case MiscImmediate.DataDrop:
-                Index(code, ref at, ref copied, indices.Data, sink);
+                Observed(code, ref at, ref copied, indices.Data, sink, indices, WasmIndexSpace.Data);
                 break;
             case MiscImmediate.MemoryCopy:
-                Index(code, ref at, ref copied, indices.Memories, sink);
-                Index(code, ref at, ref copied, indices.Memories, sink);
+                Observed(code, ref at, ref copied, indices.Memories, sink, indices, WasmIndexSpace.Memory);
+                Observed(code, ref at, ref copied, indices.Memories, sink, indices, WasmIndexSpace.Memory);
                 break;
             case MiscImmediate.MemoryFill:
-                Index(code, ref at, ref copied, indices.Memories, sink);
+                Observed(code, ref at, ref copied, indices.Memories, sink, indices, WasmIndexSpace.Memory);
                 break;
             case MiscImmediate.TableInit:
-                Index(code, ref at, ref copied, indices.Elements, sink);
-                Index(code, ref at, ref copied, indices.Tables, sink);
+                Observed(code, ref at, ref copied, indices.Elements, sink, indices, WasmIndexSpace.Element);
+                Observed(code, ref at, ref copied, indices.Tables, sink, indices, WasmIndexSpace.Table);
                 break;
             case MiscImmediate.ElementDrop:
-                Index(code, ref at, ref copied, indices.Elements, sink);
+                Observed(code, ref at, ref copied, indices.Elements, sink, indices, WasmIndexSpace.Element);
                 break;
             case MiscImmediate.TableCopy:
-                Index(code, ref at, ref copied, indices.Tables, sink);
-                Index(code, ref at, ref copied, indices.Tables, sink);
+                Observed(code, ref at, ref copied, indices.Tables, sink, indices, WasmIndexSpace.Table);
+                Observed(code, ref at, ref copied, indices.Tables, sink, indices, WasmIndexSpace.Table);
                 break;
             case MiscImmediate.Table:
-                Index(code, ref at, ref copied, indices.Tables, sink);
+                Observed(code, ref at, ref copied, indices.Tables, sink, indices, WasmIndexSpace.Table);
                 break;
             default:
                 throw Unsupported($"0xfc {instruction}");
@@ -255,7 +271,7 @@ internal static class WasmExpressionRemapper
         var alignment = WasmMergeRead.Unsigned(code, ref at);
         if ((alignment & 0x40) != 0)
         {
-            Index(code, ref at, ref copied, indices.Memories, sink);
+            Observed(code, ref at, ref copied, indices.Memories, sink, indices, WasmIndexSpace.Memory);
         }
         else if (indices.Memories is { } memories && Mapped(memories, 0) is var memory and not 0)
         {
@@ -279,6 +295,15 @@ internal static class WasmExpressionRemapper
         at--;
         Index(code, ref at, ref copied, indices.Types, sink, signed: true);
     }
+
+    private static void Observed(ReadOnlySpan<byte> code, ref int at, ref int copied, int[]? map, WasmMergeSink? sink,
+        WasmMergeIndices indices, WasmIndexSpace space, bool signed = false)
+    {
+        indices.Observer?.Index(space, Peek(code, at));
+        Index(code, ref at, ref copied, map, sink, signed);
+    }
+
+    private static uint Peek(ReadOnlySpan<byte> code, int at) => WasmMergeRead.Unsigned(code, ref at);
 
     private static void Index(ReadOnlySpan<byte> code, ref int at, ref int copied, int[]? map, WasmMergeSink? sink,
         bool signed = false)

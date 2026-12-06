@@ -59,6 +59,9 @@ public sealed record WasmModuleEmissionResult(
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
     // Binds the module to its symbols sidecars (issue 225).
     public string BuildId { get; init; } = "";
+    // Which function each method compiled to, for code splitting to cut the module by method
+    // (docs/code-splitting.md).
+    internal Planning.FunctionIndexMap? FunctionIndices { get; init; }
 }
 
 internal interface IWasmModuleEmitter

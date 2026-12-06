@@ -1,0 +1,404 @@
+// Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
+// SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
+
+using System.Collections.Concurrent;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.Core;
+using NetWasm.TestInfrastructure;
+
+namespace NetWasm.Compiler.Tests;
+
+// Code splitting (docs/code-splitting.md): a program compiled as one closed world, cut into a main module and lazily
+// loaded pieces that LazyModule.LoadAsync names.
+public sealed class CodeSplittingCompilationTests
+{
+    // Two pieces. The editor's piece loads first: code after a call whose receiver only a piece constructs runs only
+    // once that piece is loaded, so the partition counts it as that piece's (and as the main module's when two pieces
+    // reach it). "reports" holds static calls, virtual overrides and an interface implementation only the piece
+    // constructs, a delegate the piece creates, a generic instantiated only in the piece, a string and statics, and an
+    // exception it throws for the main module to catch; "editor" holds a second piece's code.
+    internal const string TwoPieceSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Runtime.CompilerServices;
+        using NetWasm.Splitting;
+
+        public interface IShape { int Area(); }
+
+        public abstract class Widget
+        {
+            public abstract string Render();
+            public virtual int Weight() => 1;
+        }
+
+        public sealed class ReportWidget : Widget
+        {
+            private readonly int _size;
+            public ReportWidget(int size) { _size = size; }
+            public override string Render() => "report:" + _size.ToString();
+            public override int Weight() => _size * 3;
+        }
+
+        public sealed class Square : IShape
+        {
+            public int Side;
+            public int Area() => Side * Side;
+        }
+
+        public sealed class ReportException : Exception
+        {
+            public ReportException(int code) : base("report failed") { Code = code; }
+            public int Code { get; }
+        }
+
+        public sealed class Box<T>
+        {
+            public Box(T value) { Value = value; }
+            public T Value { get; }
+        }
+
+        public static class Reports
+        {
+            public static int Made;
+            public static string Title = "Quarterly " + DateTime.MinValue.Year.ToString();
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Widget Make(int size) { Made++; return new ReportWidget(size); }
+            public static IShape Shape(int side) => new Square { Side = side };
+            public static Func<int, int> Scaler(int factor) => value => value * factor + Made;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Fail(int code) => throw new ReportException(code);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static long Boxes(int count)
+            {
+                var boxes = new List<Box<long>>();
+                for (var i = 1; i <= count; i++) boxes.Add(new Box<long>(i * 1000L));
+                long total = 0;
+                foreach (var box in boxes) total += box.Value;
+                return total;
+            }
+        }
+
+        public static class Editor
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Edit(string text)
+            {
+                var builder = new System.Text.StringBuilder(text);
+                builder.Append('!', 3);
+                var counts = new Dictionary<char, int>();
+                foreach (var c in builder.ToString()) counts[c] = counts.TryGetValue(c, out var n) ? n + 1 : 1;
+                return counts['!'] * 100 + counts.Count;
+            }
+        }
+
+        public static class EntryPoint
+        {
+            private static T Wait<T>(System.Threading.Tasks.Task<T> task) => task.GetAwaiter().GetResult();
+
+            public static int Run(int input)
+            {
+                var score = 0;
+                if (Wait(LazyModule.LoadAsync("editor", () => Editor.Edit("hello"))) == 305) score |= 32;
+                var widget = Wait(LazyModule.LoadAsync("reports", () => Reports.Make(input)));
+                if (widget.Render() == "report:" + input.ToString()) score |= 1;
+                if (widget.Weight() == input * 3) score |= 2;
+                var shape = Wait(LazyModule.LoadAsync("reports", () => Reports.Shape(input)));
+                if (shape.Area() == input * input) score |= 4;
+                var scale = Wait(LazyModule.LoadAsync("reports", () => Reports.Scaler(2)));
+                if (scale(5) == 10 + Reports.Made) score |= 8;
+                try
+                {
+                    Wait(LazyModule.LoadAsync("reports", () => Reports.Fail(input)));
+                }
+                catch (ReportException exception) when (exception.Code == input)
+                {
+                    score |= 16;
+                }
+                if (Wait(LazyModule.LoadAsync("reports", () => Reports.Title)) == "Quarterly 1") score |= 64;
+                if (Wait(LazyModule.LoadAsync("reports", () => Reports.Boxes(input))) == 1000L * input * (input + 1) / 2)
+                    score |= 128;
+                return score;
+            }
+        }
+        """;
+
+    // A piece whose code runs before it loads finds its stand-in's slot empty: the stand-in throws
+    // InvalidOperationException, which the program catches, rather than running anything else.
+    private const string NotLoadedSource = """
+        using System;
+        using NetWasm.Splitting;
+
+        public static class Heavy
+        {
+            public static int Compute(int input) { var total = 0; for (var i = 0; i < input; i++) total += i * i; return total; }
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                try
+                {
+                    return LazyModule.LoadAsync("heavy", () => Heavy.Compute(input)).GetAwaiter().GetResult();
+                }
+                catch (InvalidOperationException exception) when (exception.Message.Contains("before the piece was loaded"))
+                {
+                    return 7;
+                }
+            }
+        }
+        """;
+
+    // NW1022: a body that is not a lambda written at the call, and a piece name that is not a constant.
+    private const string UnsplittableSource = """
+        using System;
+        using NetWasm.Splitting;
+
+        public static class Parts
+        {
+            public static int Named() => 5;
+            public static int Other(int value) => value + 1;
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var name = input > 100 ? "far" : "near";
+                var first = LazyModule.LoadAsync("group", Parts.Named).GetAwaiter().GetResult();
+                var second = LazyModule.LoadAsync(name, () => Parts.Other(input)).GetAwaiter().GetResult();
+                var third = LazyModule.LoadAsync(input > 100 ? "far" : "near", () => Parts.Other(2)).GetAwaiter().GetResult();
+                var fourth = LazyModule.LoadAsync("Upper", () => Parts.Other(3)).GetAwaiter().GetResult();
+                return first + second + third + fourth;
+            }
+        }
+        """;
+
+    // A program that never names a piece.
+    private const string UnmarkedSource = """
+        using System;
+        using System.Collections.Generic;
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var values = new List<string> { "a", input.ToString() };
+                try { if (values.Count == 2) throw new InvalidOperationException(values[1]); }
+                catch (InvalidOperationException exception) { return exception.Message.Length + 40; }
+                return 0;
+            }
+        }
+        """;
+
+    internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
+        WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
+        ILoggerProvider? logs = null)
+    {
+        var assembly = assets.CompileOptimizedSource(name, source);
+        var options = new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization)
+        {
+            CodeSplitting = split,
+        };
+        if (logs is null) return NetWasmCompiler.Compile(options);
+        using var services = new ServiceCollection().AddNetWasmCompiler().AddSingleton(logs).BuildServiceProvider();
+        return services.GetRequiredService<INetWasmCompiler>().Compile(options);
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O0)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O0)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O2)]
+    public void SplitProgramRunsAsTheUnsplitProgramDoes(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var whole = Compile(assets, "SplitWhole", TwoPieceSource, split: false, target, optimization);
+        var split = Compile(assets, "SplitCut", TwoPieceSource, split: true, target, optimization);
+        Assert.Empty(whole.Pieces);
+        Assert.Equal(["editor", "reports"], split.Pieces.Select(piece => piece.Name));
+        Assert.Equal([0, 1], split.Pieces.Select(piece => piece.Number));
+        Assert.Equal(255, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            whole.ApplicationModule, assets.Directory, 4, target, whole.StaticDataEnd));
+        Assert.Equal(255, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [.. split.Pieces.Select(piece => piece.Module)], assets.Directory, 4, target,
+            split.StaticDataEnd));
+        // The main module is the smaller for what the pieces took.
+        Assert.True(split.ApplicationModule.Length < whole.ApplicationModule.Length,
+            $"{split.ApplicationModule.Length} >= {whole.ApplicationModule.Length}");
+    }
+
+    [Fact]
+    public void EachPieceTakesTheCodeOnlyItsBodiesReach()
+    {
+        using var assets = TestAssets.Create();
+        var split = Compile(assets, "SplitPartition", TwoPieceSource, split: true);
+        var editor = split.Pieces.Single(piece => piece.Name == "editor");
+        var reports = split.Pieces.Single(piece => piece.Name == "reports");
+        // The partition is by what each body reaches, so these methods are kept out of line to be named.
+        // Static calls, overrides and an interface method only the piece constructs, a generic only it instantiates,
+        // a delegate's target it creates, and its exception's constructor.
+        Assert.Contains(reports.Methods, method => method.Contains("Reports::Make", StringComparison.Ordinal));
+        Assert.Contains(reports.Methods, method => method.Contains("ReportWidget::Render", StringComparison.Ordinal));
+        Assert.Contains(reports.Methods, method => method.Contains("ReportWidget::Weight", StringComparison.Ordinal));
+        Assert.Contains(reports.Methods, method => method.Contains("Square::Area", StringComparison.Ordinal));
+        Assert.Contains(reports.Methods, method => method.Contains("Box", StringComparison.Ordinal));
+        Assert.Contains(reports.Methods, method => method.Contains("Reports::Fail", StringComparison.Ordinal));
+        Assert.Contains(editor.Methods, method => method.Contains("Editor::Edit", StringComparison.Ordinal));
+        // Neither piece takes the other's code, the entry point, or what both use.
+        Assert.DoesNotContain(reports.Methods, method => method.Contains("Editor::", StringComparison.Ordinal));
+        Assert.DoesNotContain(editor.Methods, method => method.Contains("Reports::", StringComparison.Ordinal));
+        Assert.DoesNotContain(split.Pieces.SelectMany(piece => piece.Methods),
+            method => method.Contains("EntryPoint::Run", StringComparison.Ordinal) ||
+                method.Contains("LazyModule", StringComparison.Ordinal));
+        // What both pieces use (StringBuilder, say, which Reports.Make's string concatenation does not reach) is the
+        // piece's only when the other does not reach it.
+        Assert.Contains(editor.Methods, method => method.Contains("StringBuilder::Append", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void PiecesLinkOnlyToTheMainModule()
+    {
+        using var assets = TestAssets.Create();
+        var split = Compile(assets, "SplitLinkage", TwoPieceSource, split: true);
+        var main = WasmImportsAndExports(split.ApplicationModule);
+        Assert.Contains(("export", "netwasm.split.table"), main);
+        Assert.Contains(("export", "netwasm.split.memory"), main);
+        foreach (var piece in split.Pieces)
+        {
+            var linkage = WasmImportsAndExports(piece.Module);
+            Assert.DoesNotContain(linkage, item => item.Kind == "export");
+            Assert.All(linkage, item => Assert.StartsWith("netwasm.split.main/", item.Name, StringComparison.Ordinal));
+            // Each function a piece imports is one the main module exports for it.
+            foreach (var (_, name) in linkage)
+                Assert.Contains(("export", "netwasm.split." + name["netwasm.split.main/".Length..]), main);
+        }
+    }
+
+    [Fact]
+    public void AStandInWhosePieceIsNotLoadedThrows()
+    {
+        using var assets = TestAssets.Create();
+        var split = Compile(assets, "SplitNotLoaded", NotLoadedSource, split: true);
+        var heavy = Assert.Single(split.Pieces);
+        Assert.Equal("heavy", heavy.Name);
+        var modules = split.Pieces.Select(piece => piece.Module).ToArray();
+        Assert.Equal(55, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, modules, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd));
+        Assert.Equal(7, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, modules, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd,
+            piecesLinked: false));
+    }
+
+    [Fact]
+    public void CallsSplittingCannotCutStayInTheMainModuleWithAWarning()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitUnsplittable", UnsplittableSource, split: true, logs: logs);
+        Assert.Empty(split.Pieces);
+        var warnings = logs.Entries.Where(entry => entry.Id.Name == "NW1022").Select(entry => entry.Message).ToArray();
+        Assert.Equal(4, warnings.Length);
+        Assert.Single(warnings, message => message.Contains("not a lambda", StringComparison.Ordinal));
+        Assert.Equal(2, warnings.Count(message => message.Contains("not a constant string", StringComparison.Ordinal)));
+        Assert.Single(warnings, message => message.Contains("'Upper' is not", StringComparison.Ordinal));
+        Assert.Equal(18, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O2)]
+    public void SplittingAProgramThatNamesNoPieceChangesNoByte(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var off = Compile(assets, "SplitOff", UnmarkedSource, split: false, optimization: optimization);
+        var on = Compile(assets, "SplitOn", UnmarkedSource, split: true, optimization: optimization);
+        Assert.Empty(on.Pieces);
+        Assert.Equal(off.ApplicationModule, on.ApplicationModule);
+        Assert.Equal(41, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            on.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, on.StaticDataEnd));
+    }
+
+    // Each import as "module/name" and each export's name, by kind.
+    private static List<(string Kind, string Name)> WasmImportsAndExports(byte[] module)
+    {
+        var items = new List<(string, string)>();
+        var position = 8;
+        uint Leb()
+        {
+            uint value = 0;
+            for (var shift = 0; ; shift += 7)
+            {
+                var b = module[position++];
+                value |= (uint)(b & 0x7f) << shift;
+                if ((b & 0x80) == 0) return value;
+            }
+        }
+        string Name()
+        {
+            var length = (int)Leb();
+            var text = System.Text.Encoding.UTF8.GetString(module, position, length);
+            position += length;
+            return text;
+        }
+        void Limits()
+        {
+            var flags = Leb();
+            Leb();
+            if ((flags & 1) != 0) Leb();
+        }
+        while (position < module.Length)
+        {
+            var id = module[position++];
+            var size = (int)Leb();
+            var end = position + size;
+            if (id == 2)
+            {
+                for (var count = Leb(); count > 0; count--)
+                {
+                    var name = Name() + "/" + Name();
+                    switch (module[position++])
+                    {
+                        case 0: Leb(); break;
+                        case 1: position++; Limits(); break;
+                        case 2: Limits(); break;
+                        case 3: position += 2; break;
+                        case 4: position++; Leb(); break;
+                    }
+                    items.Add(("import", name));
+                }
+            }
+            else if (id == 7)
+            {
+                for (var count = Leb(); count > 0; count--)
+                {
+                    items.Add(("export", Name()));
+                    position++;
+                    Leb();
+                }
+            }
+            position = end;
+        }
+        return items;
+    }
+
+    private sealed class CapturingLoggerProvider : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<(LogLevel Level, EventId Id, string Message)> Entries { get; } = new();
+
+        public ILogger CreateLogger(string categoryName) => this;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (IsEnabled(logLevel))
+                Entries.Enqueue((logLevel, eventId, formatter(state, exception)));
+        }
+        public void Dispose() { }
+    }
+}

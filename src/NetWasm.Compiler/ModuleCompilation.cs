@@ -40,6 +40,10 @@ public sealed record ModuleCompilationResult(
     // Whether the early cutoff served the compile by patching the last compile's module.
     public bool PatchedLastCompile { get; init; }
 
+    // The lazily loaded pieces code splitting cut from the application module, by number
+    // (docs/code-splitting.md); empty without code splitting.
+    public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
+
     public static ModuleCompilationResult Of(CompilationResult result)
     {
         ArgumentNullException.ThrowIfNull(result);
@@ -52,6 +56,7 @@ public sealed record ModuleCompilationResult(
             NativeCallbackSupport = result.NativeCallbackSupport,
             TypeSymbols = result.TypeSymbols,
             MethodSymbols = result.MethodSymbols,
+            Pieces = result.Pieces,
             EntryPointToken = entry?.Key.MetadataToken,
             // An asynchronous Main is a callback-lifted wasi:cli/run.
             SynchronousEntry = entry is null ||

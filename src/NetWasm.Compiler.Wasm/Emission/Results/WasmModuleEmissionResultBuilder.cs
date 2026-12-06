@@ -94,6 +94,7 @@ internal sealed class WasmModuleEmissionResultBuilder(
             RuntimeFeatures = request.RuntimeFeatures,
             NativeCallbackSupport = callbackSupport,
             BuildId = request.BuildId,
+            FunctionIndices = request.FunctionIndices,
         };
     }
 }
