@@ -142,6 +142,11 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                 Pieces = [.. pieces.Select(piece => new RawModuleLinkPiece(piece.ModulePath, piece.OutputPath))],
             });
             Modules = [CreateModuleItem()];
+            if (!pieces.IsEmpty && File.Exists(OutputPath))
+            {
+                Log.LogMessage(MessageImportance.High,
+                    $"NetWasm code splitting: main module {new FileInfo(OutputPath).Length} bytes ({Path.GetFileName(OutputPath)}).");
+            }
             LazyPieces = [.. pieces.Select(CreatePieceItem)];
             return true;
         }
@@ -177,8 +182,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         item.SetMetadata("WasmTarget", Target);
         if (File.Exists(piece.OutputPath))
         {
-            Log.LogMessage(MessageImportance.Normal,
-                $"NetWasm lazily loaded piece '{piece.Name}': {new FileInfo(piece.OutputPath).Length} bytes.");
+            Log.LogMessage(MessageImportance.High,
+                $"NetWasm code splitting: piece '{piece.Name}' {new FileInfo(piece.OutputPath).Length} bytes " +
+                $"({Path.GetFileName(piece.OutputPath)}).");
         }
         return item;
     }
