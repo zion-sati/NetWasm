@@ -8,7 +8,8 @@ using System.Text.RegularExpressions;
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
 // The lazily loaded pieces nwc cut from a core module (code splitting, docs/code-splitting.md): the list
-// <core module>.lazy-pieces.json it writes beside the module, each piece's module beside it, and where the raw link
+// <core module>.lazy-pieces.json it writes beside the module, each piece's module beside it
+// (<core module stem>.<piece>.piece.wasm), and where the raw link
 // writes each optimized piece, <output stem>.<piece>.lazy.wasm beside the linked module.
 internal static partial class LazyPieceList
 {
@@ -38,7 +39,7 @@ internal static partial class LazyPieceList
             var name = entry.GetProperty("name").GetString() ?? string.Empty;
             var fileName = entry.GetProperty("fileName").GetString() ?? string.Empty;
             if (!PieceName().IsMatch(name) || fileName != Path.GetFileName(fileName) ||
-                !fileName.EndsWith("." + name + Suffix, StringComparison.Ordinal))
+                !fileName.EndsWith("." + name + ".piece.wasm", StringComparison.Ordinal))
                 throw new InvalidOperationException($"The lazily loaded piece list '{list}' names an invalid piece.");
             pieces.Add(new(name, entry.GetProperty("number").GetInt32(), Path.Combine(directory, fileName),
                 OutputPathOf(outputPath, name)));

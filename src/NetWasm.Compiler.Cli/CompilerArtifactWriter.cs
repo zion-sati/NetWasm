@@ -130,7 +130,7 @@ internal sealed class CompilerArtifactWriter(
         _binaryFiles.Write(request.CoreModulePath, compilation.CoreModule);
     }
 
-    // Code splitting's pieces, beside the core module as <module>.<piece>.lazy.wasm, and their list,
+    // Code splitting's pieces, beside the core module as <module>.<piece>.piece.wasm, and their list,
     // <module>.lazy-pieces.json, which the raw link reads; without pieces the list is removed, so a
     // stale one never names pieces a later compile did not cut.
     private void WritePieces(string coreModulePath, ImmutableArray<CodeSplittingPiece> pieces)
@@ -168,7 +168,7 @@ internal sealed class CompilerArtifactWriter(
 
     internal static string LazyPiecePath(string coreModulePath, string piece) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(coreModulePath))!,
-            Path.GetFileNameWithoutExtension(coreModulePath) + "." + piece + ".lazy.wasm");
+            Path.GetFileNameWithoutExtension(coreModulePath) + "." + piece + ".piece.wasm");
 
     private void WriteJson<T>(string? path, T value, JsonTypeInfo<T> typeInfo)
     {

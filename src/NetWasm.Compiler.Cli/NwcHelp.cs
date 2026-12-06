@@ -89,7 +89,7 @@ internal static class NwcHelp
         "                              differs",
         "-codesplitting[+|-]           Cut the code only LazyModule.LoadAsync bodies reach",
         "                              into lazily loaded pieces, written beside -out as",
-        "                              <out>.<piece>.lazy.wasm and listed in",
+        "                              <out stem>.<piece>.piece.wasm and listed in",
         "                              <out>.lazy-pieces.json (default -)",
         "-diagnostictrace:<file>       Write a compiler trace and its artifacts",
         "-diagnosticlog:<file>         Write the compiler's diagnostic log",

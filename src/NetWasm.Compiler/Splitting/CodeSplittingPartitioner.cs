@@ -221,7 +221,7 @@ internal sealed class CodeSplittingPartitioner(
     internal static (string? Piece, EntityKey Lambda, string? Reason) Match(
         ImmutableArray<CilInstruction> instructions, int call, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
     {
-        var at = call - 1;
+        var at = RuntimeAsyncCallStart(instructions, call - 1, methods);
         var constructed = 0;
         while (at >= 0 && instructions[at].Operation is CilOperation.NewObject or CilOperation.Duplicate or
                    CilOperation.StoreStaticField or CilOperation.Nop)
@@ -260,6 +260,30 @@ internal sealed class CodeSplittingPartitioner(
             }
         }
         return (null, default, "its piece name is not a constant string.");
+    }
+
+    // An await in an async method, which the compiler lowers from runtime-async IL, calls LoadAsync through a request
+    // the lowering puts right before the call (RuntimeAsyncDirectSiteEmitter): `ldftn LoadAsync; call CallDirect`, after
+    // `call ContextsMayChange; brtrue; ldc.i4; call <body>; br` where the callee runs a separate body, or
+    // `call CallDirectVirtual`. The request takes nothing from the stack, so the call's arguments come before it.
+    private static int RuntimeAsyncCallStart(ImmutableArray<CilInstruction> instructions, int at,
+        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+    {
+        bool Calls(int index, string helper) =>
+            index >= 0 && instructions[index].Operation == CilOperation.Call &&
+            Target(instructions[index].Operand) is { } key && methods.TryGetValue(key, out var method) &&
+            method.Name == helper;
+        if (Calls(at, "CallDirectVirtual")) return at - 1;
+        if (!Calls(at, "CallDirect") || at < 1 || instructions[at - 1].Operation != CilOperation.LoadFunction) return at;
+        at -= 2;
+        if (at >= 4 && instructions[at].Operation == CilOperation.Branch &&
+            instructions[at - 1].Operation is CilOperation.Call or CilOperation.CallVirtual &&
+            instructions[at - 2].Operation == CilOperation.LoadInt32 &&
+            instructions[at - 3].Operation == CilOperation.BranchIfTrue && Calls(at - 4, "ContextsMayChange"))
+        {
+            at -= 5;
+        }
+        return at;
     }
 
     // Whether a branch outside first..last targets an instruction after first, up to the call at last.

@@ -21,7 +21,7 @@ from xml.sax.saxutils import escape
 
 FIXTURES = Path(__file__).resolve().parent
 KINDS = ['command', 'worker', 'component', 'wit', 'page', 'hosts', 'timezone',
-         'issue89-method-group', 'issue89-finalization', 'issue89-static-roots']
+         'issue89-method-group', 'issue89-finalization', 'issue89-static-roots', 'split']
 TOOL_ENVIRONMENT = ['EMSDK', 'EMSDK_ROOT', 'EMSDK_NODE', 'NETWASM_EMSDK_ROOT', 'NETWASM_NODE_MODULES_ROOT',
                     'NETWASM_NODE_PATH', 'NETWASM_WASM_LD_PATH', 'NETWASM_WASM_OPT_PATH', 'NETWASM_WASM_MERGE_PATH']
 

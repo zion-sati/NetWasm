@@ -18,6 +18,8 @@ internal sealed class NwcConsoleLoggerProvider(IConsole console) : ILoggerProvid
     public const string OptimizationCategory = "NetWasm.Compiler.ComponentModel.Linking.ReportingComponentCoreModuleOptimizer";
     private const string NwcCategoryPrefix = "NetWasm.Compiler.Cli.";
     private const string PipelineCategoryPrefix = "NetWasm.Compiler.Pipeline.";
+    // Code splitting's NW1022 warnings: a LazyModule.LoadAsync call the build cannot split.
+    private const string SplittingCategoryPrefix = "NetWasm.Compiler.Splitting.";
 
     private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
@@ -25,7 +27,8 @@ internal sealed class NwcConsoleLoggerProvider(IConsole console) : ILoggerProvid
         level >= LogLevel.Information && category is not null &&
         (category is ProgressCategory or OptimizationCategory ||
             category.StartsWith(NwcCategoryPrefix, StringComparison.Ordinal) ||
-            level >= LogLevel.Warning && category.StartsWith(PipelineCategoryPrefix, StringComparison.Ordinal));
+            level >= LogLevel.Warning && (category.StartsWith(PipelineCategoryPrefix, StringComparison.Ordinal) ||
+                category.StartsWith(SplittingCategoryPrefix, StringComparison.Ordinal)));
 
     public ILogger CreateLogger(string categoryName) => new Logger(_console);
 

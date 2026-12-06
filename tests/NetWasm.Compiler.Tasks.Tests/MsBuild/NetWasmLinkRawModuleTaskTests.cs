@@ -245,8 +245,8 @@ public sealed class NetWasmLinkRawModuleTaskTests
             var core = Path.Combine(directory.FullName, "app.core.wasm");
             File.WriteAllText(core + ".lazy-pieces.json", """
                 {"schemaVersion":1,"pieces":[
-                  {"name":"editor","number":0,"fileName":"app.core.editor.lazy.wasm","functions":3},
-                  {"name":"reports","number":1,"fileName":"app.core.reports.lazy.wasm","functions":2}]}
+                  {"name":"editor","number":0,"fileName":"app.core.editor.piece.wasm","functions":3},
+                  {"name":"reports","number":1,"fileName":"app.core.reports.piece.wasm","functions":2}]}
                 """);
             var output = Path.Combine(directory.FullName, "App.wasm");
             var stale = Path.Combine(directory.FullName, "App.old.lazy.wasm");
@@ -260,9 +260,9 @@ public sealed class NetWasmLinkRawModuleTaskTests
             Assert.True(task.Execute());
             Assert.Equal(
                 [
-                    new RawModuleLinkPiece(Path.Combine(directory.FullName, "app.core.editor.lazy.wasm"),
+                    new RawModuleLinkPiece(Path.Combine(directory.FullName, "app.core.editor.piece.wasm"),
                         Path.Combine(directory.FullName, "App.editor.lazy.wasm")),
-                    new RawModuleLinkPiece(Path.Combine(directory.FullName, "app.core.reports.lazy.wasm"),
+                    new RawModuleLinkPiece(Path.Combine(directory.FullName, "app.core.reports.piece.wasm"),
                         Path.Combine(directory.FullName, "App.reports.lazy.wasm")),
                 ],
                 sessions.Session.Request!.Pieces);
@@ -289,8 +289,8 @@ public sealed class NetWasmLinkRawModuleTaskTests
 
     [Theory]
     [InlineData("""{"schemaVersion":2,"pieces":[]}""")]
-    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"Upper","number":0,"fileName":"app.core.Upper.lazy.wasm","functions":1}]}""")]
-    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"../app.core.x.lazy.wasm","functions":1}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"Upper","number":0,"fileName":"app.core.Upper.piece.wasm","functions":1}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"../app.core.x.piece.wasm","functions":1}]}""")]
     public void AnInvalidPieceListFailsTheLink(string list)
     {
         var directory = Directory.CreateTempSubdirectory("netwasm-pieces-");

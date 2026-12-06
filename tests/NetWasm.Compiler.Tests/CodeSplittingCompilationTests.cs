@@ -153,6 +153,36 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // LoadAsync awaited in async methods, whose bodies the compiler lowers from runtime-async IL, with the closure, a
+    // cached static lambda and a void body.
+    private const string AsyncSource = """
+        using System;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Charts
+        {
+            public static int Drawn;
+            public static int Draw(int size) { Drawn += size; return size * 10; }
+            public static int Fixed() => 9;
+            public static void Clear() => Drawn = 0;
+        }
+
+        public static class EntryPoint
+        {
+            private static async Task<int> Open(int input)
+            {
+                var total = await LazyModule.LoadAsync("charts", () => Charts.Draw(input));
+                total += await LazyModule.LoadAsync("charts", () => Charts.Fixed());
+                total += Charts.Drawn;
+                await LazyModule.LoadAsync("charts", () => Charts.Clear());
+                return total + Charts.Drawn;
+            }
+
+            public static int Run(int input) => Open(input).GetAwaiter().GetResult();
+        }
+        """;
+
     // NW1022: a body that is not a lambda written at the call, and a piece name that is not a constant.
     private const string UnsplittableSource = """
         using System;
@@ -321,6 +351,22 @@ public sealed class CodeSplittingCompilationTests
         Assert.Equal(off.ApplicationModule, on.ApplicationModule);
         Assert.Equal(41, CompilerTestSupport.ExecuteWithStandardWasiNode(
             on.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, on.StaticDataEnd));
+    }
+
+    [Fact]
+    public void LoadAsyncAwaitedInAnAsyncMethodSplits()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitAsync", AsyncSource, split: true, logs: logs);
+        Assert.DoesNotContain(logs.Entries, entry => entry.Id.Name == "NW1022");
+        var piece = Assert.Single(split.Pieces);
+        Assert.Equal("charts", piece.Name);
+        Assert.Contains(piece.Methods, method => method.Contains("Charts::Draw", StringComparison.Ordinal));
+        // 5 * 10 + 9 + 5, then the cleared count.
+        Assert.Equal(64, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [.. split.Pieces.Select(item => item.Module)], assets.Directory, 5,
+            WasmTarget.Wasm32, split.StaticDataEnd));
     }
 
     [Fact]
