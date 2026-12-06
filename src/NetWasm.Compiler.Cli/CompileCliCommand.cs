@@ -126,6 +126,7 @@ internal sealed class CompileCliCommand(
             PlainCoreModule = options.Target == NwcTarget.CoreModule,
             CompiledUnits = CompiledUnits(Environment.GetEnvironmentVariable("NETWASM_COMPILED_UNITS"), options),
             VerifyCompiledUnits = VerifiesCompiledUnits(Environment.GetEnvironmentVariable("NETWASM_COMPILED_UNITS"), options),
+            CodeSplitting = options.CodeSplitting,
         });
         // The recorded entry ABI describes the export the compiler produced, which hosts follow.
         compilation = compilation with

@@ -184,6 +184,36 @@ public sealed class RawModuleLinkExecutionTests
         Assert.Empty(stages.Calls);
     }
 
+    // Code splitting: each lazily loaded piece is optimized with the linked module's settings, after the linked module
+    // is published, and moved to its own output.
+    [Fact]
+    public void OptimizesEachPieceAsTheLinkedModuleAndPublishesItAfterIt()
+    {
+        var stages = new RecordingStages();
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        {
+            Pieces = [new("app.editor.lazy.wasm", "out.editor.lazy.wasm"), new("app.reports.lazy.wasm", "out.reports.lazy.wasm")],
+        };
+        CreateExecution(stages).Run(request, CreateWorkspace(stages));
+        Assert.Equal(["environment", "merge", "optimize", "publish", "optimize", "publish", "optimize", "publish", "delete"],
+            stages.Calls);
+        Assert.Equal(("app.reports.lazy.wasm", Path.Combine("temporary", "piece-1.wasm"), request.Target,
+            FinalWasmOptimization.Oz), stages.Optimization);
+        Assert.Equal((Path.Combine("temporary", "piece-1.wasm"), "out.reports.lazy.wasm"), stages.Publication);
+    }
+
+    [Fact]
+    public void RejectsUninitializedPiecesBeforeCallingAnyStage()
+    {
+        var stages = new RecordingStages();
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+        {
+            Pieces = default,
+        };
+        Assert.Throws<NetWasm.Compiler.Core.CompilerException>(() => CreateExecution(stages).Run(request, CreateWorkspace(stages)));
+        Assert.Empty(stages.Calls);
+    }
+
     private static IRawModuleLinkExecution CreateExecution(RecordingStages stages) =>
         Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(stages, stages, stages, stages, new WasmOptimizationSettingsResolver()));
 

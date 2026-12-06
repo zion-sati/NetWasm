@@ -38,6 +38,8 @@ public sealed class RawModuleLinkExecution(
         if (request.InternalRuntimeExports.IsDefault ||
             request.InternalApplicationExports.IsDefault)
             throw ComponentException.Invalid("raw module internal exports are uninitialized");
+        if (request.Pieces.IsDefault)
+            throw ComponentException.Invalid("raw module lazily loaded pieces are uninitialized");
         try
         {
             var settings = _optimizationSettings.Resolve(request.Optimization, request.OptimizationOverrides);
@@ -75,6 +77,20 @@ public sealed class RawModuleLinkExecution(
                 settings.LowMemoryUnused,
                 request.DebugInformation is not null);
             _files.Move(workspace.LinkedModulePath, request.OutputPath);
+            for (var index = 0; index < request.Pieces.Length; index++)
+            {
+                var piece = request.Pieces[index];
+                var optimized = Path.Combine(workspace.TemporaryDirectory, $"piece-{index}.wasm");
+                _optimizer.Optimize(
+                    piece.ModulePath,
+                    optimized,
+                    request.Target,
+                    settings.BackendPreset,
+                    settings.Converge,
+                    settings.LowMemoryUnused,
+                    request.DebugInformation is not null);
+                _files.Move(optimized, piece.OutputPath);
+            }
         }
         finally
         {

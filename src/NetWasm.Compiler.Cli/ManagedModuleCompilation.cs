@@ -27,4 +27,6 @@ internal sealed record ManagedModuleCompilation(
     // Whether the compiled entry export completes before it returns. A world without the
     // Component Model's event loop (a plain core module) runs an asynchronous Main this way.
     public bool SynchronousEntry { get; init; } = true;
+    // The lazily loaded pieces code splitting cut from the core module, by number (docs/code-splitting.md).
+    public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
 }

@@ -101,6 +101,8 @@ public sealed class NetWasmCompileTask : ToolTask
     // "true" or "false"; empty leaves nwc's default (on at O0).
     public string? CompiledUnits { get; set; }
     public bool VerifyCompiledUnits { get; set; }
+    // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
+    public bool CodeSplitting { get; set; }
     public bool CompileAsLibrary { get; set; }
     // A plain core module of the selected WIT world, without WASI (-target:coremodule).
     public bool PlainCoreModule { get; set; }
@@ -329,6 +331,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (VerifyCompiledUnits)
         {
             builder.AppendSwitch("-verifycompiledunits+");
+        }
+        if (CodeSplitting)
+        {
+            builder.AppendSwitch("-codesplitting+");
         }
         AppendIfNotEmpty(builder, "-projectdirectory:", ProjectDirectory);
         AppendIfNotEmpty(builder, "-pathmap:", PathMap);

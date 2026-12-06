@@ -323,6 +323,25 @@ public sealed class CodeSplittingCompilationTests
             on.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, on.StaticDataEnd));
     }
 
+    [Fact]
+    public void SplittingABuildNoJavaScriptHostLoadsIsAnError()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("SplitHostless", UnmarkedSource);
+        var wit = Path.Combine(assets.Root, "tests", "NetWasm.Compiler.Tests", "Fixtures", "scalar-component.wit");
+        foreach (var options in new[]
+        {
+            new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+                EntryPointKind: CompilerEntryPointKind.Library, WitPath: wit) { PlainCoreModule = true, CodeSplitting = true },
+            new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], WitPath: wit) { CodeSplitting = true },
+        })
+        {
+            var exception = Assert.Throws<CompilerException>(() => NetWasmCompiler.Compile(options));
+            Assert.Equal(DiagnosticCode.CodeSplitting, exception.Diagnostic.Code);
+            Assert.Contains("code splitting needs the JavaScript host", exception.Message, StringComparison.Ordinal);
+        }
+    }
+
     // Each import as "module/name" and each export's name, by kind.
     private static List<(string Kind, string Name)> WasmImportsAndExports(byte[] module)
     {

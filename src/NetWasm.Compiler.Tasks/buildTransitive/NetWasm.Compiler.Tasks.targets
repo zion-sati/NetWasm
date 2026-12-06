@@ -124,6 +124,9 @@
     <NetWasmCompiledUnits Condition="'$(NetWasmCompiledUnits)' == '' AND ('$(NetWasmOptimization)' == 'O0' OR '$(NetWasmOptimization)' == 'None')">true</NetWasmCompiledUnits>
     <NetWasmCompiledUnits Condition="'$(NetWasmCompiledUnits)' == ''">false</NetWasmCompiledUnits>
     <NetWasmVerifyCompiledUnits Condition="'$(NetWasmVerifyCompiledUnits)' == ''">false</NetWasmVerifyCompiledUnits>
+    <!-- Code splitting (docs/code-splitting.md): cuts the code only LazyModule.LoadAsync's lambdas reach into pieces
+         the host loads on first use. Off by default. -->
+    <NetWasmCodeSplitting Condition="'$(NetWasmCodeSplitting)' == ''">false</NetWasmCodeSplitting>
     <NetWasmManagedInliningHints Condition="'$(NetWasmManagedInliningHints)' == ''">Auto</NetWasmManagedInliningHints>
     <!-- Repeats wasm-opt's preset until the module stops shrinking: slower builds for a little size. -->
     <NetWasmOptimizerConverge Condition="'$(NetWasmOptimizerConverge)' == ''">false</NetWasmOptimizerConverge>
@@ -298,6 +301,9 @@
       <_NetWasmCompilationIdentityLine Include="structuredDiagnostics=$(NetWasmStructuredDiagnostics)" />
       <_NetWasmCompilationIdentityLine Include="compiledUnits=$(NetWasmCompiledUnits)" />
       <_NetWasmCompilationIdentityLine Include="verifyCompiledUnits=$(NetWasmVerifyCompiledUnits)" />
+      <!-- Code splitting cuts the module into pieces; the line is absent when it is off, so builds without it keep
+           their identity. -->
+      <_NetWasmCompilationIdentityLine Include="codeSplitting=true" Condition="'$(NetWasmCodeSplitting)' == 'true'" />
       <_NetWasmCompilationIdentityLine Include="optimization=$(_NetWasmCanonicalOptimization)" />
       <_NetWasmCompilationIdentityLine Include="managedLoopInvariantFieldHoisting=$(NetWasmManagedLoopInvariantFieldHoisting)" />
       <_NetWasmCompilationIdentityLine Include="managedStaticDataViewElimination=$(NetWasmManagedStaticDataViewElimination)" />
@@ -427,6 +433,9 @@
     <Error Code="NWSDK092"
            Condition="'$(NetWasmCompilerPath)' == '' OR !Exists('$(NetWasmCompilerPath)')"
            Text="Compilation requires nwc, the NetWasm compiler: restore host tools that carry it, or name one with NetWasmCompilerPath." />
+    <Error Code="NWSDK113"
+           Condition="'$(NetWasmCodeSplitting)' == 'true' AND '$(NetWasmRawWasm)' != 'true'"
+           Text="NetWasmCodeSplitting needs a JavaScript-hosted application (NetWasmRawWasm): a component or a plain core module has no host that loads the lazily loaded pieces. See docs/code-splitting.md." />
     <NetWasmCompileTask CompilerPath="$(NetWasmCompilerPath)"
                         InputAssemblyPath="@(IntermediateAssembly->'%(FullPath)')"
                         References="@(_NetWasmManagedLinkReference)"
@@ -465,6 +474,7 @@
                         StructuredDiagnostics="$(NetWasmStructuredDiagnostics)"
                         CompiledUnits="$(NetWasmCompiledUnits)"
                         VerifyCompiledUnits="$(NetWasmVerifyCompiledUnits)"
+                        CodeSplitting="$(NetWasmCodeSplitting)"
                         Optimization="$(_NetWasmCanonicalOptimization)"
                         ManagedLoopInvariantFieldHoisting="$(NetWasmManagedLoopInvariantFieldHoisting)"
                         ManagedStaticDataViewElimination="$(NetWasmManagedStaticDataViewElimination)"
@@ -668,6 +678,7 @@
                               SourceDirectory="$(MSBuildProjectDirectory)"
                               Optimization="$(_NetWasmCanonicalOptimization)">
       <Output TaskParameter="Modules" ItemName="_NetWasmBuiltRawModule" />
+      <Output TaskParameter="LazyPieces" ItemName="_NetWasmBuiltLazyPiece" />
     </NetWasmLinkRawModuleTask>
   </Target>
 
@@ -778,6 +789,10 @@
           BeforeTargets="CoreClean"
           Condition="'$(NetWasmGuestFramework)' == 'true'">
     <Delete Files="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmNativeCallbackObjectPath);$(NetWasmTypeSymbolsPath);$(NetWasmMethodSymbolsPath);$(NetWasmArtifactManifestPath);$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmRawAdapterPath);$(NetWasmRawBindingManifestPath);$(NetWasmPackagingIdentityPath)" />
+    <ItemGroup Condition="'$(NetWasmOutputPath)' != ''">
+      <_NetWasmCleanLazyPiece Include="$([System.IO.Path]::GetDirectoryName('$(NetWasmOutputPath)'))/$([System.IO.Path]::GetFileNameWithoutExtension('$(NetWasmOutputPath)')).*.lazy.wasm" />
+    </ItemGroup>
+    <Delete Files="@(_NetWasmCleanLazyPiece)" />
     <RemoveDir Directories="$(NetWasmIntermediateOutputPath)"
                Condition="'$(NetWasmIntermediateOutputPath)' != '' AND Exists('$(NetWasmIntermediateOutputPath)')" />
   </Target>

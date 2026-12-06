@@ -49,6 +49,25 @@ public sealed class RawModuleLinkInputValidator(
         {
             throw ComponentException.Invalid("raw linking requires distinct application, runtime and output paths");
         }
+        if (request.Pieces.IsDefault ||
+            request.Pieces.Any(piece => piece is null ||
+                string.IsNullOrWhiteSpace(piece.ModulePath) ||
+                string.IsNullOrWhiteSpace(piece.OutputPath)))
+            throw ComponentException.Invalid("raw linking requires a module and an output path for each lazily loaded piece");
+        var paths = new[] { application, runtime, output }
+            .Concat(request.Pieces.SelectMany(piece => new[]
+            {
+                Path.GetFullPath(piece.ModulePath),
+                Path.GetFullPath(piece.OutputPath),
+            }))
+            .ToArray();
+        if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length)
+            throw ComponentException.Invalid("raw linking requires distinct paths for each lazily loaded piece");
+        foreach (var piece in request.Pieces)
+        {
+            if (!File.Exists(piece.ModulePath))
+                throw ComponentException.Invalid($"lazily loaded piece '{piece.ModulePath}' does not exist");
+        }
         _inputs.Validate(new ComponentCoreModuleLinkRequest(
             request.ApplicationModulePath,
             request.RuntimeModulePath,

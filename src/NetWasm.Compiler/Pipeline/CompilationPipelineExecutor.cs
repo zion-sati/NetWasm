@@ -195,6 +195,15 @@ internal sealed class CompilationPipelineExecutor(
 
                 stage = "entry";
                 metrics?.Stages.Start(CompilerMetricStage.Preparation);
+                // A piece is fetched and linked by the JavaScript host; a component or WASI host links one module.
+                if (options.CodeSplitting && (options.PlainCoreModule ||
+                    options.WitPath is not null && !options.UseJavaScriptExportBoundary))
+                {
+                    throw new CompilerException(new CompilerDiagnostic(
+                        DiagnosticCode.CodeSplitting,
+                        "code splitting needs the JavaScript host, which loads the pieces; a WebAssembly component " +
+                        "or WASI build has no host to load them. Turn NetWasmCodeSplitting off for this build"));
+                }
                 var prepared = _preparation.Prepare(metadata, options);
                 _entryArtifacts.WriteEntry(
                     options,

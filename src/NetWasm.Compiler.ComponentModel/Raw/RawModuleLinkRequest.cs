@@ -21,4 +21,12 @@ public sealed record RawModuleLinkRequest(
 
     // Debug information (NetWasmDebugInfo): the module's names, and DWARF lines with the program's method symbols.
     public WasmDebugInformation? DebugInformation { get; init; }
+
+    // Code splitting (NetWasmCodeSplitting): the lazily loaded pieces nwc cut from the application module. Each is
+    // optimized as the linked module is and written to its output path; a piece imports what it uses from the linked
+    // module by name, so it does not take part in the merge (docs/code-splitting.md).
+    public ImmutableArray<RawModuleLinkPiece> Pieces { get; init; } = [];
 }
+
+/// <summary>A lazily loaded piece of the application module and where its optimized module goes.</summary>
+public sealed record RawModuleLinkPiece(string ModulePath, string OutputPath);

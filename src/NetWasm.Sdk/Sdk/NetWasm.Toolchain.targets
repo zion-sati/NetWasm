@@ -898,10 +898,27 @@
                                 Minify="true" />
   </Target>
 
+  <!-- Code splitting's lazily loaded pieces (docs/code-splitting.md): the raw link writes each beside the application
+       as <output>.<piece>.lazy.wasm and removes pieces a build no longer cuts, so the pieces are the files that match.
+       Each deploys as <assembly>.<piece>.lazy.wasm, a lazy-piece artifact the JavaScript host loads on first use. -->
+  <Target Name="_NetWasmResolveLazyPieces"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmRawWasm)' == 'true' AND '$(NetWasmCodeSplitting)' == 'true'">
+    <PropertyGroup>
+      <_NetWasmLazyPieceStem>$([System.IO.Path]::GetFileNameWithoutExtension('$(NetWasmOutputPath)'))</_NetWasmLazyPieceStem>
+    </PropertyGroup>
+    <ItemGroup>
+      <_NetWasmLazyPieceFile Remove="@(_NetWasmLazyPieceFile)" />
+      <_NetWasmLazyPieceFile Include="$([System.IO.Path]::GetDirectoryName('$(NetWasmOutputPath)'))/$(_NetWasmLazyPieceStem).*.lazy.wasm" />
+      <_NetWasmLazyPieceFile>
+        <RelativePath>$(AssemblyName)$([System.String]::Copy('%(Filename)').Substring($(_NetWasmLazyPieceStem.Length)))%(Extension)</RelativePath>
+      </_NetWasmLazyPieceFile>
+    </ItemGroup>
+  </Target>
+
   <Target Name="NetWasmSdkPrepareLocalDeployment"
           AfterTargets="NetWasmSdkComponentize"
           BeforeTargets="Run"
-          DependsOnTargets="NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkComponentize;NetWasmValidateCompilerArtifacts;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
+          DependsOnTargets="NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkComponentize;_NetWasmResolveLazyPieces;NetWasmValidateCompilerArtifacts;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(OutputType)' == 'Exe' AND '$(DesignTimeBuild)' != 'true'">
     <NetWasmReadCompilerBuildMetadataTask MetadataPath="$(NetWasmCompilerMetadataPath)">
       <Output TaskParameter="Target" PropertyName="_NetWasmCompilerMetadataTarget" />
@@ -954,6 +971,11 @@
       <_NetWasmDeploymentArtifact Include="$(NetWasmOutputPath)">
         <RelativePath>$(AssemblyName).wasm</RelativePath>
         <Role>application</Role>
+        <MediaType>application/wasm</MediaType>
+      </_NetWasmDeploymentArtifact>
+      <_NetWasmDeploymentArtifact Include="@(_NetWasmLazyPieceFile)">
+        <RelativePath>%(_NetWasmLazyPieceFile.RelativePath)</RelativePath>
+        <Role>lazy-piece</Role>
         <MediaType>application/wasm</MediaType>
       </_NetWasmDeploymentArtifact>
       <_NetWasmDeploymentArtifact Include="@(_NetWasmComponentDeploymentArtifact)" />
@@ -1125,7 +1147,7 @@
   <!-- An application published for the browser: its deployment's files, and the manifest and command module
        generated for them under obj. -->
   <Target Name="NetWasmSdkBrowserSite"
-          DependsOnTargets="_NetWasmResolveSiteLayout;NetWasmSdkPrepareLocalDeployment;NetWasmSdkValidateFinalArtifactForNoBuild"
+          DependsOnTargets="_NetWasmResolveSiteLayout;NetWasmSdkPrepareLocalDeployment;NetWasmSdkValidateFinalArtifactForNoBuild;_NetWasmResolveLazyPieces"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(OutputType)' == 'Exe' AND '$(NetWasmPublishTargetNormalized)' == 'browser' AND '$(DesignTimeBuild)' != 'true'">
     <Error Code="NWSDK015"
            Condition="'$(NetWasmNodePath)' == '' OR !$([System.IO.Path]::IsPathFullyQualified('$(NetWasmNodePath)')) OR !Exists('$(NetWasmNodePath)')"
@@ -1155,6 +1177,11 @@
       <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmOutputPath)">
         <RelativePath>$(AssemblyName).wasm</RelativePath>
         <Role>application</Role>
+        <MediaType>application/wasm</MediaType>
+      </_NetWasmBrowserDeploymentArtifact>
+      <_NetWasmBrowserDeploymentArtifact Include="@(_NetWasmLazyPieceFile)">
+        <RelativePath>%(_NetWasmLazyPieceFile.RelativePath)</RelativePath>
+        <Role>lazy-piece</Role>
         <MediaType>application/wasm</MediaType>
       </_NetWasmBrowserDeploymentArtifact>
       <_NetWasmBrowserDeploymentArtifact Include="@(_NetWasmComponentDeploymentArtifact)" />
@@ -1260,7 +1287,7 @@
   <!-- A JsModule's deployment: its files, and the manifest, modules and JavaScript runtime generated for them
        under obj. -->
   <Target Name="NetWasmSdkJsModuleSite"
-          DependsOnTargets="_NetWasmResolveSiteLayout;NetWasmSdkComponentize;NetWasmValidateCompilerArtifacts;NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
+          DependsOnTargets="_NetWasmResolveSiteLayout;NetWasmSdkComponentize;_NetWasmResolveLazyPieces;NetWasmValidateCompilerArtifacts;NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmWorkerKind)' == 'jsexport' AND '$(DesignTimeBuild)' != 'true'">
     <Error Code="NWSDK048"
            Condition="'$(NetWasmWorkerPublishDir)' == '' OR !$([System.IO.Path]::IsPathFullyQualified('$(NetWasmWorkerPublishDir)'))"
@@ -1409,6 +1436,11 @@
       <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmOutputPath)">
         <RelativePath>$(AssemblyName).wasm</RelativePath>
         <Role>application</Role>
+        <MediaType>application/wasm</MediaType>
+      </_NetWasmWorkerDeploymentArtifact>
+      <_NetWasmWorkerDeploymentArtifact Include="@(_NetWasmLazyPieceFile)">
+        <RelativePath>%(_NetWasmLazyPieceFile.RelativePath)</RelativePath>
+        <Role>lazy-piece</Role>
         <MediaType>application/wasm</MediaType>
       </_NetWasmWorkerDeploymentArtifact>
       <_NetWasmWorkerDeploymentArtifact Include="@(_NetWasmTimeZoneSidecar)" />
