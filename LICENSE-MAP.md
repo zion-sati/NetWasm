@@ -24,6 +24,7 @@ NetWasmGC and CompactGC are Apache-2.0.
 | tools/NetWasm.TimeZones/** | MIT |
 | tools/NetWasm.Hosting.Generator/** | MIT |
 | tools/** | LicenseRef-NetWasm-Community-1.0 |
+| samples/** | MIT |
 | compiler-qualification/** | LicenseRef-NetWasm-Community-1.0 |
 | tests/end-to-end/expression-fluentvalidation-consumer/** | Apache-2.0 |
 | tests/NetWasm.Wit.Bindings.Tests/Conformance/wit-parser/** | MIT (upstream wit-parser test inputs) |

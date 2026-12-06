@@ -1,0 +1,16 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <AssemblyName>SplitSample</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Cuts the reports page and the settings dialog into pieces the page fetches on first use
+         (docs/code-splitting.md). Build with -p:NetWasmCodeSplitting=false for one module. -->
+    <NetWasmCodeSplitting Condition="'$(NetWasmCodeSplitting)' == ''">true</NetWasmCodeSplitting>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="index.html;app.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

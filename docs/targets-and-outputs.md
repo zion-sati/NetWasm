@@ -70,6 +70,18 @@ WIT functions may be `async func`, bound to `Task`. Use wasm32
 for Components and wasm64 for a raw core module under its explicit host
 contract.
 
+## Code splitting
+
+With `NetWasmCodeSplitting` on, a raw core module comes with one extra core
+module per piece, `<AssemblyName>.<piece>.lazy.wasm`, beside the application
+module and listed in `deployment.json` with the role `lazy-piece`. A piece
+imports the main module's memory, split table, exception tags, globals and
+functions from the module `netwasm.split.main`; only NetWasm's JavaScript host
+instantiates it. `nwc -codesplitting+` writes the unlinked pieces as
+`<output stem>.<piece>.piece.wasm` and lists them in
+`<output>.lazy-pieces.json`. Component and plain core module outputs do not
+split. See [code splitting](code-splitting.md).
+
 ## Contributor and qualification rule
 
 Do not triage the known `cm64p2` result as a compiler failure. When a test asks

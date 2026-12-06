@@ -31,6 +31,8 @@ repository.
 - [How NetWasm works](how-it-works.md): from C# to a `.wasm` file.
 - [Configuration reference](configuration.md): every MSBuild property and item,
   with its default.
+- [Code splitting](code-splitting.md): pieces of a program a page fetches the
+  first time their code runs.
 - [Optimization reference](optimization.md): the optimization levels and every
   individual optimization each one turns on.
 - [Troubleshooting](troubleshooting.md): common build and run-time problems and
