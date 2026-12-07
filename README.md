@@ -10,7 +10,9 @@ and .NET CIL directly to WebAssembly: one `.wasm` file holding your program, the
 parts of .NET it uses and a garbage collector. It does not carry the desktop
 CLR, Mono, `dotnet.js` or application DLLs into production. It is a compiler,
 not a UI framework: for browser UI, call the DOM from C# or use
-[NetWasm.UI](https://github.com/matengo/NetWasm.UI).
+[NetWasm.UI](https://github.com/matengo/NetWasm.UI), one of the fastest UI
+frameworks in the
+[js-framework-benchmark](https://krausest.github.io/js-framework-benchmark/current.html).
 
 [![Star NetWasm on GitHub](https://img.shields.io/github/stars/zion-sati/NetWasm?style=for-the-badge&logo=github&label=Star%20NetWasm)](https://github.com/zion-sati/NetWasm)
 [![Publication](https://img.shields.io/github/actions/workflow/status/zion-sati/NetWasm/release.yml?label=publish&event=release)](https://github.com/zion-sati/NetWasm/actions/workflows/release.yml)
@@ -265,14 +267,38 @@ measurements, the tradeoffs and diagnostics.
   ([source](https://github.com/zion-sati/doomsharp)). It renders frames
   **about 1.4 times as fast as Mono AOT** in the browser and 1.7 times as fast
   under Wasmtime, from a ninth of the download.
+- **[SharpFlare](https://github.com/sebastienros/SharpFlare)** by Sébastien
+  Ros builds Cloudflare Workers in C#: an MSBuild SDK and a source generator on
+  NetWasm turn a `[Worker]` class into a Wrangler-ready bundle, with bindings
+  for KV, R2, D1, Queues, Durable Objects and the rest of the Workers platform.
+  Its README puts a worker at 140 KB to 1.2 MB of WebAssembly, 55 to 290 KB
+  gzipped ([docs](https://sebastienros.github.io/SharpFlare/)).
 - **[NetWasm.UI](https://github.com/matengo/NetWasm.UI)** by Mattias Engman,
   a signal-driven C# UI framework for the browser in the style of Solid and
   Svelte: components build their DOM once, and signals patch only the nodes
-  that changed. On the
-  [JS Framework Benchmark](https://krausest.github.io/js-framework-benchmark/current.html)
-  it is **faster than SolidJS, Vue Vapor and every Rust framework** that
-  doesn't write the DOM by hand, Leptos, Dioxus, Sycamore and Yew among them.
-  Its [website](https://matengo.github.io/NetWasm.UI/) is a NetWasm.UI app.
+  that changed. In the
+  [js-framework-benchmark](https://krausest.github.io/js-framework-benchmark/current.html)
+  results of December 6, 2026 (Chrome 158, keyed), its duration score is
+  **1.11**, where 1.00 would be the fastest result in every test and
+  hand-written vanilla JavaScript scores 1.02. Among the 187 entries that do
+  not manipulate the DOM by hand, that ranks it 18th, ahead of every entry of
+  Vue (the best, Vue 3.6's Vapor mode, is 21st), SolidJS (37th), Svelte 5
+  (50th), Angular (117th), React (118th) and Blazor WebAssembly (186th, with a
+  score of 4.92), and of every Rust UI framework in the benchmark, Dioxus,
+  Leptos and Yew among them. Its
+  [website](https://matengo.github.io/NetWasm.UI/) is a NetWasm.UI app.
+- **[BlaizioNw](https://github.com/james-j-li/blaizio-netwasm)** by James Li
+  ports [Blaizio](https://github.com/blaizio/blaizio), a Blazor component
+  library, to NetWasm.UI: all 77 of its component families (a few in part),
+  headless or styled, with no Blazor or Razor runtime. It adds `BzPlot`, a
+  WebGL2 chart for millions of points. Its
+  [website](https://james-j-li.github.io/blaizio-netwasm/) is a NetWasm app.
+- **[NetWasm.IMGUI](https://github.com/jburman/NetWasm.IMGUI)** by Jeremy
+  Burman, an immediate-mode UI library for C# that draws with WebGPU, with a
+  Canvas 2D fallback: flex layout, text, input and widgets, with each frame's
+  drawing sent to the GPU in one `[JSImport]` call. Its
+  [live samples](https://ambitious-mud-0ec34900f.8.azurestaticapps.net/)
+  include a Notepad clone, Space Invaders and DoomSharp.
 - **[FUI-CS](https://github.com/zion-sati/fui-cs)**, the C# SDK for EffinDOM's
   retained-mode canvas UI, compiles every route of its
   [live demo](https://fui-cs-demo.effindom.dev/) to WebAssembly with NetWasm.
