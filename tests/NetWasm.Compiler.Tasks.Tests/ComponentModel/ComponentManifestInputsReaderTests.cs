@@ -44,18 +44,18 @@ public sealed class ComponentManifestInputsReaderTests
         Assert.Throws<ArgumentNullException>(() => new ComponentManifestInputsReader(null!));
     }
 
-    // A component imports host functions through WIT, never from an import module.
+    // The modules a raw import may name reach the component build, which fails only for one that the application or
+    // runtime module imports from: a library's declared JavaScript modules may go uncalled.
     [Fact]
-    public void RejectsImportModulesBecauseAComponentImportsThroughWit()
+    public void CarriesImportModulesForTheComponentBuildToCheck()
     {
         using var file = new TemporaryJsonFile(ValidManifest("wasm32").Replace(
-            "\"witImports\"", "\"importModules\": [\"host_ui\"],\n          \"witImports\"", StringComparison.Ordinal));
+            "\"witImports\"", "\"importModules\": [\"NetWasm.Browser.clipboard\", \"host_ui\"],\n          \"witImports\"",
+            StringComparison.Ordinal));
 
-        var error = Assert.Throws<InvalidOperationException>(() =>
-            CreateReader().Read(new(file.Path, "wasm32", null, null)));
+        var inputs = CreateReader().Read(new(file.Path, "wasm32", null, null));
 
-        Assert.Contains("host_ui", error.Message, StringComparison.Ordinal);
-        Assert.Contains("raw WebAssembly", error.Message, StringComparison.Ordinal);
+        Assert.Equal(["NetWasm.Browser.clipboard", "host_ui"], inputs.ImportModules);
     }
 
     private static string ValidManifest(string target) => $$"""

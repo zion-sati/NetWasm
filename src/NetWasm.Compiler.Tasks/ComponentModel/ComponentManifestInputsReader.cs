@@ -16,13 +16,6 @@ internal sealed class ComponentManifestInputsReader(
     {
         ArgumentNullException.ThrowIfNull(request);
         var interop = _manifests.Read(request.InteropManifestPath, request.Target);
-        if (!interop.ImportModules.IsDefaultOrEmpty)
-        {
-            throw new InvalidOperationException(
-                $"[WasmImportLinkage] imports from '{interop.ImportModules[0]}' need raw WebAssembly output: use JsModule, " +
-                "or set NetWasmRawWasm=true for an executable. A component imports host functions through WIT.");
-        }
-
         return new(
             new(
                 [.. interop.Imports.Select(static import => new ComponentJavaScriptImport(
@@ -39,6 +32,7 @@ internal sealed class ComponentManifestInputsReader(
             new(request.JcoVersion, request.Preview3ShimVersion))
         {
             WitImports = interop.WitImports.IsDefault ? [] : interop.WitImports,
+            ImportModules = interop.ImportModules.IsDefault ? [] : interop.ImportModules,
         };
     }
 }
