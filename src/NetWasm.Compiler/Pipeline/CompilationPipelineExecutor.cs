@@ -322,8 +322,13 @@ internal sealed class CompilationPipelineExecutor(
                 {
                     stage = "code splitting";
                     var methodModels = metadata.Methods.ToDictionary(method => method.Key);
+                    // A loop twin (LoopTwins) has no metadata row: it is named as the method it copies.
+                    string PieceMethodName(EntityKey key) =>
+                        methodModels.TryGetValue(LoopTwins.IsTwin(key) ? LoopTwins.Original(key) : key, out var method)
+                            ? symbolFormatter.Format(method)
+                            : key.ToString();
                     (applicationModule, pieces) = Splitting.CodeSplittingModuleCutter.Cut(
-                        partition, emitted.Result, key => symbolFormatter.Format(methodModels[key]));
+                        partition, emitted.Result, PieceMethodName);
                 }
                 _progress.Report(CompilerProgressStage.Emission);
 
