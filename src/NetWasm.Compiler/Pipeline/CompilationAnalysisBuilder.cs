@@ -43,7 +43,8 @@ internal sealed class CompilationAnalysisBuilder(
     IYoungConstructorProverFactory youngConstructors,
     ICompilerReceiverFlowReportWriter receiverFlowReports,
     IJsonEnumMemberNameValidator jsonEnumMemberNames,
-    IFieldAttributeDescriptorReaderFactory fieldAttributes) : ICompilationAnalysisBuilder
+    IFieldAttributeDescriptorReaderFactory fieldAttributes,
+    Splitting.IStubbingMethodBodyReaderFactory stubbingBodies) : ICompilationAnalysisBuilder
 {
     private readonly ICompilerReceiverFlowReportWriter _receiverFlowReports =
         receiverFlowReports ?? throw new ArgumentNullException(nameof(receiverFlowReports));
@@ -103,6 +104,8 @@ internal sealed class CompilationAnalysisBuilder(
         throw new ArgumentNullException(nameof(genericRecursion));
     private readonly IMissingMemberBodyReaderFactory _missingMemberBodies = missingMemberBodies ??
         throw new ArgumentNullException(nameof(missingMemberBodies));
+    private readonly Splitting.IStubbingMethodBodyReaderFactory _stubbingBodies = stubbingBodies ??
+        throw new ArgumentNullException(nameof(stubbingBodies));
 
     public CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
@@ -126,8 +129,7 @@ internal sealed class CompilationAnalysisBuilder(
             preparation.MissingApiAsError);
         // Code splitting's partition analyses: the program as it runs before a piece loads, with the bodies that only
         // the piece runs replaced by a throw (CodeSplittingPartitioner).
-        if (stubs is not null)
-            bodies = new Splitting.StubbingMethodBodyReader(bodies, stubs);
+        bodies = _stubbingBodies.Create(bodies, stubs);
         var methodInstances = _methodInstances.Create(metadata);
         var methodImplementations = _methodImplementations.Create(metadata);
         var symbols = _symbols.Create(metadata);

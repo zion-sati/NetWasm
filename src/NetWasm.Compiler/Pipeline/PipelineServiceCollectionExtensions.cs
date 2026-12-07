@@ -37,6 +37,8 @@ internal static class PipelineServiceCollectionExtensions
             CompilationPreparationBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
             CompilationAnalysisBuilder>();
+        services.AddSingleton<Splitting.IStubbingMethodBodyReaderFactory,
+            Splitting.StubbingMethodBodyReaderFactory>();
         services.AddSingleton<Splitting.ICodeSplittingPartitioner, Splitting.CodeSplittingPartitioner>();
         services.AddSingleton<ICompilationLayoutBuilder,
             CompilationLayoutBuilder>();
