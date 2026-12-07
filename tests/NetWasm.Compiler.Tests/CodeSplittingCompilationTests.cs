@@ -322,6 +322,78 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // A library's own wrapper, marked [LazyLoadForwarder]: Lazy.Load takes the piece name and the body, then a
+    // fallback after them, and keeps them in a view that calls LoadAsync only when it opens. The call to Load splits as
+    // a LoadAsync call would, for a closure and for a cached static lambda; the view's LoadAsync passes on a name and a
+    // body it did not make, so the build says nothing about it. Spaced is marked but puts a parameter between the name
+    // and the body, which the build reports, and its call stays in the main module.
+    private const string ForwarderSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Charts
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Draw(int points)
+            {
+                var total = 0;
+                for (var i = 1; i <= points; i++) total += i * i;
+                return total;
+            }
+        }
+
+        public static class Maps
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Plot(int x) => x * 11 + 3;
+        }
+
+        public sealed class LazyView
+        {
+            private readonly string _piece;
+            private readonly Func<int> _body;
+
+            public LazyView(string piece, Func<int> body, int fallback)
+            {
+                _piece = piece;
+                _body = body;
+                Fallback = fallback;
+            }
+
+            public int Fallback { get; }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public Task<int> OpenAsync() => LazyModule.LoadAsync(_piece, _body);
+        }
+
+        public static class Lazy
+        {
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static LazyView Load(string piece, Func<int> body, int fallback = -1) => new(piece, body, fallback);
+
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Task<int> Spaced(string piece, int unused, Func<int> body) => LazyModule.LoadAsync(piece, body);
+        }
+
+        public static class EntryPoint
+        {
+            private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
+
+            public static int Run(int input)
+            {
+                var charts = Lazy.Load("charts", () => Charts.Draw(input), fallback: input + 1);
+                var maps = Lazy.Load("maps", () => Maps.Plot(2));
+                var spaced = Wait(Lazy.Spaced("spaced", 0, () => 5));
+                return Wait(charts.OpenAsync()) * 1000 + Wait(maps.OpenAsync()) * 10 + charts.Fallback - input +
+                    maps.Fallback + spaced;
+            }
+        }
+        """;
+
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
         ILoggerProvider? logs = null)
@@ -533,6 +605,35 @@ public sealed class CodeSplittingCompilationTests
         // Fetch(3) = 7, Fetch(7) = 15, so 22 * 10 + 3.
         Assert.Equal(223, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [.. split.Pieces.Select(item => item.Module)], assets.Directory, 3,
+            WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O2)]
+    public void CallsToAMarkedForwarderSplitAsLoadAsyncCallsDo(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var whole = Compile(assets, "SplitForwarderWhole", ForwarderSource, split: false, optimization: optimization);
+        var split = Compile(assets, "SplitForwarder", ForwarderSource, split: true, optimization: optimization, logs: logs);
+        Assert.Equal(["charts", "maps"], split.Pieces.Select(piece => piece.Name));
+        var warning = Assert.Single(logs.Entries, entry => entry.Id.Name == "NW1022");
+        Assert.Contains("Lazy::Spaced", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("does not come right after", warning.Message, StringComparison.Ordinal);
+        if (optimization == FinalWasmOptimization.O0)
+        {
+            Assert.Contains(split.Pieces.Single(piece => piece.Name == "charts").Methods,
+                method => method.Contains("Charts::Draw", StringComparison.Ordinal));
+            Assert.Contains(split.Pieces.Single(piece => piece.Name == "maps").Methods,
+                method => method.Contains("Maps::Plot", StringComparison.Ordinal));
+        }
+        // Draw(3) = 14, Plot(2) = 25, the fallbacks 4 and -1, and Spaced's 5.
+        const int expected = 14 * 1000 + 25 * 10 + 4 - 3 - 1 + 5;
+        Assert.Equal(expected, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            whole.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, whole.StaticDataEnd));
+        Assert.Equal(expected, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [.. split.Pieces.Select(piece => piece.Module)], assets.Directory, 3,
             WasmTarget.Wasm32, split.StaticDataEnd));
     }
 

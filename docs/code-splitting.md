@@ -73,6 +73,40 @@ The rules for a call the build can split:
 A call that breaks a rule still runs. Its body stays in the main module, and the
 build reports warning `NW1022`.
 
+### Wrapping it in a library
+
+A UI library can offer its own API over `LoadAsync`, such as a lazy route or a
+lazy dialog, by marking its method with `[LazyLoadForwarder]`. The attribute names
+the parameter that takes the piece name and the one that takes the body:
+
+```csharp
+using NetWasm.Splitting;
+
+public static class Lazy
+{
+    [LazyLoadForwarder(nameof(piece), nameof(body))]
+    public static LazyView Load(string piece, Func<View> body, View? fallback = null) =>
+        new(piece, body, fallback);
+}
+
+// In the app:
+Route("/reports", Lazy.Load("reports", () => new ReportsPage(), fallback: Spinner));
+```
+
+The build splits a call to the marked method as it splits a call to `LoadAsync`,
+under the same rules: a constant piece name and a lambda written at the call.
+
+- The body parameter must come right after the piece parameter. Parameters after
+  the body are allowed. Their arguments must be simple values: constants, locals,
+  fields, calls and arithmetic, without `?:` or `??` (use a local for those).
+- The marked method must run the body only through `LazyModule.LoadAsync`, with the
+  same piece name. It may keep both and call `LoadAsync` later, when the route
+  opens. If it runs the body any other way before the piece is loaded, that call
+  throws `InvalidOperationException` in a split build.
+- A `LoadAsync` call that passes on a name and a body it was given, rather than a
+  constant and a lambda, is not a split point itself. The build says nothing about
+  it: the split point is the call to the marked method.
+
 ## Turning it on
 
 ```xml
@@ -210,7 +244,7 @@ cutoff, because a piece depends on the whole partition.
 
 | Code | When | Meaning |
 | --- | --- | --- |
-| `NW1022` warning | A `LoadAsync` call breaks a rule above: its body is not a lambda written at the call, or the call also stores it in a field; its piece name is not a constant string, or not a valid name; the piece would be empty; or the piece's analysis failed. | The call runs its body from the main module. The program behaves the same, without the size saving. |
+| `NW1022` warning | A `LoadAsync` call, or a call to a method marked `[LazyLoadForwarder]`, breaks a rule above: its body is not a lambda written at the call, or the call also stores it in a field; its piece name is not a constant string, or not a valid name; the piece would be empty; the piece's analysis failed; or a marked method has no parameter by the name given, or its body parameter does not follow its piece parameter. | The call runs its body from the main module. The program behaves the same, without the size saving. |
 | `NW1022` error | `nwc -codesplitting+` for a plain core module, or for a WIT world without the JavaScript export boundary. | No host would load the pieces. |
 | `NWSDK113` error | `NetWasmCodeSplitting` is true for a project that is not JavaScript-hosted (`NetWasmRawWasm` is not true). | As above, from the SDK. |
 

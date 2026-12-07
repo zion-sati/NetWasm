@@ -5,6 +5,8 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -49,12 +51,21 @@ internal sealed class CodeSplittingPartitioner(
     public const string FeatureSwitch = "NetWasm.Splitting.IsSupported";
     private const string Namespace = "NetWasm.Splitting";
 
-    private static readonly Action<ILogger, string, string, Exception?> LogNotSplit =
+    private const string LoadAsyncName = "NetWasm.Splitting.LazyModule.LoadAsync";
+    private const string ForwarderAttribute = "LazyLoadForwarderAttribute";
+
+    private static readonly Action<ILogger, string, string, string, Exception?> LogNotSplit =
+        LoggerMessage.Define<string, string, string>(
+            LogLevel.Warning,
+            new EventId((int)DiagnosticCode.CodeSplitting, "NW1022"),
+            "{Method} calls {Callee} in a way code splitting cannot cut: {Reason} " +
+            "The call runs its body from the main module. Pass a constant piece name and a lambda written at the call.");
+
+    private static readonly Action<ILogger, string, string, Exception?> LogBadForwarder =
         LoggerMessage.Define<string, string>(
             LogLevel.Warning,
             new EventId((int)DiagnosticCode.CodeSplitting, "NW1022"),
-            "{Method} calls NetWasm.Splitting.LazyModule.LoadAsync in a way code splitting cannot cut: {Reason} " +
-            "The call runs its body from the main module. Pass a constant piece name and a lambda written at the call.");
+            "{Method} is marked [LazyLoadForwarder], but {Reason} Calls to it are not split.");
 
     private static readonly Action<ILogger, string, Exception?> LogEmptyPiece =
         LoggerMessage.Define<string>(
@@ -103,6 +114,28 @@ internal sealed class CodeSplittingPartitioner(
             .Distinct()
             .OrderBy(key => key.Assembly.ToString(), StringComparer.Ordinal)
             .ThenBy(key => key.MetadataToken);
+        // Methods marked [LazyLoadForwarder] split as LoadAsync does: how many arguments follow the body, or null.
+        var forwarders = new Dictionary<EntityKey, int?>();
+        int? Forwarder(EntityKey key)
+        {
+            if (forwarders.TryGetValue(key, out var known)) return known;
+            int? trailing = null;
+            if (methods.TryGetValue(key, out var method) && assemblies.TryGetValue(key.Assembly, out var assembly))
+            {
+                switch (ReadForwarder(assembly.Reader, key.MetadataToken, method.Signature.ParameterTypes.Length))
+                {
+                    case (int arguments, null):
+                        trailing = arguments;
+                        break;
+                    case (_, string reason):
+                        if (logger.IsEnabled(LogLevel.Warning)) LogBadForwarder(logger, formatter.Format(method), reason, null);
+                        break;
+                }
+            }
+            forwarders.Add(key, trailing);
+            return trailing;
+        }
+
         var roots = new SortedDictionary<string, SortedSet<EntityKey>>(StringComparer.Ordinal);
         foreach (var key in reached)
         {
@@ -121,18 +154,26 @@ internal sealed class CodeSplittingPartitioner(
             {
                 var instruction = body.Instructions[index];
                 if (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual) ||
-                    Target(instruction.Operand) is not { } target || !loads.Contains(target))
+                    Target(instruction.Operand) is not { } target)
                 {
                     continue;
                 }
-                switch (Match(body.Instructions, index, methods, FieldName))
+                int trailing;
+                if (loads.Contains(target)) trailing = 0;
+                else if (Forwarder(target) is { } arguments) trailing = arguments;
+                else continue;
+                switch (Match(body.Instructions, index, methods, FieldName, trailing))
                 {
                     case (string piece, EntityKey lambda, null):
                         if (!roots.TryGetValue(piece, out var set)) roots.Add(piece, set = new(KeyComparer.Instance));
                         set.Add(lambda);
                         break;
                     case (_, _, string reason):
-                        if (logger.IsEnabled(LogLevel.Warning)) LogNotSplit(logger, formatter.Format(method), reason, null);
+                        if (logger.IsEnabled(LogLevel.Warning))
+                        {
+                            var callee = loads.Contains(target) ? LoadAsyncName : formatter.Format(methods[target]);
+                            LogNotSplit(logger, formatter.Format(method), callee, reason, null);
+                        }
                         break;
                 }
             }
@@ -225,12 +266,17 @@ internal sealed class CodeSplittingPartitioner(
 
     // A LoadAsync call's piece name and lambda, as C# writes `LoadAsync("name", () => ...)`: the name's ldstr, the
     // lambda's closure (none, a cached static lambda's guard, or a closure object), its ldftn and the delegate's newobj
-    // (and the cache store) before the call.
+    // (and the cache store) before the call. A forwarder's call ([LazyLoadForwarder]) has `trailing` arguments after
+    // the body, which are skipped first. A call that passes on a body it did not make, with a name that is not a
+    // constant, is a library handing on what a forwarder took: no piece and no reason, so nothing to report.
     internal static (string? Piece, EntityKey Lambda, string? Reason) Match(
         ImmutableArray<CilInstruction> instructions, int call, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods,
-        Func<CilOperand, string?> fieldName)
+        Func<CilOperand, string?> fieldName, int trailing = 0)
     {
-        var at = RuntimeAsyncCallStart(instructions, call - 1, methods);
+        var end = RuntimeAsyncCallStart(instructions, call - 1, methods);
+        if (BeforeArguments(instructions, end, trailing, methods) is not { } bodyEnd)
+            return (null, default, "an argument after its body is not a simple value (use a local for it).");
+        var at = bodyEnd;
         var constructed = 0;
         var stored = false;
         while (at >= 0 && instructions[at].Operation is CilOperation.NewObject or CilOperation.Duplicate or
@@ -245,6 +291,11 @@ internal sealed class CodeSplittingPartitioner(
             }
             if (instructions[at].Operation == CilOperation.NewObject) constructed++;
             at--;
+        }
+        if (constructed == 0 && BeforeArguments(instructions, bodyEnd, 1, methods) is { } beforeBody &&
+            (beforeBody < 0 || instructions[beforeBody].Operation != CilOperation.LoadString))
+        {
+            return (null, default, null);
         }
         if (at < 0 || instructions[at].Operation != CilOperation.LoadFunction || constructed != 1)
             return (null, default, "its body is not a delegate made at the call.");
@@ -278,6 +329,126 @@ internal sealed class CodeSplittingPartitioner(
             }
         }
         return (null, default, "its piece name is not a constant string.");
+    }
+
+    // A method's [LazyLoadForwarder(pieceParameter, bodyParameter)]: how many parameters follow the body, or why the
+    // attribute cannot be used; neither when the method has none. The attribute is found by name, as a library compiled
+    // against the core library's reference assembly refers to it.
+    internal static (int? Trailing, string? Reason) ReadForwarder(MetadataReader reader, int token, int parameterCount)
+    {
+        var handle = MetadataTokens.EntityHandle(token);
+        if (handle.Kind != HandleKind.MethodDefinition ||
+            MetadataTokens.GetRowNumber(handle) > reader.GetTableRowCount(TableIndex.MethodDef))
+        {
+            return (null, null);
+        }
+        var definition = reader.GetMethodDefinition((MethodDefinitionHandle)handle);
+        foreach (var attributeHandle in definition.GetCustomAttributes())
+        {
+            var attribute = reader.GetCustomAttribute(attributeHandle);
+            EntityHandle type = attribute.Constructor.Kind == HandleKind.MethodDefinition
+                ? reader.GetMethodDefinition((MethodDefinitionHandle)attribute.Constructor).GetDeclaringType()
+                : reader.GetMemberReference((MemberReferenceHandle)attribute.Constructor).Parent;
+            var (space, name) = type.Kind switch
+            {
+                HandleKind.TypeDefinition => (reader.GetTypeDefinition((TypeDefinitionHandle)type).Namespace,
+                    reader.GetTypeDefinition((TypeDefinitionHandle)type).Name),
+                HandleKind.TypeReference => (reader.GetTypeReference((TypeReferenceHandle)type).Namespace,
+                    reader.GetTypeReference((TypeReferenceHandle)type).Name),
+                _ => (default(StringHandle), default(StringHandle)),
+            };
+            if (name.IsNil || reader.GetString(name) != ForwarderAttribute || reader.GetString(space) != Namespace) continue;
+            string? pieceName, bodyName;
+            try
+            {
+                var value = reader.GetBlobReader(attribute.Value);
+                if (value.ReadUInt16() != 1) return (null, "its attribute could not be read.");
+                pieceName = value.ReadSerializedString();
+                bodyName = value.ReadSerializedString();
+            }
+            catch (BadImageFormatException)
+            {
+                return (null, "its attribute could not be read.");
+            }
+            int? piece = null, body = null;
+            foreach (var parameterHandle in definition.GetParameters())
+            {
+                var parameter = reader.GetParameter(parameterHandle);
+                if (parameter.SequenceNumber == 0) continue;
+                var parameterName = reader.GetString(parameter.Name);
+                if (parameterName == pieceName) piece = parameter.SequenceNumber;
+                if (parameterName == bodyName) body = parameter.SequenceNumber;
+            }
+            if (piece is null || body is null)
+                return (null, $"it has no parameter named '{(piece is null ? pieceName : bodyName)}'.");
+            if (body != piece + 1)
+                return (null, $"its body parameter '{bodyName}' does not come right after its piece parameter '{pieceName}'.");
+            return (parameterCount - body.Value, null);
+        }
+        return (null, null);
+    }
+
+    // The index of the last instruction before the `count` whole argument expressions that end at `end`. Each is read
+    // back by what its instructions take from and leave on the stack: a proper tail of one expression leaves fewer
+    // values than it takes, so the first point where the tail has left `count` values is where they begin. Null when an
+    // instruction's effect is not known here (a branch, say) or a branch from outside lands inside them.
+    internal static int? BeforeArguments(ImmutableArray<CilInstruction> instructions, int end, int count,
+        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+    {
+        if (count == 0) return end;
+        var left = 0;
+        for (var at = end; at >= 0; at--)
+        {
+            if (StackEffect(instructions[at], methods) is not { } effect) return null;
+            left += effect.Pushes - effect.Pops;
+            if (left == count) return EnteredFromOutside(instructions, at, end) ? null : at - 1;
+        }
+        return null;
+    }
+
+    // What a straight-line instruction takes from and leaves on the stack, for the kinds an argument is made of.
+    private static (int Pops, int Pushes)? StackEffect(CilInstruction instruction,
+        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+    {
+        switch (instruction.Operation)
+        {
+            case CilOperation.Nop or CilOperation.Constrained or CilOperation.Readonly or CilOperation.Volatile or
+                CilOperation.Unaligned:
+                return (0, 0);
+            case CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.LoadLocal or
+                CilOperation.LoadLocalAddress or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
+                CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.LoadString or
+                CilOperation.LoadTypeToken or CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or
+                CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or CilOperation.LoadFunction or
+                CilOperation.SizeOf:
+                return (0, 1);
+            case CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.LoadObject or CilOperation.Box or
+                CilOperation.Unbox or CilOperation.UnboxAny or CilOperation.CastClass or CilOperation.IsInstance or
+                CilOperation.Negate or CilOperation.OnesComplement or CilOperation.ConvertInt32 or
+                CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or CilOperation.ConvertInt64Unsigned or
+                CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.ConvertFloat32 or
+                CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or CilOperation.ConvertNumeric or
+                CilOperation.CheckFinite or CilOperation.LoadArrayLength or CilOperation.NewArray or
+                CilOperation.LoadVirtualFunction:
+                return (1, 1);
+            case CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide or
+                CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
+                CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or
+                CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned or CilOperation.AddChecked or
+                CilOperation.AddCheckedUnsigned or CilOperation.SubtractChecked or CilOperation.SubtractCheckedUnsigned or
+                CilOperation.MultiplyChecked or CilOperation.MultiplyCheckedUnsigned or CilOperation.CompareEqual or
+                CilOperation.CompareGreaterThanSigned or CilOperation.CompareGreaterThanUnsigned or
+                CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned or
+                CilOperation.LoadArrayElement or CilOperation.LoadArrayElementAddress:
+                return (2, 1);
+            case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject:
+                if (Target(instruction.Operand) is not { } key || !methods.TryGetValue(key, out var method)) return null;
+                var parameters = method.Signature.ParameterTypes.Length;
+                if (instruction.Operation == CilOperation.NewObject) return (parameters, 1);
+                return (parameters + (method.IsStatic ? 0 : 1), method.Signature.ReturnType == CliValueKind.Void ? 0 : 1);
+            default:
+                return null;
+        }
     }
 
     // An await in an async method, which the compiler lowers from runtime-async IL, calls LoadAsync through a request

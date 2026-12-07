@@ -17,7 +17,9 @@ namespace NetWasm.Splitting
     /// splitting each call runs its body, so the same code builds and runs everywhere.
     /// </summary>
     /// <remarks>
-    /// The piece name must be a constant string and the body a lambda written at the call. The build reports
+    /// The piece name must be a constant string and the body a lambda written at the call, here or at a call to a
+    /// method marked with <see cref="LazyLoadForwarderAttribute"/>. A call that passes on a name and a body it was
+    /// given is not a split point itself, and the build says nothing about it. The build reports
     /// NW1022 for a call it cannot split, and that call's code stays in the main module.
     /// </remarks>
     public static class LazyModule
