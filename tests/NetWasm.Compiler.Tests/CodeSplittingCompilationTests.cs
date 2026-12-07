@@ -292,6 +292,36 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // Asynchronous bodies (LoadAsync's Func<Task<T>> and Func<Task> overloads), whose awaits the piece's code runs.
+    private const string AsyncBodySource = """
+        using System;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Feed
+        {
+            public static int Touched;
+            public static async Task<int> Fetch(int value) { await Task.FromResult(0); return value * 2 + 1; }
+            public static async Task Touch(int value) { await Task.FromResult(0); Touched += value; }
+        }
+
+        public static class EntryPoint
+        {
+            private static async Task<int> Open(int input)
+            {
+                var total = await LazyModule.LoadAsync("feed", async () =>
+                {
+                    var first = await Feed.Fetch(input);
+                    return first + await Feed.Fetch(first);
+                });
+                await LazyModule.LoadAsync("feed", async () => await Feed.Touch(input));
+                return total * 10 + Feed.Touched;
+            }
+
+            public static int Run(int input) => Open(input).GetAwaiter().GetResult();
+        }
+        """;
+
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
         ILoggerProvider? logs = null)
@@ -486,6 +516,24 @@ public sealed class CodeSplittingCompilationTests
         Assert.Equal(5, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, modules, assets.Directory, 4, WasmTarget.Wasm32, split.StaticDataEnd,
             piecesLinked: false));
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O2)]
+    public void AsynchronousBodiesSplit(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitAsyncBodies", AsyncBodySource, split: true, optimization: optimization, logs: logs);
+        Assert.DoesNotContain(logs.Entries, entry => entry.Id.Name == "NW1022");
+        var piece = Assert.Single(split.Pieces);
+        if (optimization == FinalWasmOptimization.O0)
+            Assert.Contains(piece.Methods, method => method.Contains("Feed::Fetch", StringComparison.Ordinal));
+        // Fetch(3) = 7, Fetch(7) = 15, so 22 * 10 + 3.
+        Assert.Equal(223, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [.. split.Pieces.Select(item => item.Module)], assets.Directory, 3,
+            WasmTarget.Wasm32, split.StaticDataEnd));
     }
 
     [Fact]

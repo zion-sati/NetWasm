@@ -208,9 +208,9 @@ cutoff, because a piece depends on the whole partition.
   type data. Each moved function leaves a small function behind.
 - Type symbols (`<assembly>.wasm.type-symbols`) and method symbols describe the
   whole program and load with the main module.
-- Debug information (`NetWasmDebugInfo`) is not qualified for split builds. With
-  it on, each piece keeps its name section, but DWARF line tables are not checked
-  for pieces.
+- Debug information (`NetWasmDebugInfo`) is not qualified for split builds. A
+  piece carries no name section and no DWARF, so a debugger or a browser's stack
+  shows a piece's functions by index.
 - Pieces are not shared between instances or between applications.
 
 ## Measurements
