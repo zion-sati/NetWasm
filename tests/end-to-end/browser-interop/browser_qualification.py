@@ -165,7 +165,7 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
             else:
                 run('browser', [node, str(FIXTURES / 'run-browser.mjs'), str(published), kind,
                                 str(cell / 'browser-result.json'), profile])
-                row['browser'] = json.loads((cell / 'browser-result.json').read_text())
+                row['browser'] = json.loads((cell / 'browser-result.json').read_text(encoding='utf-8'))
                 behavior_passed = row['browser']['passed']
             if verify is not None:
                 verify(cell, run, 'verify-after')
