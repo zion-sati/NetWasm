@@ -9,22 +9,22 @@ import { chromium, firefox, webkit } from "playwright";
 
 const [directory, kind, output, profile] = process.argv.slice(2);
 const kinds = ["command", "worker", "wit", "page", "hosts", "timezone",
-  "issue89-method-group", "issue89-finalization", "issue89-static-roots", "split"];
+  "issue89-method-group", "issue89-finalization", "issue89-static-roots", "split", "islands"];
 assert.ok(directory && kinds.includes(kind) && output,
   `usage: run-browser.mjs <publish-directory> <${kinds.join("|")}> <result.json>`);
 // The JsModule and run() fixtures are served under the strict policy the docs
 // recommend, so a host change that needs more fails here.
-const contentSecurityPolicy = ["page", "hosts", "timezone", "split"].includes(kind)
+const contentSecurityPolicy = ["page", "hosts", "timezone", "split", "islands"].includes(kind)
   ? "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'"
   : null;
 // Issue #139: the generated hosts work outside a secure context, where
 // browsers have no crypto.subtle. These kinds load as http://netwasm.test/
 // through a proxy to the server, which is not a secure context; the others'
 // pages hash the deployment manifest with crypto.subtle themselves.
-const insecure = ["page", "worker", "wit", "hosts", "timezone", "split"].includes(kind);
+const insecure = ["page", "worker", "wit", "hosts", "timezone", "split", "islands"].includes(kind);
 const root = resolve(directory);
 const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript",
-  ".wasm": "application/wasm", ".json": "application/json" };
+  ".wasm": "application/wasm", ".json": "application/json", ".css": "text/css" };
 const server = createServer(async (request, response) => {
   try {
     let pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
@@ -112,6 +112,11 @@ try {
       if (kind === "split") {
         // The network saw each piece once, in the order the program first used them, and none without splitting.
         const expected = entry.metrics?.split ? ["reports", "editor"] : [];
+        assert.deepEqual(entry.pieceRequests, expected, `${kind}/${name} requested the wrong pieces`);
+      }
+      if (kind === "islands") {
+        // Each island's piece once, as its island scrolled into view, and none without splitting.
+        const expected = entry.metrics?.split ? ["island-search", "island-table", "island-form"] : [];
         assert.deepEqual(entry.pieceRequests, expected, `${kind}/${name} requested the wrong pieces`);
       }
       assert.equal(entry.passed, true, `${kind}/${name} failed; inspect the local result`);

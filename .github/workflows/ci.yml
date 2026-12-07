@@ -838,7 +838,7 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, issue-89]
+        group: [applications, page, issue-89, code-splitting]
         include:
           - host: linux-x64
             runner: ubuntu-24.04
@@ -861,6 +861,8 @@ jobs:
             kinds: page hosts timezone
           - group: issue-89
             kinds: issue89-method-group issue89-finalization issue89-static-roots
+          - group: code-splitting
+            kinds: split islands
     runs-on: ${{ matrix.runner }}
     name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
     steps:

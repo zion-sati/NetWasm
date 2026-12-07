@@ -1,0 +1,4 @@
+{
+  "split": { "NetWasmCodeSplitting": "true" },
+  "unsplit": { "NetWasmCodeSplitting": "false" }
+}

@@ -1,0 +1,3 @@
+/* Each island starts well below the one before, so only scrolling brings it into view. */
+.filler { height: 300vh; }
+.island { min-height: 4rem; }

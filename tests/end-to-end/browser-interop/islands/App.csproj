@@ -1,0 +1,15 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- The islands sample (samples/code-splitting-islands): browser_qualification.py copies its Program.cs and
+       Islands folder in beside this project, so the test runs the sample's own C#. -->
+  <PropertyGroup>
+    <TargetFramework>netwasm0.1</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <AssemblyName>BrowserIslands</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="index.html;app.mjs;islands.css" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

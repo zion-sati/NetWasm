@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>NetWasm islands</title>
+<link rel="stylesheet" href="./islands.css">
+<body>
+  <output id="result">running</output>
+  <p>A server-rendered page. Each island below loads when it scrolls into view.</p>
+  <div class="filler"></div>
+  <section class="island" id="island-search" data-island="search">Search</section>
+  <div class="filler"></div>
+  <section class="island" id="island-table" data-island="table">Stock by category</section>
+  <div class="filler"></div>
+  <section class="island" id="island-form" data-island="form">Order</section>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
