@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
-// Size and timing benchmark for code splitting (docs/code-splitting.md#measurements). Takes the sample published
-// twice, with and without NetWasmCodeSplitting:
+// Size and timing benchmark for code splitting's lazy views (docs/code-splitting.md#lazy-views-in-a-single-page-app).
+// Takes the sample published twice, with and without NetWasmCodeSplitting:
 //
 //   node measure.mjs <split publish folder> <unsplit publish folder> [runs] [browsers] [kilobits per second]
 //

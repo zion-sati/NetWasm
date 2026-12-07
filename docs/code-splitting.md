@@ -18,6 +18,20 @@ Code splitting is off by default. It needs NetWasm's JavaScript host, which
 fetches the pieces: a JavaScript module (`<OutputType>JsModule</OutputType>`) or a
 raw-module command (`<NetWasmRawWasm>true</NetWasmRawWasm>`).
 
+## Two ways to use it
+
+- **Lazy views in a single-page app.** One app, whose shell and first view load
+  at once, and whose other pages and dialogs are pieces fetched when the user
+  opens them, as `import()` per route does in JavaScript frameworks. See
+  [lazy views in a single-page app](#lazy-views-in-a-single-page-app) and
+  `samples/code-splitting-lazy-views`.
+- **Islands that share one base.** A server-rendered page with several
+  interactive islands, each a piece of one build, fetched when it scrolls into
+  view. The islands share one runtime, one memory and one collector, and can
+  share objects, where separately built islands each bring their own. See
+  [islands that share one base](#islands-that-share-one-base) and
+  `samples/code-splitting-islands`.
+
 ## Marking code to load later
 
 ```csharp
@@ -213,11 +227,15 @@ cutoff, because a piece depends on the whole partition.
   shows a piece's functions by index.
 - Pieces are not shared between instances or between applications.
 
-## Measurements
+## Lazy views in a single-page app
 
-`samples/code-splitting` is a page with a home view in the main module, a
-reports page (LINQ grouping, statistics and number formatting) and a settings
-dialog (regular expressions). Each is in its own piece. Its `measure.mjs` takes
+`samples/code-splitting-lazy-views` is a single-page app. Its shell and first
+view, a home view, are in the main module. A reports page (LINQ grouping,
+statistics and number formatting) and a settings dialog (regular expressions)
+are each in a piece of their own, fetched the first time the user opens them.
+Moving the pointer over the settings button calls `PreloadAsync`, so the
+dialog's piece is usually there by the click. It is what `import()` per route or
+per dialog does in JavaScript frameworks. Its `measure.mjs` takes
 the sample published with splitting on and off. From the sample's folder, set up
 as its README describes:
 
@@ -268,7 +286,7 @@ The split page starts 25% sooner, and each view costs its download when it first
 opens. Call `PreloadAsync` when the user is likely to open a view, as the sample
 does when the pointer moves over its button.
 
-### Call overhead
+## Call overhead
 
 A call from the main module into a loaded piece goes through the stand-in: a
 table read, a null check and an indirect call. The compiler test
@@ -295,4 +313,5 @@ own.
 
 ## Trying it
 
-`samples/code-splitting/README.md` builds, publishes and runs the sample.
+`samples/code-splitting-lazy-views/README.md` and
+`samples/code-splitting-islands/README.md` build, publish and run the samples.

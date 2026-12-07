@@ -3,7 +3,7 @@
 
 // The sample's page: the home view comes from the main module; the reports page and the settings dialog call exports
 // whose code is in pieces, which the host fetches the first time they run. ?bench=1 opens each once on its own and
-// writes the timings to data-metrics, for measure.py.
+// writes the timings to data-metrics, for measure.mjs.
 
 const view = document.querySelector("#view");
 const log = document.querySelector("#log");

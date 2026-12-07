@@ -1,8 +1,13 @@
-# Code splitting sample
+# Code splitting sample: lazy views in a single-page app
 
-A page whose home view is in the main module, and whose reports page and settings
-dialog are pieces the browser fetches the first time you open them. See
-[code splitting](../../docs/code-splitting.md).
+A single-page app whose shell and first view are in the main module, and whose
+reports page and settings dialog are pieces the browser fetches the first time
+you open them. Moving the pointer over the settings button preloads the dialog's
+piece with `LazyModule.PreloadAsync`. It is what `import()` per route or per
+dialog does in JavaScript frameworks. See
+[lazy views in a single-page app](../../docs/code-splitting.md#lazy-views-in-a-single-page-app);
+[code-splitting-islands](../code-splitting-islands/README.md) is the other way to
+use code splitting.
 
 - `Program.cs` exports the home view, `OpenReportsPage` and `CheckSettings`. The
   last two call `LazyModule.LoadAsync` with the pieces `reports-page` and
@@ -56,4 +61,4 @@ node measure.mjs out/split out/unsplit 15 chromium,firefox,webkit
 (`npm ci`, then `npx playwright install chromium firefox webkit`). A fifth
 argument, a bandwidth in kilobits per second, throttles Chromium's downloads.
 The results on one machine are in
-[code splitting](../../docs/code-splitting.md#measurements).
+[code splitting](../../docs/code-splitting.md#lazy-views-in-a-single-page-app).
