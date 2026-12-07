@@ -89,6 +89,14 @@ internal sealed class CodeSplittingPartitioner(
 
         // The calls, in each reached method's IL as written.
         var reader = bodies.Create(metadata);
+        var assemblies = metadata.Assemblies.ToDictionary(assembly => assembly.Identity);
+        string? FieldName(CilOperand operand) => operand switch
+        {
+            CilOperand.FieldInstance field => field.Value.Definition.Name,
+            CilOperand.Entity entity when assemblies.TryGetValue(entity.Key.Assembly, out var assembly) &&
+                assembly.Fields.TryGetValue(entity.Key.MetadataToken, out var field) => field.Name,
+            _ => null,
+        };
         var reached = program.Methods.Keys
             .Concat(program.ConstructedMethods.Values.Select(body => body.Method.Definition.Key))
             .Where(key => !library.Contains(key))
@@ -117,7 +125,7 @@ internal sealed class CodeSplittingPartitioner(
                 {
                     continue;
                 }
-                switch (Match(body.Instructions, index, methods))
+                switch (Match(body.Instructions, index, methods, FieldName))
                 {
                     case (string piece, EntityKey lambda, null):
                         if (!roots.TryGetValue(piece, out var set)) roots.Add(piece, set = new(KeyComparer.Instance));
@@ -219,13 +227,22 @@ internal sealed class CodeSplittingPartitioner(
     // lambda's closure (none, a cached static lambda's guard, or a closure object), its ldftn and the delegate's newobj
     // (and the cache store) before the call.
     internal static (string? Piece, EntityKey Lambda, string? Reason) Match(
-        ImmutableArray<CilInstruction> instructions, int call, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+        ImmutableArray<CilInstruction> instructions, int call, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods,
+        Func<CilOperand, string?> fieldName)
     {
         var at = RuntimeAsyncCallStart(instructions, call - 1, methods);
         var constructed = 0;
+        var stored = false;
         while (at >= 0 && instructions[at].Operation is CilOperation.NewObject or CilOperation.Duplicate or
                    CilOperation.StoreStaticField or CilOperation.Nop)
         {
+            // A store into a field other than C#'s cache of a static lambda (<>9__0_0) keeps the delegate where the
+            // program can call it without LoadAsync, before the piece loads (`LoadAsync("p", s_saved = () => ...)`).
+            if (instructions[at].Operation == CilOperation.StoreStaticField &&
+                fieldName(instructions[at].Operand)?.StartsWith("<>9__", StringComparison.Ordinal) != true)
+            {
+                stored = true;
+            }
             if (instructions[at].Operation == CilOperation.NewObject) constructed++;
             at--;
         }
@@ -236,6 +253,7 @@ internal sealed class CodeSplittingPartitioner(
         {
             return (null, default, "its body is not a lambda (a method group or local function can run elsewhere too).");
         }
+        if (stored) return (null, default, "its body's delegate is also stored in a field, so it can run without the piece.");
         // The closure: a cached static lambda's guard (ldsfld, dup, brtrue, pop, ldsfld) or a closure object.
         for (var scanned = 0; --at >= 0 && scanned < 8; scanned++)
         {

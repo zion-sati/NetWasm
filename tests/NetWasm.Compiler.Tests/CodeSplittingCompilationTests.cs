@@ -224,11 +224,81 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // A body whose delegate the program also keeps in a field of its own: the main module can call it before the
+    // piece loads, so the call does not split.
+    private const string EscapingBodySource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using NetWasm.Splitting;
+
+        public static class Hidden
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Compute(int input) => input * 7 + 1;
+        }
+
+        public static class EntryPoint
+        {
+            private static Func<int> s_saved = () => 0;
+
+            public static int Run(int input)
+            {
+                _ = LazyModule.LoadAsync("saved", s_saved = () => Hidden.Compute(input));
+                return s_saved();
+            }
+        }
+        """;
+
+    // Calls into a piece the vertical slice does not otherwise make: a function pointer the piece takes and the main
+    // module calls (calli), a generic virtual method of a type only the piece constructs, and a static field whose
+    // initializer only the piece runs. The pieces are not linked until a call needs them, so main-module code that
+    // runs first (the static constructors the runtime runs, say) must not reach their code.
+    private const string MoreCallKindsSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using NetWasm.Splitting;
+
+        public interface IConverter { string Convert<T>(T value); }
+
+        public sealed class Brackets : IConverter
+        {
+            public string Convert<T>(T value) => "[" + value!.ToString() + "]";
+        }
+
+        public static unsafe class Ops
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Triple(int value) => value * 3 + Settings.Offset;
+            public static nint Pick() => (nint)(delegate*<int, int>)&Triple;
+        }
+
+        public static class Settings
+        {
+            public static int Offset = DateTime.MinValue.Year + 1;
+        }
+
+        public static unsafe class EntryPoint
+        {
+            private static T Wait<T>(System.Threading.Tasks.Task<T> task) => task.GetAwaiter().GetResult();
+
+            public static int Run(int input)
+            {
+                if (input < 0) return -1;
+                if (input < 10) return input + 1;
+                var pointer = (delegate*<int, int>)Wait(LazyModule.LoadAsync("ops", () => Ops.Pick()));
+                var converter = Wait(LazyModule.LoadAsync("convert", () => (IConverter)new Brackets()));
+                return pointer(input) + converter.Convert(input).Length * 100 + converter.Convert("abc").Length * 1000;
+            }
+        }
+        """;
+
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
         ILoggerProvider? logs = null)
     {
-        var assembly = assets.CompileOptimizedSource(name, source);
+        var assembly = source.Contains("unsafe", StringComparison.Ordinal)
+            ? assets.CompileOptimizedUnsafeSource(name, source)
+            : assets.CompileOptimizedSource(name, source);
         var options = new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization)
         {
@@ -367,6 +437,55 @@ public sealed class CodeSplittingCompilationTests
         Assert.Equal(64, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [.. split.Pieces.Select(item => item.Module)], assets.Directory, 5,
             WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    [Fact]
+    public void ABodyTheProgramAlsoKeepsElsewhereDoesNotSplit()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitEscape", EscapingBodySource, split: true, logs: logs);
+        Assert.Empty(split.Pieces);
+        Assert.Single(logs.Entries, entry => entry.Id.Name == "NW1022" &&
+            entry.Message.Contains("also stored in a field", StringComparison.Ordinal));
+        // The main module calls the kept delegate before any piece is linked.
+        Assert.Equal(29, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [], assets.Directory, 4, WasmTarget.Wasm32, split.StaticDataEnd,
+            piecesLinked: false));
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O2)]
+    public void FunctionPointersGenericVirtualMethodsAndStaticsReachIntoAPiece(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var whole = Compile(assets, "SplitKindsWhole", MoreCallKindsSource, split: false, optimization: optimization);
+        var split = Compile(assets, "SplitKinds", MoreCallKindsSource, split: true, optimization: optimization);
+        Assert.Equal(["convert", "ops"], split.Pieces.Select(piece => piece.Name));
+        if (optimization == FinalWasmOptimization.O0)
+        {
+            var ops = split.Pieces.Single(piece => piece.Name == "ops");
+            var convert = split.Pieces.Single(piece => piece.Name == "convert");
+            Assert.Contains(ops.Methods, method => method.Contains("Ops::Triple", StringComparison.Ordinal));
+            Assert.Contains(ops.Methods, method => method.Contains("Settings::.cctor", StringComparison.Ordinal));
+            // Brackets.Convert<int> and Convert<string>, named by token as generic method instances are.
+            Assert.Contains(convert.Methods, method => method.Contains("Brackets::", StringComparison.Ordinal) &&
+                method.EndsWith("<primitive:i4>", StringComparison.Ordinal));
+            Assert.Contains(convert.Methods, method => method.Contains("Brackets::", StringComparison.Ordinal) &&
+                method.EndsWith("<primitive:string>", StringComparison.Ordinal));
+        }
+        var modules = split.Pieces.Select(piece => piece.Module).ToArray();
+        // 12 * 3 + 2, "[12]" and "[abc]".
+        const int expected = 38 + 400 + 5000;
+        Assert.Equal(expected, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            whole.ApplicationModule, assets.Directory, 12, WasmTarget.Wasm32, whole.StaticDataEnd));
+        Assert.Equal(expected, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, modules, assets.Directory, 12, WasmTarget.Wasm32, split.StaticDataEnd));
+        // Main-module code alone, with no piece linked, runs as it does unsplit.
+        Assert.Equal(5, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, modules, assets.Directory, 4, WasmTarget.Wasm32, split.StaticDataEnd,
+            piecesLinked: false));
     }
 
     [Fact]

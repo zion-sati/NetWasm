@@ -50,7 +50,9 @@ The rules for a call the build can split:
 - The piece name is a constant string of 1 to 64 lowercase letters, digits and
   hyphens, starting with a letter or a digit. It names the piece's file.
 - The body is a lambda written at the call. A method group or a local function
-  can be called from elsewhere too, so the build does not split it.
+  can be called from elsewhere too, so the build does not split it. Nor does it
+  split a lambda the call also stores in a field (`LoadAsync("p", s_saved = () => ...)`),
+  which the program could call before the piece loads.
 - Calls with the same name share one piece. A program can have any number of
   pieces.
 
@@ -194,7 +196,7 @@ cutoff, because a piece depends on the whole partition.
 
 | Code | When | Meaning |
 | --- | --- | --- |
-| `NW1022` warning | A `LoadAsync` call breaks a rule above: its body is not a lambda written at the call; its piece name is not a constant string, or not a valid name; the piece would be empty; or the piece's analysis failed. | The call runs its body from the main module. The program behaves the same, without the size saving. |
+| `NW1022` warning | A `LoadAsync` call breaks a rule above: its body is not a lambda written at the call, or the call also stores it in a field; its piece name is not a constant string, or not a valid name; the piece would be empty; or the piece's analysis failed. | The call runs its body from the main module. The program behaves the same, without the size saving. |
 | `NW1022` error | `nwc -codesplitting+` for a plain core module, or for a WIT world without the JavaScript export boundary. | No host would load the pieces. |
 | `NWSDK113` error | `NetWasmCodeSplitting` is true for a project that is not JavaScript-hosted (`NetWasmRawWasm` is not true). | As above, from the SDK. |
 
