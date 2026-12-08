@@ -39,6 +39,7 @@ public sealed class NativeDeclarationValidatorTests
             method.Definition with { NativeImport = import with { Attributes = MethodImportAttributes.CallingConventionFastCall } },
             method.Definition with { NativeImport = import with { Attributes = MethodImportAttributes.CallingConventionMask } },
             method.Definition with { NativeImport = import with { Attributes = import.Attributes | MethodImportAttributes.ExactSpelling },JSImport = new("host", null) },
+            method.Definition with { UnboundJSImport = new("host", "module") },
             method.Definition with { JSExport = new("host") },
             method.Definition with { WitImport = new("world", "entry") },
             method.Definition with { WitExport = new("world", "entry") },

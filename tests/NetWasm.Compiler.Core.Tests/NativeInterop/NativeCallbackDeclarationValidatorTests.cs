@@ -95,6 +95,10 @@ public sealed class NativeCallbackDeclarationValidatorTests
             } },
             baseline with { Definition = baseline.Definition with
             {
+                UnboundJSImport = new("callback", "module"),
+            } },
+            baseline with { Definition = baseline.Definition with
+            {
                 JSExport = new("callback"),
             } },
             baseline with { Definition = baseline.Definition with

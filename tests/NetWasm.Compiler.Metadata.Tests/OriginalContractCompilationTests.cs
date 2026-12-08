@@ -81,7 +81,7 @@ public sealed class OriginalContractCompilationTests
             ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>? forwarders = null,
             INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        GeneratedJavaScriptBinding? javaScriptBinding = null)
+        JavaScriptImportBinding? javaScriptBinding = null)
         {
             if (path == FailingPath) throw new InvalidOperationException();
             var image = new ManagedAssemblyLoader(new ManagedAssemblyImageReader(),

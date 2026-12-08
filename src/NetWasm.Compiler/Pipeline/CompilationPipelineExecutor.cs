@@ -172,11 +172,11 @@ internal sealed class CompilationPipelineExecutor(
                 options.OriginalContractReferencePaths.IsDefault ? [] : options.OriginalContractReferencePaths,
                 _nativeBinders.Create(options.LinkedNativeLibraries),
                 _nativeVariadics.Create(options),
-                // A library's generated JavaScript bindings are NetWasm interop where a JavaScript host runs the
-                // program, as PlatformWorldCapabilities.JavaScriptHost decides.
+                // The program's JavaScript imports bind to the host where a JavaScript host runs the program, as
+                // PlatformWorldCapabilities.JavaScriptHost decides; otherwise calling one throws.
                 options.UseJavaScriptExportBoundary || options.WitPath is null
-                    ? GeneratedJavaScriptBinding.HostInterop
-                    : GeneratedJavaScriptBinding.OrdinaryCode))
+                    ? JavaScriptImportBinding.HostInterop
+                    : JavaScriptImportBinding.NoHost))
             {
                 var metadata = lease.Snapshot;
                 if (!options.ReferenceOrigins.IsDefaultOrEmpty)

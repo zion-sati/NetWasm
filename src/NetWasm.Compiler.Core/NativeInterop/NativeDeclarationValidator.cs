@@ -32,7 +32,8 @@ public sealed class NativeDeclarationValidator : INativeDeclarationValidator
         {
             throw Unsupported(method, "Native declarations must be non-generic static extern methods.");
         }
-        if (definition.JSImport is not null || definition.JSExport is not null ||
+        if (definition.JSImport is not null || definition.UnboundJSImport is not null ||
+            definition.JSExport is not null ||
             definition.WitImport is not null || definition.WitExport is not null ||
             definition.WitPostReturn is not null)
         {

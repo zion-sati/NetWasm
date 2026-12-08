@@ -43,13 +43,14 @@ internal sealed class InteropDeclarationValidator(
         // JSExports from every assembly share one module namespace.
         var exportNames = new Dictionary<string, MethodDefinitionModel>(StringComparer.Ordinal);
         foreach (var method in metadata.Methods
-                     .Where(method => method.JSImport is not null || method.JSExport is not null ||
-                         method.WitImport is not null || method.WitExport is not null ||
+                     .Where(method => method.JSImport is not null || method.UnboundJSImport is not null ||
+                         method.JSExport is not null || method.WitImport is not null || method.WitExport is not null ||
                          method.WitPostReturn is not null))
         {
-            if (method.JSImport is not null)
+            // An import is declared the same way whether or not a JavaScript host binds it.
+            if ((method.JSImport ?? method.UnboundJSImport) is { } import)
             {
-                ValidateImport(delegateTypes, typeDefinitions, methods, symbols, method);
+                ValidateImport(delegateTypes, typeDefinitions, methods, symbols, method, import);
             }
             if (method.JSExport is not null)
             {
@@ -139,7 +140,8 @@ internal sealed class InteropDeclarationValidator(
         ITypeDefinitionResolver typeDefinitions,
         IMethodRepository methods,
         ISymbolFormatter symbols,
-        MethodDefinitionModel method)
+        MethodDefinitionModel method,
+        InteropImportDeclaration import)
     {
         if (!method.IsStatic || method.HasBody)
         {
@@ -148,9 +150,9 @@ internal sealed class InteropDeclarationValidator(
         }
         // As on .NET's browser runtime, an import without a module calls a global function, "globalThis.<path>";
         // any other names the module it comes from.
-        if (method.JSImport!.ModuleName is null &&
-            !(method.JSImport.FunctionName.StartsWith(GlobalPrefix, StringComparison.Ordinal) &&
-              method.JSImport.FunctionName.Length > GlobalPrefix.Length))
+        if (import.ModuleName is null &&
+            !(import.FunctionName.StartsWith(GlobalPrefix, StringComparison.Ordinal) &&
+              import.FunctionName.Length > GlobalPrefix.Length))
         {
             throw Invalid(symbols, method,
                 "JSImport without a module name must name a global function, as \"globalThis.<path>\"; any other import names its module");
@@ -160,7 +162,8 @@ internal sealed class InteropDeclarationValidator(
             typeDefinitions,
             methods,
             symbols,
-            method);
+            method,
+            import);
     }
 
     private static void ValidateExport(
@@ -183,10 +186,11 @@ internal sealed class InteropDeclarationValidator(
         ITypeDefinitionResolver typeDefinitions,
         IMethodRepository methods,
         ISymbolFormatter symbols,
-        MethodDefinitionModel method)
+        MethodDefinitionModel method,
+        InteropImportDeclaration import)
     {
-        if (JavaScriptBoundaryShapes.UnsupportedImport(method.Signature, method.JSImport!.MarshalAs,
-                method.JSImport.IsPromise, type => delegateTypes.Recognize(type) ? GetInvokeSignature(type) : null) is
+        if (JavaScriptBoundaryShapes.UnsupportedImport(method.Signature, import.MarshalAs,
+                import.IsPromise, type => delegateTypes.Recognize(type) ? GetInvokeSignature(type) : null) is
             { } reason)
         {
             throw Invalid(symbols, method, reason);

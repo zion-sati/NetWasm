@@ -106,4 +106,23 @@ public sealed class TypeSystemCoverageTests
         Assert.False(Linking(linked).HasEquivalentDescriptorFacts(Linking(null)));
         Assert.False(Linking(null).HasEquivalentDescriptorFacts(Linking(linked)));
     }
+
+    // An unbound JavaScript import compiles to the same throw whatever it imports, so descriptors differ only in
+    // whether a method is one; being one gives it a managed body.
+    [Fact]
+    public void UnboundJavaScriptImportsAreEquivalentByPresence()
+    {
+        var declaring = CliTypeIdentity.Named(Assembly, "Example", "Methods", false);
+        var signature = MethodSignatureModel.Create(CliValueKind.I4);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Run", true, signature, 0);
+        MethodInstanceModel Importing(InteropImportDeclaration? import) =>
+            new(definition with { UnboundJSImport = import }, declaring, [], signature);
+        var answer = Importing(new("answer", "Lib.m"));
+
+        Assert.True(answer.HasEquivalentDescriptorFacts(Importing(new("other", "Other.m"))));
+        Assert.False(answer.HasEquivalentDescriptorFacts(Importing(null)));
+        Assert.False(Importing(null).HasEquivalentDescriptorFacts(answer));
+        Assert.True(answer.Definition.HasManagedBody);
+        Assert.False(Importing(null).Definition.HasManagedBody);
+    }
 }
