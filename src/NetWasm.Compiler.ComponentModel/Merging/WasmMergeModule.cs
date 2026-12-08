@@ -21,6 +21,7 @@ internal sealed class WasmMergeModule
 {
     public const byte FunctionKind = 0;
     public const byte TagKind = 4;
+    private const byte ImportSection = 2;
     private static readonly string[] KindNames = ["function", "table", "memory", "global", "tag"];
 
     private readonly WasmInlineAnnotationSelection _inlineAnnotations;
@@ -75,6 +76,21 @@ internal sealed class WasmMergeModule
     {
         if (!Enum.IsDefined(input.InlineAnnotations))
             throw new ArgumentOutOfRangeException(nameof(input), "The inline hint selection is unknown.");
+        var module = Read(input, static _ => true);
+        if (module.Bodies.Count != module.Functions.Count)
+        {
+            throw WasmMergeRead.Invalid(
+                $"'{input.Name}' declares {module.Functions.Count} functions but holds {module.Bodies.Count} bodies");
+        }
+        return module;
+    }
+
+    // The module's imports alone, read as Parse reads them; every other section is skipped unread.
+    public static List<WasmMergeImport> ParseImports(WasmMergeInput input) =>
+        Read(input, static id => id == ImportSection).Imports;
+
+    private static WasmMergeModule Read(WasmMergeInput input, Func<byte, bool> sections)
+    {
         var module = new WasmMergeModule(input.Name, input.Module, input.InlineAnnotations);
         ReadOnlySpan<byte> bytes = input.Module;
         if (!bytes.StartsWith(WasmBinaryFormat.Header))
@@ -86,15 +102,11 @@ internal sealed class WasmMergeModule
             var size = WasmMergeRead.Unsigned(bytes, ref at);
             var start = at;
             WasmMergeRead.Bytes(bytes, ref at, size);
+            if (!sections(id)) continue;
             var end = at;
             at = start;
             module.Section(id, bytes, ref at, end);
             if (at != end) throw WasmMergeRead.Invalid($"'{input.Name}' holds section {id} with trailing data");
-        }
-        if (module.Bodies.Count != module.Functions.Count)
-        {
-            throw WasmMergeRead.Invalid(
-                $"'{input.Name}' declares {module.Functions.Count} functions but holds {module.Bodies.Count} bodies");
         }
         return module;
     }

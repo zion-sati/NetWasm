@@ -34,7 +34,7 @@ public sealed class ManagedAssembly : IDisposable
     private readonly Dictionary<int, EntityHandle> _baseTypes;
     private readonly Dictionary<int, ImmutableArray<EntityHandle>> _implementedInterfaces;
     private readonly MetadataAssemblySnapshot _metadata;
-    private readonly GeneratedJavaScriptBinding _javaScriptBinding;
+    private readonly JavaScriptImportBinding _javaScriptBinding;
     // This assembly's value types, as runtime marshalling lays them out natively; and, when it keeps runtime marshalling,
     // the P/Invokes and unmanaged calli signatures whose struct positions name a value type of another assembly at any
     // depth, which are laid out once the compilation has read every assembly (LayCrossAssemblyStructStubs).
@@ -70,7 +70,7 @@ public sealed class ManagedAssembly : IDisposable
             INativeImportBinder nativeBinding,
             INativeVariadicCallPlanner nativeVariadics,
             IFeatureSwitchSubstitutionReader substitutions,
-            GeneratedJavaScriptBinding javaScriptBinding)
+            JavaScriptImportBinding javaScriptBinding)
     {
         Path = path;
         _javaScriptBinding = javaScriptBinding;
@@ -170,7 +170,7 @@ public sealed class ManagedAssembly : IDisposable
             INativeCallbackDeclarationReader nativeCallbacks,
             INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        GeneratedJavaScriptBinding? javaScriptBinding = null)
+        JavaScriptImportBinding? javaScriptBinding = null)
     {
         ArgumentNullException.ThrowIfNull(stackKinds);
         ArgumentNullException.ThrowIfNull(nativeImports);
@@ -189,7 +189,8 @@ public sealed class ManagedAssembly : IDisposable
                 nativeBinding ?? NativeLibraryBinding.All,
                 nativeVariadics ?? NoNativeVariadicCalls.Instance,
                 SubstitutionReader(),
-                javaScriptBinding ?? GeneratedJavaScriptBinding.OrdinaryCode);
+                // As every native library binds unless the caller says which do, a JavaScript host binds the imports.
+                javaScriptBinding ?? JavaScriptImportBinding.HostInterop);
         }
         catch (BadImageFormatException exception)
         {
@@ -306,6 +307,12 @@ public sealed class ManagedAssembly : IDisposable
                 var (Import, Export, WitImport, WitExport, WitPostReturn, declinedBinding, generatedImportBody) =
                     ReadInteropDeclarations(method, methodKey, methodName, methodSignature);
                 var nativeImport = pinvokes.GetValueOrDefault(methodToken);
+                // NetWasm's own [JSImport] has no body. Where no JavaScript host runs the program, as in a WASI
+                // component, nothing binds it: it is unbound, and calling it throws PlatformNotSupportedException.
+                var unboundJSImport = Import is not null && method.RelativeVirtualAddress == 0 &&
+                    !_javaScriptBinding.BindsToHost
+                        ? Import
+                        : null;
                 // A method Roslyn compiled to a state machine over one of the task builders compiles as runtime async:
                 // its body is its MoveNext rewritten (StateMachineRewriter). A struct's method keeps the machine, which
                 // works on a copy of the struct.
@@ -381,7 +388,8 @@ public sealed class ManagedAssembly : IDisposable
                         // A generated JSImport bound to the host is bodyless, as NetWasm's own import is.
                         generatedImportBody ? 0 : method.RelativeVirtualAddress)
                     {
-                        JSImport = Import,
+                        JSImport = unboundJSImport is null ? Import : null,
+                        UnboundJSImport = unboundJSImport,
                         JSExport = Export,
                         DeclinedJavaScriptBinding = declinedBinding,
                         WitImport = WitImport,

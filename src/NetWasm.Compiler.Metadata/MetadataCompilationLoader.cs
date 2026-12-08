@@ -24,7 +24,7 @@ public sealed class MetadataCompilationLoader(
         IEnumerable<string>? originalContractReferencePaths = null,
         INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        GeneratedJavaScriptBinding? javaScriptBinding = null)
+        JavaScriptImportBinding? javaScriptBinding = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(entryAssemblyPath);
         ArgumentNullException.ThrowIfNull(referencePaths);

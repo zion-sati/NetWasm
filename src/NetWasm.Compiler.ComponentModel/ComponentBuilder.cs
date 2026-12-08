@@ -16,6 +16,7 @@ public interface IComponentBuilder
 public sealed class ComponentBuilder(
     IWitDocumentReader documents,
     IWitWorldValidator worlds,
+    IComponentImportModuleValidator imports,
     IComponentManifestBuilder manifests,
     IWitWorldSpecifierFormatter specifiers,
     IComponentPackager components) : IComponentBuilder
@@ -24,6 +25,8 @@ public sealed class ComponentBuilder(
         throw new ArgumentNullException(nameof(documents));
     private readonly IWitWorldValidator _worlds = worlds ??
         throw new ArgumentNullException(nameof(worlds));
+    private readonly IComponentImportModuleValidator _imports = imports ??
+        throw new ArgumentNullException(nameof(imports));
     private readonly IComponentManifestBuilder _manifests = manifests ??
         throw new ArgumentNullException(nameof(manifests));
     private readonly IWitWorldSpecifierFormatter _specifiers = specifiers ??
@@ -37,6 +40,7 @@ public sealed class ComponentBuilder(
         var document = _documents.Read(request.WitPath);
         var world = document.SelectWorld(request.World);
         _worlds.Validate(document, world);
+        _imports.Validate(request);
         var manifest = _manifests.Build(
             document,
             world,

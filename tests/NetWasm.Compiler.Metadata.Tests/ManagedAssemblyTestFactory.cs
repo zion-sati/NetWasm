@@ -7,7 +7,7 @@ internal static class ManagedAssemblyTestFactory
 {
     internal static ManagedAssembly Load(string path, NetWasm.Compiler.Core.NativeInterop.INativeImportBinder? binder = null,
         NetWasm.Compiler.Core.NativeInterop.INativeVariadicCallPlanner? variadics = null,
-        NetWasm.Compiler.Core.GeneratedJavaScriptBinding? javaScriptBinding = null) =>
+        NetWasm.Compiler.Core.JavaScriptImportBinding? javaScriptBinding = null) =>
         new ManagedAssemblyLoader(
             new ManagedAssemblyImageReader(),
             new ValueTypeDefinitionStackKindResolver(),

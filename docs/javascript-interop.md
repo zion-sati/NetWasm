@@ -217,6 +217,16 @@ The page, worker and node hosts bind a bundled module with nothing passed to
 to `open()` and those bundled still differ from what the program imports,
 `open()` names each missing and unexpected module.
 
+A component, such as a WASI executable, a test project or a `Component`, may
+reference such a library too. A component has no JavaScript host, so it imports
+nothing for a `[JSImport]`: calling one throws `PlatformNotSupportedException`,
+as .NET's does outside a browser, and the library's JavaScript modules are
+neither bundled nor required. A reachable `[WasmImportLinkage]` import from a
+declared module stops the component build with `NW1009`, which names the
+function and the module: a component imports host functions through
+[WIT](wit-bindings.md), so build a `JsModule`, or set
+`<NetWasmRawWasm>true</NetWasmRawWasm>` for an executable.
+
 For an ordinary browser application rather than a worker, reachable
 `[JSImport]` declarations require `<NetWasmRawWasm>true</NetWasmRawWasm>`.
 The same `NetWasmJavaScriptModule` item supplies page-owned modules; in
@@ -512,10 +522,10 @@ its `ImportAsync` calls, as [libraries built for the browser](#libraries-built-f
 describes. `JSHost.DotnetInstance` and .NET's generated binding types
 (`JSFunctionBinding`, `JSMarshalerType`, `JSMarshalerArgument`) throw
 `PlatformNotSupportedException`. Without a JavaScript host, as in a WASI
-component, `JSHost.GlobalThis`, `JSHost.ImportAsync` and `JSObject`'s property
-members throw `PlatformNotSupportedException` too, as on .NET's platforms
-without a browser, so a component can reach them without importing anything
-from the JavaScript host.
+component, `JSHost.GlobalThis`, `JSHost.ImportAsync`, `JSObject`'s property
+members and every `[JSImport]` throw `PlatformNotSupportedException` too, as on
+.NET's platforms without a browser, so a component can reach them without
+importing anything from the JavaScript host.
 
 ### Libraries built for the browser
 

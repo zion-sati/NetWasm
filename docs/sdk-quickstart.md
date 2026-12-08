@@ -181,6 +181,11 @@ internal static class Host
 }
 ```
 
+Without it the program still builds, as a WASI command component, which has
+no JavaScript host: calling `Host.Report` throws
+`PlatformNotSupportedException`, as .NET's `[JSImport]` does outside a
+browser.
+
 The raw host must receive JavaScript functions for the exact module name
 (`app.host` above). Selecting raw output supplies the compatible ABI; it does
 not invent or globally discover that JavaScript module. For a browser page,
