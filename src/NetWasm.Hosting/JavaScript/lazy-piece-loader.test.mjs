@@ -163,6 +163,19 @@ test("a registered module's instances serve split_is_loaded and split_load", asy
   assert.equal(await services.split_load("charts"), 0);
   assert.equal(services.split_is_loaded("charts"), true);
   assert.equal(lazyPieceLoaderFor(instance).isLoaded("charts"), true);
+  assert.equal(services.split_piece_name(0), "charts");
+});
+
+test("a piece's number gives its name, and a number the deployment lacks gives the number", () => {
+  const loader = createLazyPieceLoader({
+    pieces: selectLazyPieceArtifacts([application, pieceArtifact("maps"), pieceArtifact("charts")], application),
+    readArtifact: async () => pieceBytes,
+    hashBytes,
+    mainExports: {},
+  });
+  assert.equal(loader.nameOf(0), "charts");
+  assert.equal(loader.nameOf(1), "maps");
+  assert.equal(loader.nameOf(2), "#2");
 });
 
 test("a program without pieces has no loader", async () => {

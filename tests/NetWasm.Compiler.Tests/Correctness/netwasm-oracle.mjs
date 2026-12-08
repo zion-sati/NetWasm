@@ -1275,18 +1275,41 @@ var runtime = createDeclaredOracleImports("netwasm.runtime.v1", runtimeValues,
 // Code splitting (docs/code-splitting.md): the oracle links the pieces the configuration names into the application
 // before its entry runs, or, with splitPiecesLinked false, links none while still answering that each is loaded, so a
 // stand-in finds its slot empty. LazyModule's host imports answer through the interop status ABI: success, with the
-// scalar result at the descriptor's address. A piece is never fetched here, and the interop string and error imports
-// that JSImport brings are never called.
+// scalar result, or a string's handle, at the descriptor's address. A piece is never fetched here. The one string the
+// oracle passes is a piece's name (split_piece_name), under the handle pieceNameHandle; the error imports that
+// JSImport brings are never called.
 var splitPieces = Array.isArray(hostConfiguration.splitPieces) ? hostConfiguration.splitPieces : null;
+var splitPieceNames = Array.isArray(hostConfiguration.splitPieceNames) ? hostConfiguration.splitPieceNames : [];
+var pieceNameHandle = 1;
+var pendingPieceName = null;
+var takePieceName = handle => {
+  if (handle !== pieceNameHandle || pendingPieceName === null) throw new Error("the oracle holds no such JavaScript string");
+  return pendingPieceName;
+};
 var splitHostValues = splitPieces === null ? {} : {
   split_is_loaded(_piece, descriptor) {
     createRefreshableDataView(memory).setInt32(asNumber(descriptor), 1, true);
     return 0;
   },
   split_load() { throw new Error("the oracle links lazily loaded pieces before the entry runs"); },
-  interop_string_length() { throw new Error("the oracle passes no JavaScript strings"); },
-  interop_copy_string_utf16() { throw new Error("the oracle passes no JavaScript strings"); },
-  interop_release_handle() { throw new Error("the oracle holds no JavaScript handles"); },
+  split_piece_name(number, descriptor) {
+    pendingPieceName = splitPieceNames[number] ?? `#${String(number)}`;
+    createRefreshableDataView(memory).setInt32(asNumber(descriptor), pieceNameHandle, true);
+    return 0;
+  },
+  interop_string_length(handle) { return takePieceName(handle).length; },
+  // A managed string: its length at 4 (wasm32) or 8 (wasm64), then its UTF-16 code units.
+  interop_copy_string_utf16(handle, destination) {
+    var name = takePieceName(handle);
+    var view = createRefreshableDataView(memory);
+    var data = asNumber(destination) + (memory64 ? 12 : 8);
+    for (var index = 0; index < name.length; index++) view.setUint16(data + index * 2, name.charCodeAt(index), true);
+    return 0;
+  },
+  interop_release_handle(handle) {
+    takePieceName(handle);
+    pendingPieceName = null;
+  },
   value_release() { throw new Error("the oracle holds no JavaScript handles"); },
   error_pending_managed() { throw new Error("the oracle's host imports do not fail"); },
   error_pending_message() { throw new Error("the oracle's host imports do not fail"); },

@@ -145,7 +145,7 @@ public sealed class CodeSplittingCompilationTests
                 {
                     return LazyModule.LoadAsync("heavy", () => Heavy.Compute(input)).GetAwaiter().GetResult();
                 }
-                catch (InvalidOperationException exception) when (exception.Message.Contains("before the piece was loaded"))
+                catch (InvalidOperationException exception) when (exception.Message.Contains("piece 'heavy' ran before the piece was loaded"))
                 {
                     return 7;
                 }
@@ -394,6 +394,34 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // A forwarder whose piece parameter follows another string: the name is the argument right before the body, so
+    // a constant label before a piece name held in a local is not taken for the name.
+    private const string LabeledForwarderSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Lazy
+        {
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Task<int> Labeled(string label, string piece, Func<int> body) =>
+                LazyModule.LoadAsync(piece, body);
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var name = input > 100 ? "far" : "near";
+                var cached = Lazy.Labeled("other", name, () => 5).GetAwaiter().GetResult();
+                var closure = Lazy.Labeled("other", name, () => input * 2).GetAwaiter().GetResult();
+                return cached * 100 + closure;
+            }
+        }
+        """;
+
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
         ILoggerProvider? logs = null)
@@ -492,7 +520,7 @@ public sealed class CodeSplittingCompilationTests
             split.ApplicationModule, modules, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd));
         Assert.Equal(7, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, modules, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd,
-            piecesLinked: false));
+            piecesLinked: false, pieceNames: [.. split.Pieces.Select(piece => piece.Name)]));
     }
 
     [Fact]
@@ -509,6 +537,20 @@ public sealed class CodeSplittingCompilationTests
         Assert.Single(warnings, message => message.Contains("'Upper' is not", StringComparison.Ordinal));
         Assert.Equal(18, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    [Fact]
+    public void AForwarderTakesItsPieceNameOnlyFromTheArgumentBeforeItsBody()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitLabeled", LabeledForwarderSource, split: true, logs: logs);
+        Assert.Empty(split.Pieces);
+        var warnings = logs.Entries.Where(entry => entry.Id.Name == "NW1022").Select(entry => entry.Message).ToArray();
+        Assert.Equal(2, warnings.Length);
+        Assert.All(warnings, message => Assert.Contains("not a constant string", message, StringComparison.Ordinal));
+        Assert.Equal(512, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [], assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd));
     }
 
     [Theory]

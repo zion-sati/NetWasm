@@ -32,10 +32,15 @@ internal static class CodeSplittingModuleCutter
             }
             requests.Add(new(piece.Name, [.. functions]));
         }
-        uint? notLoaded = partition.NotLoaded is { } key && indices.DirectMethods.TryGetValue(key, out var thrower)
-            ? (uint)thrower.Value
-            : null;
-        var split = WasmModuleSplitter.Split(new(emitted.Module, requests.ToImmutable()) { NotLoadedFunction = notLoaded });
+        // Every stand-in calls the thrower while its piece is not loaded, so an early call throws instead of trapping on
+        // an empty table slot.
+        if (partition.NotLoaded is not { } key || !indices.DirectMethods.TryGetValue(key, out var thrower))
+        {
+            throw new Core.CompilerException(new Core.CompilerDiagnostic(Core.DiagnosticCode.CompilerInvariant,
+                "code splitting: LazyModuleHost.ThrowNotLoaded, which every piece's stand-ins call, is not in the " +
+                "main module."));
+        }
+        var split = WasmModuleSplitter.Split(new(emitted.Module, requests.ToImmutable(), (uint)thrower.Value));
         // A method whose function stayed in the main module (WasmSplitResult.Kept) is not the piece's.
         var moved = split.Pieces.SelectMany(piece => piece.Functions).ToHashSet();
         var pieces = split.Pieces

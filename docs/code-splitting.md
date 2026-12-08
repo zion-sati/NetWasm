@@ -192,8 +192,10 @@ a vtable slot, an interface dispatch cell), still names the same function.
 A function that moved to a piece leaves a stand-in at its index in the main
 module. The stand-in has the same type. It reads the piece's slot in the exported
 funcref table `netwasm.split.table`. If the slot is null, it calls
-`LazyModuleHost.ThrowNotLoaded(piece)`, which throws `InvalidOperationException`.
-Otherwise it forwards its arguments with `call_indirect`.
+`LazyModuleHost.ThrowNotLoaded(piece)` with the piece's number. That throws
+`InvalidOperationException` with the piece's name, which the host looks up from
+the number (`split_piece_name`). Otherwise it forwards its arguments with
+`call_indirect`.
 
 Callers are unchanged. A direct call, an indirect call through the main table, a
 delegate invoke and a virtual call all reach the stand-in, and through it the
@@ -222,11 +224,11 @@ The feature switch `NetWasm.Splitting.IsSupported` is the value of
 `LoadAsync` compiles to the same bytes with splitting on or off. The compiler
 test `SplittingAProgramThatNamesNoPieceChangesNoByte` checks this at O0 and O2.
 
-`CoreLib` gained the `NetWasm.Splitting` types. A program compiled with this
-`CoreLib` and splitting off has the same module bytes, interop manifest, runtime
-layout and type symbols as one compiled before the feature, apart from the
-name-section names of `<PrivateImplementationDetails>` generic methods. Those
-names carry metadata tokens that shifted.
+`CoreLib` gained the `NetWasm.Splitting` types, which shifted the metadata
+tokens of the `CoreLib` types and methods declared after them. A program built
+with this `CoreLib` can therefore differ from one built before the feature even
+with splitting off, for example in the name-section names of
+`<PrivateImplementationDetails>` generic methods, which carry those tokens.
 
 A split build turns off compiled units (`NetWasmCompiledUnits`) and their early
 cutoff, because a piece depends on the whole partition.
@@ -236,7 +238,7 @@ cutoff, because a piece depends on the whole partition.
 | Host | Code splitting |
 | --- | --- |
 | Browser page, JavaScript module (`JsModule`, `NetWasmJavaScriptHosts` `page`) | Supported. End to end in Chromium, Firefox and WebKit (`tests/end-to-end/browser-interop`, kind `split`). |
-| Node.js, raw-module command (`Exe` with `NetWasmRawWasm`, `dotnet run` or the published folder) | Supported. End to end (`tests/end-to-end/code-splitting`). |
+| Node.js, raw-module command (`Exe` with `NetWasmRawWasm`, `dotnet run` or the published folder) | Supported. Its end-to-end test (`tests/end-to-end/code-splitting`) is not yet part of CI. |
 | Browser command (`Exe` with `NetWasmRawWasm` and `NetWasmPublishTarget` `browser`), Node.js and worker JavaScript modules | Loads through the same host code; not yet covered end to end. |
 | WASI command or Component (Wasmtime, jco, Spin, wasmCloud), WIT worker, plain core module | Not supported: these hosts link one module. The SDK stops the build with `NWSDK113`, and `nwc` with error `NW1022`. |
 
@@ -337,8 +339,10 @@ dotnet test tests/NetWasm.Compiler.Tests --filter "FullyQualifiedName~CodeSplitt
 | Direct (unsplit) | 2.19 ns |
 | Through a stand-in (split) | 3.26 ns |
 
-That is about 1 ns more per call into a piece. Calls inside a piece, and calls
-from a piece into the main module, are direct and cost nothing extra.
+That is about 1 ns more per call into a piece. Calls inside a piece are direct.
+Calls from a piece into the main module go through the piece's imports, and
+each piece is optimized on its own, so `wasm-opt` cannot inline main-module
+code into a piece. That cost has not been measured yet.
 
 These numbers come from one Windows 11 x64 development machine (20 logical
 processors), Node 26.7 and Playwright 1.62.1's browsers, on 6 December 2026.

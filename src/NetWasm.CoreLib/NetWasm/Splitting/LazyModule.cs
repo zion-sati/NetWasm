@@ -110,6 +110,10 @@ namespace NetWasm.Splitting
         [JSImport("split_load", Module)]
         private static extern Task<int> Load(string piece);
 
+        // The name of the piece the build numbered `number`, as the deployment lists it.
+        [JSImport("split_piece_name", Module)]
+        private static extern string PieceName(int number);
+
         // Never called: the compiler's code-splitting partition analysis puts a call to it in place of a lazily loaded
         // piece's lambda, to ask what runs while the piece is not loaded. Its value is unknown to the analysis, so the
         // code after the lambda's call still runs there.
@@ -125,11 +129,12 @@ namespace NetWasm.Splitting
 
         // The main module's stand-in for a function of a piece calls this, with the piece's number, when the piece is
         // not linked yet. The closed-world analysis that cut the pieces makes that unreachable in a correct program;
-        // it fails clearly rather than running anything else.
+        // it fails clearly rather than running anything else. LoadFromHostAsync calls it too, for a host that reports
+        // a piece loaded without linking it, and that call keeps it in every build that loads a piece.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static void ThrowNotLoaded(int piece) =>
             throw new InvalidOperationException(
-                "Code from lazily loaded piece " + piece.ToString() +
-                " ran before the piece was loaded. Call it through NetWasm.Splitting.LazyModule.LoadAsync.");
+                "Code from lazily loaded piece '" + PieceName(piece) +
+                "' ran before the piece was loaded. Call it through NetWasm.Splitting.LazyModule.LoadAsync.");
     }
 }

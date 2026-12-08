@@ -678,7 +678,8 @@ internal static class CompilerTestSupport
     }
 
     // Runs a program code splitting cut (docs/code-splitting.md): the oracle links the pieces into the main module
-    // before the entry runs, or, when piecesLinked is false, links none, so each stand-in finds its slot empty.
+    // before the entry runs, or, when piecesLinked is false, links none, so each stand-in finds its slot empty. The
+    // host names a piece by its number from pieceNames.
     internal static int ExecuteSplitWithStandardWasiNode(
         byte[] module,
         IReadOnlyList<byte[]> pieces,
@@ -686,7 +687,8 @@ internal static class CompilerTestSupport
         int input,
         WasmTarget target,
         int staticDataEnd,
-        bool piecesLinked = true) =>
+        bool piecesLinked = true,
+        IReadOnlyList<string>? pieceNames = null) =>
         ExecuteWithStandardWasiNodeCore(
             module,
             directory,
@@ -696,7 +698,8 @@ internal static class CompilerTestSupport
             ImmutableDictionary<string, string>.Empty,
             null,
             splitPieces: pieces,
-            splitPiecesLinked: piecesLinked).GetProperty("value").GetInt32();
+            splitPiecesLinked: piecesLinked,
+            splitPieceNames: pieceNames).GetProperty("value").GetInt32();
 
     // The program's standard output as the standard WASI host captured it.
     internal static string ExecuteWithStandardWasiNodeCapturingOutput(
@@ -734,7 +737,8 @@ internal static class CompilerTestSupport
         byte[]? typeSymbols = null,
         bool hostRegistersMethodSymbols = true,
         IReadOnlyList<byte[]>? splitPieces = null,
-        bool splitPiecesLinked = true)
+        bool splitPiecesLinked = true,
+        IReadOnlyList<string>? splitPieceNames = null)
     {
         var modulePath = Path.Combine(directory, $"application-{target}.wasm");
         var configurationPath = Path.Combine(directory, $"wasi-host-{target}.json");
@@ -759,6 +763,7 @@ internal static class CompilerTestSupport
         {
             splitPieces = splitPiecePaths,
             splitPiecesLinked,
+            splitPieceNames,
             environment,
             timeZoneAssetPath,
             methodSymbolsPath,

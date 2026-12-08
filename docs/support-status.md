@@ -123,11 +123,11 @@ and timezone assets are never implicitly available.
 ### Code splitting
 
 [Code splitting](code-splitting.md) (`NetWasmCodeSplitting`) is Conditional. It
-needs NetWasm's JavaScript host, which fetches each piece on first use: a
-`JsModule` page or a raw-module Node.js command, qualified end to end in
-Chromium, Firefox, WebKit and Node.js. The browser command, worker and Node.js
-`JsModule` hosts load pieces through the same code but are not yet covered end
-to end. WASI commands, Components, WIT workers and plain core modules link one
+needs NetWasm's JavaScript host, which fetches each piece on first use. A
+`JsModule` page is qualified end to end in Chromium, Firefox and WebKit. A
+raw-module Node.js command has an end-to-end test that is not yet part of CI.
+The browser command, worker and Node.js `JsModule` hosts load pieces through
+the same code but are not yet covered end to end. WASI commands, Components, WIT workers and plain core modules link one
 module, and the build rejects splitting for them (`NWSDK113`, `NW1022`). Pieces
 are cut from the one closed-world program at build time; runtime assembly
 loading stays [intentionally unsupported](#intentionally-unsupported).

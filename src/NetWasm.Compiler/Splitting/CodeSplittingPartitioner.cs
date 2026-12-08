@@ -74,13 +74,6 @@ internal sealed class CodeSplittingPartitioner(
             "Lazily loaded piece '{Piece}' is empty: the main module or another piece reaches all of its code, so it " +
             "stays in the main module.");
 
-    private static readonly Action<ILogger, string, string, Exception?> LogPieceFailed =
-        LoggerMessage.Define<string, string>(
-            LogLevel.Warning,
-            new EventId((int)DiagnosticCode.CodeSplitting, "NW1022"),
-            "Lazily loaded piece '{Piece}' could not be analyzed on its own ({Reason}), so its code stays in the main " +
-            "module.");
-
     public CodeSplittingPartition Partition(
         MetadataCompilationSnapshot metadata, CompilationPreparation preparation, ReachableProgram program)
     {
@@ -108,12 +101,16 @@ internal sealed class CodeSplittingPartitioner(
                 assembly.Fields.TryGetValue(entity.Key.MetadataToken, out var field) => field.Name,
             _ => null,
         };
-        var reached = program.Methods.Keys
-            .Concat(program.ConstructedMethods.Values.Select(body => body.Method.Definition.Key))
-            .Where(key => !library.Contains(key))
-            .Distinct()
-            .OrderBy(key => key.Assembly.ToString(), StringComparer.Ordinal)
-            .ThenBy(key => key.MetadataToken);
+        // Each reached method once, as one of the instances the compile read it as (its body's calls name the same
+        // definitions in every instance), in a stable order.
+        var reached = program.Methods.Values
+            .Concat(program.ConstructedMethods.Values)
+            .Select(body => body.Method)
+            .Where(method => !library.Contains(method.Definition.Key))
+            .GroupBy(method => method.Definition.Key)
+            .Select(group => group.MinBy(method => method.CanonicalName, StringComparer.Ordinal)!)
+            .OrderBy(method => method.Definition.Key.Assembly.ToString(), StringComparer.Ordinal)
+            .ThenBy(method => method.Definition.Key.MetadataToken);
         // Methods marked [LazyLoadForwarder] split as LoadAsync does: how many arguments follow the body, or null.
         var forwarders = new Dictionary<EntityKey, int?>();
         int? Forwarder(EntityKey key)
@@ -137,19 +134,13 @@ internal sealed class CodeSplittingPartitioner(
         }
 
         var roots = new SortedDictionary<string, SortedSet<EntityKey>>(StringComparer.Ordinal);
-        foreach (var key in reached)
+        foreach (var instance in reached)
         {
-            if (!methods.TryGetValue(key, out var method)) continue;
-            CilMethodBody body;
-            try
-            {
-                body = reader.ReadMethodBody(method);
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
-            {
-                continue;
-            }
+            // The compile read this body already, so a failure to read it again is the compiler's.
+            var method = instance.Definition;
+            var body = reader.ReadMethodBody(instance);
             if (body.Instructions.IsDefaultOrEmpty) continue;
+            IncomingBranches? branches = null;
             for (var index = 0; index < body.Instructions.Length; index++)
             {
                 var instruction = body.Instructions[index];
@@ -162,7 +153,8 @@ internal sealed class CodeSplittingPartitioner(
                 if (loads.Contains(target)) trailing = 0;
                 else if (Forwarder(target) is { } arguments) trailing = arguments;
                 else continue;
-                switch (Match(body.Instructions, index, methods, FieldName, trailing))
+                branches ??= new IncomingBranches(body.Instructions);
+                switch (Match(body.Instructions, branches, index, methods, FieldName, trailing))
                 {
                     case (string piece, EntityKey lambda, null):
                         if (!roots.TryGetValue(piece, out var set)) roots.Add(piece, set = new(KeyComparer.Instance));
@@ -181,24 +173,30 @@ internal sealed class CodeSplittingPartitioner(
         if (roots.Count == 0) return new CodeSplittingPartition([], notLoaded == default ? null : notLoaded);
 
         var allRoots = roots.Values.SelectMany(set => set).ToHashSet();
-        if (unknown == default) return new CodeSplittingPartition([], notLoaded == default ? null : notLoaded);
+        if (unknown == default || notLoaded == default)
+        {
+            throw Invariant("the core library's NetWasm.Splitting.LazyModuleHost lacks " +
+                (unknown == default ? "Unknown" : "ThrowNotLoaded") + ", which a split build needs.");
+        }
         var unknownInstance = methodInstances.Create(metadata).ResolveMethodInstance(
             unknown.Assembly, unknown.MetadataToken, formatter.Format(methods[unknown]), 0);
-        // What runs before each piece loads.
-        var before = new Dictionary<string, (HashSet<EntityKey> Methods, HashSet<string> Constructed)?>(StringComparer.Ordinal);
+        // What runs before each piece loads: the compile's own analysis of the same program with that piece's bodies
+        // stubbed out, so a failure only it meets is the compiler's, not the program's.
+        var before = new Dictionary<string, (HashSet<EntityKey> Methods, HashSet<string> Constructed)>(StringComparer.Ordinal);
         foreach (var (piece, lambdas) in roots)
         {
+            ReachableProgram without;
             try
             {
-                var without = analysis.Analyze(metadata, preparation,
+                without = analysis.Analyze(metadata, preparation,
                     new CodeSplittingStubs(lambdas.ToHashSet(), unknownInstance)).Program;
-                before[piece] = ([.. without.Methods.Keys], [.. without.ConstructedMethods.Keys]);
             }
             catch (CompilerException exception)
             {
-                if (logger.IsEnabled(LogLevel.Warning)) LogPieceFailed(logger, piece, exception.Diagnostic.Message, null);
-                before[piece] = null;
+                throw Invariant($"lazily loaded piece '{piece}' could not be analyzed on its own: " +
+                    exception.Diagnostic.Message, exception);
             }
+            before[piece] = ([.. without.Methods.Keys], [.. without.ConstructedMethods.Keys]);
         }
 
         // The program's own roots stay where the host and the runtime find them.
@@ -222,7 +220,7 @@ internal sealed class CodeSplittingPartitioner(
             string? owner = null;
             foreach (var piece in pieces)
             {
-                if (before[piece] is not { } reachedBefore) return null;
+                var reachedBefore = before[piece];
                 var runsBefore = constructed ? reachedBefore.Constructed.Contains(name) : reachedBefore.Methods.Contains(definition);
                 if (runsBefore) continue;
                 // Needed by two pieces together: it stays in the main module.
@@ -251,8 +249,11 @@ internal sealed class CodeSplittingPartitioner(
             }
             plans.Add(new(piece, [.. roots[piece]], direct[piece].ToImmutable(), instances[piece].ToImmutable()));
         }
-        return new CodeSplittingPartition(plans.ToImmutable(), notLoaded == default ? null : notLoaded);
+        return new CodeSplittingPartition(plans.ToImmutable(), notLoaded);
     }
+
+    private static CompilerException Invariant(string message, Exception? inner = null) =>
+        new(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "code splitting: " + message), inner);
 
     private static TypeDefinitionModel? FindType(MetadataCompilationSnapshot metadata, string name) =>
         metadata.Types.FirstOrDefault(type => type.Namespace == Namespace && type.Name == name);
@@ -268,13 +269,15 @@ internal sealed class CodeSplittingPartitioner(
     // lambda's closure (none, a cached static lambda's guard, or a closure object), its ldftn and the delegate's newobj
     // (and the cache store) before the call. A forwarder's call ([LazyLoadForwarder]) has `trailing` arguments after
     // the body, which are skipped first. A call that passes on a body it did not make, with a name that is not a
-    // constant, is a library handing on what a forwarder took: no piece and no reason, so nothing to report.
+    // constant, is a library handing on what a forwarder took: no piece and no reason, so nothing to report. The work
+    // is the length of the call's arguments: `branches` answers each range check in the range's length.
     internal static (string? Piece, EntityKey Lambda, string? Reason) Match(
-        ImmutableArray<CilInstruction> instructions, int call, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods,
-        Func<CilOperand, string?> fieldName, int trailing = 0)
+        ImmutableArray<CilInstruction> instructions, IncomingBranches branches, int call,
+        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods, Func<CilOperand, string?> fieldName,
+        int trailing = 0)
     {
         var end = RuntimeAsyncCallStart(instructions, call - 1, methods);
-        if (BeforeArguments(instructions, end, trailing, methods) is not { } bodyEnd)
+        if (BeforeArguments(instructions, branches, end, trailing, methods) is not { } bodyEnd)
             return (null, default, "an argument after its body is not a simple value (use a local for it).");
         var at = bodyEnd;
         var constructed = 0;
@@ -292,7 +295,7 @@ internal sealed class CodeSplittingPartitioner(
             if (instructions[at].Operation == CilOperation.NewObject) constructed++;
             at--;
         }
-        if (constructed == 0 && BeforeArguments(instructions, bodyEnd, 1, methods) is { } beforeBody &&
+        if (constructed == 0 && BeforeArguments(instructions, branches, bodyEnd, 1, methods) is { } beforeBody &&
             (beforeBody < 0 || instructions[beforeBody].Operation != CilOperation.LoadString))
         {
             return (null, default, null);
@@ -305,30 +308,43 @@ internal sealed class CodeSplittingPartitioner(
             return (null, default, "its body is not a lambda (a method group or local function can run elsewhere too).");
         }
         if (stored) return (null, default, "its body's delegate is also stored in a field, so it can run without the piece.");
-        // The closure: a cached static lambda's guard (ldsfld, dup, brtrue, pop, ldsfld) or a closure object.
-        for (var scanned = 0; --at >= 0 && scanned < 8; scanned++)
+        // The piece name is the whole argument right before the body: one ldstr. A branch from outside into the code
+        // between it and the call can bring another name (a conditional's other arm).
+        if (BodyStart(instructions, branches, at, methods) is not { } bodyStart ||
+            LoadedString(instructions, bodyStart - 1) is not { } piece ||
+            branches.EnteredFromOutside(bodyStart - 1, call))
         {
-            var instruction = instructions[at];
-            if (instruction.Operation == CilOperation.LoadString &&
-                instruction.Operand is CilOperand.UserString { Value: var piece })
-            {
-                // A branch from outside into the code between the name and the call can bring another name (a
-                // conditional's other arm).
-                if (EnteredFromOutside(instructions, at, call))
-                    return (null, default, "its piece name is not a constant string.");
-                return IsPieceName(piece)
-                    ? (piece, lambda, null)
-                    : (null, default, $"its piece name '{piece}' is not 1 to 64 lowercase letters, digits and hyphens " +
-                        "starting with a letter or digit.");
-            }
-            if (instruction.Operation is not (CilOperation.LoadStaticField or CilOperation.Duplicate or
-                CilOperation.BranchIfTrue or CilOperation.Pop or CilOperation.LoadLocal or CilOperation.LoadArgument or
-                CilOperation.LoadNull or CilOperation.Nop))
-            {
-                break;
-            }
+            return (null, default, "its piece name is not a constant string.");
         }
-        return (null, default, "its piece name is not a constant string.");
+        return IsPieceName(piece)
+            ? (piece, lambda, null)
+            : (null, default, $"its piece name '{piece}' is not 1 to 64 lowercase letters, digits and hyphens " +
+                "starting with a letter or digit.");
+    }
+
+    // The string an ldstr at `at` loads, or null when no ldstr is there.
+    private static string? LoadedString(ImmutableArray<CilInstruction> instructions, int at) =>
+        at >= 0 && instructions[at].Operation == CilOperation.LoadString &&
+        instructions[at].Operand is CilOperand.UserString { Value: var value }
+            ? value
+            : null;
+
+    // The first instruction of the body argument whose delegate the ldftn at `loadFunction` makes: a cached static
+    // lambda's guard (ldsfld <>9__, dup, brtrue, pop, ldsfld <>9, then the ldftn), or else the one value the delegate
+    // closes over (a closure object, `this` or null). Null when neither is there.
+    private static int? BodyStart(ImmutableArray<CilInstruction> instructions, IncomingBranches branches,
+        int loadFunction, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+    {
+        if (loadFunction >= 5 &&
+            instructions[loadFunction - 1].Operation == CilOperation.LoadStaticField &&
+            instructions[loadFunction - 2].Operation == CilOperation.Pop &&
+            instructions[loadFunction - 3].Operation == CilOperation.BranchIfTrue &&
+            instructions[loadFunction - 4].Operation == CilOperation.Duplicate &&
+            instructions[loadFunction - 5].Operation == CilOperation.LoadStaticField)
+        {
+            return loadFunction - 5;
+        }
+        return BeforeArguments(instructions, branches, loadFunction - 1, 1, methods) is { } before ? before + 1 : null;
     }
 
     // A method's [LazyLoadForwarder(pieceParameter, bodyParameter)]: how many parameters follow the body, or why the
@@ -392,8 +408,8 @@ internal sealed class CodeSplittingPartitioner(
     // back by what its instructions take from and leave on the stack: a proper tail of one expression leaves fewer
     // values than it takes, so the first point where the tail has left `count` values is where they begin. Null when an
     // instruction's effect is not known here (a branch, say) or a branch from outside lands inside them.
-    internal static int? BeforeArguments(ImmutableArray<CilInstruction> instructions, int end, int count,
-        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+    internal static int? BeforeArguments(ImmutableArray<CilInstruction> instructions, IncomingBranches branches, int end,
+        int count, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
     {
         if (count == 0) return end;
         var left = 0;
@@ -401,7 +417,7 @@ internal sealed class CodeSplittingPartitioner(
         {
             if (StackEffect(instructions[at], methods) is not { } effect) return null;
             left += effect.Pushes - effect.Pops;
-            if (left == count) return EnteredFromOutside(instructions, at, end) ? null : at - 1;
+            if (left == count) return branches.EnteredFromOutside(at, end) ? null : at - 1;
         }
         return null;
     }
@@ -473,20 +489,6 @@ internal sealed class CodeSplittingPartitioner(
             at -= 5;
         }
         return at;
-    }
-
-    // Whether a branch outside first..last targets an instruction after first, up to the call at last.
-    private static bool EnteredFromOutside(ImmutableArray<CilInstruction> instructions, int first, int last)
-    {
-        var inside = new HashSet<int>();
-        for (var index = first + 1; index <= last; index++) inside.Add(instructions[index].Offset);
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            if (index >= first && index < last) continue;
-            if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var target } && inside.Contains(target))
-                return true;
-        }
-        return false;
     }
 
     // A piece's name names its file beside the main module's, so it is the same on every file system and in a URL.

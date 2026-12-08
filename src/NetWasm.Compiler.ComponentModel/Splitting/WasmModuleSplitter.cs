@@ -14,13 +14,11 @@ public sealed record WasmSplitPieceRequest(string Name, ImmutableArray<uint> Fun
 
 /// <summary>
 /// What to cut from a compiled application module. Functions are absolute indices of the module's function space.
-/// <see cref="NotLoadedFunction"/>, when given, is a function of type <c>(i32) -> ()</c> that a stand-in calls with its
-/// piece's number when the piece is not linked yet; it throws a managed exception.
+/// <see cref="NotLoadedFunction"/> is a function of type <c>(i32) -> ()</c> that a stand-in calls with its piece's
+/// number when the piece is not linked yet; it throws a managed exception, so an early call never reaches an empty
+/// table slot.
 /// </summary>
-public sealed record WasmSplitRequest(byte[] Module, ImmutableArray<WasmSplitPieceRequest> Pieces)
-{
-    public uint? NotLoadedFunction { get; init; }
-}
+public sealed record WasmSplitRequest(byte[] Module, ImmutableArray<WasmSplitPieceRequest> Pieces, uint NotLoadedFunction);
 
 /// <summary>A piece module and the functions of the main module it took.</summary>
 public sealed record WasmSplitPiece(string Name, byte[] Module, ImmutableArray<uint> Functions, int FirstSlot);
@@ -63,7 +61,9 @@ public static class WasmModuleSplitter
 
         var exported = module.Exports.Where(export => export.Kind == FunctionKind).Select(export => export.Index).ToHashSet();
         if (module.Start is { } start) exported.Add(start);
-        if (request.NotLoadedFunction is { } notLoaded) exported.Add(notLoaded);
+        if (request.NotLoadedFunction >= functionCount)
+            throw WasmMergeRead.Invalid("code splitting's not-loaded function is outside the module");
+        exported.Add(request.NotLoadedFunction);
         var kept = ImmutableArray.CreateBuilder<(uint, string)>();
         var owner = new Dictionary<uint, int>();
         var references = new Dictionary<uint, BodyReferences>();
@@ -189,7 +189,7 @@ public static class WasmModuleSplitter
     // The main module: its sections as they are, with the split table added to the table section, exports added for
     // what the pieces import, and each moved function's body replaced by its stand-in.
     private static byte[] WriteMain(WasmMergeModule module, byte[] bytes, Dictionary<uint, int> slots,
-        Dictionary<uint, int> owner, uint tableIndex, int tableSize, SortedSet<uint> calledFromPieces, uint? notLoaded)
+        Dictionary<uint, int> owner, uint tableIndex, int tableSize, SortedSet<uint> calledFromPieces, uint notLoaded)
     {
         var output = new WasmMergeSink(bytes.Length + 1024);
         output.Write(WasmBinaryFormat.Header);
@@ -292,7 +292,7 @@ public static class WasmModuleSplitter
     }
 
     private static WasmMergeSink CodeSection(WasmMergeModule module, byte[] bytes, Dictionary<uint, int> slots,
-        Dictionary<uint, int> owner, uint tableIndex, uint? notLoaded)
+        Dictionary<uint, int> owner, uint tableIndex, uint notLoaded)
     {
         var imported = (uint)module.ImportsOfKind[FunctionKind].Count;
         var payload = new WasmMergeSink(bytes.Length);
@@ -312,20 +312,17 @@ public static class WasmModuleSplitter
             var (parameters, _) = Arity(module, bytes, type);
             body.Clear();
             body.Unsigned(0);
-            if (notLoaded is { } thrower)
-            {
-                // if (table[slot] == null) not_loaded(piece);
-                I32(body, slot);
-                body.Byte(0x25);
-                body.Unsigned(tableIndex);
-                body.Byte(0xd1);
-                body.Byte(0x04);
-                body.Byte(0x40);
-                I32(body, owner[function]);
-                body.Byte(0x10);
-                body.Unsigned(thrower);
-                body.Byte(0x0b);
-            }
+            // if (table[slot] == null) not_loaded(piece);
+            I32(body, slot);
+            body.Byte(0x25);
+            body.Unsigned(tableIndex);
+            body.Byte(0xd1);
+            body.Byte(0x04);
+            body.Byte(0x40);
+            I32(body, owner[function]);
+            body.Byte(0x10);
+            body.Unsigned(notLoaded);
+            body.Byte(0x0b);
             for (var parameter = 0u; parameter < parameters; parameter++)
             {
                 body.Byte(0x20);

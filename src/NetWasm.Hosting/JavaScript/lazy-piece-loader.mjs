@@ -5,11 +5,11 @@ import { snapshotDeploymentArtifact } from "./deployment-artifact.mjs";
 
 // Code splitting (docs/code-splitting.md): a build can cut a program into a main module and lazily loaded pieces,
 // each listed in the deployment manifest as a "lazy-piece" artifact beside the application. The program asks for a
-// piece through NetWasm.Splitting.LazyModule, whose host imports (split_is_loaded, split_load) this loader serves: it
-// reads the piece through the deployment's own artifact reader, checks its SHA-256 against the manifest, compiles it
-// and instantiates it against the main module's "netwasm.split." exports, which fills the piece's slots of the main
-// module's split table. One read serves concurrent loads of a piece; a failed load leaves the piece unloaded, so a
-// later load tries again.
+// piece through NetWasm.Splitting.LazyModule, whose host imports (split_is_loaded, split_load, split_piece_name) this
+// loader serves: it reads the piece through the deployment's own artifact reader, checks its SHA-256 against the
+// manifest, compiles it and instantiates it against the main module's "netwasm.split." exports, which fills the piece's
+// slots of the main module's split table. One read serves concurrent loads of a piece; a failed load leaves the piece
+// unloaded, so a later load tries again.
 
 export const lazyPieceRole = "lazy-piece";
 const pieceMediaType = "application/wasm";
@@ -77,6 +77,7 @@ export function createLazyPieceServices(readInstance) {
   return Object.freeze({
     split_is_loaded: piece => lazyPieceLoaderFor(readInstance?.()).isLoaded(piece),
     split_load: piece => lazyPieceLoaderFor(readInstance?.()).load(piece),
+    split_piece_name: number => lazyPieceLoaderFor(readInstance?.()).nameOf(number),
   });
 }
 
@@ -96,6 +97,7 @@ export function createLazyPieceLoader({
     throw new TypeError("lazily loaded piece main exports are invalid");
   }
   const byName = new Map(pieces.map(piece => [piece.name, piece]));
+  const byNumber = new Map(pieces.map(piece => [piece.number, piece.name]));
   const loaded = new Set();
   const pending = new Map();
 
@@ -130,6 +132,10 @@ export function createLazyPieceLoader({
   return Object.freeze({
     isLoaded(name) {
       return loaded.has(name);
+    },
+    // The name of the piece the build numbered `number`, for the message of a call that ran before its piece loaded.
+    nameOf(number) {
+      return byNumber.get(number) ?? `#${String(number)}`;
     },
     load(name) {
       const piece = typeof name === "string" ? byName.get(name) : undefined;
