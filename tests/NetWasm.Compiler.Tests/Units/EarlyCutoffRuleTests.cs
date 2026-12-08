@@ -195,6 +195,32 @@ public sealed class EarlyCutoffStackTracesTests
     }
 }
 
+// The build ID is renamed only in the sidecar descriptor the last compile wrote: a string of the
+// program that reads like the ID is the program's own, and a descriptor whose ID is not found
+// exactly once declines rather than ship a module and sidecars that disagree.
+public sealed class SymbolRenamingTests
+{
+    private static readonly byte[] From = [1, 2, 3, 4];
+    private static readonly byte[] To = [9, 8, 7, 6];
+
+    [Fact]
+    public void TheDescriptorsIdIsRenamedInPlace() =>
+        Assert.Equal(new byte[] { 0, 9, 8, 7, 6, 5 }, SymbolRenaming.Rename([0, 1, 2, 3, 4, 5], From, To, hasDescriptor: true));
+
+    [Fact]
+    public void WithoutADescriptorTheModuleIsUnchangedEvenWhereAStringReadsLikeTheId()
+    {
+        byte[] module = [0, 1, 2, 3, 4, 5];
+        Assert.Same(module, SymbolRenaming.Rename(module, From, To, hasDescriptor: false));
+    }
+
+    [Theory]
+    [InlineData(new byte[] { 0, 5, 6 })]
+    [InlineData(new byte[] { 1, 2, 3, 4, 1, 2, 3, 4 })]
+    public void ADescriptorIdNotFoundExactlyOnceDeclines(byte[] module) =>
+        Assert.Null(SymbolRenaming.Rename(module, From, To, hasDescriptor: true));
+}
+
 // A last compile that cannot answer, or whose kept data is damaged, declines the cutoff; any
 // other failure is the compile's.
 public sealed class DecliningEarlyCutoffEmitterTests

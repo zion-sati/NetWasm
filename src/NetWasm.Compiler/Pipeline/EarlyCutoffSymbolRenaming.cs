@@ -63,17 +63,23 @@ internal sealed class SymbolRenaming
         }, Encoding.Unicode.GetBytes(from), Encoding.Unicode.GetBytes(to));
     }
 
-    // The module with its sidecar descriptor's build ID renamed; the module itself when nothing moved or nothing in
-    // the program reads the descriptor (the ID is not in it); null when the ID is in it more than once.
-    public byte[]? Apply(byte[] module)
+    // The module with its sidecar descriptor's build ID renamed; the module itself when nothing moved or the last
+    // compile wrote no descriptor (a string of the program that reads like the ID is the program's own); null when the
+    // descriptor's ID is not in the module exactly once, which the cutoff declines rather than guess.
+    public byte[]? Apply(byte[] module, bool hasDescriptor)
     {
         ArgumentNullException.ThrowIfNull(module);
-        if (_from is null || _to is null) return module;
-        var at = module.AsSpan().IndexOf(_from);
-        if (at < 0) return module;
-        if (module.AsSpan(at + 1).IndexOf(_from) >= 0) return null;
+        return _from is null || _to is null ? module : Rename(module, _from, _to, hasDescriptor);
+    }
+
+    internal static byte[]? Rename(byte[] module, byte[] from, byte[] to, bool hasDescriptor)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        if (!hasDescriptor) return module;
+        var at = module.AsSpan().IndexOf(from);
+        if (at < 0 || module.AsSpan(at + 1).IndexOf(from) >= 0) return null;
         var renamed = (byte[])module.Clone();
-        _to.CopyTo(renamed.AsSpan(at));
+        to.CopyTo(renamed.AsSpan(at));
         return renamed;
     }
 }
