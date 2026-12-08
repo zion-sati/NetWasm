@@ -36,7 +36,8 @@ public sealed class LinkedMemoryLayoutCalculatorTests
     {
         var validator = new RecordingValidator();
         var plan = Plan("wasm32", 4) with { MaximumMemorySizeBytes = 65_536 };
-        Assert.Throws<InvalidOperationException>(() => new LinkedMemoryLayoutCalculator(validator).Calculate(plan, Observed("wasm32")));
+        // Its own type, so a materialization asked for a global base alignment can retry without one.
+        Assert.Throws<RuntimeMemoryLimitException>(() => new LinkedMemoryLayoutCalculator(validator).Calculate(plan, Observed("wasm32")));
         Assert.Single(validator.Calls);
     }
 

@@ -22,6 +22,11 @@ internal sealed class RuntimeMemoryLayoutCalculator(IRuntimeMemoryPlanBuilder pl
             var runtimeGlobalBase = plan.RuntimeGlobalBase;
             var heapBase = checked(runtimeGlobalBase + request.Target.RuntimeFootprintBytes);
             var initialMemorySize = Align(checked(heapBase + plan.InitialHeapSizeBytes), plan.WasmPageSize);
+            // As in the plan: a global base alignment that does not fit is not asked for.
+            if (initialMemorySize > plan.MaximumMemorySizeBytes && request.GlobalBaseAlignmentBytes != 0)
+            {
+                return Calculate(request with { GlobalBaseAlignmentBytes = 0 });
+            }
             if (initialMemorySize > plan.MaximumMemorySizeBytes)
             {
                 throw new InvalidOperationException("The requested NetWasm maximum memory is smaller than the initial layout.");

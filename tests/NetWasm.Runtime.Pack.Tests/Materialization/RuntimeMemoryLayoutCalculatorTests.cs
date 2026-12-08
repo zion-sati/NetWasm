@@ -50,6 +50,23 @@ public sealed class RuntimeMemoryLayoutCalculatorTests
         Assert.Equal(1_048_576, result.MaximumMemorySizeBytes);
     }
 
+    // With 64 KiB of slack the initial memory would pass a tight maximum: the runtime starts where
+    // it would without the slack, as a build without it does.
+    [Fact]
+    public void AGlobalBaseAlignmentThatDoesNotFitTheInitialMemoryIsNotAskedFor()
+    {
+        var calculator = new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder());
+        var request = new RuntimeMemoryLayoutRequest(RuntimePackTestData.Target("wasm32"), 65_536, 16, 0, 1_048_576)
+        {
+            GlobalBaseAlignmentBytes = 65_536,
+        };
+        Assert.Equal(65_536, calculator.Calculate(request).RuntimeGlobalBase);
+
+        var tight = calculator.Calculate(request with { MaximumMemorySizeBytes = 131_072 });
+        Assert.Equal(16, tight.RuntimeGlobalBase);
+        Assert.Equal(131_072, tight.InitialMemorySizeBytes);
+    }
+
     [Theory]
     [InlineData(-1L, 65_536L, null, null)]
     [InlineData(0L, 0L, null, null)]
