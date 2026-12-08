@@ -31,10 +31,14 @@ internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
             (pointerSize == 4 && maximum > 4_294_967_296))
             throw new InvalidOperationException("The requested NetWasm memory limits are invalid.");
 
+        var baseAlignment = Math.Max(target.Alignment, request.GlobalBaseAlignmentBytes);
+        if (request.GlobalBaseAlignmentBytes < 0 || (baseAlignment & (baseAlignment - 1)) != 0)
+            throw new InvalidOperationException("The NetWasm runtime global base alignment must be a power of two.");
+
         try
         {
-            var globalBase = checked((request.ApplicationStaticDataEnd + target.Alignment - 1) /
-                target.Alignment * target.Alignment);
+            var globalBase = checked((request.ApplicationStaticDataEnd + baseAlignment - 1) /
+                baseAlignment * baseAlignment);
             if (globalBase > maximum)
                 throw new InvalidOperationException("The requested NetWasm maximum memory is smaller than the application layout.");
             return new(target.Target, pointerSize, request.WasmPageSize, target.Alignment,

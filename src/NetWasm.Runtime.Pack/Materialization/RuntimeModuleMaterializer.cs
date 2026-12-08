@@ -70,7 +70,7 @@ internal sealed class RuntimeModuleMaterializer(
             manifest.WasmPageSize,
             sourceLayout.ApplicationStaticDataEnd,
             request.InitialHeapSizeBytes,
-            request.MaximumMemorySizeBytes));
+            request.MaximumMemorySizeBytes) { GlobalBaseAlignmentBytes = request.GlobalBaseAlignmentBytes });
         var arguments = linkArguments.Build(new(
             manifest,
             target,

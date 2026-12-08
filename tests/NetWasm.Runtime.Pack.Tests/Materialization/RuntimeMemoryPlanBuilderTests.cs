@@ -25,6 +25,30 @@ public sealed class RuntimeMemoryPlanBuilderTests
         }));
     }
 
+    // A coarser global base alignment keeps the runtime where it was while the application's
+    // data grows within it; the target's own alignment still applies below it.
+    [Theory]
+    [InlineData(65_537, 0, 65_552)]
+    [InlineData(65_537, 65_536, 131_072)]
+    [InlineData(131_000, 65_536, 131_072)]
+    [InlineData(131_073, 65_536, 196_608)]
+    [InlineData(65_537, 8, 65_552)]
+    public void AlignsTheRuntimeGlobalBaseAsRequested(long staticDataEnd, long alignment, long globalBase)
+    {
+        var request = Request("wasm32") with { ApplicationStaticDataEnd = staticDataEnd, GlobalBaseAlignmentBytes = alignment };
+        var plan = new RuntimeMemoryPlanBuilder().Build(request);
+        Assert.Equal(globalBase, plan.RuntimeGlobalBase);
+        Assert.Equal(staticDataEnd, plan.ApplicationStaticDataEnd);
+        Assert.Equal(16, plan.Alignment);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(65_535)]
+    public void AGlobalBaseAlignmentIsAPowerOfTwo(long alignment) =>
+        Assert.Throws<InvalidOperationException>(() =>
+            new RuntimeMemoryPlanBuilder().Build(Request("wasm32") with { GlobalBaseAlignmentBytes = alignment }));
+
     [Theory]
     [InlineData("wasm32")]
     [InlineData("wasm64")]

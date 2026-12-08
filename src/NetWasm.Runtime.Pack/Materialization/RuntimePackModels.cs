@@ -121,7 +121,13 @@ internal sealed record RuntimeMemoryLayoutRequest(
     long WasmPageSize,
     long ApplicationStaticDataEnd,
     long? InitialHeapSizeBytes,
-    long? MaximumMemorySizeBytes);
+    long? MaximumMemorySizeBytes)
+{
+    // What the runtime's data is aligned to above the application's, when coarser than the
+    // target's alignment (0): a dev build rounds it up so that an application whose static data
+    // grows a little keeps its linked runtime.
+    public long GlobalBaseAlignmentBytes { get; init; }
+}
 
 internal sealed record RuntimeMemoryLayout(
     long RuntimeGlobalBase,
@@ -207,6 +213,8 @@ internal sealed record RuntimeMaterializationRequest(
     public bool RawWasmOutput { get; init; }
     // The Emscripten JavaScript functions raw output's JavaScript supplies (<NetWasmEnvImport>).
     public ImmutableArray<RuntimeEnvImport> EnvImports { get; init; } = [];
+    // <NetWasmRuntimeGlobalBaseAlignment>: see RuntimeMemoryLayoutRequest.
+    public long GlobalBaseAlignmentBytes { get; init; }
 }
 
 internal sealed record RuntimeMaterializationCacheKeyRequest(

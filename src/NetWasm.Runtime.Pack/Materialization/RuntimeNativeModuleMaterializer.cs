@@ -92,7 +92,8 @@ internal sealed class RuntimeNativeModuleMaterializer(
             consumer.NativeCallbackObjectPath,
             artifacts);
         var plan = memoryPlans.Build(new(request.Target, request.Manifest.WasmPageSize,
-            request.SourceLayout.ApplicationStaticDataEnd, consumer.InitialHeapSizeBytes, consumer.MaximumMemorySizeBytes));
+            request.SourceLayout.ApplicationStaticDataEnd, consumer.InitialHeapSizeBytes, consumer.MaximumMemorySizeBytes)
+        { GlobalBaseAlignmentBytes = consumer.GlobalBaseAlignmentBytes });
         var bindings = ImmutableArray<RuntimeNativeBinding>.Empty;
         if (!request.SourceLayout.NativeImports.IsEmpty)
         {

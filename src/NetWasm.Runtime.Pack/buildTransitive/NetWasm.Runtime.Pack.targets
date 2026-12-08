@@ -19,6 +19,9 @@
     <NetWasmRuntimePackManifestPath Condition="'$(NetWasmRuntimePackManifestPath)' == ''">$([System.IO.Path]::Combine('$(NetWasmRuntimePackRoot)', 'runtime-pack.json'))</NetWasmRuntimePackManifestPath>
     <NetWasmRuntimePackSelectorAssemblyPath Condition="'$(NetWasmRuntimePackSelectorAssemblyPath)' == ''">$([System.IO.Path]::Combine('$(MSBuildThisFileDirectory)', '..', 'lib', 'net10.0', 'NetWasm.Runtime.Pack.dll'))</NetWasmRuntimePackSelectorAssemblyPath>
     <NetWasmRuntimePackProvided>true</NetWasmRuntimePackProvided>
+    <!-- An O0 build places the runtime's data on the next 64 KiB above the application's, so an
+         edit that adds a string or a static keeps the linked runtime. -->
+    <NetWasmRuntimeGlobalBaseAlignment Condition="'$(NetWasmRuntimeGlobalBaseAlignment)' == '' AND '$(_NetWasmCanonicalOptimization)' == 'O0'">65536</NetWasmRuntimeGlobalBaseAlignment>
   </PropertyGroup>
 
   <UsingTask TaskName="NetWasm.Runtime.Pack.MsBuild.PackageNativeArchiveSelectionTask"
@@ -117,6 +120,7 @@
                                 GarbageCollector="$(NetWasmGarbageCollector)"
                                 Optimization="$(_NetWasmCanonicalOptimization)"
                                 InitialHeapSizeBytes="$(NetWasmInitialHeapSizeBytes)"
+                                GlobalBaseAlignmentBytes="$(NetWasmRuntimeGlobalBaseAlignment)"
                                 MaximumMemorySizeBytes="$(NetWasmMaximumMemorySizeBytes)"
                                 NativeLibraries="@(NativeLibrary)"
                                 EnvImports="@(NetWasmEnvImport)"
