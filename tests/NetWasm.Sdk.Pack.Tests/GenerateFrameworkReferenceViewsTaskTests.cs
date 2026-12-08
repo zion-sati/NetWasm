@@ -42,10 +42,70 @@ public sealed class GenerateFrameworkReferenceViewsTaskTests
         Assert.True(task.Execute());
         Assert.Equal(timestamp, File.GetLastWriteTimeUtc(view.ItemSpec));
         builder.Image = [2];
+        File.SetLastWriteTimeUtc(input, File.GetLastWriteTimeUtc(input).AddSeconds(1));
         Assert.True(task.Execute());
         Assert.Equal(view.ItemSpec, Assert.Single(task.Views).ItemSpec);
         Assert.Equal(new byte[] { 2 }, File.ReadAllBytes(view.ItemSpec));
         Assert.Equal(original, File.ReadAllBytes(input));
+    }
+
+    // A build whose references and platform are the files they were reads no assembly again:
+    // the views and the references without one are the last invocation's.
+    [Fact]
+    public void UnchangedReferencesAreAnsweredFromTheLastInvocation()
+    {
+        using var directory = new PackTestFixtures.TemporaryDirectory();
+        var input = WriteAssembly(directory.Path, "Backport");
+        var unrelated = WriteAssembly(directory.Path, "Unrelated");
+        var platform = WriteAssembly(directory.Path, "Platform");
+        var selector = new SelectingOnly("Backport");
+        var builder = new RecordingBuilder();
+        var task = new GenerateFrameworkReferenceViewsTask(selector, builder)
+        {
+            References = [Reference(input, "Backport"), Reference(unrelated, "Unrelated")],
+            PlatformPath = platform,
+            OutputDirectory = Path.Combine(directory.Path, "views"),
+            BuildEngine = new PackTestFixtures.RecordingBuildEngine()
+        };
+        Assert.True(task.Execute());
+        var view = Assert.Single(task.Views);
+        Assert.Equal(2, selector.Asked);
+
+        Assert.True(task.Execute());
+        Assert.Equal(view.ItemSpec, Assert.Single(task.Views).ItemSpec);
+        Assert.Equal(input, task.Views[0].GetMetadata("NetWasmOriginalReference"));
+        Assert.Equal("Backport", task.Views[0].GetMetadata("NuGetPackageId"));
+        Assert.Equal(2, selector.Asked);
+
+        // A changed reference, a changed platform and a deleted view are each answered anew.
+        File.SetLastWriteTimeUtc(unrelated, File.GetLastWriteTimeUtc(unrelated).AddSeconds(1));
+        Assert.True(task.Execute());
+        Assert.Equal(3, selector.Asked);
+        File.SetLastWriteTimeUtc(platform, File.GetLastWriteTimeUtc(platform).AddSeconds(1));
+        Assert.True(task.Execute());
+        Assert.Equal(5, selector.Asked);
+        File.Delete(view.ItemSpec);
+        Assert.True(task.Execute());
+        Assert.Equal(6, selector.Asked);
+        Assert.True(File.Exists(view.ItemSpec));
+    }
+
+    private static TaskItem Reference(string path, string packageId)
+    {
+        var item = new TaskItem(path);
+        item.SetMetadata("NuGetPackageId", packageId);
+        return item;
+    }
+
+    private sealed class SelectingOnly(string packageId) : IFrameworkReferenceTypeSelector
+    {
+        public int Asked { get; private set; }
+
+        public IReadOnlyList<string> SelectTypes(FrameworkReferenceSelection request)
+        {
+            Asked++;
+            return request.PackageId == packageId ? ["System.Shared"] : [];
+        }
     }
 
     [Fact]
@@ -66,7 +126,7 @@ public sealed class GenerateFrameworkReferenceViewsTaskTests
         Assert.True(task.Execute());
         Assert.Empty(task.Views);
         Assert.Null(builder.Request);
-        Assert.False(Directory.Exists(task.OutputDirectory));
+        Assert.Equal(["views.stamps"], Directory.GetFileSystemEntries(task.OutputDirectory).Select(Path.GetFileName));
     }
 
     [Fact]
