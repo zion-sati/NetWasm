@@ -219,6 +219,7 @@ internal sealed class CompilationPipelineExecutor(
                 if (serveFromLastCompile && inputs is not null && !options.VerifyCompiledUnits)
                 {
                     stage = "early cutoff";
+                    metrics?.Stages.Start(CompilerMetricStage.EarlyCutoff);
                     var served = _earlyCutoff.Emit(new(options, metadata, prepared, inputs));
                     if (Serve(options, metadata, inputs, served) is { } module)
                     {

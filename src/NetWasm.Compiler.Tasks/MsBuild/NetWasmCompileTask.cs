@@ -101,6 +101,8 @@ public sealed class NetWasmCompileTask : ToolTask
     // "true" or "false"; empty leaves nwc's default (on at O0).
     public string? CompiledUnits { get; set; }
     public bool VerifyCompiledUnits { get; set; }
+    // NetWasmCompileTimings: nwc writes the time each compiler stage took (-timings+).
+    public bool Timings { get; set; }
     // Cut lazily loaded pieces (NetWasmCodeSplitting; docs/code-splitting.md).
     public bool CodeSplitting { get; set; }
     public bool CompileAsLibrary { get; set; }
@@ -335,6 +337,10 @@ public sealed class NetWasmCompileTask : ToolTask
         if (CodeSplitting)
         {
             builder.AppendSwitch("-codesplitting+");
+        }
+        if (Timings)
+        {
+            builder.AppendSwitch("-timings+");
         }
         AppendIfNotEmpty(builder, "-projectdirectory:", ProjectDirectory);
         AppendIfNotEmpty(builder, "-pathmap:", PathMap);

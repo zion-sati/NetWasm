@@ -22,6 +22,8 @@ public enum CompilerMetricStage
     InteropManifest,
     ResultProjectionAndBinding,
     FailureReporting,
+    // The early cutoff's attempt: the whole compile when it serves, its preparation when it declines.
+    EarlyCutoff,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<CompilerMetricsOutcome>))]

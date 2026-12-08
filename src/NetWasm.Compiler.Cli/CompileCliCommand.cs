@@ -18,7 +18,8 @@ internal sealed class CompileCliCommand(
     INwcCompilerSessionFactory sessions,
     IManagedEntryPointReader entryPoints,
     ICompilerArtifactWriter artifacts,
-    IManagedCompilerOptimizationOverridesParser optimizationOverrides) : ICompilerCliCommand
+    IManagedCompilerOptimizationOverridesParser optimizationOverrides,
+    IConsole console) : ICompilerCliCommand
 {
     // What each target compiles its entry point as.
     internal static readonly FrozenDictionary<NwcTarget, CompilerEntryPointKind> EntryPointKinds =
@@ -38,6 +39,7 @@ internal sealed class CompileCliCommand(
         throw new ArgumentNullException(nameof(artifacts));
     private readonly IManagedCompilerOptimizationOverridesParser _optimizationOverrides = optimizationOverrides ??
         throw new ArgumentNullException(nameof(optimizationOverrides));
+    private readonly IConsole _console = console ?? throw new ArgumentNullException(nameof(console));
 
     public string Name => string.Empty;
 
@@ -103,6 +105,9 @@ internal sealed class CompileCliCommand(
             EmitStackTrace: options.MethodSymbols is not null,
             EntryMethodToken: entryPoint?.MetadataToken,
             EntryPointKind: EntryPointKinds[options.Target],
+            MetricsObserver: Timings(Environment.GetEnvironmentVariable("NETWASM_COMPILE_TIMINGS"), options)
+                ? new NwcTimingsObserver(_console)
+                : null,
             IntermediateOutputPath: options.IntermediateDirectory,
             UseJavaScriptExportBoundary: options.UseJavaScriptExportBoundary,
             ProjectDirectory: options.ProjectDirectory,
@@ -156,6 +161,9 @@ internal sealed class CompileCliCommand(
     // Whether compiled units are verified: the environment asks for it, or the options do.
     internal static bool VerifiesCompiledUnits(string? environment, CompileCliOptions options) =>
         environment == "verify" || options.VerifyCompiledUnits;
+
+    // Whether nwc writes its stage timings: -timings+, or NETWASM_COMPILE_TIMINGS=1 for every compile a build runs.
+    internal static bool Timings(string? environment, CompileCliOptions options) => environment == "1" || options.Timings;
 
     internal static bool CompiledUnits(string? environment, CompileCliOptions options) => environment switch
     {

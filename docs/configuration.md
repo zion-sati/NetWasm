@@ -40,6 +40,7 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmGarbageCollector` | unset, which is `Compact` | `Compact`, `NetWasm`, `NetWasmGen` or `Bump`. See [choosing a garbage collector](runtime-garbage-collection.md). |
 | `NetWasmCompiledUnits` | `true` at `O0` and `None`, `false` otherwise | `true` keeps each method's compiled code under `obj/` and recompiles only the methods an edit affects. |
 | `NetWasmVerifyCompiledUnits` | `false` | `true` also compiles every reused method and fails the build if it differs. |
+| `NetWasmCompileTimings` | `false` | `true` makes the compiler write one line with the time each of its stages took (metadata, early cutoff, analysis, layouts, emission, ...). `NETWASM_COMPILE_TIMINGS=1` in the environment does the same for every compile a build runs. |
 | `NetWasmCodeSplitting` | `false` | `true` cuts the code that only `LazyModule.LoadAsync` bodies reach into pieces the JavaScript host fetches on first use. Needs `NetWasmRawWasm` (a `JsModule`, or a raw-module command); otherwise the build stops with `NWSDK113`. Turns off compiled units. See [code splitting](code-splitting.md). |
 
 ## Diagnostics
