@@ -57,7 +57,9 @@ public sealed class RuntimeMemoryPlanBuilderTests
     {
         var request = Request("wasm32") with
         {
-            ApplicationStaticDataEnd = 65_537, MaximumMemorySizeBytes = 131_072, GlobalBaseAlignmentBytes = 16_777_216,
+            ApplicationStaticDataEnd = 65_537,
+            MaximumMemorySizeBytes = 131_072,
+            GlobalBaseAlignmentBytes = 16_777_216,
         };
         Assert.Equal(65_552, new RuntimeMemoryPlanBuilder().Build(request).RuntimeGlobalBase);
         Assert.Throws<InvalidOperationException>(() =>

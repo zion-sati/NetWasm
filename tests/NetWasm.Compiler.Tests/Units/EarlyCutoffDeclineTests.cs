@@ -723,7 +723,8 @@ public sealed class EarlyCutoffDeclineTests
         {
             var assembly = assets.CompileSourceWithPortablePdb("UnitCutoff", source, optimize: true);
             var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
-                Optimization: FinalWasmOptimization.O0) { EmitStackTrace = true };
+                Optimization: FinalWasmOptimization.O0)
+            { EmitStackTrace = true };
             var plain = NetWasmCompiler.Compile(options);
             using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
             var served = services.GetRequiredService<INetWasmModuleCompiler>().Compile(options with
