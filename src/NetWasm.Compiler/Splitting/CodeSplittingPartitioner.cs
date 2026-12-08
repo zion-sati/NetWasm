@@ -46,6 +46,7 @@ internal sealed class CodeSplittingPartitioner(
     IMethodBodyReaderFactory bodies,
     IMethodInstanceResolverFactory methodInstances,
     ISymbolFormatterFactory symbols,
+    IIncomingBranchesFactory incomingBranches,
     ILogger<CodeSplittingPartitioner> logger) : ICodeSplittingPartitioner
 {
     public const string FeatureSwitch = "NetWasm.Splitting.IsSupported";
@@ -140,7 +141,7 @@ internal sealed class CodeSplittingPartitioner(
             var method = instance.Definition;
             var body = reader.ReadMethodBody(instance);
             if (body.Instructions.IsDefaultOrEmpty) continue;
-            IncomingBranches? branches = null;
+            IIncomingBranches? branches = null;
             for (var index = 0; index < body.Instructions.Length; index++)
             {
                 var instruction = body.Instructions[index];
@@ -153,7 +154,7 @@ internal sealed class CodeSplittingPartitioner(
                 if (loads.Contains(target)) trailing = 0;
                 else if (Forwarder(target) is { } arguments) trailing = arguments;
                 else continue;
-                branches ??= new IncomingBranches(body.Instructions);
+                branches ??= incomingBranches.Create(body.Instructions);
                 switch (Match(body.Instructions, branches, index, methods, FieldName, trailing))
                 {
                     case (string piece, EntityKey lambda, null):
@@ -272,7 +273,7 @@ internal sealed class CodeSplittingPartitioner(
     // constant, is a library handing on what a forwarder took: no piece and no reason, so nothing to report. The work
     // is the length of the call's arguments: `branches` answers each range check in the range's length.
     internal static (string? Piece, EntityKey Lambda, string? Reason) Match(
-        ImmutableArray<CilInstruction> instructions, IncomingBranches branches, int call,
+        ImmutableArray<CilInstruction> instructions, IIncomingBranches branches, int call,
         IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods, Func<CilOperand, string?> fieldName,
         int trailing = 0)
     {
@@ -332,7 +333,7 @@ internal sealed class CodeSplittingPartitioner(
     // The first instruction of the body argument whose delegate the ldftn at `loadFunction` makes: a cached static
     // lambda's guard (ldsfld <>9__, dup, brtrue, pop, ldsfld <>9, then the ldftn), or else the one value the delegate
     // closes over (a closure object, `this` or null). Null when neither is there.
-    private static int? BodyStart(ImmutableArray<CilInstruction> instructions, IncomingBranches branches,
+    private static int? BodyStart(ImmutableArray<CilInstruction> instructions, IIncomingBranches branches,
         int loadFunction, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
     {
         if (loadFunction >= 5 &&
@@ -408,8 +409,8 @@ internal sealed class CodeSplittingPartitioner(
     // back by what its instructions take from and leave on the stack: a proper tail of one expression leaves fewer
     // values than it takes, so the first point where the tail has left `count` values is where they begin. Null when an
     // instruction's effect is not known here (a branch, say) or a branch from outside lands inside them.
-    internal static int? BeforeArguments(ImmutableArray<CilInstruction> instructions, IncomingBranches branches, int end,
-        int count, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
+    internal static int? BeforeArguments(ImmutableArray<CilInstruction> instructions, IIncomingBranches branches,
+        int end, int count, IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
     {
         if (count == 0) return end;
         var left = 0;

@@ -8,11 +8,29 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Splitting;
 
+internal interface IIncomingBranches
+{
+    // Whether an instruction outside first up to (not including) last branches to one after first, up to and including
+    // last: another way into the code that computes a call's arguments, such as a conditional's other arm.
+    bool EnteredFromOutside(int first, int last);
+}
+
+internal interface IIncomingBranchesFactory
+{
+    // The branches into each instruction of a method body, read once.
+    IIncomingBranches Create(ImmutableArray<CilInstruction> instructions);
+}
+
+internal sealed class IncomingBranchesFactory : IIncomingBranchesFactory
+{
+    public IIncomingBranches Create(ImmutableArray<CilInstruction> instructions) => new IncomingBranches(instructions);
+}
+
 /// <summary>
 /// The branches into each instruction of one method body (branch, leave and switch targets), read once per body, so
 /// asking whether a stretch of the body is entered from outside costs only that stretch's length.
 /// </summary>
-internal sealed class IncomingBranches
+internal sealed class IncomingBranches : IIncomingBranches
 {
     // For each instruction, the lowest and highest index of an instruction that branches to it; none when the first is
     // past the last.
@@ -41,11 +59,6 @@ internal sealed class IncomingBranches
         }
     }
 
-    /// <summary>
-    /// Whether an instruction outside <paramref name="first"/> up to (not including) <paramref name="last"/> branches to
-    /// one after <paramref name="first"/>, up to and including <paramref name="last"/>: another way into the code that
-    /// computes a call's arguments, such as a conditional's other arm.
-    /// </summary>
     public bool EnteredFromOutside(int first, int last)
     {
         for (var index = Math.Max(first + 1, 0); index <= last; index++)
