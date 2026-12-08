@@ -158,9 +158,23 @@ public sealed class EarlyCutoffStackTracesTests
         Assert.False(replay.EditedLocations[2].Found);
     }
 
+    // A line names a location's symbol, which only the sidecar reads: a location on another line keeps its number
+    // and takes the new line's name.
     [Fact]
-    public void ALocationOnAnotherLineIsAnotherNumbering() =>
-        Assert.Null(EarlyCutoffStackTraces.Replay(Numbering(Sources(0, 3)), new Methods(), new Names(), Sources(0, 4), [A]));
+    public void ALocationOnAnotherLineKeepsTheNumberingUnderTheNewName()
+    {
+        var replay = EarlyCutoffStackTraces.Replay(Numbering(Sources(0, 3)), new Methods(), new Names(), Sources(0, 4), [A]);
+
+        Assert.NotNull(replay);
+        Assert.Equal("A in a.cs:line 4", Assert.Single(replay.Table.Symbols, symbol => symbol.Id == 4).Name);
+    }
+
+    // A location that gains a line of its own takes a symbol the last compile did not number.
+    [Fact]
+    public void ALocationThatGainsALineIsAnotherNumbering() =>
+        Assert.Null(EarlyCutoffStackTraces.Replay(Numbering(Sources(0, 3)), new Methods(), new Names(),
+            ImmutableDictionary<EntityKey, ImmutableArray<WasmSourceLocation>>.Empty.Add(A,
+                [new(0, "a.cs", 3), new(8, "a.cs", 4)]), [A]));
 
     // A last compile with no symbols kept no numbering.
     [Fact]

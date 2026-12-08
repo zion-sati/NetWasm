@@ -99,8 +99,12 @@ internal sealed class EarlyCutoffEmitter(
     ITypeDefinitionResolverFactory typeDefinitionResolvers,
     IExceptionGroupEnumerator exceptionGroups,
     StackTraces.IStackTraceSourceLocationReader sourceLocations,
-    IWasmFunctionLimitValidator functionLimits) : IEarlyCutoffEmitter
+    IWasmFunctionLimitValidator functionLimits,
+    Symbols.ISymbolSidecarWriter sidecars) : IEarlyCutoffEmitter
 {
+    // A build ID is a function of the names alone (SymbolBuildIdCalculator).
+    private static readonly SymbolBuildIdCalculator BuildIds = new();
+
     public EarlyCutoffEmission Emit(EarlyCutoffRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -119,21 +123,30 @@ internal sealed class EarlyCutoffEmitter(
         var symbols = symbolFormatters.Create(metadata);
         if (UnitPlanCodec.Decode(kept.Plans, methods, fields) is not { } plans)
             return Declined("the last compile's plans cannot be replayed");
-        // The last compile's method-symbols sidecar and build ID hold while every symbol is the same.
+        // The last compile's numbering holds while the sources number the symbols alike. Where a line moved, the
+        // method-symbols sidecar names it again and the build ID is taken again over the names, as a full compile does.
         EarlyCutoffStackTraces? stackTraces = null;
+        var renaming = SymbolRenaming.None(facts);
         if (options.EmitStackTrace)
         {
             stackTraces = EarlyCutoffStackTraces.Replay(plans.StackTraces, methods, symbols, sourceLocations.Read(metadata, options),
                 edited);
             if (stackTraces is null) return Declined("the stack-trace symbols changed");
+            if (SymbolRenaming.Of(facts, stackTraces.Table.Symbols, BuildIds, sidecars) is not { } renamed)
+                return Declined("the stack-trace lines moved, and the last compile kept no digest to take its build ID again");
+            renaming = renamed;
         }
         if (edited.Length == 0)
         {
-            return new(kept.Module, 0, "early cutoff: nothing changed\n")
-            {
-                Kept = kept,
-                Facts = facts,
-            };
+            return renaming.Apply(kept.Module) is not { } unchanged
+                ? Declined("the last compile's build ID is not in its module once")
+                : new(unchanged, 0, renaming.Moved
+                    ? "early cutoff: nothing changed but the lines stack traces name\n"
+                    : "early cutoff: nothing changed\n")
+                {
+                    Kept = kept,
+                    Facts = renaming.Facts,
+                };
         }
         var functions = UnitFunctionIndices.Read(kept.FunctionIndices);
         if (functions.Functions.Count == 0) return Declined("the last compile kept no function indices");
@@ -272,13 +285,15 @@ internal sealed class EarlyCutoffEmitter(
         // limits here; a recompile with less inlining into it may then fit.
         functionLimits.Validate(emitted);
         var module = WasmCodePatcher.ReplaceBodies(kept.Module, patched);
-        return module is null
-            ? Declined("the last compile's module cannot be patched")
-            : new(module, patched.Count, string.Create(CultureInfo.InvariantCulture,
-                $"early cutoff: patched {patched.Count} of the last compile's functions\n"))
+        if (module is null) return Declined("the last compile's module cannot be patched");
+        return renaming.Apply(module) is not { } renamedModule
+            ? Declined("the last compile's build ID is not in its module once")
+            : new(renamedModule, patched.Count, string.Create(CultureInfo.InvariantCulture,
+                $"early cutoff: patched {patched.Count} of the last compile's functions" +
+                $"{(renaming.Moved ? ", and named the lines stack traces name again" : "")}\n"))
             {
                 Kept = kept,
-                Facts = facts,
+                Facts = renaming.Facts,
             };
     }
 

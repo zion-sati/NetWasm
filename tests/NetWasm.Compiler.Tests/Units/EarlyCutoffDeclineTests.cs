@@ -671,17 +671,73 @@ public sealed class EarlyCutoffDeclineTests
         }));
     }
 
-    // Stack traces name source lines: a line that moved, though no body changed, numbers the
-    // symbols as the last compile did not.
+    // Stack traces name source lines: a line that moved, though no body changed, numbers the symbols as the last
+    // compile did, so the compile is served with the lines named again, as a plain compile names them.
     [Fact]
-    public void AMovedLineChangesTheStackTraceSymbols()
+    public void AMovedLineIsServedWithTheLinesNamedAgain()
     {
         using var assets = TestAssets.Create();
         var moved = Plain.Replace("    private static int Twice", "\n    private static int Twice", StringComparison.Ordinal);
 
         var report = Compile(assets, Plain, moved, _ => { }, options => options with { EmitStackTrace = true }, pdb: true);
 
-        Assert.True(report.Contains("early cutoff: declined (the stack-trace symbols changed)", StringComparison.Ordinal), report);
+        Assert.True(report.Contains("early cutoff: nothing changed but the lines stack traces name", StringComparison.Ordinal),
+            report);
+    }
+
+    private const string ReadsItsTrace = """
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                try
+                {
+                    return Check(input);
+                }
+                catch (System.Exception failure)
+                {
+                    return failure.StackTrace?.Length ?? 0;
+                }
+            }
+
+            private static int Check(int value)
+            {
+                if (value > 50) throw new System.InvalidOperationException("large");
+                return value * 2;
+            }
+        }
+        """;
+
+    // A program that reads its stack traces has the build ID in its module, which binds it to its sidecars: an edit
+    // that moves lines and changes a body is served with the module's build ID, and both sidecars, as a plain
+    // compile writes them.
+    [Fact]
+    public void AnEditThatMovesLinesIsServedWithTheBuildIdAndSidecarsOfAPlainCompile()
+    {
+        using var assets = TestAssets.Create();
+        var edited = ReadsItsTrace
+            .Replace("    public static int Run", "\n    public static int Run", StringComparison.Ordinal)
+            .Replace("value * 2", "value * 3", StringComparison.Ordinal);
+        var obj = Path.Combine(assets.Directory, "obj");
+        foreach (var (step, source) in new[] { ("first", ReadsItsTrace), ("second", edited) })
+        {
+            var assembly = assets.CompileSourceWithPortablePdb("UnitCutoff", source, optimize: true);
+            var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+                Optimization: FinalWasmOptimization.O0) { EmitStackTrace = true };
+            var plain = NetWasmCompiler.Compile(options);
+            using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+            var served = services.GetRequiredService<INetWasmModuleCompiler>().Compile(options with
+            {
+                IntermediateOutputPath = obj,
+                CompiledUnits = true,
+            });
+            Assert.True(plain.ApplicationModule.AsSpan().SequenceEqual(served.ApplicationModule), $"{step}: module");
+            Assert.Equal(plain.MethodSymbols?.Bytes, served.MethodSymbols?.Bytes);
+            Assert.Equal(plain.TypeSymbols?.Bytes, served.TypeSymbols?.Bytes);
+        }
+        var report = File.ReadAllText(Path.Combine(obj, "netwasm-units", "last-inputs.txt"));
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions, and named the lines", StringComparison.Ordinal),
+            report);
     }
 
     // A compile with type names is served with the last compile's names.

@@ -128,11 +128,11 @@ internal sealed class CompilationPipelineExecutor(
     private ModuleCompilationResult? Serve(CompilerOptions options, MetadataCompilationSnapshot metadata,
         CompilationInputObservation inputs, EarlyCutoffEmission served)
     {
-        // The patched module names its types and methods as the last compile did, so the last compile's
-        // sidecars and build ID still describe it.
+        // The patched module names its types and methods as the last compile did, or as its sources name its methods'
+        // lines now, with the sidecars and build ID the cutoff took again over them (its facts).
         if (served is not { Module: { } patched, Kept: { } kept, Facts: { TypeSymbols: { } typeSymbols } facts })
             return null;
-        _keptCompiles.Commit(inputs.Directory, kept with { Module = patched });
+        _keptCompiles.Commit(inputs.Directory, kept with { Module = patched, Facts = KeptCompilationFacts.Write(facts) });
         _inputRecorder.Record(inputs with { Report = inputs.Report + served.Account });
         _emissionArtifacts.WriteEmission(options, patched);
         return new ModuleCompilationResult(patched, facts.InteropManifest, facts.StaticDataEnd)
@@ -404,7 +404,10 @@ internal sealed class CompilationPipelineExecutor(
                 {
                     _keptCompiles.Commit(directory, kept with
                     {
-                        Facts = KeptCompilationFacts.Write(KeptCompilationFacts.Of(options, moduleResult)),
+                        Facts = KeptCompilationFacts.Write(KeptCompilationFacts.Of(options, moduleResult) with
+                        {
+                            TypeSymbolsDigest = [.. emitted.TypeSymbols.Digest],
+                        }),
                     });
                 }
                 compiledResult = new CompilationOutcome(result, moduleResult);

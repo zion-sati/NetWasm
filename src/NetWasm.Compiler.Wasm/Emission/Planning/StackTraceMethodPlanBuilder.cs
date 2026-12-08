@@ -71,20 +71,25 @@ internal sealed record StackTraceSymbolTable(
     ImmutableArray<WasmStackTraceSymbol> Symbols,
     ImmutableDictionary<int, ImmutableArray<StackTraceLocationSymbol>> LocationSymbols)
 {
-    // Everything of a table but where in each body a location starts: its symbols and, per
-    // method, which symbols its locations take. Two tables alike here differ only in the IL
-    // offsets of their methods' locations, which each method's own code alone reads.
+    // Everything of a table the code reads: its symbols' numbers, each method's name and, per
+    // method, which symbols its locations take. A location's name (its document and line) is
+    // left out: only the method-symbols sidecar and the build ID read it, so two tables alike
+    // here differ in their methods' code only by the IL offsets of their locations, which each
+    // method's own code alone reads, and otherwise in the sidecar and build ID a compile
+    // derives from the names.
     public static Units.UnitFingerprint Fingerprint(
         ImmutableArray<WasmStackTraceSymbol> symbols,
         IReadOnlyDictionary<int, ImmutableArray<StackTraceLocationSymbol>> locations)
     {
         ArgumentNullException.ThrowIfNull(locations);
+        var named = locations.Values.SelectMany(static list => list).Select(static location => location.SymbolId)
+            .Except(locations.Keys).ToHashSet();
         var fingerprint = new Units.UnitFingerprintBuilder();
         fingerprint.Add(symbols.Length);
         foreach (var symbol in symbols)
         {
             fingerprint.Add(symbol.Id);
-            fingerprint.Add(symbol.Name);
+            if (!named.Contains(symbol.Id)) fingerprint.Add(symbol.Name);
         }
         fingerprint.Add(locations.Count);
         foreach (var (method, list) in locations.OrderBy(pair => pair.Key))
