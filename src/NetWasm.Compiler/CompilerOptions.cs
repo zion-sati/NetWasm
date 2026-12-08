@@ -112,6 +112,11 @@ public sealed record CompilerOptions(
     // runtimeconfig.json's properties.
     public ImmutableArray<(string Name, string Value)> RuntimeProperties { get; init; } = [];
 
+    // Code splitting (NetWasmCodeSplitting): the code only a NetWasm.Splitting.LazyModule.LoadAsync body reaches moves
+    // into a lazily loaded piece of its own (docs/code-splitting.md). The closed world, its layouts and type numbering
+    // are the whole program's; only where functions live changes. Off, the module is what it was without the option.
+    public bool CodeSplitting { get; init; }
+
     // A plain core module (a Library build of a WIT world): it imports only the world's
     // functions, with no WASI and no Component Model event loop, for engines without the
     // Component Model. Its platform services are the program's bindings or throw.
@@ -138,4 +143,18 @@ public sealed partial record CompilationResult(
     public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
     public ImmutableArray<string> RuntimeFeatures { get; init; } = [];
     public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
+
+    // With code splitting, the lazily loaded pieces cut from the module, in name order; ApplicationModule is then the
+    // main module. Empty otherwise.
+    public ImmutableArray<CodeSplittingPiece> Pieces { get; init; } = [];
+}
+
+/// <summary>
+/// A lazily loaded piece: its name, its module, the number of functions it took from the main module, and the number
+/// the host knows it by (its position in name order).
+/// </summary>
+public sealed record CodeSplittingPiece(string Name, int Number, byte[] Module, int FunctionCount)
+{
+    /// <summary>The methods the piece took, by name, in order: what a build reports a piece holds.</summary>
+    public ImmutableArray<string> Methods { get; init; } = [];
 }

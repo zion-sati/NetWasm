@@ -1,0 +1,20 @@
+<Project Sdk="NetWasm.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <AssemblyName>IslandsSample</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <!-- Each island is a piece the page fetches when the island scrolls into view (docs/code-splitting.md).
+         Build with -p:NetWasmCodeSplitting=false for one module. -->
+    <NetWasmCodeSplitting Condition="'$(NetWasmCodeSplitting)' == ''">true</NetWasmCodeSplitting>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The separately built islands, for comparison, are projects of their own. -->
+    <Compile Remove="separate/**;out/**" />
+    <None Remove="separate/**;out/**" />
+    <Content Include="index.html;app.mjs;bench-probe.mjs" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="host-one-build.mjs" Link="islands-host.mjs" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

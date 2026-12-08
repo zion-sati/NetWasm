@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createRawArtifactPlan } from "./raw-artifact-plan.mjs";
+import { registerLazyPieceSource, selectLazyPieceArtifacts } from "./lazy-piece-loader.mjs";
 import { runtimeFeatureIds } from "./runtime-feature-ids.mjs";
 import { readOptionalStackTraceSymbols, readOptionalSymbolSidecar } from "./optional-symbol-sidecars.mjs";
 
@@ -74,6 +75,7 @@ export async function loadRawArtifacts(request = {}) {
   assertFunction(compileModule, "raw module compiler");
   validateSignal(signal);
   const plan = createRawArtifactPlan({ deploymentKind, artifacts });
+  const lazyPieces = selectLazyPieceArtifacts(artifacts, plan.application);
   throwIfAborted(signal);
 
   const plannedArtifacts = [
@@ -122,6 +124,8 @@ export async function loadRawArtifacts(request = {}) {
   ]);
   throwIfAborted(signal);
   const [module, adapter] = loadedValues;
+  // Pieces are read when the program asks for them, through the same reader, hasher and compiler.
+  registerLazyPieceSource(module, { pieces: lazyPieces, readArtifact, hashBytes, compileModule });
   const inventory = inspectModule(module);
   const contract = supplyImportedModulesOnly(interopManifest, inventory.imports);
   validateAdapterNamespace(adapter);

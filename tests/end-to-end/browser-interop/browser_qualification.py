@@ -20,8 +20,9 @@ import subprocess
 from xml.sax.saxutils import escape
 
 FIXTURES = Path(__file__).resolve().parent
+ISLANDS_SAMPLE = FIXTURES.parents[2] / 'samples' / 'code-splitting-islands'
 KINDS = ['command', 'worker', 'component', 'wit', 'page', 'hosts', 'timezone',
-         'issue89-method-group', 'issue89-finalization', 'issue89-static-roots']
+         'issue89-method-group', 'issue89-finalization', 'issue89-static-roots', 'split', 'islands']
 TOOL_ENVIRONMENT = ['EMSDK', 'EMSDK_ROOT', 'EMSDK_NODE', 'NETWASM_EMSDK_ROOT', 'NETWASM_NODE_MODULES_ROOT',
                     'NETWASM_NODE_PATH', 'NETWASM_WASM_LD_PATH', 'NETWASM_WASM_OPT_PATH', 'NETWASM_WASM_MERGE_PATH']
 
@@ -81,6 +82,10 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
                     shutil.copyfile(FIXTURES / kind / name, cell / name)
             else:
                 shutil.copytree(FIXTURES / kind, cell)
+            if kind == 'islands':
+                # The islands sample's own C#: its exports and its islands.
+                shutil.copyfile(ISLANDS_SAMPLE / 'Program.cs', cell / 'Program.cs')
+                shutil.copytree(ISLANDS_SAMPLE / 'Islands', cell / 'Islands')
             (cell / 'global.json').write_text(json.dumps({
                 'sdk': {'version': sdk_version, 'rollForward': 'disable'},
                 'msbuild-sdks': {'NetWasm.Sdk': version}}))
@@ -160,7 +165,7 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
             else:
                 run('browser', [node, str(FIXTURES / 'run-browser.mjs'), str(published), kind,
                                 str(cell / 'browser-result.json'), profile])
-                row['browser'] = json.loads((cell / 'browser-result.json').read_text())
+                row['browser'] = json.loads((cell / 'browser-result.json').read_text(encoding='utf-8'))
                 behavior_passed = row['browser']['passed']
             if verify is not None:
                 verify(cell, run, 'verify-after')

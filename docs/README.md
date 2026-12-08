@@ -38,6 +38,7 @@ use, their `net10.0`, `net8.0` or .NET Standard builds, as it would for any
 | Page | What it covers |
 | --- | --- |
 | [Configuration](configuration.md) | Every MSBuild property and item, with its default |
+| [Code splitting](code-splitting.md) | Pieces of a program the JavaScript host fetches the first time their code runs |
 | [Optimization](optimization.md) | The optimization levels and every individual optimization |
 | [Compiler diagnostics](diagnostics.md) | Every compiler diagnostic, exceptions, stack traces and failure reports |
 | [Support status](support-status.md) | What is supported, partly supported and not supported |

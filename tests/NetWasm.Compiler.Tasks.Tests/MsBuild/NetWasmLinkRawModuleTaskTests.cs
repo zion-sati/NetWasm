@@ -234,6 +234,83 @@ public sealed class NetWasmLinkRawModuleTaskTests
         Assert.Empty(sessions.BinaryenConfiguration?.NativeTools ?? []);
     }
 
+    // Code splitting: the pieces nwc listed beside the core module are linked beside the output, and pieces an
+    // earlier link wrote that the list no longer names are removed.
+    [Fact]
+    public void LinksTheListedPiecesBesideTheOutputAndRemovesStaleOnes()
+    {
+        var directory = Directory.CreateTempSubdirectory("netwasm-pieces-");
+        try
+        {
+            var core = Path.Combine(directory.FullName, "app.core.wasm");
+            File.WriteAllText(core + ".lazy-pieces.json", """
+                {"schemaVersion":1,"pieces":[
+                  {"name":"editor","number":0,"fileName":"app.core.editor.piece.wasm","functions":3},
+                  {"name":"reports","number":1,"fileName":"app.core.reports.piece.wasm","functions":2}]}
+                """);
+            var output = Path.Combine(directory.FullName, "App.wasm");
+            var stale = Path.Combine(directory.FullName, "App.old.lazy.wasm");
+            var unrelated = Path.Combine(directory.FullName, "Other.old.lazy.wasm");
+            File.WriteAllBytes(stale, [0]);
+            File.WriteAllBytes(unrelated, [0]);
+            var sessions = new RecordingSessionFactory();
+            var task = CreateTask(sessions);
+            task.CoreModulePath = core;
+            task.OutputPath = output;
+            Assert.True(task.Execute());
+            Assert.Equal(
+                [
+                    new RawModuleLinkPiece(Path.Combine(directory.FullName, "app.core.editor.piece.wasm"),
+                        Path.Combine(directory.FullName, "App.editor.lazy.wasm")),
+                    new RawModuleLinkPiece(Path.Combine(directory.FullName, "app.core.reports.piece.wasm"),
+                        Path.Combine(directory.FullName, "App.reports.lazy.wasm")),
+                ],
+                sessions.Session.Request!.Pieces);
+            Assert.Equal(["editor", "reports"], task.LazyPieces.Select(item => item.GetMetadata("PieceName")));
+            Assert.Equal(["0", "1"], task.LazyPieces.Select(item => item.GetMetadata("PieceNumber")));
+            Assert.False(File.Exists(stale));
+            Assert.True(File.Exists(unrelated));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
+    public void WithoutAPieceListNoPieceIsLinked()
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions);
+        Assert.True(task.Execute());
+        Assert.Empty(sessions.Session.Request!.Pieces);
+        Assert.Empty(task.LazyPieces);
+    }
+
+    [Theory]
+    [InlineData("""{"schemaVersion":2,"pieces":[]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"Upper","number":0,"fileName":"app.core.Upper.piece.wasm","functions":1}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"../app.core.x.piece.wasm","functions":1}]}""")]
+    public void AnInvalidPieceListFailsTheLink(string list)
+    {
+        var directory = Directory.CreateTempSubdirectory("netwasm-pieces-");
+        try
+        {
+            var core = Path.Combine(directory.FullName, "app.core.wasm");
+            File.WriteAllText(core + ".lazy-pieces.json", list);
+            var sessions = new RecordingSessionFactory();
+            var task = CreateTask(sessions);
+            task.CoreModulePath = core;
+            task.BuildEngine = new RecordingBuildEngine();
+            Assert.False(task.Execute());
+            Assert.Null(sessions.WasmToolsCommand);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private static NetWasmLinkRawModuleTask CreateTask(
         IRawModuleLinkSessionFactory sessions) => new(sessions, new ExportReader(), new ManagedInliningHintsParser())
         {

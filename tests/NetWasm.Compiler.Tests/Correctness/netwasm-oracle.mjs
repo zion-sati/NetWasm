@@ -1272,7 +1272,54 @@ Object.assign(runtimeValues, await loadOracleLibm(new URL(".", import.meta.url),
 var runtime = createDeclaredOracleImports("netwasm.runtime.v1", runtimeValues,
   name => name.startsWith("CryptoNative_") || name.startsWith("NetWasmCryptoNative_") ||
     name.startsWith("__netwasm_callback_address_"));
+// Code splitting (docs/code-splitting.md): the oracle links the pieces the configuration names into the application
+// before its entry runs, or, with splitPiecesLinked false, links none while still answering that each is loaded, so a
+// stand-in finds its slot empty. LazyModule's host imports answer through the interop status ABI: success, with the
+// scalar result, or a string's handle, at the descriptor's address. A piece is never fetched here. The one string the
+// oracle passes is a piece's name (split_piece_name), under the handle pieceNameHandle; the error imports that
+// JSImport brings are never called.
+var splitPieces = Array.isArray(hostConfiguration.splitPieces) ? hostConfiguration.splitPieces : null;
+var splitPieceNames = Array.isArray(hostConfiguration.splitPieceNames) ? hostConfiguration.splitPieceNames : [];
+var pieceNameHandle = 1;
+var pendingPieceName = null;
+var takePieceName = handle => {
+  if (handle !== pieceNameHandle || pendingPieceName === null) throw new Error("the oracle holds no such JavaScript string");
+  return pendingPieceName;
+};
+var splitHostValues = splitPieces === null ? {} : {
+  split_is_loaded(_piece, descriptor) {
+    createRefreshableDataView(memory).setInt32(asNumber(descriptor), 1, true);
+    return 0;
+  },
+  split_load() { throw new Error("the oracle links lazily loaded pieces before the entry runs"); },
+  split_piece_name(number, descriptor) {
+    pendingPieceName = splitPieceNames[number] ?? `#${String(number)}`;
+    createRefreshableDataView(memory).setInt32(asNumber(descriptor), pieceNameHandle, true);
+    return 0;
+  },
+  interop_string_length(handle) { return takePieceName(handle).length; },
+  // A managed string: its length at 4 (wasm32) or 8 (wasm64), then its UTF-16 code units.
+  interop_copy_string_utf16(handle, destination) {
+    var name = takePieceName(handle);
+    var view = createRefreshableDataView(memory);
+    var data = asNumber(destination) + (memory64 ? 12 : 8);
+    for (var index = 0; index < name.length; index++) view.setUint16(data + index * 2, name.charCodeAt(index), true);
+    return 0;
+  },
+  interop_release_handle(handle) {
+    takePieceName(handle);
+    pendingPieceName = null;
+  },
+  value_release() { throw new Error("the oracle holds no JavaScript handles"); },
+  error_pending_managed() { throw new Error("the oracle's host imports do not fail"); },
+  error_pending_message() { throw new Error("the oracle's host imports do not fail"); },
+  error_take() { throw new Error("the oracle's host imports do not fail"); },
+};
+var compiledSplitPieces = splitPieces === null || hostConfiguration.splitPiecesLinked === false
+  ? []
+  : await Promise.all(splitPieces.map(async path => WebAssembly.compile(await readFile(path))));
 var host = createDeclaredOracleImports("netwasm.host.v1", {
+  ...splitHostValues,
   write_i32: zero,
   // Report through the oracle observation, not an ignored host callback.
   raise_terminal_exception() {},
@@ -1323,6 +1370,13 @@ try {
         ...createStandardStreamOracleImports(),
         ...createSocketOracleImports(),
         }, "the oracle"));
+      for (var compiledPiece of compiledSplitPieces) {
+        var splitMain = {};
+        for (var splitExport of WebAssembly.Module.imports(compiledPiece)) {
+          splitMain[splitExport.name] = application.exports["netwasm.split." + splitExport.name];
+        }
+        await WebAssembly.instantiate(compiledPiece, { "netwasm.split.main": splitMain });
+      }
       var initialize = application.exports[
         memory64 ? "cm64p2_initialize" : "cm32p2_initialize"];
       hostPhase = "initialization";

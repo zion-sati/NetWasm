@@ -5,6 +5,7 @@ import { createExecutionScopeCloser } from "./execution-scope-closer.mjs";
 import { failedExecutionResult } from "./execution-result.mjs";
 import { commandExecutionContract } from "./execution-contracts.mjs";
 import { executeRaw } from "./raw-executor.mjs";
+import { bindLazyPieceInstance } from "./lazy-piece-loader.mjs";
 
 const requestKeys = new Set([
   "artifacts",
@@ -115,6 +116,7 @@ export function createRawExecutionStrategy(loadArtifacts) {
           if (!(instance instanceof WebAssembly.Instance)) {
             throw new TypeError("raw module instantiator returned an invalid instance");
           }
+          bindLazyPieceInstance(instance, instantiateRequest.module);
           return instance;
         },
         bindInstance: interop.bindInstance,

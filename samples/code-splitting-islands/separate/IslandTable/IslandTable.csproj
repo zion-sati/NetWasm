@@ -1,0 +1,15 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- The table island built as an application of its own, for comparison with one build's pieces
+       (../../README.md). It brings its own runtime, CoreLib and memory. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
+    <OutputType>JsModule</OutputType>
+    <NetWasmJavaScriptHosts>page</NetWasmJavaScriptHosts>
+    <AssemblyName>IslandTable</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../Islands/Catalog.cs;../../Islands/TableIsland.cs" />
+  </ItemGroup>
+</Project>

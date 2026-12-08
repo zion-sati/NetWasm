@@ -677,6 +677,30 @@ internal static class CompilerTestSupport
             System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    // Runs a program code splitting cut (docs/code-splitting.md): the oracle links the pieces into the main module
+    // before the entry runs, or, when piecesLinked is false, links none, so each stand-in finds its slot empty. The
+    // host names a piece by its number from pieceNames.
+    internal static int ExecuteSplitWithStandardWasiNode(
+        byte[] module,
+        IReadOnlyList<byte[]> pieces,
+        string directory,
+        int input,
+        WasmTarget target,
+        int staticDataEnd,
+        bool piecesLinked = true,
+        IReadOnlyList<string>? pieceNames = null) =>
+        ExecuteWithStandardWasiNodeCore(
+            module,
+            directory,
+            input.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            target,
+            staticDataEnd,
+            ImmutableDictionary<string, string>.Empty,
+            null,
+            splitPieces: pieces,
+            splitPiecesLinked: piecesLinked,
+            splitPieceNames: pieceNames).GetProperty("value").GetInt32();
+
     // The program's standard output as the standard WASI host captured it.
     internal static string ExecuteWithStandardWasiNodeCapturingOutput(
         byte[] module,
@@ -711,7 +735,10 @@ internal static class CompilerTestSupport
         int entryInvocationCount = 1,
         bool inputArgument = false,
         byte[]? typeSymbols = null,
-        bool hostRegistersMethodSymbols = true)
+        bool hostRegistersMethodSymbols = true,
+        IReadOnlyList<byte[]>? splitPieces = null,
+        bool splitPiecesLinked = true,
+        IReadOnlyList<string>? splitPieceNames = null)
     {
         var modulePath = Path.Combine(directory, $"application-{target}.wasm");
         var configurationPath = Path.Combine(directory, $"wasi-host-{target}.json");
@@ -726,8 +753,17 @@ internal static class CompilerTestSupport
         var methodSymbolsPath = Sidecar(methodSymbols, ".method-symbols");
         var typeSymbolsPath = Sidecar(typeSymbols, ".type-symbols");
         File.WriteAllBytes(modulePath, module);
+        var splitPiecePaths = splitPieces?.Select((bytes, number) =>
+        {
+            var path = Path.Combine(directory, $"application-{target}.piece{number}.wasm");
+            File.WriteAllBytes(path, bytes);
+            return path;
+        }).ToArray();
         File.WriteAllText(configurationPath, System.Text.Json.JsonSerializer.Serialize(new
         {
+            splitPieces = splitPiecePaths,
+            splitPiecesLinked,
+            splitPieceNames,
             environment,
             timeZoneAssetPath,
             methodSymbolsPath,

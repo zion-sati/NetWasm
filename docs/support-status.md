@@ -120,6 +120,18 @@ WIT/WASI imports declared by its selected world, and its host must supply each
 one before managed code begins. Clocks, streams, randomness, filesystem access,
 and timezone assets are never implicitly available.
 
+### Code splitting
+
+[Code splitting](code-splitting.md) (`NetWasmCodeSplitting`) is Conditional. It
+needs NetWasm's JavaScript host, which fetches each piece on first use. A
+`JsModule` page is qualified end to end in Chromium, Firefox and WebKit. A
+raw-module Node.js command has an end-to-end test that is not yet part of CI.
+The browser command, worker and Node.js `JsModule` hosts load pieces through
+the same code but are not yet covered end to end. WASI commands, Components, WIT workers and plain core modules link one
+module, and the build rejects splitting for them (`NWSDK113`, `NW1022`). Pieces
+are cut from the one closed-world program at build time; runtime assembly
+loading stays [intentionally unsupported](#intentionally-unsupported).
+
 ### WASI-backed .NET surface
 
 The checked-in WASI 0.3.2 WIT closure describes upstream interfaces, and the

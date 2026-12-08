@@ -175,7 +175,9 @@ internal sealed class CompilationPreparationBuilder(
             // for a collector without generations asks the runtime nothing about them.
             FeatureSwitches = options.FeatureSwitches
                 .SetItem(TypeNamesSwitch, options.EmitTypeNames)
-                .SetItem(GenerationsSwitch, options.Collector?.HasGenerations ?? false),
+                .SetItem(GenerationsSwitch, options.Collector?.HasGenerations ?? false)
+                // NetWasm.Splitting.LazyModule asks the host for pieces only in a build that cuts them.
+                .SetItem(Splitting.CodeSplittingPartitioner.FeatureSwitch, options.CodeSplitting),
             RuntimeProperties = options.RuntimeProperties,
         };
         if (options.PlainCoreModule)

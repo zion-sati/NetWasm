@@ -26,7 +26,11 @@ compiler's own structure, for contributors.
    [garbage collector](runtime-garbage-collection.md), the C runtime and any
    [native C libraries](static-native-interop.md) the project adds. Only one
    collector is linked.
-5. **Binaryen's `wasm-opt`** optimizes the linked module.
+5. **Binaryen's `wasm-opt`** optimizes the linked module. With
+   [code splitting](code-splitting.md) on, `nwc` has already cut the code that
+   only `LazyModule.LoadAsync` bodies reach into pieces, after optimizing the
+   whole program as one; `wasm-opt` optimizes each piece the same way, and the
+   JavaScript host fetches a piece the first time its code runs.
 6. **Packaging.** For a WASI host, `wasm-tools` wraps the module in a WASI 0.3
    component. For JavaScript hosts, the module stays a core module and the
    build generates the JavaScript that loads it.

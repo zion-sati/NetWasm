@@ -90,9 +90,15 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     [Output]
     public ITaskItem[] Modules { get; private set; } = [];
 
+    // Code splitting (docs/code-splitting.md): the lazily loaded pieces written beside OutputPath, as
+    // <output>.<piece>.lazy.wasm, from the list nwc writes beside the core module.
+    [Output]
+    public ITaskItem[] LazyPieces { get; private set; } = [];
+
     public override bool Execute()
     {
         Modules = [];
+        LazyPieces = [];
         try
         {
             var componentTarget = Target switch
@@ -108,6 +114,8 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
             var internalExports = _exports.Read(InternalRuntimeExports);
             var internalApplicationExports = _exports.Read(
                 InternalApplicationExports);
+            var pieces = LazyPieceList.Read(CoreModulePath, OutputPath);
+            LazyPieceList.DeleteStale(OutputPath, pieces);
             using var session = _sessions.Create(
                 CompilerTaskComposition.CreateWasmToolsCommand(
                     WasmToolsNodePath,
@@ -131,8 +139,15 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                 OptimizationOverrides = optimizationOverrides,
                 InternalApplicationExports = internalApplicationExports,
                 DebugInformation = DebugInfo ? new(MethodSymbolsPath, SourceDirectory) : null,
+                Pieces = [.. pieces.Select(piece => new RawModuleLinkPiece(piece.ModulePath, piece.OutputPath))],
             });
             Modules = [CreateModuleItem()];
+            if (!pieces.IsEmpty && File.Exists(OutputPath))
+            {
+                Log.LogMessage(MessageImportance.High,
+                    $"NetWasm code splitting: main module {new FileInfo(OutputPath).Length} bytes ({Path.GetFileName(OutputPath)}).");
+            }
+            LazyPieces = [.. pieces.Select(CreatePieceItem)];
             return true;
         }
         catch (CompilerException exception)
@@ -154,6 +169,23 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         item.SetMetadata("MediaType", "application/wasm");
         item.SetMetadata("WasmTarget", Target);
         item.SetMetadata("WasiVersion", "0.2");
+        return item;
+    }
+
+    private TaskItem CreatePieceItem(LazyPieceList.Piece piece)
+    {
+        var item = new TaskItem(Path.GetFullPath(piece.OutputPath));
+        item.SetMetadata("Kind", "LazyPiece");
+        item.SetMetadata("PieceName", piece.Name);
+        item.SetMetadata("PieceNumber", piece.Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        item.SetMetadata("MediaType", "application/wasm");
+        item.SetMetadata("WasmTarget", Target);
+        if (File.Exists(piece.OutputPath))
+        {
+            Log.LogMessage(MessageImportance.High,
+                $"NetWasm code splitting: piece '{piece.Name}' {new FileInfo(piece.OutputPath).Length} bytes " +
+                $"({Path.GetFileName(piece.OutputPath)}).");
+        }
         return item;
     }
 

@@ -33,7 +33,8 @@ node publish/local/netwasm.host.mjs --dir ./data::/data first second
 The launcher passes the arguments to `Main`, inherits the environment, grants
 the network, clocks and random numbers, mounts only the directories named with
 `--dir`, and exits with the program's exit code. See
-[host capabilities](host-capabilities.md).
+[host capabilities](host-capabilities.md). A [split](code-splitting.md)
+program's pieces, `<AssemblyName>.<piece>.lazy.wasm`, are part of the directory.
 
 A `JsModule` for the `node` host publishes `<AssemblyName>.node.mjs`, which a
 Node.js server or serverless function imports like any other module; see
@@ -49,6 +50,7 @@ The publish directory is a static site:
 | `browser/<AssemblyName>.mjs` and `.d.mts` | The module your page imports (`open()` or `run()`), and its TypeScript declarations |
 | `browser/<AssemblyName>.wasm` | The program |
 | `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
+| `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
 | `browser/deployment.json`, `interop.json`, `runtime-layout.json` | The deployment manifest and what it describes |
 | `browser/netwasm.*.mjs`, `browser/<AssemblyName>.raw-adapter.mjs` | NetWasm's JavaScript host, split into chunks, and the program's adapter to it |
 | `browser/workers/<Name>/` | Each worker's own files |
@@ -118,6 +120,7 @@ choices trade size for speed or features:
 | `NetWasmManagedStackTrace` | Off in Release: no stack-trace instrumentation and no method-symbols sidecar. |
 | `UseSystemResourceKeys` | True by default: libraries report resource keys instead of carrying their full messages. |
 | Time zone data | Only shipped when you add it; see [time zones](timezone-assets.md). |
+| `NetWasmCodeSplitting` | Moves code only some features reach, such as a page or a dialog, into pieces fetched on first use, so the page starts with a smaller module. See [code splitting](code-splitting.md). |
 | `NetWasmTlsSupport=false` | Leaves the `wasi:tls` import out of a program that can reach TLS but never uses it. |
 
 [Size measurements](size-and-methodology.md) shows how small programs are and

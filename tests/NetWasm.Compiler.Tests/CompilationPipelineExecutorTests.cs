@@ -330,7 +330,8 @@ public sealed class CompilationPipelineExecutorTests
                 cutoff is null ? new NoKeptCompiles() : new RecordingKeptCompiles(Calls),
                 new NativeImportBinderFactory(),
                 new NativeVariadicCallPlannerFactory(new NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader()),
-                new ImportParityVerifier());
+                new ImportParityVerifier(),
+                Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"));
         }
 
         public CompilationPipelineExecutor Executor { get; }

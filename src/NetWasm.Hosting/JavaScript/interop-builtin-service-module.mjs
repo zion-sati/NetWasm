@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { resolveGlobalJavaScriptImport } from "./javascript-import-resolver.mjs";
+import { createLazyPieceServices } from "./lazy-piece-loader.mjs";
 import { ManagedMemoryView } from "./managed-memory-view.mjs";
 import {
   writeManagedInteropString,
@@ -20,9 +21,12 @@ const requestKeys = [
 ];
 
 export function createInteropBuiltinServiceModule(request) {
-  assertExactDataObject(request, requestKeys, "interop built-in service request");
+  // readInstance is optional: it gives the instance whose lazily loaded pieces split_load loads.
+  const keys = Object.hasOwn(request ?? {}, "readInstance") ? [...requestKeys, "readInstance"].sort() : requestKeys;
+  assertExactDataObject(request, keys, "interop built-in service request");
   if (typeof request.createStatusService !== "function"
-      || typeof request.readMemory !== "function") {
+      || typeof request.readMemory !== "function"
+      || (request.readInstance !== undefined && typeof request.readInstance !== "function")) {
     throw new TypeError("interop built-in service actions are invalid");
   }
   const builtins = {
@@ -61,6 +65,7 @@ export function createInteropBuiltinServiceModule(request) {
   };
   const generatedServices = {
     ...createGeneratedHostServices(request.consumerModules),
+    ...createLazyPieceServices(request.readInstance),
     ...request.errors.services,
     ...createJavaScriptValueServices(request.handles, globalThis.FinalizationRegistry, request.readMemory, request.errors),
   };

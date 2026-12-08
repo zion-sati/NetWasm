@@ -49,9 +49,12 @@ internal sealed class CompilationPipelineExecutor(
     IUnitKeptCompileCommitter keptCompiles,
     INativeImportBinderFactory nativeBinders,
     INativeVariadicCallPlannerFactory nativeVariadics,
-    IImportParityVerifier importParity) :
+    IImportParityVerifier importParity,
+    Splitting.ICodeSplittingPartitioner splitting) :
     ICompilationPipelineExecutor
 {
+    private readonly Splitting.ICodeSplittingPartitioner _splitting = splitting ??
+        throw new ArgumentNullException(nameof(splitting));
     private readonly IImportParityVerifier _importParity = importParity ??
         throw new ArgumentNullException(nameof(importParity));
     private readonly INativeImportBinderFactory _nativeBinders = nativeBinders ??
@@ -183,13 +186,24 @@ internal sealed class CompilationPipelineExecutor(
                     assemblySources = metadata.Assemblies.Select(assembly =>
                         new CompilationAssemblySource(assembly.Identity, assembly.Path)).ToImmutableArray();
                 _metadataStage.ValidateAndWrite(options, metadata);
-                var inputs = _inputDetector.Detect(options, metadata);
+                // A split compile is cut after emission, which the compiled units and the early cutoff do not
+                // record, so it is always compiled whole.
+                var inputs = options.CodeSplitting ? null : _inputDetector.Detect(options, metadata);
                 var symbolFormatter = _symbols.Create(metadata);
                 metrics?.Counters.Count("referenceAssemblies", options.ReferencePaths.Length);
                 _progress.Report(CompilerProgressStage.Metadata);
 
                 stage = "entry";
                 metrics?.Stages.Start(CompilerMetricStage.Preparation);
+                // A piece is fetched and linked by the JavaScript host; a component or WASI host links one module.
+                if (options.CodeSplitting && (options.PlainCoreModule ||
+                    options.WitPath is not null && !options.UseJavaScriptExportBoundary))
+                {
+                    throw new CompilerException(new CompilerDiagnostic(
+                        DiagnosticCode.CodeSplitting,
+                        "code splitting needs the JavaScript host, which loads the pieces; a WebAssembly component " +
+                        "or WASI build has no host to load them. Turn NetWasmCodeSplitting off for this build"));
+                }
                 var prepared = _preparation.Prepare(metadata, options);
                 _entryArtifacts.WriteEntry(
                     options,
@@ -236,6 +250,9 @@ internal sealed class CompilationPipelineExecutor(
                     _importParity.Verify(analyzed.Program, reference.Program, symbolFormatter);
                     stage = "analysis";
                 }
+                var partition = options.CodeSplitting
+                    ? _splitting.Partition(metadata, prepared, analyzed.Program)
+                    : Splitting.CodeSplittingPartition.Empty;
                 _programArtifacts.WriteProgram(
                     options,
                     symbolFormatter,
@@ -299,6 +316,20 @@ internal sealed class CompilationPipelineExecutor(
                         patched.AsSpan().CommonPrefixLength(emitted.Result.Module).ToString(CultureInfo.InvariantCulture) +
                         $" ({cutoff.Account.TrimEnd()}).");
                 }
+                var applicationModule = emitted.Result.Module;
+                var pieces = ImmutableArray<CodeSplittingPiece>.Empty;
+                if (!partition.Pieces.IsEmpty)
+                {
+                    stage = "code splitting";
+                    var methodModels = metadata.Methods.ToDictionary(method => method.Key);
+                    // A loop twin (LoopTwins) has no metadata row: it is named as the method it copies.
+                    string PieceMethodName(EntityKey key) =>
+                        methodModels.TryGetValue(LoopTwins.IsTwin(key) ? LoopTwins.Original(key) : key, out var method)
+                            ? symbolFormatter.Format(method)
+                            : key.ToString();
+                    (applicationModule, pieces) = Splitting.CodeSplittingModuleCutter.Cut(
+                        partition, emitted.Result, PieceMethodName);
+                }
                 _progress.Report(CompilerProgressStage.Emission);
 
                 stage = "complexity";
@@ -343,7 +374,7 @@ internal sealed class CompilationPipelineExecutor(
                 metrics?.Stages.Start(CompilerMetricStage.ResultProjectionAndBinding);
                 var result = _symbolSidecars.Bind(
                     new CompilationResult(
-                        emitted.Result.Module,
+                        applicationModule,
                         mappedProgram,
                         compiledLayouts.Snapshot,
                         interopManifest,
@@ -353,6 +384,7 @@ internal sealed class CompilationPipelineExecutor(
                         NativeImports = emitted.Result.NativeImports,
                         RuntimeFeatures = emitted.Result.RuntimeFeatures,
                         NativeCallbackSupport = emitted.Result.NativeCallbackSupport,
+                        Pieces = pieces,
                     },
                     emitted.TypeSymbols,
                     emitted.Result.BuildId,

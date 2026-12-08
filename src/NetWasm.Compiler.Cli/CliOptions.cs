@@ -74,7 +74,7 @@ internal sealed record CompileCliOptions(
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
         "nativelibrary", "nativearchive", "linkednativeonly", "missingapierror", "featureswitch", "runtimeproperty",
         "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "structureddiagnostics",
-        "compiledunits", "verifycompiledunits",
+        "compiledunits", "verifycompiledunits", "codesplitting",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
         "wasmtoolsmodule", "managedloopinvariantfieldhoisting", "managedstaticdataviewelimination",
         "managedaddresstakenvaluepromotion", "managedmethodinlining", "managedbranchprefixduplication",
@@ -136,6 +136,8 @@ internal sealed record CompileCliOptions(
     // Absent: on at O0 (and no optimization), off at the optimizing levels.
     public bool? CompiledUnits { get; init; }
     public bool VerifyCompiledUnits { get; init; }
+    // Cut the code only NetWasm.Splitting.LazyModule.LoadAsync bodies reach into lazily loaded pieces.
+    public bool CodeSplitting { get; init; }
     public string? ProjectDirectory { get; init; }
     public string? IntermediateDirectory { get; init; }
     public ExternalToolCommand? WasmTools { get; init; }
@@ -248,6 +250,7 @@ internal sealed record CompileCliOptions(
             StructuredDiagnostics = options.Toggle("structureddiagnostics"),
             CompiledUnits = options.Toggle("compiledunits", absent: null),
             VerifyCompiledUnits = options.Toggle("verifycompiledunits"),
+            CodeSplitting = options.Toggle("codesplitting"),
             ProjectDirectory = options.Single("projectdirectory"),
             IntermediateDirectory = options.Single("intermediatedirectory"),
             WasmTools = ParseWasmTools(

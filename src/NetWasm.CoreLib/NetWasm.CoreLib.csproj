@@ -51,6 +51,8 @@
 
   <!-- Keep declaration order stable: metadata tokens are part of deterministic compiler output. -->
   <ItemGroup>
+    <Compile Include="NetWasm/Splitting/LazyModule.cs" />
+    <Compile Include="NetWasm/Splitting/LazyLoadForwarderAttribute.cs" />
     <Compile Include="ComponentModel/SR.cs" />
     <Compile Include="RuntimeArgumentHandle.cs" />
     <Compile Include="SkipLocalsInit.cs" />

@@ -42,7 +42,8 @@ public sealed class CompilerArtifactWriterTests
 
         Assert.Equal(
             ["delete:app.callbacks.o", "text:layout.json", "text:interop.json", "binary:app.wasm.type-symbols",
-                "text:metadata.json", "binary:app.wasm.method-symbols", "binary:app.wasm"],
+                "text:metadata.json", "binary:app.wasm.method-symbols",
+                "delete:app.wasm.lazy-pieces.json", "binary:app.wasm"],
             files.Operations);
         Assert.Equal(compilation.CoreModule, files.BinaryWrites[^1].Content);
         Assert.Equal([1, 2, 3], files.BinaryWrites[0].Content);
@@ -94,7 +95,32 @@ public sealed class CompilerArtifactWriterTests
 
         CreateWriter(files).Write(new(CliTestData.Compilation(), "app.wasm", "app.callbacks.o"));
 
-        Assert.Equal(["delete:app.callbacks.o", "binary:app.wasm"], files.Operations);
+        // Without pieces a stale piece list is removed, so the raw link never links pieces a later compile did not cut.
+        Assert.Equal(["delete:app.callbacks.o", "delete:app.wasm.lazy-pieces.json", "binary:app.wasm"], files.Operations);
+    }
+
+    // Code splitting: each piece beside the core module, then their list, then the module.
+    [Fact]
+    public void WritesEachPieceAndTheirListBeforeTheModule()
+    {
+        var files = new RecordingFiles();
+        var compilation = CliTestData.Compilation() with
+        {
+            Pieces = [new("editor", 0, [0, 97, 115, 109], 3), new("reports", 1, [0, 97, 115, 109], 2)],
+        };
+
+        CreateWriter(files).Write(new(compilation, "out/app.wasm", "out/app.callbacks.o"));
+
+        var editor = Path.Combine(Path.GetFullPath("out"), "app.editor.piece.wasm");
+        var reports = Path.Combine(Path.GetFullPath("out"), "app.reports.piece.wasm");
+        Assert.Equal(["delete:out/app.callbacks.o", "binary:" + editor, "binary:" + reports,
+            "text:out/app.wasm.lazy-pieces.json", "binary:out/app.wasm"], files.Operations);
+        var list = Json(files, "out/app.wasm.lazy-pieces.json").RootElement;
+        Assert.Equal(1, list.GetProperty("schemaVersion").GetInt32());
+        Assert.Equal(["editor:0:app.editor.piece.wasm:3", "reports:1:app.reports.piece.wasm:2"],
+            list.GetProperty("pieces").EnumerateArray().Select(piece =>
+                $"{piece.GetProperty("name").GetString()}:{piece.GetProperty("number").GetInt32()}:" +
+                $"{piece.GetProperty("fileName").GetString()}:{piece.GetProperty("functions").GetInt32()}"));
     }
 
     [Fact]
@@ -139,7 +165,8 @@ public sealed class CompilerArtifactWriterTests
             RuntimeLayoutPath = "layout.json",
         });
 
-        Assert.Equal(["binary:out/app.callbacks.o", "text:layout.json", "binary:out/app.wasm"], files.Operations);
+        Assert.Equal(["binary:out/app.callbacks.o", "text:layout.json", "delete:out/app.wasm.lazy-pieces.json",
+            "binary:out/app.wasm"], files.Operations);
         Assert.Equal(support.ObjectBytes, files.BinaryWrites[0].Content);
         using var layout = Json(files, "layout.json");
         Assert.Equal(4, layout.RootElement.GetProperty("schemaVersion").GetInt32());

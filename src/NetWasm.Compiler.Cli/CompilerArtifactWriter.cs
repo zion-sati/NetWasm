@@ -125,9 +125,50 @@ internal sealed class CompilerArtifactWriter(
         {
             _binaryFiles.Write(request.MethodSymbolsPath!, methodSymbols.Bytes);
         }
+        WritePieces(request.CoreModulePath, compilation.Pieces);
         // The core module is written last, so a complete module means complete sidecars.
         _binaryFiles.Write(request.CoreModulePath, compilation.CoreModule);
     }
+
+    // Code splitting's pieces, beside the core module as <module>.<piece>.piece.wasm, and their list,
+    // <module>.lazy-pieces.json, which the raw link reads; without pieces the list is removed, so a
+    // stale one never names pieces a later compile did not cut.
+    private void WritePieces(string coreModulePath, ImmutableArray<CodeSplittingPiece> pieces)
+    {
+        var list = LazyPieceListPath(coreModulePath);
+        if (pieces.IsDefaultOrEmpty)
+        {
+            _files.Delete(list);
+            return;
+        }
+        using var stream = new MemoryStream();
+        using (var json = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = true }))
+        {
+            json.WriteStartObject();
+            json.WriteNumber("schemaVersion", 1);
+            json.WriteStartArray("pieces");
+            foreach (var piece in pieces)
+            {
+                var path = LazyPiecePath(coreModulePath, piece.Name);
+                _binaryFiles.Write(path, piece.Module);
+                json.WriteStartObject();
+                json.WriteString("name", piece.Name);
+                json.WriteNumber("number", piece.Number);
+                json.WriteString("fileName", Path.GetFileName(path));
+                json.WriteNumber("functions", piece.FunctionCount);
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteEndObject();
+        }
+        _textFiles.Write(list, System.Text.Encoding.UTF8.GetString(stream.ToArray()));
+    }
+
+    internal static string LazyPieceListPath(string coreModulePath) => coreModulePath + ".lazy-pieces.json";
+
+    internal static string LazyPiecePath(string coreModulePath, string piece) =>
+        Path.Combine(Path.GetDirectoryName(Path.GetFullPath(coreModulePath))!,
+            Path.GetFileNameWithoutExtension(coreModulePath) + "." + piece + ".piece.wasm");
 
     private void WriteJson<T>(string? path, T value, JsonTypeInfo<T> typeInfo)
     {

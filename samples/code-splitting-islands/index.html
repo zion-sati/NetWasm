@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hardware Co. spring catalog: NetWasm islands sample</title>
+<style>
+  body { font: 16px/1.6 Georgia, serif; margin: 0 auto; max-width: 46rem; padding: 2rem 1rem 8rem; color: #222; }
+  header { border-bottom: 2px solid #222; margin-bottom: 1.5rem; }
+  .island { border: 1px solid #ccc; border-radius: 6px; font: 14px/1.5 system-ui, sans-serif; margin: 2rem 0;
+    min-height: 12rem; padding: .75rem 1rem; }
+  .island[data-state="ready"] { border-color: #3a7; }
+  .placeholder { color: #777; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { border-bottom: 1px solid #eee; padding: .2rem .4rem; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  meter { width: 6rem; }
+  label { display: block; margin: .3rem 0; }
+  .filler { min-height: 110vh; }
+  #log { color: #555; font: 12px/1.4 ui-monospace, monospace; white-space: pre-wrap; }
+  /* ?bench=visible: every island on the first screen, so all three mount as the page loads. */
+  body.compact .filler, body.compact article > p { display: none; }
+  body.compact { max-width: none; }
+  body.compact article { display: grid; gap: 1rem; grid-template-columns: repeat(3, 1fr); }
+  body.compact .island { margin: 0; }
+</style>
+<body>
+  <header>
+    <h1>Hardware Co. spring catalog</h1>
+    <p>This page is plain HTML, as a server renders it. The three boxes below are islands: each is a piece of one
+      NetWasm build, fetched when it scrolls into view.</p>
+  </header>
+  <main>
+    <article>
+      <p>Our spring range brings 240 products across six categories, from oak shelves to copper lamps. Scroll down
+        to see stock by category, to search the range and to place an order.</p>
+      <div class="filler"></div>
+      <section class="island" id="island-search" data-island="search">
+        <p class="placeholder">Search loads when you scroll here.</p>
+      </section>
+      <div class="filler"></div>
+      <section class="island" id="island-table" data-island="table">
+        <p class="placeholder">Stock by category loads when you scroll here.</p>
+      </section>
+      <div class="filler"></div>
+      <section class="island" id="island-form" data-island="form">
+        <p class="placeholder">The order form loads when you scroll here.</p>
+      </section>
+    </article>
+  </main>
+  <h2>What the page fetched</h2>
+  <div id="log"></div>
+  <script type="module" src="./bench-probe.mjs"></script>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

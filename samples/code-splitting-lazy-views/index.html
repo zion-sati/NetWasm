@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>NetWasm code splitting sample</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 2rem; max-width: 52rem; }
+  nav button { margin-right: .5rem; }
+  table { border-collapse: collapse; margin-top: 1rem; }
+  td, th { border-bottom: 1px solid #ddd; padding: .25rem .75rem; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  dialog { max-width: 28rem; }
+  #log { color: #555; font-size: 13px; white-space: pre-wrap; }
+</style>
+<body>
+  <h1>Code splitting sample</h1>
+  <nav>
+    <button id="home">Home</button>
+    <button id="reports">Reports (lazy page)</button>
+    <button id="settings">Settings (lazy dialog)</button>
+  </nav>
+  <main id="view">Loading…</main>
+  <dialog id="dialog">
+    <form method="dialog">
+      <label>Email <input id="email" value="ada@example.com"></label>
+      <label>Display name <input id="name" value="Ada Lovelace"></label>
+      <p id="verdict"></p>
+      <button id="check" value="check">Check</button>
+      <button value="close">Close</button>
+    </form>
+  </dialog>
+  <h2>What the page fetched</h2>
+  <div id="log"></div>
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>

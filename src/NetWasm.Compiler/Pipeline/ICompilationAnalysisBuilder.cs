@@ -11,5 +11,6 @@ internal interface ICompilationAnalysisBuilder
 {
     CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
-        CompilationPreparation preparation);
+        CompilationPreparation preparation,
+        Splitting.CodeSplittingStubs? stubs = null);
 }
