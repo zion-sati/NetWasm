@@ -66,10 +66,13 @@ internal sealed class SymbolRenaming
     // The module with its sidecar descriptor's build ID renamed; the module itself when nothing moved or the last
     // compile wrote no descriptor (a string of the program that reads like the ID is the program's own); null when the
     // descriptor's ID is not in the module exactly once, which the cutoff declines rather than guess.
-    public byte[]? Apply(byte[] module, bool hasDescriptor)
+    public static byte[]? Apply(SymbolRenaming renaming, byte[] module, bool hasDescriptor)
     {
+        ArgumentNullException.ThrowIfNull(renaming);
         ArgumentNullException.ThrowIfNull(module);
-        return _from is null || _to is null ? module : Rename(module, _from, _to, hasDescriptor);
+        return renaming._from is null || renaming._to is null
+            ? module
+            : Rename(module, renaming._from, renaming._to, hasDescriptor);
     }
 
     internal static byte[]? Rename(byte[] module, byte[] from, byte[] to, bool hasDescriptor)

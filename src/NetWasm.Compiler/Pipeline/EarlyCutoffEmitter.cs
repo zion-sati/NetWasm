@@ -138,7 +138,8 @@ internal sealed class EarlyCutoffEmitter(
         }
         if (edited.Length == 0)
         {
-            return renaming.Apply(kept.Module, plans.Target.ModuleData.SidecarDescriptorAddress is not null) is not { } unchanged
+            var hasDescriptor = plans.Target.ModuleData.SidecarDescriptorAddress is not null;
+            return SymbolRenaming.Apply(renaming, kept.Module, hasDescriptor) is not { } unchanged
                 ? Declined("the last compile's build ID is not in its module once")
                 : new(unchanged, 0, renaming.Moved
                     ? "early cutoff: nothing changed but the lines stack traces name\n"
@@ -286,7 +287,7 @@ internal sealed class EarlyCutoffEmitter(
         functionLimits.Validate(emitted);
         var module = WasmCodePatcher.ReplaceBodies(kept.Module, patched);
         if (module is null) return Declined("the last compile's module cannot be patched");
-        return renaming.Apply(module, plans.Target.ModuleData.SidecarDescriptorAddress is not null) is not { } renamedModule
+        return SymbolRenaming.Apply(renaming, module, plans.Target.ModuleData.SidecarDescriptorAddress is not null) is not { } renamedModule
             ? Declined("the last compile's build ID is not in its module once")
             : new(renamedModule, patched.Count, string.Create(CultureInfo.InvariantCulture,
                 $"early cutoff: patched {patched.Count} of the last compile's functions" +
