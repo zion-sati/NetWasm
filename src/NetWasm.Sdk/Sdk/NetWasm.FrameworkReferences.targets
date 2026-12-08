@@ -31,6 +31,8 @@
       <ReferencePathWithRefAssemblies Remove="@(_NetWasmFrameworkReferenceView->'%(NetWasmOriginalReference)')" />
       <ReferencePathWithRefAssemblies Include="@(_NetWasmFrameworkReferenceView)" />
       <FileWrites Include="@(_NetWasmFrameworkReferenceView)" />
+      <FileWrites Include="$(IntermediateOutputPath)netwasm/reference-views/views.stamps"
+                  Condition="Exists('$(IntermediateOutputPath)netwasm/reference-views/views.stamps')" />
     </ItemGroup>
   </Target>
 </Project>

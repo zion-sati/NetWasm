@@ -41,12 +41,15 @@ public sealed class GenerateFrameworkReferenceViewsTask : MsBuildTask
         Views = [];
         try
         {
-            // The last invocation's answer for each reference, kept beside the views: a build
-            // whose references and platform are the files they were reads no assembly again.
+            // The last invocation's answer for each reference, kept beside the views. The stamps
+            // hold each file's SHA-256, never its timestamp: a package replaced in place with its
+            // times kept is answered anew. Reading and hashing a reference is a small part of
+            // parsing it.
             var platformPath = Path.GetFullPath(PlatformPath);
-            var stamps = ReferenceViewStamps.Read(OutputDirectory, Stamp(platformPath));
-            var kept = new ReferenceViewStamps(Stamp(platformPath));
-            byte[]? platformBytes = null;
+            var platformBytes = File.ReadAllBytes(platformPath);
+            var platformHash = Hash(platformBytes);
+            var stamps = ReferenceViewStamps.Read(OutputDirectory, platformHash);
+            var kept = new ReferenceViewStamps(platformHash);
             AssemblyDefinition? platform = null;
             var views = new List<ITaskItem>();
             try
@@ -56,30 +59,35 @@ public sealed class GenerateFrameworkReferenceViewsTask : MsBuildTask
                     var packageId = reference.GetMetadata("NuGetPackageId");
                     if (string.IsNullOrEmpty(packageId)) continue;
                     var inputPath = Path.GetFullPath(reference.ItemSpec);
-                    var stamp = $"{packageId}|{Stamp(inputPath)}";
+                    var bytes = File.ReadAllBytes(inputPath);
+                    var stamp = $"{packageId}|{Hash(bytes)}";
                     // Stable per input, independent of its changing contents.
                     var key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(inputPath)));
                     var output = Path.GetFullPath(Path.Combine(OutputDirectory, key, Path.GetFileName(inputPath)));
                     if (output == inputPath)
                         throw new ArgumentException("A reference view must not overwrite its implementation.");
-                    if (stamps?.Find(inputPath, stamp) is { } viewed && (!viewed || File.Exists(output)))
+                    // A view is reused only while it holds the bytes it was written with.
+                    if (stamps?.Find(inputPath, stamp) is { } answer &&
+                        (answer.Length == 0 || File.Exists(output) && Hash(File.ReadAllBytes(output)) == answer))
                     {
-                        kept.Add(inputPath, stamp, viewed);
-                        if (viewed) views.Add(View(reference, output, inputPath));
+                        kept.Add(inputPath, stamp, answer);
+                        if (answer.Length != 0) views.Add(View(reference, output, inputPath));
                         continue;
                     }
-                    platformBytes ??= File.ReadAllBytes(platformPath);
                     platform ??= AssemblyDefinition.ReadAssembly(new MemoryStream(platformBytes));
-                    var bytes = File.ReadAllBytes(inputPath);
                     using var implementation = AssemblyDefinition.ReadAssembly(new MemoryStream(bytes));
                     var names = selector.SelectTypes(new(packageId, implementation, platform));
-                    kept.Add(inputPath, stamp, names.Count != 0);
-                    if (names.Count == 0) continue;
+                    if (names.Count == 0)
+                    {
+                        kept.Add(inputPath, stamp, "");
+                        continue;
+                    }
                     var image = builder.Build(new(bytes, platformBytes, names));
                     // Byte equality preserves incremental timestamps.
                     Directory.CreateDirectory(Path.GetDirectoryName(output)!);
                     if (!File.Exists(output) || !File.ReadAllBytes(output).AsSpan().SequenceEqual(image))
                         File.WriteAllBytes(output, image);
+                    kept.Add(inputPath, stamp, Hash(image));
                     views.Add(View(reference, output, inputPath));
                 }
             }
@@ -109,60 +117,79 @@ public sealed class GenerateFrameworkReferenceViewsTask : MsBuildTask
         return item;
     }
 
-    // A file is the one it was while its length and last write are; a missing one fails the
-    // read that needs it, as it did before.
-    private static string Stamp(string path)
-    {
-        var file = new FileInfo(path);
-        return file.Exists ? $"{file.Length}|{file.LastWriteTimeUtc.Ticks}" : "missing";
-    }
+    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
 }
 
 /// <summary>
-/// Whether each reference had a view, as of the files' stamps when it was answered. The header
-/// names this task's own build and the platform's stamp, so a new SDK or platform answers anew.
+/// Each reference's answer as of its contents' SHA-256: the hash of its view, or empty when it has
+/// none. The header names this task's build, Mono.Cecil's and the platform's hash, so a new SDK
+/// or platform answers every reference anew. The stamps are only a cache: one that cannot be read
+/// or written is answered without, and a reference whose path holds a control character is
+/// never kept, so no path can write a line of its own.
 /// </summary>
 internal sealed class ReferenceViewStamps(string platform)
 {
-    private const string FileName = "views.stamps";
+    internal const string FileName = "views.stamps";
     private static readonly string Version =
-        typeof(ReferenceViewStamps).Assembly.ManifestModule.ModuleVersionId.ToString("N");
-    private readonly Dictionary<string, (string Stamp, bool Viewed)> entries = new(StringComparer.Ordinal);
+        typeof(ReferenceViewStamps).Assembly.ManifestModule.ModuleVersionId.ToString("N") + "|" +
+        typeof(AssemblyDefinition).Assembly.ManifestModule.ModuleVersionId.ToString("N");
+    private readonly Dictionary<string, (string Stamp, string View)> entries = new(StringComparer.Ordinal);
 
     private string Header => $"{Version}|{platform}";
 
     public bool IsEmpty => entries.Count == 0;
 
-    public void Add(string input, string stamp, bool viewed) => entries[input] = (stamp, viewed);
+    public void Add(string input, string stamp, string view)
+    {
+        if (!input.Any(char.IsControl)) entries[input] = (stamp, view);
+    }
 
-    public bool? Find(string input, string stamp) =>
-        entries.TryGetValue(input, out var entry) && entry.Stamp == stamp ? entry.Viewed : null;
+    // The view's hash, empty for no view; null when the reference is not answered at this stamp.
+    public string? Find(string input, string stamp) =>
+        entries.TryGetValue(input, out var entry) && entry.Stamp == stamp ? entry.View : null;
 
     public static ReferenceViewStamps? Read(string directory, string platform)
     {
         var path = Path.Combine(directory, FileName);
-        if (!File.Exists(path)) return null;
-        var stamps = new ReferenceViewStamps(platform);
-        using var reader = new StreamReader(path, Encoding.UTF8);
-        if (reader.ReadLine() != stamps.Header) return null;
-        while (reader.ReadLine() is { } line)
+        try
         {
-            var fields = line.Split('\t');
-            if (fields.Length != 3 || fields[2] is not ("0" or "1")) return null;
-            stamps.Add(fields[0], fields[1], fields[2] == "1");
+            if (!File.Exists(path)) return null;
+            var stamps = new ReferenceViewStamps(platform);
+            var lines = File.ReadAllText(path, Encoding.UTF8).Split('\n');
+            if (lines[0] != stamps.Header || lines[^1].Length != 0) return null;
+            foreach (var line in lines.AsSpan(1, lines.Length - 2))
+            {
+                var fields = line.Split('\t');
+                if (fields.Length != 3 || fields[2].Length is not (0 or 64)) return null;
+                stamps.Add(fields[0], fields[1], fields[2]);
+            }
+            return stamps;
         }
-        return stamps;
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     public void Write(string directory)
     {
         var text = new StringBuilder().Append(Header).Append('\n');
-        foreach (var (input, (stamp, viewed)) in entries.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-            text.Append(input).Append('\t').Append(stamp).Append('\t').Append(viewed ? '1' : '0').Append('\n');
-        Directory.CreateDirectory(directory);
+        foreach (var (input, (stamp, view)) in entries.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            text.Append(input).Append('\t').Append(stamp).Append('\t').Append(view).Append('\n');
         var path = Path.Combine(directory, FileName);
         var content = text.ToString();
-        if (!File.Exists(path) || File.ReadAllText(path, Encoding.UTF8) != content)
-            File.WriteAllText(path, content, new UTF8Encoding(false));
+        var temporary = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            if (File.Exists(path) && File.ReadAllText(path, Encoding.UTF8) == content) return;
+            // A concurrent build reads the last whole file or this one, never part of either.
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(temporary, content, new UTF8Encoding(false));
+            File.Move(temporary, path, overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temporary); } catch (Exception cleanup) when (cleanup is IOException or UnauthorizedAccessException) { }
+        }
     }
 }
