@@ -157,8 +157,27 @@ public sealed class MetadataMethodBodyReaderTests
         Assert.Same(fixture.Body, result);
         Assert.Equal(1, fixture.MarshallingStubBuilds);
         Assert.Equal(0, fixture.UnboundNativeImportBuilds);
+        Assert.Equal(0, fixture.UnboundJSImportBuilds);
         Assert.Equal(0, fixture.DecoderCreations);
         Assert.Equal(0, fixture.DelegateCallBuilds);
+    }
+
+    // A [JSImport] of NetWasm's own that no JavaScript host binds has no physical body; its throwing body is built.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BodylessUnboundJavaScriptImportsUseTheThrowingBody(bool instance)
+    {
+        using var fixture = new Fixture(physical: false, annotated: false, unboundJSImport: true);
+
+        var reader = fixture.CreateReader();
+        var result = instance ? reader.ReadMethodBody(fixture.Method) : reader.ReadMethodBody(fixture.Method.Definition);
+
+        Assert.Same(fixture.Body, result);
+        Assert.Equal(1, fixture.UnboundJSImportBuilds);
+        Assert.Equal(0, fixture.UnboundNativeImportBuilds);
+        Assert.Equal(0, fixture.MarshallingStubBuilds);
+        Assert.Equal(0, fixture.DecoderCreations);
     }
 
     // A body naming a member its declaring type lacks becomes the missing-member body; any other failure to decode,
@@ -212,6 +231,7 @@ public sealed class MetadataMethodBodyReaderTests
         IManagedAssemblyResolver, IMetadataMethodReferenceResolver, ISymbolFormatter,
         IUnsafeAccessorTargetResolverFactory, IUnsafeAccessorTargetResolver, IUnsafeAccessorBodyBuilder,
         IDelegateAsynchronousCallBodyBuilder, IUnsafeIntrinsicBodyBuilder, IUnboundNativeImportBodyBuilder,
+        IUnboundJSImportBodyBuilder,
         INativeMarshallingStubBodyBuilder, IMissingMemberBodyBuilder, IMissingTypeFinder, IRuntimeAsyncBodyBuilder,
         IRuntimeAsyncResumerBodyBuilder, IRuntimeAsyncSourceReader, IRuntimeAsyncEntryBuilder, IMethodRepository,
         IRuntimeAsyncBodyPlacement
@@ -222,7 +242,7 @@ public sealed class MetadataMethodBodyReaderTests
         internal CilMethodBody Body { get; }
         internal int AssemblyReads, DecoderCreations, InstanceDecodes,
             MethodResolutions, AccessorCreations, Bindings, BodyBuilds, DelegateCallBuilds, IntrinsicBuilds, UnboundNativeImportBuilds,
-            MarshallingStubBuilds, RuntimeAsyncBuilds;
+            UnboundJSImportBuilds, MarshallingStubBuilds, RuntimeAsyncBuilds;
         internal CilMethodBody LoweredBody { get; } = null!;
         internal Exception? BindingError { get; set; }
         internal Exception? DecodeError { get; set; }
@@ -235,7 +255,7 @@ public sealed class MetadataMethodBodyReaderTests
         internal bool SeparateBody { get; init; }
 
         internal Fixture(bool physical, bool annotated, bool delegateCall = false, bool marshallingStub = false,
-            bool runtimeAsync = false)
+            bool runtimeAsync = false, bool unboundJSImport = false)
         {
             var imageBuilder = new PersistedAssemblyBuilder(new AssemblyName("Accessors"), typeof(object).Assembly);
             _ = imageBuilder.DefineDynamicModule("Accessors").DefineType("Owner").CreateType();
@@ -253,6 +273,7 @@ public sealed class MetadataMethodBodyReaderTests
                 NativeMarshallingStub = marshallingStub
                     ? new(new(_assembly.Identity, unchecked((int)0x86000001)))
                     : null,
+                UnboundJSImport = unboundJSImport ? new InteropImportDeclaration("answer", "Lib.m") : null,
             };
             Method = new(definition, CliTypeIdentity.Named(_assembly.Identity, "", "Owner", false), [], signature);
             Body = new(definition, 1, [], []) { MethodInstance = Method };
@@ -262,7 +283,7 @@ public sealed class MetadataMethodBodyReaderTests
 
         internal IMethodBodyReader CreateReader() => Assert.IsAssignableFrom<IMethodBodyReader>(
             new MetadataMethodBodyReader(this, this, this, this, this, this, this, this, this, this, this, this, this, this, this,
-                this, this, this,
+                this, this, this, this,
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportForwarderBodyBuilder(this),
                 new NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeImports.NativeImportAddressRedirector(this)));
         public void Dispose() => _assembly.Dispose();
@@ -348,6 +369,12 @@ public sealed class MetadataMethodBodyReaderTests
         {
             Assert.Same(Method, method);
             UnboundNativeImportBuilds++;
+            return Body;
+        }
+        CilMethodBody IUnboundJSImportBodyBuilder.Build(MethodInstanceModel method)
+        {
+            Assert.Same(Method, method);
+            UnboundJSImportBuilds++;
             return Body;
         }
         CilMethodBody INativeMarshallingStubBodyBuilder.Build(MethodInstanceModel method)

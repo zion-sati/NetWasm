@@ -9,8 +9,9 @@ namespace NetWasm.Compiler.Metadata.Tests;
 // A [JSImport] whose body .NET's browser binding generator wrote ([DebuggerNonUserCode]) is NetWasm's own import, its
 // body set aside, where a JavaScript host runs the program and NetWasm's interop takes its shape; one whose shape it
 // does not take stays ordinary code, declined with the reason. Without a JavaScript host every such import stays
-// ordinary code, as on .NET's platforms without a browser.
-public sealed class GeneratedJavaScriptBindingLoadingTests
+// ordinary code, as on .NET's platforms without a browser, and NetWasm's own bodyless import is unbound, so it compiles
+// to a body that throws. NetWasm's own import with a body stays one, for the interop validator to reject.
+public sealed class JavaScriptImportBindingLoadingTests
 {
     private const string Source = """
         using System.Diagnostics;
@@ -25,6 +26,12 @@ public sealed class GeneratedJavaScriptBindingLoadingTests
             [JSImport("mismatched", "lib.math")]
             [DebuggerNonUserCode]
             internal static int Mismatched([JSMarshalAs<JSType.String>] int value) => value;
+
+            [JSImport("own", "lib.math")]
+            internal static extern int Own(int a);
+
+            [JSImport("bodied", "lib.math")]
+            internal static int Bodied(int a) => a;
         }
         """;
 
@@ -33,7 +40,7 @@ public sealed class GeneratedJavaScriptBindingLoadingTests
     {
         using var assets = TestAssets.Create();
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CompileUnsafeSource("GeneratedBindings", Source),
-            javaScriptBinding: GeneratedJavaScriptBinding.HostInterop);
+            javaScriptBinding: JavaScriptImportBinding.HostInterop);
 
         var add = assembly.Methods.Values.Single(method => method.Name == "Add");
         var mismatched = assembly.Methods.Values.Single(method => method.Name == "Mismatched");
@@ -50,9 +57,41 @@ public sealed class GeneratedJavaScriptBindingLoadingTests
     {
         using var assets = TestAssets.Create();
         using var assembly = ManagedAssemblyTestFactory.Load(assets.CompileUnsafeSource("OrdinaryBindings", Source),
-            javaScriptBinding: GeneratedJavaScriptBinding.OrdinaryCode);
+            javaScriptBinding: JavaScriptImportBinding.NoHost);
 
         Assert.All(assembly.Methods.Values.Where(method => method.Name is "Add" or "Mismatched"), method =>
             Assert.Equal((null, true, null), (method.JSImport, method.RelativeVirtualAddress != 0, method.DeclinedJavaScriptBinding)));
+    }
+
+    [Fact]
+    public void NetWasmsOwnImportBindsWhereAJavaScriptHostRunsTheProgram()
+    {
+        using var assets = TestAssets.Create();
+        using var assembly = ManagedAssemblyTestFactory.Load(assets.CompileUnsafeSource("OwnBindings", Source),
+            javaScriptBinding: JavaScriptImportBinding.HostInterop);
+
+        var own = assembly.Methods.Values.Single(method => method.Name == "Own");
+
+        Assert.Equal(("lib.math", "own"), (own.JSImport!.ModuleName, own.JSImport.FunctionName));
+        Assert.Null(own.UnboundJSImport);
+        Assert.False(own.HasManagedBody);
+    }
+
+    [Fact]
+    public void WithoutAJavaScriptHostNetWasmsOwnImportIsUnbound()
+    {
+        using var assets = TestAssets.Create();
+        using var assembly = ManagedAssemblyTestFactory.Load(assets.CompileUnsafeSource("UnboundBindings", Source),
+            javaScriptBinding: JavaScriptImportBinding.NoHost);
+
+        var own = assembly.Methods.Values.Single(method => method.Name == "Own");
+        var bodied = assembly.Methods.Values.Single(method => method.Name == "Bodied");
+
+        Assert.Null(own.JSImport);
+        Assert.Equal(("lib.math", "own"), (own.UnboundJSImport!.ModuleName, own.UnboundJSImport.FunctionName));
+        Assert.True(own.HasManagedBody);
+        Assert.Equal(("bodied", null), (bodied.JSImport!.FunctionName, bodied.UnboundJSImport));
+        Assert.All(assembly.Methods.Values.Where(method => method.Name is "Add" or "Mismatched"), method =>
+            Assert.Null(method.UnboundJSImport));
     }
 }

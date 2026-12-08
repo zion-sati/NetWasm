@@ -656,17 +656,18 @@ public static class JavaScriptDirectImport
     }
 }
 
-// How a library's JavaScript binding that .NET's browser binding generator wrote compiles. Such a [JSImport] has a body
-// that binds the import through JSFunctionBinding: with a JavaScript host it is NetWasm's own import and the body is
-// set aside, as the generator's binding would call the same function; without one the body stays, and its binding throws
-// PlatformNotSupportedException, as on .NET's platforms without a browser.
-public sealed class GeneratedJavaScriptBinding
+// Whether a JavaScript host binds the program's [JSImport] methods. With one, NetWasm's own import is a host import; a
+// library's import that .NET's browser binding generator wrote, whose body binds it through JSFunctionBinding, is too,
+// its body set aside, as the generator's binding would call the same function. Without one, as in a WASI component,
+// nothing binds them: NetWasm's own import is unbound (UnboundJSImport) and the generator's body stays; either throws
+// PlatformNotSupportedException when called, as .NET's binding does on its platforms without a browser.
+public sealed class JavaScriptImportBinding
 {
-    private GeneratedJavaScriptBinding(bool bindsToHost) => BindsToHost = bindsToHost;
+    private JavaScriptImportBinding(bool bindsToHost) => BindsToHost = bindsToHost;
 
-    public static GeneratedJavaScriptBinding OrdinaryCode { get; } = new(false);
+    public static JavaScriptImportBinding NoHost { get; } = new(false);
 
-    public static GeneratedJavaScriptBinding HostInterop { get; } = new(true);
+    public static JavaScriptImportBinding HostInterop { get; } = new(true);
 
     public bool BindsToHost { get; }
 }

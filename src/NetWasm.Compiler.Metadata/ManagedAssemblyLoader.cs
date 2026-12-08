@@ -32,7 +32,7 @@ public sealed class ManagedAssemblyLoader(
         ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>? typeForwarders = null,
         INativeImportBinder? nativeBinding = null,
         INativeVariadicCallPlanner? nativeVariadics = null,
-        GeneratedJavaScriptBinding? javaScriptBinding = null) =>
+        JavaScriptImportBinding? javaScriptBinding = null) =>
         ManagedAssembly.Parse(
             path,
             _images.Read(path),

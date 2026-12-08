@@ -833,6 +833,10 @@ public sealed record MethodDefinitionModel(
     // software fallback, which the JIT calls.
     public bool IsIntrinsic { get; init; }
     public InteropImportDeclaration? JSImport { get; init; }
+    // A [JSImport] of NetWasm's own where no JavaScript host runs the program, as in a WASI component: the method has
+    // no JSImport and compiles to a body that throws PlatformNotSupportedException, as .NET's binding does without a
+    // browser.
+    public InteropImportDeclaration? UnboundJSImport { get; init; }
     public InteropExportDeclaration? JSExport { get; init; }
     // A JavaScript binding .NET's browser binding generator wrote for a library that NetWasm's interop does not take;
     // the method is ordinary code.
@@ -899,11 +903,12 @@ public sealed record MethodDefinitionModel(
 
     // Physical metadata readers still use HasBody. Managed analysis may also
     // consume compiler-generated accessor wrappers and the runtime-provided
-    // delegate BeginInvoke/EndInvoke bodies, unbound native imports' throwing bodies and native marshalling stubs, which
-    // have no physical RVA.
+    // delegate BeginInvoke/EndInvoke bodies, unbound native and JavaScript imports' throwing bodies and native
+    // marshalling stubs, which have no physical RVA.
     public bool HasManagedBody =>
         HasBody || UnsafeAccessor is not null || IsDelegateAsynchronousCall || UnboundNativeImport is not null ||
-        NativeMarshallingStub is not null || RuntimeAsyncResumer is not null || RuntimeAsyncBodyOf is not null ||
+        UnboundJSImport is not null || NativeMarshallingStub is not null || RuntimeAsyncResumer is not null ||
+        RuntimeAsyncBodyOf is not null ||
         ForwardsNativeImport is not null || LoopTwinOf is not null;
 
     public ImmutableArray<CliValueKind> WasmParameterTypes => IsStatic
@@ -975,6 +980,8 @@ public sealed record MethodInstanceModel(
             Definition.UnsafeAccessor == other.Definition.UnsafeAccessor &
             Definition.NativeImport == other.Definition.NativeImport &
             Definition.UnboundNativeImport == other.Definition.UnboundNativeImport &
+            // An unbound JavaScript import's body is the same throw whatever it imports.
+            (Definition.UnboundJSImport is null) == (other.Definition.UnboundJSImport is null) &
             Definition.NativeMarshallingStub == other.Definition.NativeMarshallingStub &
             Definition.NativeImportForwarder == other.Definition.NativeImportForwarder &
             Definition.ForwardsNativeImport == other.Definition.ForwardsNativeImport &

@@ -132,6 +132,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             new DelegateAsynchronousCallBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new UnsafeIntrinsicBodyBuilder(),
             new UnboundNativeImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
+            new UnboundJSImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new NativeMarshallingStubBodyBuilder(methods, () => new NativeMarshallingClassifier(
                 typeDefinitions,
                 new MetadataBaseTypeIdentityResolver(typeDefinitions,

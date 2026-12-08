@@ -26,7 +26,8 @@ public sealed class NativeCallbackDeclarationValidator :
                 "Native callbacks must be non-generic static methods on non-generic types.");
         }
         if (definition.NativeImport is not null || definition.JSImport is not null ||
-            definition.JSExport is not null || definition.WitImport is not null ||
+            definition.UnboundJSImport is not null || definition.JSExport is not null ||
+            definition.WitImport is not null ||
             definition.WitExport is not null || definition.WitPostReturn is not null)
         {
             throw Unsupported(

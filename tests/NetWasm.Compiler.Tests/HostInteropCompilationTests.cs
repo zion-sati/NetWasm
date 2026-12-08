@@ -42,7 +42,8 @@ public sealed class HostInteropCompilationTests
             assets,
             assembly,
             "EntryPoint",
-            "Run"));
+            "Run") with
+        { UseJavaScriptExportBoundary = true });
 
         CompilerTestSupport.ValidateWithNode(result.ApplicationModule, assets.Directory);
 
@@ -1812,7 +1813,8 @@ public sealed class HostInteropCompilationTests
             assets,
             assembly,
             "EntryPoint",
-            "Run"));
+            "Run") with
+        { UseJavaScriptExportBoundary = true });
 
         var import = Assert.Single(CompilerTestSupport.ProgramImports(result.InteropManifest.Imports));
         Assert.Equal(("netwasm.host.v1", "globalThis.Math.max"), (import.Module, import.Name));

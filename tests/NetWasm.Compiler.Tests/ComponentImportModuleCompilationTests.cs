@@ -9,7 +9,8 @@ using NetWasm.TestInfrastructure;
 namespace NetWasm.Compiler.Tests;
 
 // A component may reference a library built for the browser: the modules it declares reach the interop manifest
-// whether or not the program calls them, and only an import the compiled module keeps stops the component build.
+// whether or not the program calls them, and only an import the compiled module keeps stops the component build. A
+// [JSImport] the program calls keeps none, since a component has no JavaScript host to bind it: calling it throws.
 public sealed class ComponentImportModuleCompilationTests
 {
     [Theory]
@@ -28,15 +29,14 @@ public sealed class ComponentImportModuleCompilationTests
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void AReachableJavaScriptImportFromADeclaredModuleStopsTheComponent(WasmTarget target)
+    public void AReachableJavaScriptImportFromADeclaredModuleDoesNotStopTheComponent(WasmTarget target)
     {
         using var assets = TestAssets.Create();
 
-        var (_, validate) = Compile(assets, "Library.Answer()", target);
+        var (manifest, validate) = Compile(assets, "Library.Answer()", target);
 
-        var exception = Assert.Throws<CompilerException>(validate);
-        Assert.Equal(DiagnosticCode.ComponentContract, exception.Diagnostic.Code);
-        Assert.Contains("'answer' is imported from 'Lib.m', which needs raw WebAssembly output", exception.Message);
+        Assert.Contains("Lib.m", manifest.ImportModules);
+        validate();
     }
 
     [Fact]
@@ -47,11 +47,14 @@ public sealed class ComponentImportModuleCompilationTests
         var (_, validate) = Compile(assets, "(int)Library.CreateNode((uint)input)", WasmTarget.Wasm32);
 
         var exception = Assert.Throws<CompilerException>(validate);
-        Assert.Contains("'create_node' is imported from 'host_ui'", exception.Message);
+        Assert.Equal(DiagnosticCode.ComponentContract, exception.Diagnostic.Code);
+        Assert.Contains("'create_node' is imported from 'host_ui', which needs raw WebAssembly output",
+            exception.Message);
     }
 
-    // Compiles a program whose entry point returns the given expression, beside a library holding a JavaScript import
-    // and a [WasmImportLinkage] import, with the library's module declared as a referenced library's would be.
+    // Compiles a component's program whose entry point returns the given expression, beside a library holding a
+    // JavaScript import and a [WasmImportLinkage] import, with the library's module declared as a referenced library's
+    // would be.
     private static (HostInteropManifest Manifest, Action Validate) Compile(
         TestAssets assets,
         string expression,
@@ -77,13 +80,8 @@ public sealed class ComponentImportModuleCompilationTests
                 public static int Run(int input) => {{expression}};
             }
             """);
-        var result = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly,
-            [assets.CoreLib],
-            "EntryPoint",
-            "Run",
-            [],
-            target)
+        var result = NetWasmCompiler.Compile(CompilerTestSupport.CreateReactorOptions(
+            assets, assembly, "EntryPoint", "Run", target) with
         {
             ImportModules = ["Lib.m"],
         });
