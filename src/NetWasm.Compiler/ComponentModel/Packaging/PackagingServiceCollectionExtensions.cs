@@ -23,6 +23,8 @@ internal static class PackagingServiceCollectionExtensions
         services.AddSingleton<IComponentPackageExecution,
             ComponentPackageExecution>();
         services.AddSingleton<IPlainCoreModuleImportValidator, PlainCoreModuleImportValidator>();
+        services.AddSingleton<IWasmModuleImportReader, WasmModuleImportReader>();
+        services.AddSingleton<IComponentImportModuleValidator, ComponentImportModuleValidator>();
         services.AddSingleton<IComponentPackagingCapability,
             ComponentPackagingCapability>();
         services.AddSingleton<IComponentPackager, ComponentPackager>();

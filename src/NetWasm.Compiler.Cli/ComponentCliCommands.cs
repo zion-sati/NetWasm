@@ -136,6 +136,9 @@ internal sealed class ComponentManifestInputReader : IComponentManifestInputRead
                         export.AsyncReturn))]),
             new ComponentAdapterVersions(
                 options.JcoVersion,
-                options.Preview3ShimVersion));
+                options.Preview3ShimVersion))
+        {
+            ImportModules = interop is null || interop.ImportModules.IsDefault ? [] : interop.ImportModules,
+        };
     }
 }

@@ -217,6 +217,15 @@ The page, worker and node hosts bind a bundled module with nothing passed to
 to `open()` and those bundled still differ from what the program imports,
 `open()` names each missing and unexpected module.
 
+A component, such as a WASI executable, a test project or a `Component`, may
+reference such a library too. A module the component does not import from,
+because nothing it reaches calls the module's imports, is neither bundled nor
+required, as in raw output. A reachable `[JSImport]` or `[WasmImportLinkage]`
+import from a declared module stops the component build with `NW1009`, which
+names the function and the module: a component imports host functions through
+[WIT](wit-bindings.md), so build a `JsModule`, or set
+`<NetWasmRawWasm>true</NetWasmRawWasm>` for an executable.
+
 For an ordinary browser application rather than a worker, reachable
 `[JSImport]` declarations require `<NetWasmRawWasm>true</NetWasmRawWasm>`.
 The same `NetWasmJavaScriptModule` item supplies page-owned modules; in

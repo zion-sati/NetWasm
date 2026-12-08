@@ -22,6 +22,7 @@ public sealed class ComponentBuilderTests
         var builder = AsBuilder(new ComponentBuilder(
             documents,
             worlds,
+            new RecordingImportValidator(),
             manifests,
             new WitWorldSpecifierFormatter(),
             components));
@@ -69,6 +70,7 @@ public sealed class ComponentBuilderTests
         var builder = AsBuilder(new ComponentBuilder(
             new RecordingDocumentReader(new WitDocument([], [exported], [world], [], "{}")),
             new RecordingWorldValidator(),
+            new RecordingImportValidator(),
             new RecordingManifestBuilder(),
             new WitWorldSpecifierFormatter(),
             components));
@@ -98,6 +100,7 @@ public sealed class ComponentBuilderTests
         AsBuilder(new ComponentBuilder(
             new RecordingDocumentReader(new WitDocument([], [], [world], [], "{}")),
             new RecordingWorldValidator(),
+            new RecordingImportValidator(),
             new RecordingManifestBuilder(),
             new WitWorldSpecifierFormatter(),
             components)).Build(new ComponentBuildRequest(
@@ -122,6 +125,7 @@ public sealed class ComponentBuilderTests
         var builder = AsBuilder(new ComponentBuilder(
             new RecordingDocumentReader(new([], [], [], [], "{}")),
             new RecordingWorldValidator(),
+            new RecordingImportValidator(),
             new RecordingManifestBuilder(),
             new WitWorldSpecifierFormatter(),
             new RecordingPackager()));
@@ -135,20 +139,67 @@ public sealed class ComponentBuilderTests
         var document = new WitDocument([], [], [], [], "{}");
         var documents = new RecordingDocumentReader(document);
         var worlds = new RecordingWorldValidator();
+        var imports = new RecordingImportValidator();
         var manifests = new RecordingManifestBuilder();
         var specifiers = new WitWorldSpecifierFormatter();
         var components = new RecordingPackager();
 
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(null!, worlds, manifests, specifiers, components));
+            new ComponentBuilder(null!, worlds, imports, manifests, specifiers, components));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, null!, manifests, specifiers, components));
+            new ComponentBuilder(documents, null!, imports, manifests, specifiers, components));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, null!, specifiers, components));
+            new ComponentBuilder(documents, worlds, null!, manifests, specifiers, components));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, manifests, null!, components));
+            new ComponentBuilder(documents, worlds, imports, null!, specifiers, components));
         Assert.Throws<ArgumentNullException>(() =>
-            new ComponentBuilder(documents, worlds, manifests, specifiers, null!));
+            new ComponentBuilder(documents, worlds, imports, manifests, null!, components));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ComponentBuilder(documents, worlds, imports, manifests, specifiers, null!));
+    }
+
+    // The application and runtime modules' imports are checked against the import modules before any manifest is
+    // written or anything is packaged, so an import a component cannot satisfy is named before the link.
+    [Fact]
+    public void ChecksTheImportModulesBeforeItBuildsAnything()
+    {
+        var world = new WitWorld(0, "command", "wasi:cli@0.2.11", [], []);
+        var imports = new RecordingImportValidator();
+        var manifests = new RecordingManifestBuilder();
+        var components = new RecordingPackager();
+        var builder = AsBuilder(new ComponentBuilder(
+            new RecordingDocumentReader(new WitDocument([], [], [world], [], "{}")),
+            new RecordingWorldValidator(),
+            imports,
+            manifests,
+            new WitWorldSpecifierFormatter(),
+            components));
+        var request = new ComponentBuildRequest(
+            "application.wasm",
+            "runtime.wasm",
+            "command.wit",
+            "command",
+            "application.component.wasm",
+            ComponentTarget.Wasm32Wasi02,
+            new(ComponentJavaScriptBoundary.Empty, ComponentAdapterVersions.None) { ImportModules = ["Lib.m"] });
+
+        builder.Build(request);
+        Assert.Same(request, imports.Request);
+
+        imports.Failure = new InvalidOperationException("imports from Lib.m");
+        var rejected = new RecordingManifestBuilder();
+        var unpackaged = new RecordingPackager();
+        var failing = AsBuilder(new ComponentBuilder(
+            new RecordingDocumentReader(new WitDocument([], [], [world], [], "{}")),
+            new RecordingWorldValidator(),
+            imports,
+            rejected,
+            new WitWorldSpecifierFormatter(),
+            unpackaged));
+
+        Assert.Same(imports.Failure, Assert.Throws<InvalidOperationException>(() => failing.Build(request)));
+        Assert.Null(rejected.Inputs);
+        Assert.Null(unpackaged.Request);
     }
 
     private sealed class RecordingDocumentReader(WitDocument document) : IWitDocumentReader
@@ -174,6 +225,18 @@ public sealed class ComponentBuilderTests
         {
             Document = document;
             World = world;
+        }
+    }
+
+    private sealed class RecordingImportValidator : IComponentImportModuleValidator
+    {
+        public ComponentBuildRequest? Request { get; private set; }
+        public Exception? Failure { get; set; }
+
+        public void Validate(ComponentBuildRequest request)
+        {
+            Request = request;
+            if (Failure is not null) throw Failure;
         }
     }
 

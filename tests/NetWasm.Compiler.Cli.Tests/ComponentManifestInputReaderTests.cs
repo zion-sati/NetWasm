@@ -35,6 +35,21 @@ public sealed class ComponentManifestInputReaderTests
         Assert.Equal("run", Assert.Single(result.JavaScript.Exports).Name);
     }
 
+    // The modules a raw import may name reach the component build, which checks them against the modules' imports.
+    [Fact]
+    public void CarriesTheImportModulesForTheComponentBuildToCheck()
+    {
+        var result = new ComponentManifestInputReader(new RecordingTextFileReader("""
+            { "version": 1, "target": "wasm32", "imports": [], "exports": [], "importModules": ["Lib.m", "host_ui"] }
+            """)).Read(Options("interop.json", WasmTarget.Wasm32));
+        var unlisted = new ComponentManifestInputReader(new RecordingTextFileReader("""
+            { "version": 1, "target": "wasm32", "imports": [], "exports": [] }
+            """)).Read(Options("interop.json", WasmTarget.Wasm32));
+
+        Assert.Equal(["Lib.m", "host_ui"], result.ImportModules);
+        Assert.Empty(unlisted.ImportModules);
+    }
+
     [Fact]
     public void RejectsAnInteropManifestForAnotherTarget()
     {
@@ -70,6 +85,7 @@ public sealed class ComponentManifestInputReaderTests
 
         Assert.Empty(result.JavaScript.Imports);
         Assert.Empty(result.JavaScript.Exports);
+        Assert.Empty(result.ImportModules);
     }
 
     [Fact]

@@ -63,4 +63,8 @@ public sealed record ComponentManifestInputs(
     ComponentAdapterVersions Adapters)
 {
     public ImmutableArray<HostInteropWitImport> WitImports { get; init; } = [];
+
+    // The modules a raw import may name: [WasmImportLinkage] libraries and the declared import and JavaScript modules.
+    // A component may declare them, but what it links may not import from one.
+    public ImmutableArray<string> ImportModules { get; init; } = [];
 }
