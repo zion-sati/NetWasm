@@ -11,12 +11,14 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// Replaces function bodies in a module this compiler wrote, leaving every other byte of
 /// every other section as it was: only the code section is rebuilt, around the new bodies.
 /// Bodies are named by their position among the module's defined functions (a function's
-/// index less the module's function imports).
+/// index less the module's function imports). It also finds where in the module a data
+/// segment holds bytes of the program's memory, for the one patch made outside the code section.
 /// </summary>
 internal static class WasmCodePatcher
 {
     private const int CodeSection = 10;
     private const int FunctionSection = 3;
+    private const int DataSection = 11;
 
     // The patched module, or null when the module is malformed, has no code section, or
     // names fewer defined functions than a replacement needs.
@@ -88,6 +90,50 @@ internal static class WasmCodePatcher
         return null;
     }
 
+    // The offset in the module of the length bytes the program's memory holds at address, or null when no active
+    // data segment of memory 0 holds them all or the module is malformed. Segments that meet are written as one, so
+    // the bytes may lie anywhere in a segment.
+    public static int? DataOffset(ReadOnlySpan<byte> module, long address, int length)
+    {
+        if (length < 0 || module.Length < 8 || !module[..4].SequenceEqual("\0asm"u8))
+            return null;
+        var at = 8;
+        while (at < module.Length)
+        {
+            var id = module[at++];
+            if (!TryReadUnsigned(module, ref at, out var size) || size > (uint)(module.Length - at))
+                return null;
+            var start = at;
+            at += (int)size;
+            if (id != DataSection) continue;
+            var payload = module.Slice(start, (int)size);
+            var cursor = 0;
+            if (!TryReadUnsigned(payload, ref cursor, out var count)) return null;
+            for (var segment = 0u; segment < count; segment++)
+            {
+                if (!TryReadUnsigned(payload, ref cursor, out var flags) || flags > 2) return null;
+                var memory = 0u;
+                if (flags == 2 && !TryReadUnsigned(payload, ref cursor, out memory)) return null;
+                long? offset = null;
+                if (flags != 1)
+                {
+                    if (cursor >= payload.Length || payload[cursor++] is not (0x41 or 0x42) ||
+                        !TryReadSigned(payload, ref cursor, out var constant) ||
+                        cursor >= payload.Length || payload[cursor++] != 0x0B)
+                        return null;
+                    offset = constant;
+                }
+                if (!TryReadUnsigned(payload, ref cursor, out var dataLength) || dataLength > (uint)(payload.Length - cursor))
+                    return null;
+                if (memory == 0 && offset is { } first && address >= first && address + length <= first + dataLength)
+                    return start + cursor + (int)(address - first);
+                cursor += (int)dataLength;
+            }
+            return null;
+        }
+        return null;
+    }
+
     private static byte[]? Rewrite(ReadOnlySpan<byte> payload, int defined, IReadOnlyDictionary<int, byte[]> bodies)
     {
         var at = 0;
@@ -127,6 +173,21 @@ internal static class WasmCodePatcher
             var next = bytes[at++];
             value |= (uint)(next & 0x7F) << shift;
             if ((next & 0x80) == 0) return true;
+        }
+        return false;
+    }
+
+    private static bool TryReadSigned(ReadOnlySpan<byte> bytes, ref int at, out long value)
+    {
+        value = 0;
+        for (var shift = 0; shift < 70; shift += 7)
+        {
+            if (at >= bytes.Length) return false;
+            var next = bytes[at++];
+            value |= (long)(next & 0x7F) << shift;
+            if ((next & 0x80) != 0) continue;
+            if (shift + 7 < 64 && (next & 0x40) != 0) value |= -1L << (shift + 7);
+            return true;
         }
         return false;
     }

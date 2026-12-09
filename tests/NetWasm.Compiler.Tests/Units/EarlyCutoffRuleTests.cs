@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Frozen;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using NetWasm.Compiler.ComponentModel;
@@ -195,30 +197,107 @@ public sealed class EarlyCutoffStackTracesTests
     }
 }
 
-// The build ID is renamed only in the sidecar descriptor the last compile wrote: a string of the
-// program that reads like the ID is the program's own, and a descriptor whose ID is not found
-// exactly once declines rather than ship a module and sidecars that disagree.
+// The build ID is renamed only in the sidecar descriptor the last compile wrote, at the address its
+// plan names: a string of the program that reads like the ID is the program's own, and an ID that is
+// not found exactly once, there, declines rather than ship a module and sidecars that disagree.
 public sealed class SymbolRenamingTests
 {
+    private const int Descriptor = 1024;
+    private const int IdAddress = Descriptor + SidecarDescriptor.BuildIdOffset;
     private static readonly byte[] From = [1, 2, 3, 4];
     private static readonly byte[] To = [9, 8, 7, 6];
 
     [Fact]
-    public void TheDescriptorsIdIsRenamedInPlace() =>
-        Assert.Equal(new byte[] { 0, 9, 8, 7, 6, 5 }, SymbolRenaming.Rename([0, 1, 2, 3, 4, 5], From, To, hasDescriptor: true));
+    public void TheDescriptorsIdIsRenamedInPlace()
+    {
+        // The descriptor meets the data before it, so the two are one segment.
+        var module = ModuleWithData((Descriptor - 4, [0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0, 2, 0, 0, 0, .. From, 0xBB]));
+        var expected = ModuleWithData((Descriptor - 4, [0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0, 2, 0, 0, 0, .. To, 0xBB]));
+        Assert.Equal(expected, SymbolRenaming.Rename(module, From, To, Descriptor));
+    }
 
     [Fact]
     public void WithoutADescriptorTheModuleIsUnchangedEvenWhereAStringReadsLikeTheId()
     {
-        byte[] module = [0, 1, 2, 3, 4, 5];
-        Assert.Same(module, SymbolRenaming.Rename(module, From, To, hasDescriptor: false));
+        var module = ModuleWithData((Descriptor, [0, .. From, 5]));
+        Assert.Same(module, SymbolRenaming.Rename(module, From, To, descriptorAddress: null));
     }
 
-    [Theory]
-    [InlineData(new byte[] { 0, 5, 6 })]
-    [InlineData(new byte[] { 1, 2, 3, 4, 1, 2, 3, 4 })]
-    public void ADescriptorIdNotFoundExactlyOnceDeclines(byte[] module) =>
-        Assert.Null(SymbolRenaming.Rename(module, From, To, hasDescriptor: true));
+    [Fact]
+    public void AnIdFoundOnceButNotAtTheDescriptorDeclines()
+    {
+        var module = ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, 5, 5, 5, 5]), (4096, [.. From]));
+        Assert.Null(SymbolRenaming.Rename(module, From, To, Descriptor));
+    }
+
+    [Fact]
+    public void AnIdFoundTwiceDeclines()
+    {
+        var module = ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, .. From]), (4096, [.. From]));
+        Assert.Null(SymbolRenaming.Rename(module, From, To, Descriptor));
+    }
+
+    [Fact]
+    public void AnIdNotFoundDeclines() =>
+        Assert.Null(SymbolRenaming.Rename(ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, 5, 5, 5, 5])), From, To, Descriptor));
+
+    [Fact]
+    public void DataIsFoundOnlyWhereOneSegmentHoldsAllOfIt()
+    {
+        var module = ModuleWithData((IdAddress, [.. From]));
+        var at = WasmCodePatcher.DataOffset(module, IdAddress, From.Length);
+        Assert.NotNull(at);
+        Assert.Equal(From, module.AsSpan(at!.Value, From.Length).ToArray());
+        Assert.Null(WasmCodePatcher.DataOffset(module, IdAddress + 1, From.Length));
+        Assert.Null(WasmCodePatcher.DataOffset(module, IdAddress - 1, From.Length));
+        Assert.Null(WasmCodePatcher.DataOffset([0, 1, 2, 3], IdAddress, From.Length));
+    }
+
+    // A module with one active data segment of memory 0 for each pair, as the module encoder writes them.
+    private static byte[] ModuleWithData(params (int Address, byte[] Data)[] segments)
+    {
+        var payload = new List<byte>();
+        Unsigned(payload, (uint)segments.Length);
+        foreach (var (address, data) in segments)
+        {
+            payload.Add(0x00);
+            payload.Add(0x41);
+            Signed(payload, address);
+            payload.Add(0x0B);
+            Unsigned(payload, (uint)data.Length);
+            payload.AddRange(data);
+        }
+        List<byte> module = [.. " asm"u8.ToArray(), 1, 0, 0, 0, 11];
+        Unsigned(module, (uint)payload.Count);
+        module.AddRange(payload);
+        return [.. module];
+    }
+
+    private static void Unsigned(List<byte> output, uint value)
+    {
+        do
+        {
+            var next = (byte)(value & 0x7F);
+            value >>= 7;
+            output.Add(value == 0 ? next : (byte)(next | 0x80));
+        }
+        while (value != 0);
+    }
+
+    private static void Signed(List<byte> output, int value)
+    {
+        while (true)
+        {
+            var next = (byte)(value & 0x7F);
+            value >>= 7;
+            if ((value == 0 && (next & 0x40) == 0) || (value == -1 && (next & 0x40) != 0))
+            {
+                output.Add(next);
+                return;
+            }
+            output.Add((byte)(next | 0x80));
+        }
+    }
 }
 
 // A last compile that cannot answer, or whose kept data is damaged, declines the cutoff; any

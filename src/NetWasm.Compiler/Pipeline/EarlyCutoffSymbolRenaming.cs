@@ -8,6 +8,7 @@ using System.Text;
 using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Pipeline;
 
@@ -65,22 +66,24 @@ internal sealed class SymbolRenaming
 
     // The module with its sidecar descriptor's build ID renamed; the module itself when nothing moved or the last
     // compile wrote no descriptor (a string of the program that reads like the ID is the program's own); null when the
-    // descriptor's ID is not in the module exactly once, which the cutoff declines rather than guess.
-    public static byte[]? Apply(SymbolRenaming renaming, byte[] module, bool hasDescriptor)
+    // ID is not in the module exactly once, at the descriptor's address, which the cutoff declines rather than guess.
+    public static byte[]? Apply(SymbolRenaming renaming, byte[] module, int? descriptorAddress)
     {
         ArgumentNullException.ThrowIfNull(renaming);
         ArgumentNullException.ThrowIfNull(module);
         return renaming._from is null || renaming._to is null
             ? module
-            : Rename(module, renaming._from, renaming._to, hasDescriptor);
+            : Rename(module, renaming._from, renaming._to, descriptorAddress);
     }
 
-    internal static byte[]? Rename(byte[] module, byte[] from, byte[] to, bool hasDescriptor)
+    internal static byte[]? Rename(byte[] module, byte[] from, byte[] to, int? descriptorAddress)
     {
         ArgumentNullException.ThrowIfNull(module);
-        if (!hasDescriptor) return module;
+        if (descriptorAddress is not { } descriptor) return module;
         var at = module.AsSpan().IndexOf(from);
-        if (at < 0 || module.AsSpan(at + 1).IndexOf(from) >= 0) return null;
+        if (at < 0 || module.AsSpan(at + 1).IndexOf(from) >= 0 ||
+            WasmCodePatcher.DataOffset(module, (long)descriptor + SidecarDescriptor.BuildIdOffset, from.Length) != at)
+            return null;
         var renamed = (byte[])module.Clone();
         to.CopyTo(renamed.AsSpan(at));
         return renamed;
