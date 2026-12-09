@@ -293,6 +293,23 @@ measurements, the tradeoffs and diagnostics.
   headless or styled, with no Blazor or Razor runtime. It adds `BzPlot`, a
   WebGL2 chart for millions of points. Its
   [website](https://james-j-li.github.io/blaizio-netwasm/) is a NetWasm app.
+- **[Dnet.NetWasm](https://github.com/ValdtechSSO/DnetNetWasmUI)** by
+  Datalnet, in preview, ports its Blazor component library,
+  [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), to NetWasm.UI
+  without a Blazor runtime: forms, overlays, date and time pickers, a tree, an
+  admin layout, a data grid and an image editor, with its themes. On Infinite
+  Table's
+  [grid benchmark](https://github.com/infinite-table/datagrid-performance-comparison)
+  with a million rows and 20 columns
+  ([results](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/artifacts/grid-performance/infinite-table/report.md)
+  of December 8, 2026, Chrome 149), its grid mounts in 63 ms and sorts a text
+  column in 267 ms, where Infinite Table, AG Grid, MUI X and TanStack Table,
+  all JavaScript, take 165 to 563 ms to mount and 1.0 to 3.5 seconds to sort.
+  It updates 1,000 rows of a sorted view in 24 ms, against their 232 ms to
+  2.2 seconds. Fed 50 updates a second, it paints 120 frames a second where
+  they paint 6 to 30, and with the view sorted, AG Grid and TanStack Table
+  paint fewer than one. Its [showcase](https://www.datalnet.com/netwasm/) is a
+  NetWasm app.
 - **[NetWasm.IMGUI](https://github.com/jburman/NetWasm.IMGUI)** by Jeremy
   Burman, an immediate-mode UI library for C# that draws with WebGPU, with a
   Canvas 2D fallback: flex layout, text, input and widgets, with each frame's
