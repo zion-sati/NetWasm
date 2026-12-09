@@ -99,6 +99,13 @@
     <ItemGroup>
       <_NetWasmRuntimePackMaterialization Remove="@(_NetWasmRuntimePackMaterialization)" />
     </ItemGroup>
+    <!-- An O0 build places the runtime's data on the next 64 KiB above the application's, so an
+         edit that adds a string or a static keeps the linked runtime. Set here, when the target
+         runs, so the optimization level is the one every import agreed on. -->
+    <PropertyGroup>
+      <_NetWasmRuntimeGlobalBaseAlignment>$(NetWasmRuntimeGlobalBaseAlignment)</_NetWasmRuntimeGlobalBaseAlignment>
+      <_NetWasmRuntimeGlobalBaseAlignment Condition="'$(_NetWasmRuntimeGlobalBaseAlignment)' == '' AND '$(_NetWasmCanonicalOptimization)' == 'O0'">65536</_NetWasmRuntimeGlobalBaseAlignment>
+    </PropertyGroup>
     <RuntimeMaterializationTask PlainCoreModule="$(_NetWasmPlainCoreModule)"
                                 RawWasmOutput="$([MSBuild]::ValueOrDefault('$(NetWasmRawWasm)', 'false'))"
                                 ManifestPath="$(NetWasmRuntimePackManifestPath)"
@@ -117,6 +124,7 @@
                                 GarbageCollector="$(NetWasmGarbageCollector)"
                                 Optimization="$(_NetWasmCanonicalOptimization)"
                                 InitialHeapSizeBytes="$(NetWasmInitialHeapSizeBytes)"
+                                GlobalBaseAlignmentBytes="$(_NetWasmRuntimeGlobalBaseAlignment)"
                                 MaximumMemorySizeBytes="$(NetWasmMaximumMemorySizeBytes)"
                                 NativeLibraries="@(NativeLibrary)"
                                 EnvImports="@(NetWasmEnvImport)"

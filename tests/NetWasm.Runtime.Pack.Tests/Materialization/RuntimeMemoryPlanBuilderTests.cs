@@ -25,6 +25,47 @@ public sealed class RuntimeMemoryPlanBuilderTests
         }));
     }
 
+    // A coarser global base alignment keeps the runtime where it was while the application's
+    // data grows within it; the target's own alignment still applies below it.
+    [Theory]
+    [InlineData(65_537, 0, 65_552)]
+    [InlineData(65_537, 65_536, 131_072)]
+    [InlineData(131_000, 65_536, 131_072)]
+    [InlineData(131_073, 65_536, 196_608)]
+    [InlineData(65_537, 8, 65_552)]
+    public void AlignsTheRuntimeGlobalBaseAsRequested(long staticDataEnd, long alignment, long globalBase)
+    {
+        var request = Request("wasm32") with { ApplicationStaticDataEnd = staticDataEnd, GlobalBaseAlignmentBytes = alignment };
+        var plan = new RuntimeMemoryPlanBuilder().Build(request);
+        Assert.Equal(globalBase, plan.RuntimeGlobalBase);
+        Assert.Equal(staticDataEnd, plan.ApplicationStaticDataEnd);
+        Assert.Equal(16, plan.Alignment);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(65_535)]
+    [InlineData(33_554_432)]
+    public void AGlobalBaseAlignmentIsAPowerOfTwoOfAtMost16MiB(long alignment) =>
+        Assert.Contains("NetWasmRuntimeGlobalBaseAlignment", Assert.Throws<InvalidOperationException>(() =>
+            new RuntimeMemoryPlanBuilder().Build(Request("wasm32") with { GlobalBaseAlignmentBytes = alignment })).Message);
+
+    // The alignment only spares a relink: a maximum memory it does not fit gets the layout
+    // without it, where a build without it would not fail.
+    [Fact]
+    public void AnAlignmentThatDoesNotFitTheMaximumMemoryIsNotAskedFor()
+    {
+        var request = Request("wasm32") with
+        {
+            ApplicationStaticDataEnd = 65_537,
+            MaximumMemorySizeBytes = 131_072,
+            GlobalBaseAlignmentBytes = 16_777_216,
+        };
+        Assert.Equal(65_552, new RuntimeMemoryPlanBuilder().Build(request).RuntimeGlobalBase);
+        Assert.Throws<InvalidOperationException>(() =>
+            new RuntimeMemoryPlanBuilder().Build(request with { ApplicationStaticDataEnd = 196_608 }));
+    }
+
     [Theory]
     [InlineData("wasm32")]
     [InlineData("wasm64")]

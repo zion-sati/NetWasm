@@ -33,6 +33,10 @@ internal sealed record KeptCompilationFacts(
     byte[]? TypeSymbols,
     byte[]? MethodSymbols)
 {
+    // The digest of the runtime type names the build ID was taken over, so a compile served from this one can take
+    // the ID again over its own method symbols.
+    public byte[]? TypeSymbolsDigest { get; init; }
+
     public static byte[] Write(KeptCompilationFacts facts) =>
         JsonSerializer.SerializeToUtf8Bytes(facts, KeptCompilationFactsJsonContext.Default.KeptCompilationFacts);
 

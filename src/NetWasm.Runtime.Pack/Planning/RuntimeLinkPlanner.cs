@@ -31,7 +31,8 @@ public static class RuntimeLinkPlanner
             manifest, request.Target, request.GarbageCollector, request.Optimization);
         var layout = new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(
             target, manifest.WasmPageSize, request.ApplicationStaticDataEnd,
-            request.InitialHeapSizeBytes, request.MaximumMemorySizeBytes));
+            request.InitialHeapSizeBytes, request.MaximumMemorySizeBytes)
+        { GlobalBaseAlignmentBytes = request.GlobalBaseAlignmentBytes });
         if (request.SystemLibraries.IsDefault ||
             request.SystemLibraries.Length != target.SystemLibraries.Names.Length)
         {

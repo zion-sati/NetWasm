@@ -81,7 +81,8 @@ internal sealed class RuntimeMaterializationCacheKeyBuilder :
         Append(hash, "plan.pointerSize", plan.PointerSizeBytes);
         Append(hash, "plan.pageSize", plan.WasmPageSize);
         Append(hash, "plan.alignment", plan.Alignment);
-        Append(hash, "plan.applicationEnd", plan.ApplicationStaticDataEnd);
+        // The link reads the application's data end only through the global base above it, so an
+        // application whose data grows below the same base keeps its linked runtime.
         Append(hash, "plan.globalBase", plan.RuntimeGlobalBase);
         Append(hash, "plan.initialHeap", plan.InitialHeapSizeBytes);
         Append(hash, "plan.maximumMemory", plan.MaximumMemorySizeBytes);

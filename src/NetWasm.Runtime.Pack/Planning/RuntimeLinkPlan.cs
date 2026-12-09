@@ -30,6 +30,9 @@ public sealed record RuntimeLinkPlanRequest(
     // The optional runtime capabilities the application uses; empty for one that needs none.
     public ImmutableArray<string> RuntimeFeatures { get; init; } = [];
 
+    // <NetWasmRuntimeGlobalBaseAlignment>, as the materializer takes it.
+    public long GlobalBaseAlignmentBytes { get; init; }
+
     public string? GarbageCollector { get; init; }
 
     /// <summary>Reached native calls. An initialized empty array selects no native providers.</summary>

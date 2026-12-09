@@ -7,6 +7,10 @@ namespace NetWasm.Runtime.Pack.Materialization;
 
 internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
 {
+    // A coarser base only keeps a linked runtime while the application's data grows; past a few
+    // pages it would spend memory for nothing.
+    internal const long MaximumGlobalBaseAlignmentBytes = 16 * 1024 * 1024;
+
     public RuntimeMemoryPlan Build(RuntimeMemoryLayoutRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -31,10 +35,20 @@ internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
             (pointerSize == 4 && maximum > 4_294_967_296))
             throw new InvalidOperationException("The requested NetWasm memory limits are invalid.");
 
+        var baseAlignment = Math.Max(target.Alignment, request.GlobalBaseAlignmentBytes);
+        if (request.GlobalBaseAlignmentBytes < 0 || request.GlobalBaseAlignmentBytes > MaximumGlobalBaseAlignmentBytes ||
+            (baseAlignment & (baseAlignment - 1)) != 0)
+            throw new InvalidOperationException(
+                "NetWasmRuntimeGlobalBaseAlignment must be a power of two of at most 16 MiB.");
+
         try
         {
-            var globalBase = checked((request.ApplicationStaticDataEnd + target.Alignment - 1) /
-                target.Alignment * target.Alignment);
+            var globalBase = checked((request.ApplicationStaticDataEnd + baseAlignment - 1) /
+                baseAlignment * baseAlignment);
+            // The alignment only spares a relink: where it does not fit the maximum memory, the
+            // runtime starts where it would without it, so no build fails for asking.
+            if (globalBase > maximum && baseAlignment > target.Alignment)
+                return Build(request with { GlobalBaseAlignmentBytes = 0 });
             if (globalBase > maximum)
                 throw new InvalidOperationException("The requested NetWasm maximum memory is smaller than the application layout.");
             return new(target.Target, pointerSize, request.WasmPageSize, target.Alignment,

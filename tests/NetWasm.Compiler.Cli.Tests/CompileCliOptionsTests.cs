@@ -333,6 +333,14 @@ public sealed class CompileCliOptionsTests
     public void UnitsAreVerifiedWhereTheEnvironmentOrTheSwitchesAsk(string? environment, string option, bool verified) =>
         Assert.Equal(verified, CompileCliCommand.VerifiesCompiledUnits(environment, Parse("App.dll", "-out:app.wasm", option)));
 
+    [Theory]
+    [InlineData(null, "-optimize:O0", false)]
+    [InlineData("1", "-optimize:O0", true)]
+    [InlineData("0", "-timings+", true)]
+    [InlineData(null, "-timings-", false)]
+    public void TimingsAreWrittenWhereTheEnvironmentOrTheSwitchesAsk(string? environment, string option, bool timings) =>
+        Assert.Equal(timings, CompileCliCommand.Timings(environment, Parse("App.dll", "-out:app.wasm", option)));
+
     [Fact]
     public void ReadsFeatureSwitchesAndLinkedNativeLibraries()
     {

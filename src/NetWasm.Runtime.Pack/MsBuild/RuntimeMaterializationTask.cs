@@ -73,6 +73,8 @@ public sealed class RuntimeMaterializationTask : Task
 
     public string InitialHeapSizeBytes { get; set; } = string.Empty;
 
+    public string GlobalBaseAlignmentBytes { get; set; } = string.Empty;
+
     public string MaximumMemorySizeBytes { get; set; } = string.Empty;
 
     public ITaskItem[] NativeLibraries { get; set; } = [];
@@ -165,6 +167,7 @@ public sealed class RuntimeMaterializationTask : Task
                 PlainCoreModule = PlainCoreModule,
                 RawWasmOutput = RawWasmOutput,
                 EnvImports = [.. EnvImports.Select(item => new RuntimeEnvImport(item.ItemSpec, item.GetMetadata("Module")))],
+                GlobalBaseAlignmentBytes = ParseOptionalSize(GlobalBaseAlignmentBytes) ?? 0,
             });
             RuntimeModules = [CreateRuntimeModule(materialization)];
             LogCacheMetrics(materialization.CacheMetrics);

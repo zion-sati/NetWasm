@@ -1,11 +1,13 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Immutable;
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.ManagedExecutables;
+using NetWasm.Compiler.Diagnostics;
 
 namespace NetWasm.Compiler.Cli.Tests;
 
@@ -268,11 +270,49 @@ public sealed class CompileCliCommandTests
         var entryPoints = new RecordingEntryPointReader(null);
         var artifacts = new RecordingArtifactWriter();
         var overrides = new ManagedCompilerOptimizationOverridesParser();
+        var console = new LinesConsole();
 
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!));
+    }
+
+    // -timings+ hands the compile an observer that writes one line of stage timings to nwc's output.
+    [Fact]
+    public void TimingsWriteOneLineOfStageTimes()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library", "-timings+");
+
+        var observer = Assert.IsType<NwcTimingsObserver>(harness.Sessions.Options!.MetricsObserver);
+        observer.Report(new CompilerMetricsReport(CompilerMetricsOutcome.Succeeded, null, TimeSpan.FromMilliseconds(1250),
+            TimeSpan.FromMilliseconds(1200), TimeSpan.FromMilliseconds(50),
+        [
+            new(CompilerMetricStage.Metadata, TimeSpan.FromMilliseconds(100), ImmutableDictionary<string, long>.Empty),
+            new(CompilerMetricStage.EarlyCutoff, TimeSpan.FromMilliseconds(40), ImmutableDictionary<string, long>.Empty),
+            new(CompilerMetricStage.Analysis, TimeSpan.FromMilliseconds(1060), ImmutableDictionary<string, long>.Empty),
+        ]));
+        Assert.Equal(["nwc timings: metadata 100 ms, early cutoff 40 ms, analysis 1,060 ms; total 1,250 ms"], harness.Console.Lines);
+    }
+
+    [Fact]
+    public void WithoutTimingsTheCompileHasNoObserver()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.Null(harness.Sessions.Options!.MetricsObserver);
+    }
+
+    internal sealed class LinesConsole : IConsole
+    {
+        public List<string> Lines { get; } = [];
+
+        public void WriteLine(string line) => Lines.Add(line);
     }
 
     private sealed class Harness
@@ -282,12 +322,13 @@ public sealed class CompileCliCommandTests
             EntryPoints = new RecordingEntryPointReader(entryPoint);
             Sessions = new RecordingSessionFactory(compilation ?? CliTestData.Compilation());
             Command = new CompileCliCommand(
-                Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser());
+                Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(), Console);
         }
 
         public RecordingEntryPointReader EntryPoints { get; }
         public RecordingSessionFactory Sessions { get; }
         public RecordingArtifactWriter Artifacts { get; } = new();
+        public LinesConsole Console { get; } = new();
         public CompileCliCommand Command { get; }
 
         public int Run(params string[] arguments) =>

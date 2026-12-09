@@ -23,6 +23,9 @@ internal sealed record SidecarDescriptor(int SlotAddress, int Flags, string Buil
     public const int TypeSymbolsFlag = 1;
     public const int MethodSymbolsFlag = 2;
 
+    // Where the build ID's UTF-16 characters start, after the flags and the ID's length.
+    public const int BuildIdOffset = sizeof(int) * 2;
+
     // i32 flags, i32 build ID length, its UTF-16 characters, i32 file name length, its UTF-16 characters.
     public byte[] Encode()
     {
@@ -30,8 +33,8 @@ internal sealed record SidecarDescriptor(int SlotAddress, int Flags, string Buil
         var span = bytes.AsSpan();
         BinaryPrimitives.WriteInt32LittleEndian(span, Flags);
         BinaryPrimitives.WriteInt32LittleEndian(span[4..], BuildId.Length);
-        System.Text.Encoding.Unicode.GetBytes(BuildId, span[8..]);
-        var name = 8 + BuildId.Length * sizeof(char);
+        System.Text.Encoding.Unicode.GetBytes(BuildId, span[BuildIdOffset..]);
+        var name = BuildIdOffset + BuildId.Length * sizeof(char);
         BinaryPrimitives.WriteInt32LittleEndian(span[name..], ProgramFileName.Length);
         System.Text.Encoding.Unicode.GetBytes(ProgramFileName, span[(name + 4)..]);
         return bytes;

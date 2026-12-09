@@ -49,6 +49,20 @@ internal sealed class RuntimeNativeModuleMaterializer(
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Consumer);
+        // The global base alignment only spares a relink. A native link whose initial memory it
+        // pushes past the maximum is linked again without it, as a build without it would be.
+        try
+        {
+            return MaterializeLinked(request);
+        }
+        catch (RuntimeMemoryLimitException) when (request.Consumer.GlobalBaseAlignmentBytes != 0)
+        {
+            return MaterializeLinked(request with { Consumer = request.Consumer with { GlobalBaseAlignmentBytes = 0 } });
+        }
+    }
+
+    private RuntimeMaterialization MaterializeLinked(RuntimeNativeMaterializationRequest request)
+    {
         ArgumentNullException.ThrowIfNull(request.Manifest);
         ArgumentNullException.ThrowIfNull(request.Target);
         ArgumentNullException.ThrowIfNull(request.SourceLayout);
@@ -92,7 +106,8 @@ internal sealed class RuntimeNativeModuleMaterializer(
             consumer.NativeCallbackObjectPath,
             artifacts);
         var plan = memoryPlans.Build(new(request.Target, request.Manifest.WasmPageSize,
-            request.SourceLayout.ApplicationStaticDataEnd, consumer.InitialHeapSizeBytes, consumer.MaximumMemorySizeBytes));
+            request.SourceLayout.ApplicationStaticDataEnd, consumer.InitialHeapSizeBytes, consumer.MaximumMemorySizeBytes)
+        { GlobalBaseAlignmentBytes = consumer.GlobalBaseAlignmentBytes });
         var bindings = ImmutableArray<RuntimeNativeBinding>.Empty;
         if (!request.SourceLayout.NativeImports.IsEmpty)
         {

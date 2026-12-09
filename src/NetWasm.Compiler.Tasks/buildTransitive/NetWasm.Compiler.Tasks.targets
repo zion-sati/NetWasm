@@ -124,6 +124,7 @@
     <NetWasmCompiledUnits Condition="'$(NetWasmCompiledUnits)' == '' AND ('$(NetWasmOptimization)' == 'O0' OR '$(NetWasmOptimization)' == 'None')">true</NetWasmCompiledUnits>
     <NetWasmCompiledUnits Condition="'$(NetWasmCompiledUnits)' == ''">false</NetWasmCompiledUnits>
     <NetWasmVerifyCompiledUnits Condition="'$(NetWasmVerifyCompiledUnits)' == ''">false</NetWasmVerifyCompiledUnits>
+    <NetWasmCompileTimings Condition="'$(NetWasmCompileTimings)' == ''">false</NetWasmCompileTimings>
     <!-- Code splitting (docs/code-splitting.md): cuts the code only LazyModule.LoadAsync's lambdas reach into pieces
          the host loads on first use. Off by default. -->
     <NetWasmCodeSplitting Condition="'$(NetWasmCodeSplitting)' == ''">false</NetWasmCodeSplitting>
@@ -474,6 +475,7 @@
                         StructuredDiagnostics="$(NetWasmStructuredDiagnostics)"
                         CompiledUnits="$(NetWasmCompiledUnits)"
                         VerifyCompiledUnits="$(NetWasmVerifyCompiledUnits)"
+                        Timings="$(NetWasmCompileTimings)"
                         CodeSplitting="$(NetWasmCodeSplitting)"
                         Optimization="$(_NetWasmCanonicalOptimization)"
                         ManagedLoopInvariantFieldHoisting="$(NetWasmManagedLoopInvariantFieldHoisting)"

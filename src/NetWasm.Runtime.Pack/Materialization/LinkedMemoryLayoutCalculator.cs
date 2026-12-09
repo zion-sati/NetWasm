@@ -5,6 +5,10 @@ using System;
 
 namespace NetWasm.Runtime.Pack.Materialization;
 
+// The requested maximum memory cannot hold the linked layout: the one failure a materialization
+// without the global base alignment may not have.
+internal sealed class RuntimeMemoryLimitException(string message) : InvalidOperationException(message);
+
 internal sealed class LinkedMemoryLayoutCalculator(ILinkedMemoryLayoutValidator validator) : ILinkedMemoryLayoutCalculator
 {
     private readonly ILinkedMemoryLayoutValidator _validator = validator ?? throw new ArgumentNullException(nameof(validator));
@@ -21,7 +25,7 @@ internal sealed class LinkedMemoryLayoutCalculator(ILinkedMemoryLayoutValidator 
             var end = checked(observed.HeapBase + plan.InitialHeapSizeBytes);
             var initial = checked((end + plan.WasmPageSize - 1) / plan.WasmPageSize * plan.WasmPageSize);
             if (initial > plan.MaximumMemorySizeBytes)
-                throw new InvalidOperationException("The requested NetWasm maximum memory is smaller than the native-linked initial layout.");
+                throw new RuntimeMemoryLimitException("The requested NetWasm maximum memory is smaller than the native-linked initial layout.");
             return observed with { InitialMemorySizeBytes = initial };
         }
         catch (OverflowException exception)

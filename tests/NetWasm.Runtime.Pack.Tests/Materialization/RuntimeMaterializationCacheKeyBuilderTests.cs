@@ -64,6 +64,7 @@ public sealed class RuntimeMaterializationCacheKeyBuilderTests
             baseline with { Target = baseline.Target with { GarbageCollector = "NetWasm" } },
             baseline with { Plan = plan with { InitialHeapSizeBytes = plan.InitialHeapSizeBytes + 1 } },
             baseline with { Plan = plan with { MaximumMemorySizeBytes = plan.MaximumMemorySizeBytes - 65_536 } },
+            baseline with { Plan = plan with { RuntimeGlobalBase = plan.RuntimeGlobalBase + 16 } },
             baseline with { Bindings = [binding with { Provider = binding.Provider with { Sha256 = new string('b', 64) } }] },
             baseline with { Bindings = [binding with { Provider = binding.Provider with { Path = "/native/other.a" } }] },
             baseline with { Bindings = [binding with { Import = binding.Import with { EntryPoint = "other" } }] },
@@ -86,6 +87,8 @@ public sealed class RuntimeMaterializationCacheKeyBuilderTests
         Assert.All(changes, changed => Assert.NotEqual(key, _builder.Build(changed)));
         Assert.NotEqual(key, _builder.Build(runtime));
         Assert.Equal(key, _builder.Build(baseline));
+        // Data that grows below the same global base links the same runtime.
+        Assert.Equal(key, _builder.Build(baseline with { Plan = plan with { ApplicationStaticDataEnd = plan.ApplicationStaticDataEnd - 8 } }));
         Assert.Throws<ArgumentNullException>(() => _builder.Build((RuntimeNativeMaterializationCacheKeyRequest)null!));
         Assert.Throws<ArgumentNullException>(() => _builder.Build(baseline with { Plan = null! }));
         Assert.Throws<ArgumentNullException>(() => _builder.Build(baseline with { Target = baseline.Target with { NativeValidation = null } }));
