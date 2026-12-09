@@ -261,64 +261,15 @@ measurements, the tradeoffs and diagnostics.
 
 ## Built with NetWasm
 
-- **[DoomSharp](https://github.com/davidfowl/doomsharp)** by David Fowler, a
-  clean-room classic WAD game engine in C#, has a NetWasm browser build you can
-  [play](https://doom-sharp.netwasm.com/netwasm/)
-  ([source](https://github.com/zion-sati/doomsharp)). It renders frames
-  **about 1.4 times as fast as Mono AOT** in the browser and 1.7 times as fast
-  under Wasmtime, from a ninth of the download.
-- **[SharpFlare](https://github.com/sebastienros/SharpFlare)** by Sébastien
-  Ros builds Cloudflare Workers in C#: an MSBuild SDK and a source generator on
-  NetWasm turn a `[Worker]` class into a Wrangler-ready bundle, with bindings
-  for KV, R2, D1, Queues, Durable Objects and the rest of the Workers platform.
-  Its README puts a worker at 140 KB to 1.2 MB of WebAssembly, 55 to 290 KB
-  gzipped ([docs](https://sebastienros.github.io/SharpFlare/)).
-- **[NetWasm.UI](https://github.com/matengo/NetWasm.UI)** by Mattias Engman,
-  a signal-driven C# UI framework for the browser in the style of Solid and
-  Svelte: components build their DOM once, and signals patch only the nodes
-  that changed. In the
-  [js-framework-benchmark](https://krausest.github.io/js-framework-benchmark/current.html)
-  results of December 6, 2026 (Chrome 158, keyed), its duration score is
-  **1.11**, where 1.00 would be the fastest result in every test and
-  hand-written vanilla JavaScript scores 1.02. Among the 187 entries that do
-  not manipulate the DOM by hand, that ranks it 18th, ahead of every entry of
-  Vue (the best, Vue 3.6's Vapor mode, is 21st), SolidJS (37th), Svelte 5
-  (50th), Angular (117th), React (118th) and Blazor WebAssembly (186th, with a
-  score of 4.92), and of every Rust UI framework in the benchmark, Dioxus,
-  Leptos and Yew among them. Its
-  [website](https://matengo.github.io/NetWasm.UI/) is a NetWasm.UI app.
-- **[BlaizioNw](https://github.com/james-j-li/blaizio-netwasm)** by James Li
-  ports [Blaizio](https://github.com/blaizio/blaizio), a Blazor component
-  library, to NetWasm.UI: all 77 of its component families (a few in part),
-  headless or styled, with no Blazor or Razor runtime. It adds `BzPlot`, a
-  WebGL2 chart for millions of points. Its
-  [website](https://james-j-li.github.io/blaizio-netwasm/) is a NetWasm app.
-- **[Dnet.NetWasm](https://github.com/ValdtechSSO/DnetNetWasmUI)** by
-  Datalnet, in preview, ports its Blazor component library,
-  [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor), to NetWasm.UI
-  without a Blazor runtime: forms, overlays, date and time pickers, a tree, an
-  admin layout, a data grid and an image editor, with its themes. On Infinite
-  Table's
-  [grid benchmark](https://github.com/infinite-table/datagrid-performance-comparison)
-  with a million rows and 20 columns
-  ([results](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/artifacts/grid-performance/infinite-table/report.md)
-  of December 8, 2026, Chrome 149), its grid mounts in 63 ms and sorts a text
-  column in 267 ms, where Infinite Table, AG Grid, MUI X and TanStack Table,
-  all JavaScript, take 165 to 563 ms to mount and 1.0 to 3.5 seconds to sort.
-  It updates 1,000 rows of a sorted view in 24 ms, against their 232 ms to
-  2.2 seconds. Fed 50 updates a second, it paints 120 frames a second where
-  they paint 6 to 30, and with the view sorted, AG Grid and TanStack Table
-  paint fewer than one. Its [showcase](https://www.datalnet.com/netwasm/) is a
-  NetWasm app.
-- **[NetWasm.IMGUI](https://github.com/jburman/NetWasm.IMGUI)** by Jeremy
-  Burman, an immediate-mode UI library for C# that draws with WebGPU, with a
-  Canvas 2D fallback: flex layout, text, input and widgets, with each frame's
-  drawing sent to the GPU in one `[JSImport]` call. Its
-  [live samples](https://ambitious-mud-0ec34900f.8.azurestaticapps.net/)
-  include a Notepad clone, Space Invaders and DoomSharp.
-- **[FUI-CS](https://github.com/zion-sati/fui-cs)**, the C# SDK for EffinDOM's
-  retained-mode canvas UI, compiles every route of its
-  [live demo](https://fui-cs-demo.effindom.dev/) to WebAssembly with NetWasm.
+| | Project | What it is | Why it stands out |
+| --- | --- | --- | --- |
+| **UI frameworks** | **[NetWasm.UI](https://github.com/matengo/NetWasm.UI)**<br>by Mattias Engman<br>[Website](https://matengo.github.io/NetWasm.UI/) | A signal-driven C# UI framework in the style of Solid and Svelte: components build their DOM once, and signals patch only the nodes that changed. | Ranks 18th of 187 frameworks in [js-framework-benchmark](https://krausest.github.io/js-framework-benchmark/current.html) (December 6, 2026), within 10% of hand-written JavaScript and ahead of every Vue, SolidJS, Svelte, Angular, React and Rust UI entry. **Over 4x faster than Blazor WebAssembly.** |
+| | **[NetWasm.IMGUI](https://github.com/jburman/NetWasm.IMGUI)**<br>by Jeremy Burman<br>[Live samples](https://ambitious-mud-0ec34900f.8.azurestaticapps.net/) | An immediate-mode UI library that draws with WebGPU, with a Canvas 2D fallback: flex layout, text, input and widgets. | Each frame's drawing reaches the GPU in one `[JSImport]` call. Its samples include a Notepad clone, Space Invaders and DoomSharp. |
+| | **[FUI-CS](https://github.com/zion-sati/fui-cs)**<br>by EffinDOM<br>[Live demo](https://fui-cs-demo.effindom.dev/) | The C# SDK for EffinDOM's retained-mode canvas UI. | Every route of its live demo is C# compiled to WebAssembly with NetWasm. |
+| **Component libraries** | **[Dnet.NetWasm](https://github.com/ValdtechSSO/DnetNetWasmUI)**<br>by Datalnet<br>[Showcase](https://www.datalnet.com/netwasm/) | Datalnet's [Dnet.Blazor](https://github.com/ValdtechSSO/DnetBlazor) components on NetWasm.UI with no Blazor runtime, in preview: forms, overlays, date and time pickers, a tree, an admin layout, a data grid and an image editor, with themes. | Its data grid beats Infinite Table, AG Grid, MUI X and TanStack Table on [Infinite Table's own million-row benchmark](https://github.com/infinite-table/datagrid-performance-comparison) ([results](https://github.com/ValdtechSSO/DnetNetWasmUI/blob/main/artifacts/grid-performance/infinite-table/report.md)): **mounts 2.5–9x faster, sorts 4–13x faster and updates a sorted view 10–90x faster**, and runs a live feed at 120 fps, 4–21x their frame rate. |
+| | **[BlaizioNw](https://github.com/james-j-li/blaizio-netwasm)**<br>by James Li<br>[Website](https://james-j-li.github.io/blaizio-netwasm/) | The [Blaizio](https://github.com/blaizio/blaizio) Blazor component library on NetWasm.UI: all 77 component families, headless or styled, with no Blazor or Razor runtime. | Adds `BzPlot`, a WebGL2 chart that draws millions of points. |
+| **Games** | **[DoomSharp](https://github.com/davidfowl/doomsharp)**<br>by David Fowler<br>[Play](https://doom-sharp.netwasm.com/netwasm/) · [Source](https://github.com/zion-sati/doomsharp) | A clean-room classic WAD game engine in C#, with a NetWasm browser build. | **Renders frames 1.4x faster than Mono AOT** in the browser and 1.7x faster under Wasmtime, with a 9x smaller download. |
+| **Cloud and edge** | **[SharpFlare](https://github.com/sebastienros/SharpFlare)**<br>by Sébastien Ros<br>[Docs](https://sebastienros.github.io/SharpFlare/) | Cloudflare Workers in C#: an MSBuild SDK and a source generator turn a `[Worker]` class into a Wrangler-ready bundle, with bindings for KV, R2, D1, Queues, Durable Objects and the rest of the platform. | Workers from 55 KB gzipped. |
 
 ## What else it does
 
