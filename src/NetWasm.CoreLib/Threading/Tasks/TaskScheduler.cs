@@ -94,15 +94,125 @@ public abstract class TaskScheduler
         {
         }
 
+        // Queued tasks, oldest first, in a ring whose length is a power of two. The host loop holds at most one
+        // posted drain, never a task: a task that a wait runs inline is taken back off this queue, as upstream's
+        // ThreadPoolTaskScheduler pops it from the work queue, so code that waits on Task.Run without yielding to
+        // the loop keeps neither the finished task nor a loop entry alive.
+        private Task?[] _queue = [];
+        private int _head;
+        private int _count;
+        private bool _drainPosted;
+        private Action? _drain;
+
         public override int MaximumConcurrencyLevel => 1;
 
-        protected internal override void QueueTask(Task task) =>
-            PlatformServices.Scheduler.Post(() => TryExecuteTask(task));
+        protected internal override void QueueTask(Task task)
+        {
+            var loop = PlatformServices.Scheduler;
+            if (loop is UnpumpedScheduler)
+            {
+                // Nothing pumps the loop, so queued work never runs; the task is not kept either.
+                return;
+            }
 
-        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued) => TryExecuteTask(task);
+            if (_count == _queue.Length)
+            {
+                Grow();
+            }
+
+            _queue[(_head + _count) & (_queue.Length - 1)] = task;
+            _count++;
+            PostDrain(loop);
+        }
+
+        protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued)
+        {
+            if (taskWasPreviouslyQueued)
+            {
+                // A wait usually inlines the task queued last (Task.Run(...).Result) or first (waiting in order).
+                // One queued elsewhere stays queued, and its drain finds it has already run.
+                _ = TryRemoveLast(task) || TryRemoveFirst(task);
+            }
+
+            return TryExecuteTask(task);
+        }
 
         protected override IEnumerable<Task>? GetScheduledTasks() =>
             throw new NotSupportedException("The host scheduler does not expose its pending task queue.");
+
+        // Runs the oldest task, one per loop turn, so other ready work still interleaves with tasks. The next drain
+        // is posted before the task runs, so the queue keeps moving whatever the task does.
+        private void Drain()
+        {
+            _drainPosted = false;
+            if (_count == 0)
+            {
+                return;
+            }
+
+            var task = _queue[_head]!;
+            _queue[_head] = null;
+            _head = (_head + 1) & (_queue.Length - 1);
+            _count--;
+            if (_count != 0)
+            {
+                PostDrain(PlatformServices.Scheduler);
+            }
+
+            TryExecuteTask(task);
+        }
+
+        private void PostDrain(IPlatformScheduler loop)
+        {
+            if (!_drainPosted)
+            {
+                _drainPosted = true;
+                loop.Post(_drain ??= Drain);
+            }
+        }
+
+        private bool TryRemoveLast(Task task)
+        {
+            if (_count == 0)
+            {
+                return false;
+            }
+
+            var last = (_head + _count - 1) & (_queue.Length - 1);
+            if (_queue[last] != task)
+            {
+                return false;
+            }
+
+            _queue[last] = null;
+            _count--;
+            return true;
+        }
+
+        private bool TryRemoveFirst(Task task)
+        {
+            if (_count == 0 || _queue[_head] != task)
+            {
+                return false;
+            }
+
+            _queue[_head] = null;
+            _head = (_head + 1) & (_queue.Length - 1);
+            _count--;
+            return true;
+        }
+
+        private void Grow()
+        {
+            var grown = new Task?[_queue.Length == 0 ? 4 : _queue.Length * 2];
+            for (var i = 0; i < _count; i++)
+            {
+                grown[i] = _queue[(_head + i) & (_queue.Length - 1)];
+            }
+
+            _queue = grown;
+            _head = 0;
+        }
     }
 
     private sealed class SynchronizationContextTaskScheduler : TaskScheduler

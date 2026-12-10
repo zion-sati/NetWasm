@@ -19,6 +19,27 @@ specialization, exceptions and exact GC roots, browser-event-loop
 JavaScript interop, WIT bindings, and the WASI 0.3 services behind files,
 sockets, HTTP, clocks, randomness and streams.
 
+### Queued tasks and waits
+
+On `Exe` and `Component` outputs, the default task scheduler keeps the tasks
+that `Task.Run`, `Task.Factory.StartNew` and task continuations queue, and runs
+the oldest one each turn of the host's event loop, so other ready work, such as
+timers and I/O completions, still runs between tasks. The event loop holds at
+most one entry for the whole queue.
+
+A wait on a queued task that has not started, such as `Task.Run(...).Result`,
+`Wait()` or `GetAwaiter().GetResult()`, takes the task off the queue and runs
+it at once on the waiting code's stack, as .NET's thread pool does. Once the
+wait returns, nothing but the program's own references keeps the finished task
+alive, so code that waits in a loop without yielding to the event loop does not
+grow the heap.
+
+Tasks run in the order they were queued. A task queued while the scheduler's
+loop entry is already pending can run after other loop work posted in the
+meantime; neither .NET nor NetWasm promises an order between tasks and other
+event-loop work. A `CoreModule` output has no event loop of its own, and its
+queued tasks run as soon as nothing else is running.
+
 ### Binary floating-point to `decimal` policy
 
 NetWasm selects the newer .NET 11-style conversion for `float`/`double` to

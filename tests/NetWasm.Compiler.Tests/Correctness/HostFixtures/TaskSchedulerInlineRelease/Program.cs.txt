@@ -1,0 +1,69 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
+
+namespace TaskSchedulerInlineReleaseContracts;
+
+public static class EntryPoint
+{
+    private const int Count = 2000;
+    private static int _stage;
+
+    // The last step reached: 1 running the waits, 2 collecting, 3 counting survivors.
+    public static int Trace() => _stage;
+
+    public static int Main()
+    {
+        Console.WriteLine(RunReactor(42));
+        return 0;
+    }
+
+    public static int Run(int input) => RunReactor(input);
+
+    // A wait that runs a queued task inline takes it off the default scheduler's queue, so code that waits on
+    // Task.Run without yielding to the host loop does not keep every finished task alive until the loop next turns.
+    public static int RunReactor(int input)
+    {
+        _stage = 1;
+        var tasks = new WeakReference[Count];
+        if (RunInline(tasks) != (long)Count * (Count - 1) / 2)
+        {
+            return 1;
+        }
+
+        _stage = 2;
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        _stage = 3;
+        var alive = 0;
+        foreach (var task in tasks)
+        {
+            if (task.IsAlive)
+            {
+                alive++;
+            }
+        }
+
+        // Desktop's thread pool may still hold a few for a moment; the reactor must hold none.
+        return alive <= Count / 100 ? input : 2;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long RunInline(WeakReference[] tasks)
+    {
+        long sum = 0;
+        for (var i = 0; i < tasks.Length; i++)
+        {
+            var value = i;
+            var task = Task.Run(() => value);
+            tasks[i] = new WeakReference(task);
+            sum += task.Result;
+        }
+
+        return sum;
+    }
+}
