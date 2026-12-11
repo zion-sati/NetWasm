@@ -68,6 +68,27 @@ public sealed class VirtualDirectCallProgramReducerTests
         Assert.Equal(Managed(ordinary).Body.Instructions.Length + 1, result[ordinary.CanonicalName].Instructions.Length);
     }
 
+    // A call no lowered override takes drops its request, unless the analysis is held to a whole program in which the
+    // caller kept one: there the request stays and the ordinary target declines it. A kept request is recorded.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHeldCallerKeepsItsRequest(bool held)
+    {
+        var ordinary = Method(11, "Ordinary");
+        var declaration = Method(13, "Declared");
+        var caller = Caller(20, declaration, Await("SuspendVirtual"));
+        var facts = new ProgramFacts(held
+            ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, [caller.Method.CanonicalName])
+            : null);
+
+        var result = new VirtualDirectCallProgramReducer(_runtime, _runtime, new Delegates(), new Intrinsics(), facts)
+            .Reduce(Program([caller, Managed(ordinary)], Site(caller, declaration, ordinary)), ReachabilityRoots.Empty);
+
+        Assert.Equal(held ? ordinary.CanonicalName : caller.Method.CanonicalName, Assert.Single(result).Key);
+        Assert.Equal(held ? [caller.Method.CanonicalName] : [], facts.Answers().DirectVirtualCallers);
+    }
+
     // A call to a lowered method that binds no dispatch site needs nothing.
     [Fact]
     public void ACallBoundToALoweredMethodNeedsNothing()

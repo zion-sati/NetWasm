@@ -19,13 +19,17 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 // lowered gets RuntimeAsync.DeclineDirect as its first instruction, and a call with a target that cannot be given one (no
 // body here, an intrinsic, an import, or a delegate's Invoke, which emission calls through to the delegate's target),
 // or with no lowered target to take it, keeps a Normal call, its request replaced by a nop. Correctness, not an optimization: it runs in every preset. One
-// scan of the program's instructions per round; a declined target or a dropped request is not rewritten again.
+// scan of the program's instructions per round; a declined target or a dropped request is not rewritten again. An
+// analysis held to a whole program's answers (ProgramFacts) keeps the requests of a method that kept one there, though
+// no lowered override it reaches would take them, as long as each of its targets can decline.
 internal sealed class VirtualDirectCallProgramReducer(
     ITypeFinder types,
     IMethodRepository methods,
     IDelegateTypeRecognizer delegates,
-    IRuntimeIntrinsicRegistry intrinsics) : IReachableProgramReducer
+    IRuntimeIntrinsicRegistry intrinsics,
+    ProgramFacts? facts = null) : IReachableProgramReducer
 {
+    private readonly ProgramFacts _facts = facts ?? new ProgramFacts(null);
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
@@ -42,6 +46,7 @@ internal sealed class VirtualDirectCallProgramReducer(
         var dropped = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         foreach (var body in bodies.Values)
         {
+            var held = _facts.Held?.DirectVirtualCallers.Contains(body.Method.CanonicalName) == true;
             var instructions = body.Body.Instructions;
             for (var index = 0; index < instructions.Length; index++)
             {
@@ -49,7 +54,7 @@ internal sealed class VirtualDirectCallProgramReducer(
                 // A validated body does not end with a call, so the request has an instruction after it.
                 var targets = Targets(program, body, instructions[index + 1])?.ToArray();
                 // A call no lowered override can take keeps no request: its targets need not decline it.
-                var undeclinable = targets is null || !targets.Any(target => target.Definition.IsRuntimeAsync);
+                var undeclinable = targets is null || (!held && !targets.Any(target => target.Definition.IsRuntimeAsync));
                 var needed = new List<ManagedMethodBody>();
                 foreach (var target in undeclinable ? [] : targets!)
                 {
@@ -63,6 +68,7 @@ internal sealed class VirtualDirectCallProgramReducer(
                 }
                 if (!undeclinable)
                 {
+                    _facts.KeepDirectRequest(body.Method.CanonicalName);
                     foreach (var targetBody in needed) declining.TryAdd(targetBody.Method.CanonicalName, targetBody);
                     continue;
                 }

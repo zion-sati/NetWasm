@@ -48,6 +48,24 @@ public sealed class ContextChangeFactProgramReducerTests
         Assert.Equal(1, specializer.Calls);
     }
 
+    // An analysis held to a whole program's answer loads it without collecting writes, and records what it loaded.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AHeldAnswerIsLoadedAndRecorded(bool mayChange)
+    {
+        var asking = Body([I(0, CilOperation.Call, Call(Query)), I(1, CilOperation.Pop), I(2, CilOperation.Return)]);
+        var writes = new Writes(mayChange ? [] : [Made.Key]);
+        var facts = new ProgramFacts(new ProgramFactAnswers(OwnershipObserved: true, mayChange, []));
+
+        var changes = new ContextChangeFactProgramReducer(writes, new Types(), new Members(), new Members(),
+            new CountingSpecializer(), facts).Reduce(Program(asking), ReachabilityRoots.Empty);
+
+        Assert.Equal(new CilOperand.ConstantI4(mayChange ? 1 : 0), Assert.Single(changes).Value.Instructions[0].Operand);
+        Assert.Equal(0, writes.Collections);
+        Assert.Equal(mayChange, facts.Answers().ContextsMayChange);
+    }
+
     [Fact]
     public void AProgramThatNeverAsksIsLeftAlone()
     {

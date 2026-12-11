@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -171,6 +172,9 @@ public sealed record ReachableProgram(
     // Methods generated code calls rather than IL (an expander's, an import binding's, managed.throw's getters), by
     // canonical name: their arguments come from code no method body shows.
     public ImmutableHashSet<string> GeneratedCallees { get; init; } = [];
+
+    // What the analysis answered to the questions its fact reducers fold (ProgramFacts).
+    internal ProgramFactAnswers? Facts { get; init; }
 
     public ImmutableDictionary<string, MethodInstanceModel> NativeCallbacks { get; init; } =
         [];

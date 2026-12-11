@@ -80,8 +80,38 @@ internal sealed class WholeProgramAnalyzerFactory(
         bool reportsReceiverFlow = false,
         EntityKey? receiverFlowAuditFailure = null,
         bool verifiesRoundReuse = false,
-        int? closureOrderSeed = null)
+        int? closureOrderSeed = null) =>
+        ((IWholeProgramAnalyzerFactory)this).Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
+            baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
+            javaScriptAsyncBindings, intrinsics, optimizationSettings, world, inliningExcludedCallers, reportsReceiverFlow,
+            receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed, new ProgramFacts(null));
+
+    IWholeProgramAnalyzer IWholeProgramAnalyzerFactory.Create(
+        MetadataCompilationSnapshot metadata,
+        ITypeRepository typeRepository,
+        IFieldRepository fieldRepository,
+        IMethodRepository methodRepository,
+        ITypeFinder typeFinder,
+        ITypeDefinitionResolver typeDefinitions,
+        ITypeIdentityResolver typeIdentities,
+        IBaseTypeIdentityResolver baseTypeIdentities,
+        IImplementedInterfaceResolver implementedInterfaces,
+        IMethodBodyReader methodBodies,
+        IMethodInstanceResolver methodInstances,
+        IMethodImplementationResolver methodImplementations,
+        ISymbolFormatter symbols,
+        Func<MethodDefinitionModel, JavaScriptAsyncMethodBinding?> javaScriptAsyncBindings,
+        IRuntimeIntrinsicRegistry intrinsics,
+        WasmOptimizationSettings optimizationSettings,
+        PlatformWorldCapabilities world,
+        ImmutableHashSet<EntityKey>? inliningExcludedCallers,
+        bool reportsReceiverFlow,
+        EntityKey? receiverFlowAuditFailure,
+        bool verifiesRoundReuse,
+        int? closureOrderSeed,
+        ProgramFacts programFacts)
     {
+        ArgumentNullException.ThrowIfNull(programFacts);
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(typeRepository);
         ArgumentNullException.ThrowIfNull(fieldRepository);
@@ -153,7 +183,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,
-            intrinsics));
+            intrinsics, programFacts));
         // Correctness too: a program that allocates a class implementing IDynamicInterfaceCastable has its interface
         // casts, array stores and calls ask such an object, as .NET's runtime does.
         if (metadata.Types.FirstOrDefault(type => type.FullName == "System.Runtime.InteropServices.IDynamicInterfaceCastable" &&
@@ -236,7 +266,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                 [
                     ConstantCalls(),
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
-                ])));
+                ]),
+                programFacts));
             // A call to a method every return of which returns the same constant keeps the call and reads the constant,
             // so what the result decides folds in the caller (System.Text.Json's polymorphism options once no type
             // declares any). At every level, as the field folds that leave such methods behind, unless constant call
@@ -271,7 +302,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                 [
                     ConstantCalls(),
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
-                ])));
+                ]),
+                programFacts));
         }
         // Only optimizations analyze bodies again so often that every analysis is worth keeping: a compile without one
         // keeps no memo, as before, and analyzes again only if a run-time Type query needs another round.

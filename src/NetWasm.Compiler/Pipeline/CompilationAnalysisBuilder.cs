@@ -144,6 +144,8 @@ internal sealed class CompilationAnalysisBuilder(
             symbols);
 
         var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods);
+        // The answers the fact reducers give, which a partition analysis is held to (ProgramFacts).
+        var facts = new ProgramFacts(stubs?.HeldFacts);
         var program = _analyzers.Create(
             metadata,
             types,
@@ -166,10 +168,11 @@ internal sealed class CompilationAnalysisBuilder(
             preparation.ReportsReceiverFlow,
             preparation.ReceiverFlowAuditFailure,
             preparation.VerifiesRoundReuse,
-            preparation.ClosureOrderSeed).Analyze(
+            preparation.ClosureOrderSeed,
+            facts).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,
-            preparation.ReachabilityRoots);
+            preparation.ReachabilityRoots) with { Facts = facts.Answers() };
         // A partition analysis only says what is reached; the compile's own analysis reports and validates the program.
         if (stubs is not null)
             return new CompilationAnalysis(program);
