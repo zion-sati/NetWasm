@@ -128,6 +128,12 @@ namespace System.Data.Common
             }
         }
 
+        public virtual bool CanCreateBatch => false;
+
+        public DbBatch CreateBatch() => CreateDbBatch();
+
+        protected virtual DbBatch CreateDbBatch() => throw new NotSupportedException();
+
         public DbCommand CreateCommand() => CreateDbCommand();
 
         IDbCommand IDbConnection.CreateCommand() => CreateDbCommand();
@@ -206,6 +212,99 @@ namespace System.Data.Common
         public virtual DataTable GetSchema(string collectionName, string?[] restrictionValues)
         {
             throw ADP.NotSupported();
+        }
+
+        /// <summary>
+        /// This is the asynchronous version of <see cref="GetSchema()" />.
+        /// Providers should override with an appropriate implementation.
+        /// The cancellation token can optionally be honored.
+        /// The default implementation invokes the synchronous <see cref="GetSchema()" /> call and returns a completed
+        /// task.
+        /// The default implementation will return a cancelled task if passed an already cancelled cancellationToken.
+        /// Exceptions thrown by <see cref="GetSchema()" /> will be communicated via the returned Task Exception
+        /// property.
+        /// </summary>
+        /// <param name="cancellationToken">The cancellation instruction.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        public virtual Task<DataTable> GetSchemaAsync(CancellationToken cancellationToken = default)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<DataTable>(cancellationToken);
+            }
+
+            try
+            {
+                return Task.FromResult(GetSchema());
+            }
+            catch (Exception e)
+            {
+                return Task.FromException<DataTable>(e);
+            }
+        }
+
+        /// <summary>
+        /// This is the asynchronous version of <see cref="GetSchema(string)" />.
+        /// Providers should override with an appropriate implementation.
+        /// The cancellation token can optionally be honored.
+        /// The default implementation invokes the synchronous <see cref="GetSchema(string)" /> call and returns a
+        /// completed task.
+        /// The default implementation will return a cancelled task if passed an already cancelled cancellationToken.
+        /// Exceptions thrown by <see cref="GetSchema(string)" /> will be communicated via the returned Task Exception
+        /// property.
+        /// </summary>
+        /// <param name="collectionName">Specifies the name of the schema to return.</param>
+        /// <param name="cancellationToken">The cancellation instruction.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        public virtual Task<DataTable> GetSchemaAsync(
+            string collectionName,
+            CancellationToken cancellationToken = default)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<DataTable>(cancellationToken);
+            }
+
+            try
+            {
+                return Task.FromResult(GetSchema(collectionName));
+            }
+            catch (Exception e)
+            {
+                return Task.FromException<DataTable>(e);
+            }
+        }
+
+        /// <summary>
+        /// This is the asynchronous version of <see cref="GetSchema(string, string[])" />.
+        /// Providers should override with an appropriate implementation.
+        /// The cancellation token can optionally be honored.
+        /// The default implementation invokes the synchronous <see cref="GetSchema(string, string[])" /> call and
+        /// returns a completed task.
+        /// The default implementation will return a cancelled task if passed an already cancelled cancellationToken.
+        /// Exceptions thrown by <see cref="GetSchema(string, string[])" /> will be communicated via the returned Task
+        /// Exception property.
+        /// </summary>
+        /// <param name="collectionName">Specifies the name of the schema to return.</param>
+        /// <param name="restrictionValues">Specifies a set of restriction values for the requested schema.</param>
+        /// <param name="cancellationToken">The cancellation instruction.</param>
+        /// <returns>A task representing the asynchronous operation.</returns>
+        public virtual Task<DataTable> GetSchemaAsync(string collectionName, string?[] restrictionValues,
+            CancellationToken cancellationToken = default)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                return Task.FromCanceled<DataTable>(cancellationToken);
+            }
+
+            try
+            {
+                return Task.FromResult(GetSchema(collectionName, restrictionValues));
+            }
+            catch (Exception e)
+            {
+                return Task.FromException<DataTable>(e);
+            }
         }
 
         protected virtual void OnStateChange(StateChangeEventArgs stateChange)
