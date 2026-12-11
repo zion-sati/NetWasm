@@ -60,6 +60,26 @@ test("copies strings with lone surrogates at even and odd addresses through the 
   }
 });
 
+test("copies strings in the current buffer after memory grows and across memories", () => {
+  const layout = layouts.wasm32;
+  const first = new WebAssembly.Memory({ initial: 1 });
+  const second = new WebAssembly.Memory({ initial: 1 });
+  const place = (memory, reference, value) => {
+    new DataView(memory.buffer).setInt32(reference + layout.stringLengthOffset, value.length, true);
+    writeString(value, reference, "wasm32", layout, memory);
+  };
+  place(first, 16, "before");
+  assert.equal(readString(16, "wasm32", layout, first), "before");
+  first.grow(1);
+  // Past the first page, so only the grown buffer holds it.
+  place(first, 65_600, "after growth");
+  assert.equal(readString(65_600, "wasm32", layout, first), "after growth");
+  assert.equal(readString(16, "wasm32", layout, first), "before");
+  place(second, 16, "other");
+  assert.equal(readString(16, "wasm32", layout, second), "other");
+  assert.equal(readString(16, "wasm32", layout, first), "before");
+});
+
 // A managed array going out to JavaScript is copied, so the guest's array and the typed array stay independent.
 // (A number array coming into managed code is staged; see value-array-staging.test.mjs.)
 test("copies every managed number array out as its typed array at both widths", () => {
