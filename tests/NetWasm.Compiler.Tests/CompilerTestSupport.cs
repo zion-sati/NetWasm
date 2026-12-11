@@ -285,17 +285,20 @@ internal static class CompilerTestSupport
             "if(oldAddress){const count=Math.min(oldSize,newSize);" +
             "new Uint8Array(memory.buffer,aligned,count).set(" +
             "new Uint8Array(memory.buffer,oldAddress,count));}return aligned;};" +
+            // malloc's answers: a size is unsigned (one with the top bit set arrives as a negative i32 or i64), and a
+            // request this bump heap cannot hold (its rounding wraps at 2 GiB) returns null.
             "const nativeSizes=new Map();" +
-            "const nativeAlloc=size=>{const count=Math.max(1,Number(size));" +
+            "const nativeCount=size=>Math.max(1,typeof size==='bigint'?Number(BigInt.asUintN(64,size)):size>>>0);" +
+            "const nativeAlloc=size=>{const count=nativeCount(size);if(heap+count>=2**31)return 0;" +
             "const p=raw(count);nativeSizes.set(p,count);return p;};" +
-            "const nativeRealloc=(oldAddress,size)=>{const p=nativeAlloc(size);" +
+            "const nativeRealloc=(oldAddress,size)=>{const p=nativeAlloc(size);if(!p)return 0;" +
             "if(oldAddress){const count=Math.min(nativeSizes.get(oldAddress)||0,Number(size));" +
             "new Uint8Array(memory.buffer,p,count).set(" +
             "new Uint8Array(memory.buffer,oldAddress,count));nativeSizes.delete(oldAddress);}" +
             "return p;};" +
             "const nativeAlignedAlloc=(size,alignment)=>{" +
             "const a=Number(alignment);if(a<=0||(a&(a-1))!==0)return 0;" +
-            "const count=Math.max(1,Number(size));const rawPointer=raw(count+a-1);" +
+            "const count=nativeCount(size);if(heap+count+a-1>=2**31)return 0;const rawPointer=raw(count+a-1);" +
             "const p=(rawPointer+a-1)&~(a-1);nativeSizes.set(p,count);return p;};" +
             "const nativeAlignedRealloc=(oldAddress,size,alignment)=>{" +
             "const p=nativeAlignedAlloc(size,alignment);if(!p)return 0;" +
@@ -756,7 +759,8 @@ internal static class CompilerTestSupport
         int input,
         WasmTarget target,
         int staticDataEnd,
-        byte[]? typeSymbols = null) =>
+        byte[]? typeSymbols = null,
+        byte[]? methodSymbols = null) =>
         ExecuteWithStandardWasiNodeCore(
             module,
             directory,
@@ -765,6 +769,7 @@ internal static class CompilerTestSupport
             staticDataEnd,
             ImmutableDictionary<string, string>.Empty,
             null,
+            methodSymbols,
             typeSymbols: typeSymbols).GetProperty("stdout").GetString()!;
 
     private static System.Text.Json.JsonElement ExecuteWithStandardWasiNodeCore(

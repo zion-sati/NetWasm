@@ -38,7 +38,6 @@ public enum ManagedExceptionKind
     NullReference,
     IndexOutOfRange,
     DivideByZero,
-    Arithmetic,
     Overflow,
     InvalidCast,
     OutOfMemory,

@@ -154,7 +154,7 @@ public sealed class ComponentModelCoverageTests
         var optimizer = new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout());
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder());
         Assert.Throws<CompilerException>(() => optimizer.Optimize(
             files.PathFor("missing.wasm"), files.PathFor("output.wasm"),
             ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz));
@@ -248,11 +248,11 @@ public sealed class ComponentModelCoverageTests
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             null!, new SystemFileExistence(),
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout()));
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
         Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(
             new RecordingProcessRunner(), null!,
             new WasmCoreModuleValidator(new NoopPackageOperations()),
-            new NoopInlineAnnotations(), new NoopLoopBranchLayout()));
+            new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
             null!, coreLinker, new SystemFileMover(), new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
@@ -523,9 +523,15 @@ public sealed class ComponentModelCoverageTests
             bool lowMemoryUnused,
             bool keepNames,
             bool mergeSimilarFunctions,
-            LoopBranchLayoutPolicy loopBranchLayout)
+            LoopBranchLayoutPolicy loopBranchLayout,
+            CommutativeOperandOrderPolicy commutativeOperandOrder)
         {
         }
+    }
+
+    private sealed class NoopOperandOrder : NetWasm.Compiler.ComponentModel.Layout.IWasmCoreModuleCommutativeOperandOrderEditor
+    {
+        public int Order(string inputPath, string outputPath) => 0;
     }
 
     private sealed class NoopCoreExecution : IComponentCoreModuleLinkExecution

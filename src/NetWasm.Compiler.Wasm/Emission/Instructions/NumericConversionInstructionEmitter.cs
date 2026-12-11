@@ -105,7 +105,8 @@ internal sealed class NumericConversionInstructionEmitter(
         }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.Arithmetic, request.Context.ManagedThrowFunction);
+        // OverflowException, as desktop's JIT throws, where ECMA-335 names ArithmeticException.
+        exceptions.Emit(code, ManagedExceptionKind.Overflow, request.Context.ManagedThrowFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 

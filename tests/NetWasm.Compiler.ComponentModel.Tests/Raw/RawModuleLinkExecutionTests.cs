@@ -36,6 +36,7 @@ public sealed class RawModuleLinkExecutionTests
         Assert.True(stages.MergeSimilarFunctions);
         Assert.True(stages.LowMemoryUnused);
         Assert.Equal(LoopBranchLayoutPolicy.FallThrough, stages.LoopBranchLayout);
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, stages.CommutativeOperandOrder);
     }
 
     [Fact]
@@ -65,7 +66,8 @@ public sealed class RawModuleLinkExecutionTests
                 Converge: true,
                 MergeSimilarFunctions: true,
                 LowMemoryUnused: true,
-                LoopBranchLayout: LoopBranchLayoutPolicy.FallThrough);
+                LoopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
+                CommutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
         }
     }
 
@@ -236,6 +238,7 @@ public sealed class RawModuleLinkExecutionTests
         public bool? Converge { get; private set; }
         public bool? MergeSimilarFunctions { get; private set; }
         public LoopBranchLayoutPolicy? LoopBranchLayout { get; private set; }
+        public CommutativeOperandOrderPolicy? CommutativeOperandOrder { get; private set; }
         public bool? LowMemoryUnused { get; private set; }
         public (string, string)? Publication { get; private set; }
         public string? DeletedDirectory { get; private set; }
@@ -261,9 +264,11 @@ public sealed class RawModuleLinkExecutionTests
             bool lowMemoryUnused,
             bool keepNames,
             bool mergeSimilarFunctions,
-            LoopBranchLayoutPolicy loopBranchLayout)
+            LoopBranchLayoutPolicy loopBranchLayout,
+            CommutativeOperandOrderPolicy commutativeOperandOrder)
         {
             LoopBranchLayout = loopBranchLayout;
+            CommutativeOperandOrder = commutativeOperandOrder;
             Enter("optimize");
             Optimization = (inputPath, outputPath, target, optimization);
             Converge = converge;

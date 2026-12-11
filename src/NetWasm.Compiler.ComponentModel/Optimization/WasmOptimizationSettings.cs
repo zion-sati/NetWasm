@@ -75,4 +75,9 @@ public sealed record WasmOptimizationSettings(
     // Whether wasm-opt merges functions that differ only in constants and call targets (O1 and above).
     bool MergeSimilarFunctions = false,
     // How the final module's loops place their conditional exits and back-edge tests, after the last wasm-opt pass.
-    LoopBranchLayoutPolicy LoopBranchLayout = LoopBranchLayoutPolicy.Disabled);
+    LoopBranchLayoutPolicy LoopBranchLayout = LoopBranchLayoutPolicy.Disabled,
+    // Whether the final module's commutative integer operations order their operands by local, after the last wasm-opt
+    // pass.
+    CommutativeOperandOrderPolicy CommutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+    // Where a function's failed checks throw from: each at its check, or one block per exception kind.
+    ImplicitThrowFoldingPolicy ImplicitThrowFolding = ImplicitThrowFoldingPolicy.Disabled);

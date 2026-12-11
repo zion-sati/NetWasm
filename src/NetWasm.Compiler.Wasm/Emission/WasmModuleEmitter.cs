@@ -50,8 +50,10 @@ internal sealed class WasmModuleEmitter(
     IStaticInitializerFunctionAppender staticInitializers,
     IRuntimeInitializerFunctionAppender runtimeInitializer,
     ICompiledUnitSymbolBinder unitSymbols,
-    ICompiledUnitPublisher units) : IWasmModuleEmitter
+    ICompiledUnitPublisher units,
+    ImplicitThrows.IImplicitThrowFolder implicitThrows) : IWasmModuleEmitter
 {
+    private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
     private readonly IMethodRepository _methods =
         methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly ISymbolFormatter _symbols =
@@ -362,6 +364,11 @@ internal sealed class WasmModuleEmitter(
                 .Order(StringComparer.Ordinal)];
         }
 
+        // Last, so that the kinds' throw functions follow every other function and move no index.
+        if (request.FoldImplicitThrows)
+        {
+            _implicitThrows.Fold(functions, imports.Length, plan.FunctionIndices.ManagedThrowFunctionIndex);
+        }
         _moduleExportValidator.Validate(exports, nativeCallbackIndices);
         _boundaryPlans.Validate(functions, exports, imports.Length, boundaryEntries);
         units.Publish();

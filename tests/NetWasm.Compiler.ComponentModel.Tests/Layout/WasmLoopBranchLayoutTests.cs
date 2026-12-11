@@ -157,6 +157,29 @@ public sealed class WasmLoopBranchLayoutTests
         Assert.Same(module, result.Module);
     }
 
+    // A loop's failed checks, folded by the compiler into one block per exception kind around the whole body, branch to
+    // blocks that end in their kind's throw call: both exits stay, past the body's return and the other kind's block,
+    // while an exit to code that returns becomes an if arm.
+    [Fact]
+    public void ExitsToFoldedThrowBlocksStay()
+    {
+        byte[] Function(byte[] exit) => Code(
+            Op(Block, Empty, Block, Empty, Block, Empty, Loop, Empty), Get(0), Op(BrIf, 2), Get(0), Op(BrIf, 3),
+            Get(0), exit, Get(0), Const(1), Op(I32Sub), Set(0), Op(Br, 0, End, End),
+            Op(Return, End, Call, 2, Unreachable, End, Call, 1, Unreachable));
+        var module = Module([([I32], []), ([], [])],
+        [
+            new(0, NoLocals, Function(Op(BrIf, 1))),
+            new(1, NoLocals, Op(Unreachable)),
+            new(1, NoLocals, Op(Unreachable)),
+        ]);
+
+        var result = new WasmLoopBranchLayout().LayOut(module);
+
+        Assert.Equal(new WasmLoopBranchLayoutCounts(Exits: 1, TrapExits: 2), result.Counts);
+        Assert.Equal(Body(NoLocals, Function(Op(If, Empty, Br, 2, End))), Bodies(result.Module)[0]);
+    }
+
     [Fact]
     public void AnExitCarryingAValueToATrapStays()
     {

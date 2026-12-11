@@ -237,7 +237,8 @@ public sealed class WasmModuleEmitterContractTests
                     new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null),
                     new NetWasm.Compiler.Wasm.Units.WasmFunctionSymbolBuilder()),
                 new NetWasm.Compiler.Wasm.Units.CompiledUnitPublisher(
-                    new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null)));
+                    new NetWasm.Compiler.Wasm.Units.CompiledUnitState(null)),
+                Capability<NetWasm.Compiler.Wasm.Emission.ImplicitThrows.IImplicitThrowFolder>("implicitThrows"));
         }
 
         public WasmModuleEmitter Emitter { get; }

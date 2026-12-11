@@ -82,7 +82,7 @@ public sealed class ImplicitExceptionDiscoveryTests
     [InlineData(CilOperation.Remainder, ManagedExceptionKind.DivideByZero,
         ManagedExceptionKind.Overflow)]
     [InlineData(CilOperation.RemainderUnsigned, ManagedExceptionKind.DivideByZero)]
-    [InlineData(CilOperation.CheckFinite, ManagedExceptionKind.Arithmetic)]
+    [InlineData(CilOperation.CheckFinite, ManagedExceptionKind.Overflow)]
     [InlineData(CilOperation.CastClass, ManagedExceptionKind.InvalidCast)]
     [InlineData(CilOperation.CallIndirect, ManagedExceptionKind.DispatchMiss)]
     [InlineData(CilOperation.LoadVirtualFunction, ManagedExceptionKind.NullReference, ManagedExceptionKind.DispatchMiss)]

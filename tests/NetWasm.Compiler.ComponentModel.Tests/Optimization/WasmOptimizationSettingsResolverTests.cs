@@ -66,6 +66,19 @@ public sealed class WasmOptimizationSettingsResolverTests
     private static LoopBranchLayoutPolicy LoopBranchLayout(FinalWasmOptimization preset) =>
         preset == FinalWasmOptimization.O3 ? LoopBranchLayoutPolicy.FallThrough : LoopBranchLayoutPolicy.Disabled;
 
+    // Every preset that runs wasm-opt orders commutative operands by local after it; None and O0 run no wasm-opt.
+    private static CommutativeOperandOrderPolicy CommutativeOperandOrder(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? CommutativeOperandOrderPolicy.Disabled
+            : CommutativeOperandOrderPolicy.ByLocal;
+
+    // Above O0, each function's failed checks branch to one throw block per exception kind; None and O0 keep the throw
+    // at each check, which the early cutoff's edited bodies give as a full compile does.
+    private static ImplicitThrowFoldingPolicy ImplicitThrowFolding(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? ImplicitThrowFoldingPolicy.Disabled
+            : ImplicitThrowFoldingPolicy.SharedBlocks;
+
     // The speed presets share CoreLib's bodies for calls on object only at large sites; the rest at 32 targets.
     private static ObjectDispatchPolicy ObjectDispatch(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
@@ -673,7 +686,9 @@ public sealed class WasmOptimizationSettingsResolverTests
             ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
             LoopVersionPlacement: LoopVersionPlacement(preset),
             KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
-            LoopBranchLayout: LoopBranchLayout(preset));
+            LoopBranchLayout: LoopBranchLayout(preset),
+            CommutativeOperandOrder: CommutativeOperandOrder(preset),
+            ImplicitThrowFolding: ImplicitThrowFolding(preset));
         var actual = resolver.Resolve(preset);
         Assert.Equal(expected, actual);
         Assert.Equal(preset, actual.BackendPreset);
@@ -713,6 +728,21 @@ public sealed class WasmOptimizationSettingsResolverTests
             resolver.Resolve(FinalWasmOptimization.O3, new(MergeSimilarFunctions: false)).LoopBranchLayout);
         Assert.Equal(LoopBranchLayoutPolicy.Disabled,
             resolver.Resolve(FinalWasmOptimization.O3, new(MergeSimilarFunctions: true)).LoopBranchLayout);
+    }
+
+    // The operand order reads modules without typed references too.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void MergingSimilarFunctionsKeepsWasmOptsOperandOrder(FinalWasmOptimization preset)
+    {
+        var resolver = new WasmOptimizationSettingsResolver();
+
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, resolver.Resolve(preset).CommutativeOperandOrder);
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal,
+            resolver.Resolve(preset, new(MergeSimilarFunctions: false)).CommutativeOperandOrder);
+        Assert.Equal(CommutativeOperandOrderPolicy.Disabled,
+            resolver.Resolve(preset, new(MergeSimilarFunctions: true)).CommutativeOperandOrder);
     }
 
     [Theory]
@@ -837,7 +867,9 @@ public sealed class WasmOptimizationSettingsResolverTests
                     ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
                     LoopVersionPlacement: LoopVersionPlacement(preset),
                     KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
-                    LoopBranchLayout: LoopBranchLayout(preset)),
+                    LoopBranchLayout: LoopBranchLayout(preset),
+                    CommutativeOperandOrder: CommutativeOperandOrder(preset),
+                    ImplicitThrowFolding: ImplicitThrowFolding(preset)),
                 resolver.Resolve(preset, new(hint)));
         }
     }

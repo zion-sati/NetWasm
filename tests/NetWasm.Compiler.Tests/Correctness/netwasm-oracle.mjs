@@ -446,16 +446,35 @@ var callbackExit = 0;
 var callbackWait = 2;
 var subtaskEvent = 1;
 var nativeSizes = new Map();
+// The runtime's native allocator is malloc: a size is unsigned (one with the top bit set arrives as a negative i32 or
+// i64), and a request the memory cannot grow to hold returns null, which the program throws OutOfMemoryException for.
+var asSize = value => typeof value === "bigint" ? Number(BigInt.asUintN(64, value)) : value >>> 0;
+var nativeRaw = count => {
+  var start = heap;
+  try {
+    var pointer = asNumber(raw(count));
+    // Node 26 truncates a memory64 grow's delta to its low 32 bits, so a grow of 2^32 pages or more can succeed
+    // without growing enough: the allocation stands only if the memory holds it.
+    if (memory.buffer.byteLength >= heap) return pointer;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  heap = start;
+  return null;
+};
 var nativeAlloc = size => {
-  var count = Math.max(1, Number(size));
-  var pointer = raw(count);
+  var count = Math.max(1, asSize(size));
+  var allocation = nativeRaw(count);
+  if (allocation === null) return zeroAddress();
+  var pointer = asAddress(allocation);
   nativeSizes.set(pointer, count);
   return pointer;
 };
 var nativeRealloc = (oldAddress, size) => {
   var pointer = nativeAlloc(size);
+  if (pointer === zeroAddress()) return pointer;
   if (oldAddress !== zeroAddress()) {
-    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, Number(size));
+    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, asSize(size));
     new Uint8Array(memory.buffer, asNumber(pointer), count).set(
       new Uint8Array(memory.buffer, asNumber(oldAddress), count));
     nativeSizes.delete(oldAddress);
@@ -465,8 +484,9 @@ var nativeRealloc = (oldAddress, size) => {
 var nativeAlignedAlloc = (size, alignment) => {
   var value = Number(alignment);
   if (value <= 0 || (value & (value - 1)) !== 0) return zeroAddress();
-  var count = Math.max(1, Number(size));
-  var allocation = asNumber(raw(count + value - 1));
+  var count = Math.max(1, asSize(size));
+  var allocation = nativeRaw(count + value - 1);
+  if (allocation === null) return zeroAddress();
   var aligned = (allocation + value - 1) & ~(value - 1);
   var pointer = asAddress(aligned);
   nativeSizes.set(pointer, count);
@@ -476,7 +496,7 @@ var nativeAlignedRealloc = (oldAddress, size, alignment) => {
   var pointer = nativeAlignedAlloc(size, alignment);
   if (pointer === zeroAddress()) return pointer;
   if (oldAddress !== zeroAddress()) {
-    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, Number(size));
+    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, asSize(size));
     new Uint8Array(memory.buffer, asNumber(pointer), count).set(
       new Uint8Array(memory.buffer, asNumber(oldAddress), count));
     nativeSizes.delete(oldAddress);

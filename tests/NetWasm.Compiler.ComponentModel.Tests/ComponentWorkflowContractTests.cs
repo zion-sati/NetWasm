@@ -368,7 +368,8 @@ public sealed class ComponentWorkflowContractTests
             bool lowMemoryUnused,
             bool keepNames,
             bool mergeSimilarFunctions,
-            LoopBranchLayoutPolicy loopBranchLayout)
+            LoopBranchLayoutPolicy loopBranchLayout,
+            CommutativeOperandOrderPolicy commutativeOperandOrder)
         {
             Calls++;
             InputPath = inputPath;

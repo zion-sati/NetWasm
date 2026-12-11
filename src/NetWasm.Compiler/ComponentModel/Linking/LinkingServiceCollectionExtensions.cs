@@ -28,6 +28,8 @@ internal static class LinkingServiceCollectionExtensions
         services.AddSingleton<IWasmCoreModuleInlineAnnotationEditor, WasmCoreModuleInlineAnnotationEditor>();
         services.AddSingleton<IWasmLoopBranchLayout, WasmLoopBranchLayout>();
         services.AddSingleton<IWasmCoreModuleLoopBranchLayoutEditor, WasmCoreModuleLoopBranchLayoutEditor>();
+        services.AddSingleton<IWasmCommutativeOperandOrder, WasmCommutativeOperandOrder>();
+        services.AddSingleton<IWasmCoreModuleCommutativeOperandOrderEditor, WasmCoreModuleCommutativeOperandOrderEditor>();
         services.AddSingleton<IWasmDebugInformationWriter, WasmDebugInformationWriter>();
         services.AddSingleton<IWasmCoreModuleMerger, WasmCoreModuleMerger>();
         services.AddSingleton<IComponentCoreModuleMergeRunner, WasmCoreModuleMergeRunner>();

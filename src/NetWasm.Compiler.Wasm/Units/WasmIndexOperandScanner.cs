@@ -55,6 +55,18 @@ internal sealed class WasmIndexOperandScanner : IWasmIndexOperandScanner
         return count;
     }
 
+    // Where a body's code starts, past its local declarations.
+    internal static int CodeStart(ReadOnlySpan<byte> body) => Code(body).Position;
+
+    // Where the instruction at position ends; its index operands are added to operands.
+    internal static int Next(ReadOnlySpan<byte> body, int position, ImmutableArray<WasmIndexOperand>.Builder operands)
+    {
+        var reader = new BodyReader(body);
+        reader.Seek(position);
+        Instruction(ref reader, operands);
+        return reader.Position;
+    }
+
     // A reader at the first instruction of a body, past its local declarations.
     private static BodyReader Code(ReadOnlySpan<byte> body)
     {
@@ -339,6 +351,8 @@ internal sealed class WasmIndexOperandScanner : IWasmIndexOperandScanner
         public int Position { get; private set; }
 
         public readonly bool AtEnd => Position >= _bytes.Length;
+
+        public void Seek(int position) => Position = position;
 
         public byte Byte()
         {

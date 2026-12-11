@@ -508,6 +508,69 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // A piece's failed checks throw through the main module's throw functions: one the piece catches itself, and one
+    // that leaves the piece through the task its load returns.
+    private const string PieceThrowsSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using NetWasm.Splitting;
+
+        public static class Checks
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Pick(int[] values, int index, int divisor) => values[index] / divisor;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Guarded(int[] values, int index)
+            {
+                try { return Pick(values, index, 1); }
+                catch (IndexOutOfRangeException) { return -100; }
+            }
+        }
+
+        public static class EntryPoint
+        {
+            private static T Wait<T>(System.Threading.Tasks.Task<T> task) => task.GetAwaiter().GetResult();
+
+            public static int Run(int input)
+            {
+                if (input < 0) return -1;
+                var values = new[] { 10, 20, 30 };
+                var guarded = Wait(LazyModule.LoadAsync("checks", () => Checks.Guarded(values, input)));
+                try
+                {
+                    return guarded + Wait(LazyModule.LoadAsync("checks", () => Checks.Pick(values, input, input - 1)));
+                }
+                catch (IndexOutOfRangeException) { return guarded * 1000 + 7; }
+                catch (DivideByZeroException) { return guarded * 1000 + 9; }
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O0)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    public void APiecesFailedChecksThrowAsTheyDoUnsplit(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var whole = Compile(assets, "PieceThrowsWhole", PieceThrowsSource, split: false, target, optimization);
+        var split = Compile(assets, "PieceThrows", PieceThrowsSource, split: true, target, optimization);
+        var piece = Assert.Single(split.Pieces);
+        Assert.Contains(piece.Methods, method => method.Contains("Checks::Pick", StringComparison.Ordinal));
+        byte[][] modules = [piece.Module];
+        // 10 - 10; 20, then 20 / 0; 30 + 30; -100 for the index the piece catches, then the one main catches.
+        foreach (var (input, expected) in new[] { (0, 0), (1, 20009), (2, 60), (5, -99993) })
+        {
+            Assert.Equal(expected, CompilerTestSupport.ExecuteWithStandardWasiNode(
+                whole.ApplicationModule, assets.Directory, input, target, whole.StaticDataEnd));
+            Assert.Equal(expected, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+                split.ApplicationModule, modules, assets.Directory, input, target, split.StaticDataEnd));
+        }
+    }
+
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
         ILoggerProvider? logs = null, Action<IServiceCollection>? configure = null, RuntimeCollector? collector = null)

@@ -133,6 +133,9 @@ public sealed record WasmEmissionRequest(
     // Each delegate type's multicast function dispatches its entries itself rather than
     // calling the type's invoke function.
     public bool InlineMulticastDispatch { get; init; }
+    // Each function's failed checks outside a try_table branch to one block per exception kind, which calls that
+    // kind's throw function with no argument (ImplicitThrowFolder).
+    public bool FoldImplicitThrows { get; init; }
     // This compile's compiled units, opened by the pipeline; null leaves units off.
     internal NetWasm.Compiler.Wasm.Units.CompiledUnitState? CompiledUnits { get; init; }
 

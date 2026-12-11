@@ -93,7 +93,8 @@ public sealed class ComponentCoreModuleLinkExecution(
                 settings.LowMemoryUnused,
                 request.DebugInformation is not null,
                 settings.MergeSimilarFunctions,
-                settings.LoopBranchLayout);
+                settings.LoopBranchLayout,
+                settings.CommutativeOperandOrder);
         }
         finally
         {

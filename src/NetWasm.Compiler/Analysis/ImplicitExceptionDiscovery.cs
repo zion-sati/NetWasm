@@ -158,8 +158,9 @@ internal sealed class ImplicitExceptionDiscovery(
                 instruction.Operand is CilOperand.NumericConversion { Checked: true }:
                 requirements.Add(new(ManagedExceptionKind.Overflow, "System.OverflowException"));
                 break;
+            // As desktop's JIT does, where ECMA-335 names ArithmeticException.
             case CilOperation.CheckFinite:
-                requirements.Add(new(ManagedExceptionKind.Arithmetic, "System.ArithmeticException"));
+                requirements.Add(new(ManagedExceptionKind.Overflow, "System.OverflowException"));
                 break;
             case CilOperation.LoadVirtualFunction:
                 requirements.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));

@@ -54,9 +54,6 @@ namespace System
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static Exception GetArithmeticException() => new ArithmeticException();
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
         internal static Exception GetArrayTypeMismatchException() => new ArrayTypeMismatchException();
 
         [MethodImpl(MethodImplOptions.NoInlining)]

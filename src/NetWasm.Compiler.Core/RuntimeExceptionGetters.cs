@@ -21,7 +21,7 @@ public static class RuntimeExceptionGetters
     public const int OutOfMemoryHResult = unchecked((int)0x8007000E);
 
     // Tags run from 1, below this.
-    public const int TagLimit = 17;
+    public const int TagLimit = 16;
 
     public static string MethodName(ManagedExceptionKind kind) => kind switch
     {
