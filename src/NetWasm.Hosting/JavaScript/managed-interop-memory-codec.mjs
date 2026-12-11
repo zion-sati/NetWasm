@@ -182,7 +182,8 @@ function bufferOffset(address, target, buffer) {
 let viewedBuffer;
 let cachedView;
 
-function memoryView(memory) {
+// Also the host-service result writer's view: one cache, keyed by the buffer, serves every memory in the realm.
+export function memoryView(memory) {
   return bufferView(memory.buffer);
 }
 

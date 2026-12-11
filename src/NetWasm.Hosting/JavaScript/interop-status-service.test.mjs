@@ -801,6 +801,9 @@ test("notifies process observation after asynchronous guest delivery", async () 
   }
   assert.throws(() => createInteropStatusService(request(), null), /actions are invalid/);
   assert.throws(() => createInteropStatusService(request(), () => {}, null), /actions are invalid/);
+  for (const errors of [null, "errors", { captureThrow() {}, captureRejection() {} }]) {
+    assert.throws(() => createInteropStatusService(request({ errors })), /error channel is invalid/);
+  }
 });
 
 test("preserves an undefined callback binding failure and reports a nonempty wake failure", async () => {
