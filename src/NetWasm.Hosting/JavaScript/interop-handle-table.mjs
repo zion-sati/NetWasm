@@ -11,78 +11,109 @@ export function createInteropHandleTable(options = { maximumHandle: 0xffff_ffff 
       || options.maximumHandle < 1 || options.maximumHandle > 0xffff_ffff) {
     throw new TypeError("interop handle maximum must fit the nonzero i32 ABI space");
   }
-  const entries = new Map();
+  // Entries are kept by handle in two arrays, its value and its kind, rather than as an object in a Map: a string or
+  // JSObject crossing takes and frees a handle, and the Map entry and its object made much of that cost.
+  const values = [];
+  const kinds = [];
+  // A subscription's managed-callback releases, by handle.
+  const callbackReleases = new Map();
   const released = [];
   let next = 1;
+  let live = 0;
   let disposed = false;
 
-  function allocate() {
+  function allocate(value, kind) {
     if (disposed) throw new NetWasmHostError("NetWasm handle table is unavailable");
-    if (released.length !== 0) return released.pop();
-    if (next > options.maximumHandle) {
+    let handle;
+    if (released.length !== 0) handle = released.pop();
+    else if (next > options.maximumHandle) {
       throw new NetWasmHostError("NetWasm handle table exhausted its i32 ABI space");
-    }
-    return next++;
+    } else handle = next++;
+    values[handle] = value;
+    kinds[handle] = kind;
+    live++;
+    return handle;
+  }
+
+  function isLive(handle) {
+    return !disposed && handle !== 0 && handle < next && kinds[handle] !== freeEntry;
+  }
+
+  function free(handle) {
+    values[handle] = undefined;
+    kinds[handle] = freeEntry;
+    live--;
+    released.push(handle);
   }
 
   return Object.freeze({
     acquire(value) {
-      const handle = allocate();
-      entries.set(handle, { value, subscription: false });
-      return handle;
+      return allocate(value, plainEntry);
     },
     // The JavaScript error a JSException holds: released when the exception is done with it, or at a later import
     // failure after the exception is collected, so at most max(16, twice the live exceptions) stay held.
     acquireHeldError(value) {
-      const handle = allocate();
-      entries.set(handle, { value, subscription: false, heldError: true });
-      return handle;
+      return allocate(value, heldErrorEntry);
     },
     acquireSubscription(value, releaseManagedCallbacks) {
-      const handle = allocate();
-      entries.set(handle, { value, subscription: true, releaseManagedCallbacks });
+      const handle = allocate(value, subscriptionEntry);
+      callbackReleases.set(handle, releaseManagedCallbacks);
       return handle;
     },
     get(handle) {
       const normalized = normalizeInteropHandle(handle);
-      if (disposed || !entries.has(normalized)) {
+      if (!isLive(normalized)) {
         throw new NetWasmHostError(`stale NetWasm handle ${normalized}`);
       }
-      return entries.get(normalized).value;
+      return values[normalized];
     },
     release(handle) {
       const normalized = normalizeInteropHandle(handle);
-      if (disposed || !entries.delete(normalized)) {
+      if (!isLive(normalized)) {
         throw new NetWasmHostError(`stale NetWasm handle ${normalized}`);
       }
-      released.push(normalized);
+      if (kinds[normalized] === subscriptionEntry) callbackReleases.delete(normalized);
+      free(normalized);
     },
     releaseSubscription(handle) {
       const normalized = normalizeInteropHandle(handle);
-      if (disposed || !entries.has(normalized)) return;
-      const entry = entries.get(normalized);
-      entries.delete(normalized);
-      released.push(normalized);
+      if (!isLive(normalized)) return;
+      const entry = takeSubscription(normalized);
+      free(normalized);
       disposeSubscription(entry);
     },
     dispose() {
-      for (const entry of entries.values()) {
-        if (entry.subscription) {
-          try { disposeSubscription(entry); } catch { }
+      for (let handle = 1; handle < next; handle++) {
+        if (kinds[handle] === subscriptionEntry) {
+          try { disposeSubscription(takeSubscription(handle)); } catch { }
         }
       }
-      entries.clear();
+      values.length = 0;
+      kinds.length = 0;
+      callbackReleases.clear();
       released.length = 0;
+      live = 0;
       disposed = true;
     },
-    get count() { return entries.size; },
+    get count() { return live; },
     get heldErrorCount() {
       let count = 0;
-      for (const entry of entries.values()) if (entry.heldError) count++;
+      for (let handle = 1; handle < next; handle++) if (kinds[handle] === heldErrorEntry) count++;
       return count;
     },
   });
+
+  function takeSubscription(handle) {
+    const entry = { value: values[handle], releaseManagedCallbacks: callbackReleases.get(handle) };
+    callbackReleases.delete(handle);
+    return entry;
+  }
 }
+
+const freeEntry = 0;
+const plainEntry = 1;
+const heldErrorEntry = 2;
+const subscriptionEntry = 3;
 
 export function normalizeInteropHandle(handle) {
   if (!Number.isInteger(handle)) {
