@@ -4,7 +4,8 @@
 // NetWasm: AppendInterpolatedStringHandler's holes without a format (aligned or not) write the primitive numbers
 // through Number.TryFormatWithoutFormat, which reaches no format string parser, as DefaultInterpolatedStringHandler's do.
 // NetWasm: Append of an integer that is not negative writes its digits into the current chunk itself (AppendDecimal),
-// and Append(string) copies a string that fits into the current chunk without a call.
+// and Append(string) copies a string that fits into the current chunk without a call. AppendInterpolatedStringHandler's
+// holes of int, long, uint and ulong without a format take AppendDecimal too.
 
 using System.Buffers;
 using System.Buffers.Text;
@@ -1132,6 +1133,20 @@ namespace System.Text
         [CLSCompliant(false)]
         public StringBuilder Append(ulong value) => AppendDecimal(value);
 
+        // "00" to "99", each pair at twice its value. A constant string, read by index, as Number's table is: a
+        // ReadOnlySpan over data would give every call a frame.
+        private const string DecimalDigitPairs =
+            "00010203040506070809" +
+            "10111213141516171819" +
+            "20212223242526272829" +
+            "30313233343536373839" +
+            "40414243444546474849" +
+            "50515253545556575859" +
+            "60616263646566676869" +
+            "70717273747576777879" +
+            "80818283848586878889" +
+            "90919293949596979899";
+
         /// <summary>Appends the decimal digits of <paramref name="value"/>, as <c>value.ToString()</c> writes them.</summary>
         private StringBuilder AppendDecimal(uint value)
         {
@@ -1145,14 +1160,26 @@ namespace System.Text
                 return AppendSpanFormattable(value);
             }
 
+            // Two digits per division, from the end; each store is bounds-checked, and the table index is at most 198.
             int index = (int)end;
-            do
+            while (value >= 100)
             {
-                uint quotient = value / 10;
-                chars[--index] = (char)('0' + (value - quotient * 10));
+                uint quotient = value / 100;
+                int pair = (int)(value - quotient * 100) * 2;
+                chars[--index] = DecimalDigitPairs[pair + 1];
+                chars[--index] = DecimalDigitPairs[pair];
                 value = quotient;
             }
-            while (value != 0);
+            if (value >= 10)
+            {
+                int pair = (int)value * 2;
+                chars[--index] = DecimalDigitPairs[pair + 1];
+                chars[--index] = DecimalDigitPairs[pair];
+            }
+            else
+            {
+                chars[--index] = (char)('0' + value);
+            }
 
             Debug.Assert(index == start);
             m_ChunkLength = (int)end;
@@ -1176,14 +1203,37 @@ namespace System.Text
                 return AppendSpanFormattable(value);
             }
 
+            // More than ten digits: take the low digits two at a time until what is left fits in a uint.
             int index = (int)end;
             do
             {
-                ulong quotient = value / 10;
-                chars[--index] = (char)('0' + (uint)(value - quotient * 10));
+                ulong quotient = value / 100;
+                int pair = (int)(value - quotient * 100) * 2;
+                chars[--index] = DecimalDigitPairs[pair + 1];
+                chars[--index] = DecimalDigitPairs[pair];
                 value = quotient;
             }
-            while (value != 0);
+            while (value > uint.MaxValue);
+
+            uint rest = (uint)value;
+            while (rest >= 100)
+            {
+                uint quotient = rest / 100;
+                int pair = (int)(rest - quotient * 100) * 2;
+                chars[--index] = DecimalDigitPairs[pair + 1];
+                chars[--index] = DecimalDigitPairs[pair];
+                rest = quotient;
+            }
+            if (rest >= 10)
+            {
+                int pair = (int)rest * 2;
+                chars[--index] = DecimalDigitPairs[pair + 1];
+                chars[--index] = DecimalDigitPairs[pair];
+            }
+            else
+            {
+                chars[--index] = (char)('0' + rest);
+            }
 
             Debug.Assert(index == start);
             m_ChunkLength = (int)end;
@@ -3104,6 +3154,29 @@ namespace System.Text
 
                 if (value is null)
                 {
+                    return;
+                }
+
+                // NetWasm: an integer that is not negative writes its digits into the chunk itself, as Append does;
+                // its digits are the same whatever the provider, which only a negative value's sign reads.
+                if (typeof(T) == typeof(int) && (int)(object)value! >= 0)
+                {
+                    _stringBuilder.AppendDecimal((uint)(int)(object)value!);
+                    return;
+                }
+                if (typeof(T) == typeof(long) && (long)(object)value! >= 0)
+                {
+                    _stringBuilder.AppendDecimal((ulong)(long)(object)value!);
+                    return;
+                }
+                if (typeof(T) == typeof(uint))
+                {
+                    _stringBuilder.AppendDecimal((uint)(object)value!);
+                    return;
+                }
+                if (typeof(T) == typeof(ulong))
+                {
+                    _stringBuilder.AppendDecimal((ulong)(object)value!);
                     return;
                 }
 

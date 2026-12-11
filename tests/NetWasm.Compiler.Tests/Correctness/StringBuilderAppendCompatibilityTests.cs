@@ -17,7 +17,7 @@ public sealed class StringBuilderAppendCompatibilityTests(CorrectnessTestRunner 
             "StringBuilderAppendCompatibility",
             "NetWasm.Correctness.StringBuilderAppend",
             Source,
-            [0, 1, 2, 3, 4, 5, 6, 7]));
+            [0, 1, 2, 3, 4, 5, 6, 7, 8]));
 
     private const string Source = """
         using System;
@@ -25,6 +25,14 @@ public sealed class StringBuilderAppendCompatibilityTests(CorrectnessTestRunner 
         using System.Text;
 
         namespace NetWasm.Correctness.StringBuilderAppend;
+
+        public sealed class Bracketing : IFormatProvider, ICustomFormatter
+        {
+            public object? GetFormat(Type? formatType) => formatType == typeof(ICustomFormatter) ? this : null;
+
+            public string Format(string? format, object? arg, IFormatProvider? formatProvider) =>
+                "<" + format + ":" + Convert.ToString(arg, CultureInfo.InvariantCulture) + ">";
+        }
 
         public static class EntryPoint
         {
@@ -37,7 +45,8 @@ public sealed class StringBuilderAppendCompatibilityTests(CorrectnessTestRunner 
                 4 => StringsAtEveryPosition(),
                 5 => EditAcrossChunks(),
                 6 => MixedAppendsAndGrowth(),
-                _ => CapacityLimits(),
+                7 => CapacityLimits(),
+                _ => InterpolatedHoles(),
             };
 
             public static int Trace() => 0;
@@ -248,6 +257,53 @@ public sealed class StringBuilderAppendCompatibilityTests(CorrectnessTestRunner 
                 hash = Fails(hash, () => builder.Append("abc", 2, 2));
                 hash = Fails(hash, () => builder.Append("abc", -1, 1));
                 return Mix(hash, builder);
+            }
+
+            private static int InterpolatedHoles()
+            {
+                var hash = 17;
+                var values = new[] { 0L, 7L, 42L, 99L, 100L, 12_345L, 999_999_999L, 1_000_000_000L, int.MaxValue,
+                    uint.MaxValue, (long)uint.MaxValue + 1, 99_999_999_999L, long.MaxValue, -1L, -42L, int.MinValue,
+                    long.MinValue };
+                foreach (var value in values)
+                {
+                    for (var prefix = 0; prefix <= 18; prefix++)
+                    {
+                        var builder = new StringBuilder(16);
+                        builder.Append('p', prefix);
+                        builder.Append($"[{(int)value}|{value}|{(uint)value}|{(ulong)value}]");
+                        hash = Mix(hash, builder);
+                    }
+                }
+
+                var previous = CultureInfo.CurrentCulture;
+                try
+                {
+                    var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+                    culture.NumberFormat.NegativeSign = "~~";
+                    CultureInfo.CurrentCulture = culture;
+                    var builder = new StringBuilder(4);
+                    builder.Append($"{5}{-5}{7L}{-7L}{int.MinValue}{long.MinValue}{3u}{4UL}");
+                    hash = Mix(hash, builder);
+                    var provided = (CultureInfo)CultureInfo.InvariantCulture.Clone();
+                    provided.NumberFormat.NegativeSign = "minus";
+                    builder.Append(provided, $"{8}{-8}{9L}{-9L}");
+                    hash = Mix(hash, builder);
+                }
+                finally
+                {
+                    CultureInfo.CurrentCulture = previous;
+                }
+
+                // A custom formatter sees every hole, including the integers the fast path would otherwise take.
+                var custom = new StringBuilder();
+                custom.Append(new Bracketing(), $"{1}{2L}{3u}{4UL}{-5}");
+                hash = Mix(hash, custom);
+
+                // Alignment and formats keep the general path.
+                var shaped = new StringBuilder();
+                shaped.Append($"[{12,5}|{12,-5}|{255:X4}|{3L:D6}|{7u,3}|{8UL:N0}]");
+                return Mix(hash, shaped);
             }
 
             private static int Fails(int hash, Action action)
