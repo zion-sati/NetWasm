@@ -94,13 +94,12 @@ public abstract class TaskScheduler
         {
         }
 
-        // Queued tasks, oldest first, in a ring whose length is a power of two. The host loop holds at most one
-        // posted drain, never a task: a task that a wait runs inline is taken back off this queue, as upstream's
-        // ThreadPoolTaskScheduler pops it from the work queue, so code that waits on Task.Run without yielding to
-        // the loop keeps neither the finished task nor a loop entry alive.
-        private Task?[] _queue = [];
-        private int _head;
-        private int _count;
+        // Queued tasks, oldest first. The host loop holds at most one posted drain, never a task. A wait that runs a
+        // queued task inline takes it back off the queue when it is the task queued last (Task.Run(...).Result) or
+        // first (waiting on tasks in order), as upstream's ThreadPoolTaskScheduler pops it from the work queue, so
+        // code that waits on Task.Run without yielding to the loop keeps neither the finished task nor a loop entry
+        // alive. A task queued between others stays queued, and its drain finds it has already run.
+        private readonly RingQueue<Task> _queue = new();
         private bool _drainPosted;
         private Action? _drain;
 
@@ -108,30 +107,21 @@ public abstract class TaskScheduler
 
         protected internal override void QueueTask(Task task)
         {
-            var loop = PlatformServices.Scheduler;
-            if (loop is UnpumpedScheduler)
+            if (!PlatformServices.SchedulerRunsPostedWork)
             {
                 // Nothing pumps the loop, so queued work never runs; the task is not kept either.
                 return;
             }
 
-            if (_count == _queue.Length)
-            {
-                Grow();
-            }
-
-            _queue[(_head + _count) & (_queue.Length - 1)] = task;
-            _count++;
-            PostDrain(loop);
+            _queue.Enqueue(task);
+            PostDrain();
         }
 
         protected override bool TryExecuteTaskInline(Task task, bool taskWasPreviouslyQueued)
         {
             if (taskWasPreviouslyQueued)
             {
-                // A wait usually inlines the task queued last (Task.Run(...).Result) or first (waiting in order).
-                // One queued elsewhere stays queued, and its drain finds it has already run.
-                _ = TryRemoveLast(task) || TryRemoveFirst(task);
+                _ = _queue.TryRemoveLast(task) || _queue.TryRemoveFirst(task);
             }
 
             return TryExecuteTask(task);
@@ -140,78 +130,31 @@ public abstract class TaskScheduler
         protected override IEnumerable<Task>? GetScheduledTasks() =>
             throw new NotSupportedException("The host scheduler does not expose its pending task queue.");
 
-        // Runs the oldest task, one per loop turn, so other ready work still interleaves with tasks. The next drain
-        // is posted before the task runs, so the queue keeps moving whatever the task does.
+        // Runs the oldest task. The next drain is posted first, behind the loop's other ready work, so the queue
+        // keeps moving whatever the task does and other work still runs between tasks.
         private void Drain()
         {
             _drainPosted = false;
-            if (_count == 0)
+            if (!_queue.TryDequeue(out var task))
             {
                 return;
             }
 
-            var task = _queue[_head]!;
-            _queue[_head] = null;
-            _head = (_head + 1) & (_queue.Length - 1);
-            _count--;
-            if (_count != 0)
+            if (_queue.Count != 0)
             {
-                PostDrain(PlatformServices.Scheduler);
+                PostDrain();
             }
 
             TryExecuteTask(task);
         }
 
-        private void PostDrain(IPlatformScheduler loop)
+        private void PostDrain()
         {
             if (!_drainPosted)
             {
                 _drainPosted = true;
-                loop.Post(_drain ??= Drain);
+                PlatformServices.Scheduler.Post(_drain ??= Drain);
             }
-        }
-
-        private bool TryRemoveLast(Task task)
-        {
-            if (_count == 0)
-            {
-                return false;
-            }
-
-            var last = (_head + _count - 1) & (_queue.Length - 1);
-            if (_queue[last] != task)
-            {
-                return false;
-            }
-
-            _queue[last] = null;
-            _count--;
-            return true;
-        }
-
-        private bool TryRemoveFirst(Task task)
-        {
-            if (_count == 0 || _queue[_head] != task)
-            {
-                return false;
-            }
-
-            _queue[_head] = null;
-            _head = (_head + 1) & (_queue.Length - 1);
-            _count--;
-            return true;
-        }
-
-        private void Grow()
-        {
-            var grown = new Task?[_queue.Length == 0 ? 4 : _queue.Length * 2];
-            for (var i = 0; i < _count; i++)
-            {
-                grown[i] = _queue[(_head + i) & (_queue.Length - 1)];
-            }
-
-            _queue = grown;
-            _head = 0;
         }
     }
 

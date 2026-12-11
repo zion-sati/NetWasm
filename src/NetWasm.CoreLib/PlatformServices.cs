@@ -239,6 +239,7 @@ namespace System.Runtime.InteropServices
         private static IManagedEntryPointArgumentSource? _managedEntryPointArguments;
         private static CommandWorldScheduler? _commandScheduler;
         private static IPlatformScheduler? _scheduler;
+        private static bool _schedulerRunsPostedWork;
         private static IPlatformTimerFactory? _timerFactory;
         private static ILocalTimeOffsetResolver? _localTimeOffsets;
         private static TimeZoneCatalogSnapshot? _timeZoneCatalogSnapshot;
@@ -284,6 +285,20 @@ namespace System.Runtime.InteropServices
                     ComposeSchedulers();
                 }
                 return _scheduler!;
+            }
+        }
+
+        // Whether work posted to Scheduler ever runs. Nothing pumps the loop of a WASI module without one, so a queue of
+        // work for it would only keep that work alive.
+        internal static bool SchedulerRunsPostedWork
+        {
+            get
+            {
+                if (_scheduler == null)
+                {
+                    ComposeSchedulers();
+                }
+                return _schedulerRunsPostedWork;
             }
         }
 
@@ -348,15 +363,22 @@ namespace System.Runtime.InteropServices
             {
                 // A plain core module runs its ready work itself and takes delays from the
                 // program's timer binding; a raw module without a world defers its work.
-                _scheduler = PlatformWorld.ProvidesWasi()
-                    ? new UnpumpedScheduler()
-                    : new CoreModuleScheduler(Platform.Timers);
+                if (PlatformWorld.ProvidesWasi())
+                {
+                    _scheduler = new UnpumpedScheduler();
+                }
+                else
+                {
+                    _scheduler = new CoreModuleScheduler(Platform.Timers);
+                    _schedulerRunsPostedWork = true;
+                }
             }
             else
             {
                 var scheduler = WasiPlatformServicesComposition.CreateCommandWorldScheduler();
                 _scheduler = scheduler;
                 _commandScheduler = scheduler;
+                _schedulerRunsPostedWork = true;
             }
         }
 
