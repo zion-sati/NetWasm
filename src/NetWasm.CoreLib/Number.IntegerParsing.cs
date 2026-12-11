@@ -97,6 +97,14 @@ namespace System
         {
             if ((styles & ~(NumberStyles.Integer | AllowTrailingInvalidCharacters)) == 0)
             {
+                // NetWasm: an optional invariant sign and digits that cannot overflow take a short loop first;
+                // anything else gets upstream's routine, whose gotos NetWasm compiles to a dispatch loop.
+                if (TryParseBinaryIntegerDigits(value, styles, info, out result))
+                {
+                    elementsConsumed = value.Length;
+                    return ParsingStatus.OK;
+                }
+
                 // Optimized path for the common case of anything that's allowed for integer style.
                 return TryParseBinaryIntegerStyle(value, styles, info, out result, out elementsConsumed);
             }
@@ -133,6 +141,59 @@ namespace System
             }
 
             return ParsingStatus.OK;
+        }
+
+        // NetWasm: the whole of value is an optional '-' or '+' (when the style allows a sign and the culture's signs
+        // are the invariant ones) followed by at most MaxDigitCount - 1 ASCII digits, so the value cannot overflow a
+        // signed type, nor an unsigned one without a minus sign. Returns false, with nothing decided, for any other
+        // input: white space, another sign, a minus sign before an unsigned type, an empty or too long run of
+        // digits, or any other character; TryParseBinaryIntegerStyle then gives upstream's answer.
+        private static bool TryParseBinaryIntegerDigits<TChar, TInteger>(ReadOnlySpan<TChar> value, NumberStyles styles, NumberFormatInfo info, out TInteger result)
+            where TChar : unmanaged, IUtfChar<TChar>
+            where TInteger : unmanaged, IBinaryIntegerParseAndFormatInfo<TInteger>
+        {
+            result = TInteger.Zero;
+            int index = 0;
+            bool isNegative = false;
+            if (!value.IsEmpty && (styles & NumberStyles.AllowLeadingSign) != 0 && info.HasInvariantNumberSigns)
+            {
+                uint first = TChar.CastToUInt32(value[0]);
+                if (first == '-')
+                {
+                    if (!TInteger.IsSigned)
+                    {
+                        return false;
+                    }
+
+                    isNegative = true;
+                    index = 1;
+                }
+                else if (first == '+')
+                {
+                    index = 1;
+                }
+            }
+
+            int digitCount = value.Length - index;
+            if (digitCount <= 0 || digitCount >= TInteger.MaxDigitCount)
+            {
+                return false;
+            }
+
+            TInteger answer = TInteger.Zero;
+            for (; index < value.Length; index++)
+            {
+                uint digit = TChar.CastToUInt32(value[index]) - '0';
+                if (digit > 9)
+                {
+                    return false;
+                }
+
+                answer = TInteger.MultiplyBy10(answer) + TInteger.CreateTruncating(digit);
+            }
+
+            result = isNegative ? -answer : answer;
+            return true;
         }
 
         /// <summary>Parses int limited to styles that make up NumberStyles.Integer.</summary>
