@@ -75,10 +75,14 @@ thread pool, blocking waits, and implicit browser capabilities. APIs that
 require the single-reactor runtime to provide threads may throw
 `PlatformNotSupportedException`; source compatibility alone is not runtime
 support. Culture/ICU and timezone data are explicit optional capabilities, not
-implicit CoreLib contents. Text comparison is ordinal: overloads that would
-select the current culture compare ordinally, and an explicit culture-sensitive
-`StringComparison` throws `PlatformNotSupportedException`, whether `string`,
-a span, `char`, `Rune` or `StringComparer` takes it.
+implicit CoreLib contents. Text comparison follows .NET's invariant
+globalization mode, which NetWasm always runs: overloads that would select the
+current culture, and an explicit culture-sensitive `StringComparison` or
+`CompareOptions`, compare ordinally (ignoring case with invariant casing for
+the `IgnoreCase` forms), whether `string`, a span, `char`, `Rune` or
+`StringComparer` takes it. This is what desktop .NET does with
+`DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1`; linguistic collation is not
+available.
 
 Abstract and in-memory streams do not imply a general filesystem:
 `System.IO.File`, `FileStream`, `Directory`, enumeration/mutation/watching and
