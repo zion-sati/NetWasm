@@ -10,26 +10,45 @@ failure that does not happen again on a rerun is then still diagnosable from wha
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 
 # Lines that continue an error: the frames of an exception's stack trace, which nwc writes after a compiler
 # failure's NW1011 line and the build logs as messages.
 CONTINUATIONS = ("at ", "---> ", "--- End of")
 
+# MSBuild's console logger prints each line of a multi-line error with the error's prefix and its project after it.
+PROJECT_SUFFIX = re.compile(r" \[[^\]]+\]$")
+
+
+def error_text(line: str) -> str:
+    """An error line's message, without its "file(line,col): error CODE:" prefix or its project."""
+    after = line.split(": error ", 1)[1]
+    text = after.split(": ", 1)[1] if ": " in after else after
+    return PROJECT_SUFFIX.sub("", text).strip()
+
 
 def build_errors(log: str) -> str:
     """The build's distinct errors, each with the lines that continue it, or the end of its log."""
-    lines = log.splitlines()
-    # The build's summary repeats each error line without what continues it, so each error keeps its longest form.
+    entries: list[list[str]] = []
+    current: list[str] | None = None
+    for line in log.splitlines():
+        stripped = line.strip()
+        if ": error " in line:
+            text = error_text(line)
+            # A frame of the error before it, which MSBuild printed with the error's prefix.
+            if current is not None and text.startswith(CONTINUATIONS):
+                current.append(text)
+                continue
+            current = [stripped]
+            entries.append(current)
+        elif current is not None and stripped.startswith(CONTINUATIONS):
+            current.append(stripped)
+        else:
+            current = None
+    # The build's summary repeats each error, sometimes without what continues it, so each keeps its longest form.
     errors: dict[str, list[str]] = {}
-    for index, line in enumerate(lines):
-        if ": error " not in line:
-            continue
-        entry = [line.strip()]
-        for following in lines[index + 1:]:
-            if not following.strip().startswith(CONTINUATIONS):
-                break
-            entry.append(following.strip())
+    for entry in entries:
         if len(entry) > len(errors.get(entry[0], [])):
             errors[entry[0]] = entry
     return "\n    ".join(["\n      ".join(errors[key]) for key in sorted(errors)][:10] or [log[-2000:]])

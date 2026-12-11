@@ -21,10 +21,21 @@ public static class RuntimeExceptionGetters
     public const int OutOfMemoryHResult = unchecked((int)0x8007000E);
 
     // Tags run from 1, below this.
-    public const int TagLimit = 16;
+    public const int TagLimit = 17;
 
-    public static string MethodName(ManagedExceptionKind kind) =>
-        kind == ManagedExceptionKind.JSException ? "GetJSException" : $"Get{kind}Exception";
+    public static string MethodName(ManagedExceptionKind kind) => kind switch
+    {
+        ManagedExceptionKind.JSException => "GetJSException",
+        ManagedExceptionKind.DispatchMiss => "ReportDispatchMiss",
+        _ => $"Get{kind}Exception",
+    };
+
+    // A kind that stops the program instead of throwing: its getter only reports, writing no exception, and
+    // managed.throw traps after it. No handler catches a trap, in any host; Environment.FailFast would instead throw
+    // PlatformNotSupportedException where the host has no process exit.
+    public static bool Stops(ManagedExceptionKind kind) => kind == ManagedExceptionKind.DispatchMiss;
 
     public static int Tag(ManagedExceptionKind kind) => (int)kind + 1;
+
+    public static ManagedExceptionKind KindOf(int tag) => (ManagedExceptionKind)(tag - 1);
 }

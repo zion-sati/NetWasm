@@ -14,7 +14,8 @@ using NetWasm.Compiler.Wasm.Encoding;
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 // Calls whose value-type result, returned in results, stays in the shape's scratch locals (lanes): the call
-// stores it into a local only read field by field right after, in the same block, before any other call.
+// stores it into a local only read field by field right after, in the same block, before any other call; or the next
+// instruction stores it whole (WholeStores, by the store's offset; CallResultStores).
 internal sealed record CallResultLanePlan(
     ImmutableDictionary<int, StructResultShape> Calls,
     ImmutableHashSet<int> Stores,
@@ -23,13 +24,24 @@ internal sealed record CallResultLanePlan(
     ImmutableHashSet<int> Locals)
 {
     public static CallResultLanePlan Empty { get; } = new([], [], [], ImmutableDictionary<int, (StructResultShape, int)>.Empty, []);
+
+    public ImmutableDictionary<int, StructResultShape> WholeStores { get; init; } = ImmutableDictionary<int, StructResultShape>.Empty;
+
+    // This plan with the calls whose results the next instruction stores whole (each store's offset, the call's just
+    // before it in its block).
+    public CallResultLanePlan WithWholeStores(ImmutableDictionary<int, (int Call, StructResultShape Shape)> stores) =>
+        stores.IsEmpty ? this : this with
+        {
+            Calls = Calls.SetItems(stores.Values.Select(static store => KeyValuePair.Create(store.Call, store.Shape))),
+            WholeStores = WholeStores.SetItems(stores.Select(static store => KeyValuePair.Create(store.Key, store.Value.Shape))),
+        };
 }
 
 internal static class CallResultLanes
 {
     public static CallResultLanePlan Find(StructuredMethod method, MethodRootMap roots,
         Func<CliTypeIdentity, StructResultShape?> classify, Func<CilInstruction, (int Offset, CliTypeIdentity Type)?> field,
-        Func<MethodInstanceModel, bool> callsBody, Func<int, bool> captured)
+        Func<MethodInstanceModel, bool> returnsByConvention, Func<int, bool> captured)
     {
         var calls = ImmutableDictionary.CreateBuilder<int, StructResultShape>();
         var stores = ImmutableHashSet.CreateBuilder<int>();
@@ -62,7 +74,7 @@ internal static class CallResultLanes
                     } ||
                     called.Signature.ReturnSignatureType.StackKind != CliValueKind.ValueType ||
                     // An intrinsic or an import has an emitter of its own, which may use the call's temporary.
-                    !callsBody(called) ||
+                    !returnsByConvention(called) ||
                     classify(called.Signature.ReturnSignatureType) is not { } shape ||
                     instructions[index + 1] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } ||
                     method.Header.LocalSignatureTypes[local].CanonicalName != called.Signature.ReturnSignatureType.CanonicalName ||
@@ -127,7 +139,7 @@ internal static class CallResultLanes
     public static bool KeepsLanes(CilOperation operation) => operation is
         CilOperation.Nop or CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.StoreArgument or
         CilOperation.LoadLocal or CilOperation.LoadLocalAddress or CilOperation.StoreLocal or CilOperation.LoadInt32 or
-        CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull or
+        CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or
         CilOperation.Duplicate or CilOperation.Pop or CilOperation.LoadField or CilOperation.LoadFieldAddress or
         CilOperation.StoreField or CilOperation.InitializeObject or CilOperation.DefaultValue or
         CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.BitwiseAnd or
@@ -138,7 +150,8 @@ internal static class CallResultLanes
         CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or
         CilOperation.ConvertNumeric or CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
         CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or
-        CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select;
+        CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select or
+        CilOperation.ShuffleConstant;
 
     // Takes the shape's results off the stack into its lanes.
     public static void Take(IWasmInstructionWriter code, ImmutableArray<int> lanes)

@@ -65,16 +65,22 @@ public sealed class WorkTotalsProgressReporterTests
     {
         var reader = new ProcessCompilerWorkReader();
         var before = reader.Read();
-        GC.KeepAlive(new byte[1 << 16]);
+        // The reader's allocation count is the imprecise one, which advances an allocation context at a time: one
+        // allocation that fits the thread's current context adds nothing (a sweep's shard saw no change after 1 TB of
+        // allocations). Allocating until it advances, at most 64 MB, still shows that it counts this process.
+        for (var chunk = 0; chunk < 1024 && reader.Read().Allocated == before.Allocated; chunk++)
+        {
+            GC.KeepAlive(new byte[1 << 16]);
+        }
         GC.Collect(0);
         var after = reader.Read();
 
-        Assert.True(after.Cpu >= before.Cpu);
-        Assert.True(after.Allocated > before.Allocated);
-        Assert.True(after.Gen0Collections > before.Gen0Collections);
-        Assert.True(after.Gen1Collections >= before.Gen1Collections);
-        Assert.True(after.Gen2Collections >= before.Gen2Collections);
-        Assert.True(after.Paused >= before.Paused);
+        Assert.True(after.Cpu >= before.Cpu, $"CPU {before.Cpu} then {after.Cpu}");
+        Assert.True(after.Allocated > before.Allocated, $"allocated {before.Allocated} then {after.Allocated}");
+        Assert.True(after.Gen0Collections > before.Gen0Collections, $"gen0 {before.Gen0Collections} then {after.Gen0Collections}");
+        Assert.True(after.Gen1Collections >= before.Gen1Collections, $"gen1 {before.Gen1Collections} then {after.Gen1Collections}");
+        Assert.True(after.Gen2Collections >= before.Gen2Collections, $"gen2 {before.Gen2Collections} then {after.Gen2Collections}");
+        Assert.True(after.Paused >= before.Paused, $"paused {before.Paused} then {after.Paused}");
     }
 
     private static (WorkTotalsProgressReporter Reporter, RecordingReporter Inner, SequencedWork Work,

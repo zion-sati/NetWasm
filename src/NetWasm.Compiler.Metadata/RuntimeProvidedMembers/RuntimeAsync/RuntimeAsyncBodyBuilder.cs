@@ -532,7 +532,10 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
 
     // Whether a lowered method passes its result to a direct caller as the call's value (RuntimeAsync.CompleteReturning):
     // a non-virtual method that cannot suspend (so a call of it is Normal or Direct, and every direct await of it takes
-    // the Completed path) whose Task's result is a reference. Its callers ask the same of it, so the two agree.
+    // the Completed path) whose Task's result is a reference. Its callers ask the same of it, so the two agree. On the
+    // direct path the method's Task<T> return value is the T itself: a calling convention this builder alone produces
+    // and consumes, which CoreLib passes as an object (CompleteReturning returns it, TakeReturned takes it), so no C#
+    // re-types a T as a Task<T>.
     private bool ReturnsResult(MethodInstanceModel method) =>
         !method.Definition.IsVirtual && !suspensions.CanSuspend(method) &&
         Shape(method.Signature.ReturnSignatureType) is (ResultShape.TaskOfResult, { IsValueType: false });

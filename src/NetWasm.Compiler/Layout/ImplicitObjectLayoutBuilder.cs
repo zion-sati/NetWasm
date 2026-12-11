@@ -37,7 +37,7 @@ internal sealed class ImplicitObjectLayoutBuilder(
         {
             _objectLayouts.Build(_types.FindType("System.String").Key);
         }
-        foreach (var kind in _program.ImplicitExceptions.Order())
+        foreach (var kind in _program.ImplicitExceptions.Order().Where(kind => !RuntimeExceptionGetters.Stops(kind)))
         {
             _objectLayouts.Build(
                 _types.FindType(_exceptionTypeNames.Resolve(kind)).Key);

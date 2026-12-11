@@ -46,7 +46,8 @@ test("parseStackTraceSymbols rejects values that are not a method-symbols sideca
   ]) {
     assert.throws(
       () => parseStackTraceSymbols(invalid),
-      error => error instanceof NetWasmHostError && /invalid NetWasm method-symbols sidecar/i.test(error.message));
+      error => error instanceof NetWasmHostError && /invalid NetWasm method-symbols sidecar/i.test(error.message)
+        && error.cause instanceof Error);
   }
 });
 

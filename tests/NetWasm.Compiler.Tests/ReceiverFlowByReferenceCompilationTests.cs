@@ -169,9 +169,9 @@ public sealed class ReceiverFlowByReferenceCompilationTests
             ("ElementAddress", false, 3),
             // Unsafe.AreSame, lowered to a comparison of the two addresses before the flow, lets neither escape.
             ("AddressComparison", true, 1),
-            // A store through the location Unsafe.As<object, Shape> returns reaches the object local: the bodiless
-            // method's parameter takes what any store through it may write.
-            ("StoreThroughBodiless", false, 3),
+            // A store through the location Unsafe.As<object, Shape> returns reaches the object local, and As stores
+            // nothing itself: the local holds the Circle and the Square stored through it.
+            ("StoreThroughBodiless", true, 2),
             // The argument's address stays on the stack across the conditional; the throw's block ends with it there
             // and passes it nowhere, so it does not escape.
             ("ThrowExpression", true, 2),

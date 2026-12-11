@@ -4,6 +4,7 @@
 using System;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
+using NetWasm.Splitting;
 
 public static class WorkerExports
 {
@@ -33,6 +34,14 @@ public static class WorkerExports
 
     [JSExport("add")]
     public static int Add(int value) => _counter += value;
+
+    // Code splitting in a worker: a split build fetches the reports piece on first use, an unsplit one runs the same
+    // code in place (run-browser.mjs counts the fetches; CI runs both).
+    [JSExport("isSplit")]
+    public static bool IsSplit() => LazyModule.IsSplit;
+
+    [JSExport("openReports")]
+    public static Task<string> OpenReports(int input) => Slice.OpenReports(input);
 
     [JSExport("task")]
     public static async Task<int> TaskResult(int value)

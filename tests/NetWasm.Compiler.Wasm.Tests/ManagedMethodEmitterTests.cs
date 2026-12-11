@@ -10,6 +10,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
@@ -171,6 +172,31 @@ public sealed class ManagedMethodEmitterTests
         Assert.Same(FilterEnvironmentLayout.Empty, second.FilterEnvironment);
     }
 
+    // An emission names the call of the program as read each of its calls makes, 0 for a call emission adds; one whose
+    // calls make none names none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnEmissionNamesTheSitesOfItsCalls(bool keyed)
+    {
+        var program = new FakeProgram();
+        var method = program.GetMethod(EntryKey);
+        var structured = Structure(program, method, I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return));
+
+        var emission = EmitThroughContract(CreateEmitter(program), method, structured, new MethodRootMap(EntryKey, [], []), null,
+            (code, _, _) =>
+            {
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(3)) with
+                {
+                    CallSite = keyed ? 7 : 0,
+                });
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(4)));
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.Return));
+            });
+
+        Assert.Equal(keyed ? [7, 0] : [], emission.CallSites);
+    }
+
     [Fact]
     public void UsesConstructedSignatureAndBoundaryWhenRootsArePresent()
     {
@@ -310,7 +336,7 @@ public sealed class ManagedMethodEmitterTests
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
             new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
             TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
-            structResults: structResults);
+            new EmittedCallSiteReader(new WasmIndexOperandScanner()), structResults: structResults);
     }
 
     private sealed class EmptyFloatingCallPlanner : IScalarCallLifetimePlanner

@@ -190,6 +190,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(RejectedCandidate.Instance)]
     [InlineData(RejectedCandidate.NoBody)]
     [InlineData(RejectedCandidate.NoInlining)]
+    [InlineData(RejectedCandidate.NeedsJavaScriptHost)]
     [InlineData(RejectedCandidate.OpenLocal)]
     [InlineData(RejectedCandidate.Recursive)]
     [InlineData(RejectedCandidate.NotPriority)]
@@ -202,6 +203,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(RejectedCandidate.ValueTypeInstance)]
     [InlineData(RejectedCandidate.OverridableCallVirtual)]
     [InlineData(RejectedCandidate.AttributeQuery)]
+    [InlineData(RejectedCandidate.TypeTableScan)]
     public void PreservesCallsWithoutCompleteLeafProof(RejectedCandidate rejection)
     {
         var fixture = new Fixture(rejection: rejection);
@@ -564,6 +566,56 @@ public sealed class ManagedInliningResolverTests
         {
             Assert.Equal("Callee", plan.Method.Definition.Name);
         }
+    }
+
+    // A call a whole-program reduction chose (FewCallSiteInliningProgramReducer) is taken outside the caller's loops
+    // whatever the callee's size, in a round that takes only small callees too, and as itself where its callee is a
+    // forwarder; inside a loop, and where it was not chosen, the size tiers decide (off here, so it stays a call).
+    [Theory]
+    [InlineData(true, false, false, false, true)]
+    [InlineData(true, false, true, false, true)]
+    [InlineData(true, false, false, true, true)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(false, false, false, false, false)]
+    public void AChosenCallIsTakenOutsideLoopsWhateverItsSize(bool chosen, bool inLoop, bool smallOnly, bool forwarder,
+        bool resolves)
+    {
+        var fixture = forwarder
+            ? new Fixture(byReferenceParameter: false, instructions:
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.Call, new CilOperand.None()),
+                new(2, 3, CilOperation.Return, new CilOperand.None()),
+            ])
+            {
+                CalleeShape = (true, 17, 1),
+            }
+            // A callee that branches and throws is no candidate of any tier, in a loop or not.
+            : new Fixture(byReferenceParameter: false, instructions:
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+                new(2, 3, CilOperation.LoadNull, new CilOperand.None()),
+                new(3, 4, CilOperation.Throw, new CilOperand.None()),
+                new(4, 5, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(5, 6, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var choices = new ProgramInliningChoices();
+        if (chosen)
+        {
+            Assert.True(choices.Choose(fixture.Caller.CanonicalName, fixture.Target.CanonicalName));
+        }
+
+        var plan = fixture.Resolver(choices).Resolve(fixture.Request() with { InLoop = inLoop, SmallOnly = smallOnly });
+
+        Assert.Equal(resolves, plan is not null);
+        if (plan is not null)
+        {
+            Assert.Equal(fixture.Target, plan.Method);
+        }
+        // Not chosen, the wrapper is not taken itself: a forwarder resolves as its callee, the other stays a call.
+        var unchosen = fixture.Request() with { InLoop = inLoop, SmallOnly = smallOnly };
+        Assert.Equal(forwarder ? "Callee" : null, fixture.Resolver().Resolve(unchosen)?.Method.Definition.Name);
     }
 
     [Theory]
@@ -1380,6 +1432,8 @@ public sealed class ManagedInliningResolverTests
         Instance,
         NoBody,
         NoInlining,
+        // A method that needs the JavaScript host the program lacks (NW1023 names it at every level).
+        NeedsJavaScriptHost,
         OpenLocal,
         Recursive,
         NotPriority,
@@ -1394,6 +1448,8 @@ public sealed class ManagedInliningResolverTests
         OverridableCallVirtual,
         // A public attribute query (CustomAttributeExtensions.GetCustomAttribute), whose call the lowering reads.
         AttributeQuery,
+        // A scan of the type table (Type.FindByName), which reachability reads by the method reached.
+        TypeTableScan,
     }
 
     public enum AggregateWrapper
@@ -1501,7 +1557,12 @@ public sealed class ManagedInliningResolverTests
             var definition = new MethodDefinitionModel(
                 new(Assembly, 0x06000002),
                 new(Assembly, 0x02000001),
-                rejection == RejectedCandidate.AttributeQuery ? "GetCustomAttribute" : "Leaf",
+                rejection switch
+                {
+                    RejectedCandidate.AttributeQuery => "GetCustomAttribute",
+                    RejectedCandidate.TypeTableScan => "FindByName",
+                    _ => "Leaf",
+                },
                 !isInstance,
                 MethodSignatureModel.Create(
                     returnType,
@@ -1511,6 +1572,7 @@ public sealed class ManagedInliningResolverTests
                 IsAggressiveInlining = aggressive,
                 IsIntrinsic = intrinsicAttribute,
                 IsNoInlining = rejection == RejectedCandidate.NoInlining,
+                RequiresJavaScriptHost = rejection == RejectedCandidate.NeedsJavaScriptHost,
                 GenericArity = constructed ? 1 : 0,
                 IsVirtual = isVirtual || rejection == RejectedCandidate.OverridableCallVirtual,
                 IsFinal = isFinal,
@@ -1520,9 +1582,13 @@ public sealed class ManagedInliningResolverTests
             };
             Target = new(
                 definition,
-                valueType ? Int32 : rejection == RejectedCandidate.AttributeQuery
-                    ? CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System.Reflection", "CustomAttributeExtensions", false)
-                    : Owner,
+                valueType ? Int32 : rejection switch
+                {
+                    RejectedCandidate.AttributeQuery =>
+                        CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System.Reflection", "CustomAttributeExtensions", false),
+                    RejectedCandidate.TypeTableScan => CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System", "Type", false),
+                    _ => Owner,
+                },
                 constructed ? [Int32] : [],
                 definition.Signature);
             Caller = rejection == RejectedCandidate.Recursive
@@ -1560,12 +1626,12 @@ public sealed class ManagedInliningResolverTests
         }
         public int BodyValidationCalls { get; private set; }
 
-        public ManagedInliningResolver Resolver() => new(
+        public ManagedInliningResolver Resolver(ProgramInliningChoices? programInlining = null) => new(
             this,
             this,
             this,
             this,
-            Policy, this, this, SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes);
+            Policy, this, this, SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes, programInlining);
 
         // Another caller, in place of the fixture's own.
         public Func<MethodInstanceModel, MethodInstanceModel>? CallerOf { get; init; }

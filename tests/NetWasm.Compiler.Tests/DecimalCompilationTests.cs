@@ -42,7 +42,7 @@ public sealed class DecimalCompilationTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: FinalWasmOptimization.O3));
         var addition = Assert.Single(compilation.Program.Methods.Values,
-            method => method.Method.Definition.Name == "DecAddSub");
+            method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "DecAddSub");
         var structured = new ValidatedStructuredMethodBuilderFactory()
             .Create(BranchPrefixDuplicationPolicy.Speed).Build(addition.ControlFlow);
         var conditional = Assert.IsType<StructuredIf>(structured.Body.Regions[0]);
@@ -177,7 +177,7 @@ public sealed class DecimalCompilationTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3));
         var addition = Assert.Single(compilation.Program.Methods.Values,
-            method => method.Method.Definition.Name == "DecAddSub");
+            method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "DecAddSub");
         var factory = new ValidatedStructuredMethodBuilderFactory();
         var sizeAware = factory.Create(BranchPrefixDuplicationPolicy.SizeAware)
             .Build(addition.ControlFlow);
@@ -239,7 +239,12 @@ public sealed class DecimalCompilationTests
             "EntryPoint",
             "Run",
             [],
-            Optimization: FinalWasmOptimization.O3));
+            Optimization: FinalWasmOptimization.O3)
+        {
+            // Copies off: a copy of Round for its constant arguments would fold the mode's switch, and this test is
+            // about the inliner composing the private overload.
+            OptimizationOverrides = new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
+        });
 
         // decimal.Round forwards to the private Round(ref decimal, int, MidpointRounding),
         // a branching callee that takes the decimal by reference: O3 composes it into the
@@ -249,7 +254,7 @@ public sealed class DecimalCompilationTests
             method.Method.Signature.ParameterSignatureTypes.Any(static type =>
                 type.Shape == CliTypeShape.ManagedByReference));
         var composed = Assert.Single(compilation.Program.Methods.Values, method =>
-            method.Method.Definition.Name == "Round" &&
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Round" &&
             method.Method.DeclaringType?.FullName == "System.Decimal");
         Assert.Contains(composed.Body.Instructions, instruction =>
             instruction.Operand is CilOperand.BranchTarget);
@@ -261,7 +266,7 @@ public sealed class DecimalCompilationTests
             instruction.Operand is CilOperand.MethodInstance called &&
             called.Value.Definition.Name == "InternalRound");
         var internalRound = Assert.Single(compilation.Program.Methods.Values, method =>
-            method.Method.Definition.Name == "InternalRound");
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "InternalRound");
         Assert.Contains(internalRound.Body.Instructions, instruction =>
             instruction.Operation == CilOperation.LoadStaticDataElement &&
             instruction.Operand is CilOperand.ReadOnlySpanData data &&

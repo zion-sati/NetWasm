@@ -33,7 +33,9 @@ public sealed class RawModuleLinkExecutionTests
         Assert.Equal(WasmInlineAnnotationSelection.SizeAware, stages.Merge.RuntimeInlineAnnotations);
         Assert.Equal(FinalWasmOptimization.O1, stages.Optimization!.Value.Item4);
         Assert.True(stages.Converge);
+        Assert.True(stages.MergeSimilarFunctions);
         Assert.True(stages.LowMemoryUnused);
+        Assert.Equal(LoopBranchLayoutPolicy.FallThrough, stages.LoopBranchLayout);
     }
 
     [Fact]
@@ -61,7 +63,9 @@ public sealed class RawModuleLinkExecutionTests
                 WasmInlineAnnotationSelection.Preserve,
                 WasmInlineAnnotationSelection.SizeAware,
                 Converge: true,
-                LowMemoryUnused: true);
+                MergeSimilarFunctions: true,
+                LowMemoryUnused: true,
+                LoopBranchLayout: LoopBranchLayoutPolicy.FallThrough);
         }
     }
 
@@ -230,6 +234,8 @@ public sealed class RawModuleLinkExecutionTests
         public ComponentCoreModuleMergeRequest? Merge { get; private set; }
         public (string, string, ComponentTarget, FinalWasmOptimization)? Optimization { get; private set; }
         public bool? Converge { get; private set; }
+        public bool? MergeSimilarFunctions { get; private set; }
+        public LoopBranchLayoutPolicy? LoopBranchLayout { get; private set; }
         public bool? LowMemoryUnused { get; private set; }
         public (string, string)? Publication { get; private set; }
         public string? DeletedDirectory { get; private set; }
@@ -253,11 +259,15 @@ public sealed class RawModuleLinkExecutionTests
             FinalWasmOptimization optimization,
             bool converge,
             bool lowMemoryUnused,
-            bool keepNames)
+            bool keepNames,
+            bool mergeSimilarFunctions,
+            LoopBranchLayoutPolicy loopBranchLayout)
         {
+            LoopBranchLayout = loopBranchLayout;
             Enter("optimize");
             Optimization = (inputPath, outputPath, target, optimization);
             Converge = converge;
+            MergeSimilarFunctions = mergeSimilarFunctions;
             LowMemoryUnused = lowMemoryUnused;
         }
 

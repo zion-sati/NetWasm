@@ -30,7 +30,8 @@ public sealed class NumericInstructionEmitterTests
                 new CheckedBinaryEmitter(layouts.Target, exceptions),
                 new FloatingRemainderEmitter(),
                 exceptions),
-            new ConditionalSelectEmitter(layouts));
+            new ConditionalSelectEmitter(layouts),
+            new NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors.ConstantVectorEmitter(layouts));
         var commands = emitter.Commands;
 
         Assert.Equal(commands.Length, commands.Select(command => command.Operation).Distinct().Count());

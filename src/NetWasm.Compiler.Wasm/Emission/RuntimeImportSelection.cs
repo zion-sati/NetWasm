@@ -27,7 +27,10 @@ internal readonly record struct RuntimeImportSelection(
     bool IncludeYoungCollection = false,
     // The program allocates shared arrays (SharedArrayShapes), so its casts, copies and stores use the runtime's
     // forms that read a shared array's element.
-    bool IncludeSharedArrays = false)
+    bool IncludeSharedArrays = false,
+    // The program can reach a dispatch miss (RuntimeExceptionHelpers.ReportDispatchMiss), whose stop the runtime
+    // reports.
+    bool IncludeDispatchMissReport = false)
 {
     // The runtime's cast of an object: the form that also reads a shared array's element where the program has them.
     public RuntimeImportSymbol IsAssignable =>
@@ -77,6 +80,7 @@ internal readonly record struct RuntimeImportSelection(
         (IncludeEventLoopCollection || symbol is not
             (RuntimeImportSymbol.CollectWhenIdle or RuntimeImportSymbol.CollectWhenQuiet)) &&
         (IncludeUnhandledExceptionHint || symbol != RuntimeImportSymbol.ReportUnhandledException) &&
+        (IncludeDispatchMissReport || symbol != RuntimeImportSymbol.ReportDispatchMiss) &&
         (IncludeTerminalExceptionRaise ||
             symbol != RuntimeImportSymbol.ManagedTerminalExceptionRaise) &&
         (ModuleProfile == WasmModuleProfile.ComponentCoreModule

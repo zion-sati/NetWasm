@@ -157,12 +157,28 @@ public sealed class MetadataMethodBodyReaderTests
         Assert.Same(fixture.Body, result);
         Assert.Equal(1, fixture.MarshallingStubBuilds);
         Assert.Equal(0, fixture.UnboundNativeImportBuilds);
-        Assert.Equal(0, fixture.UnboundJSImportBuilds);
+        Assert.Equal(0, fixture.HostlessJavaScriptImportBuilds);
         Assert.Equal(0, fixture.DecoderCreations);
         Assert.Equal(0, fixture.DelegateCallBuilds);
     }
 
-    // A [JSImport] of NetWasm's own that no JavaScript host binds has no physical body; its throwing body is built.
+    // NetWasm's own JSImport where no JavaScript host runs the program has no physical body and is no import; the
+    // host-less import builder makes its throwing body.
+    [Fact]
+    public void BodylessJavaScriptImportsWithoutAHostUseTheThrowingBody()
+    {
+        using var fixture = new Fixture(physical: false, annotated: false, hostlessJavaScriptImport: true);
+
+        var result = fixture.CreateReader().ReadMethodBody(fixture.Method);
+
+        Assert.Same(fixture.Body, result);
+        Assert.Equal(1, fixture.HostlessJavaScriptImportBuilds);
+        Assert.Equal(0, fixture.UnboundNativeImportBuilds);
+        Assert.Equal(0, fixture.DecoderCreations);
+    }
+
+    // A [JSImport] of NetWasm's own that no JavaScript host binds carries its declaration as an unbound import; the
+    // host-less import builder makes its throwing body too.
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -174,7 +190,7 @@ public sealed class MetadataMethodBodyReaderTests
         var result = instance ? reader.ReadMethodBody(fixture.Method) : reader.ReadMethodBody(fixture.Method.Definition);
 
         Assert.Same(fixture.Body, result);
-        Assert.Equal(1, fixture.UnboundJSImportBuilds);
+        Assert.Equal(1, fixture.HostlessJavaScriptImportBuilds);
         Assert.Equal(0, fixture.UnboundNativeImportBuilds);
         Assert.Equal(0, fixture.MarshallingStubBuilds);
         Assert.Equal(0, fixture.DecoderCreations);
@@ -231,7 +247,7 @@ public sealed class MetadataMethodBodyReaderTests
         IManagedAssemblyResolver, IMetadataMethodReferenceResolver, ISymbolFormatter,
         IUnsafeAccessorTargetResolverFactory, IUnsafeAccessorTargetResolver, IUnsafeAccessorBodyBuilder,
         IDelegateAsynchronousCallBodyBuilder, IUnsafeIntrinsicBodyBuilder, IUnboundNativeImportBodyBuilder,
-        IUnboundJSImportBodyBuilder,
+        IHostlessJavaScriptImportBodyBuilder,
         INativeMarshallingStubBodyBuilder, IMissingMemberBodyBuilder, IMissingTypeFinder, IRuntimeAsyncBodyBuilder,
         IRuntimeAsyncResumerBodyBuilder, IRuntimeAsyncSourceReader, IRuntimeAsyncEntryBuilder, IMethodRepository,
         IRuntimeAsyncBodyPlacement
@@ -242,7 +258,7 @@ public sealed class MetadataMethodBodyReaderTests
         internal CilMethodBody Body { get; }
         internal int AssemblyReads, DecoderCreations, InstanceDecodes,
             MethodResolutions, AccessorCreations, Bindings, BodyBuilds, DelegateCallBuilds, IntrinsicBuilds, UnboundNativeImportBuilds,
-            UnboundJSImportBuilds, MarshallingStubBuilds, RuntimeAsyncBuilds;
+            MarshallingStubBuilds, RuntimeAsyncBuilds, HostlessJavaScriptImportBuilds;
         internal CilMethodBody LoweredBody { get; } = null!;
         internal Exception? BindingError { get; set; }
         internal Exception? DecodeError { get; set; }
@@ -255,7 +271,7 @@ public sealed class MetadataMethodBodyReaderTests
         internal bool SeparateBody { get; init; }
 
         internal Fixture(bool physical, bool annotated, bool delegateCall = false, bool marshallingStub = false,
-            bool runtimeAsync = false, bool unboundJSImport = false)
+            bool runtimeAsync = false, bool hostlessJavaScriptImport = false, bool unboundJSImport = false)
         {
             var imageBuilder = new PersistedAssemblyBuilder(new AssemblyName("Accessors"), typeof(object).Assembly);
             _ = imageBuilder.DefineDynamicModule("Accessors").DefineType("Owner").CreateType();
@@ -270,6 +286,7 @@ public sealed class MetadataMethodBodyReaderTests
                 UnsafeAccessor = annotated ? new UnsafeAccessorDeclaration(1, "Target", true, false) : null,
                 IsDelegateAsynchronousCall = delegateCall,
                 IsRuntimeAsync = runtimeAsync,
+                RequiresJavaScriptHost = hostlessJavaScriptImport,
                 NativeMarshallingStub = marshallingStub
                     ? new(new(_assembly.Identity, unchecked((int)0x86000001)))
                     : null,
@@ -371,10 +388,10 @@ public sealed class MetadataMethodBodyReaderTests
             UnboundNativeImportBuilds++;
             return Body;
         }
-        CilMethodBody IUnboundJSImportBodyBuilder.Build(MethodInstanceModel method)
+        CilMethodBody IHostlessJavaScriptImportBodyBuilder.Build(MethodInstanceModel method)
         {
             Assert.Same(Method, method);
-            UnboundJSImportBuilds++;
+            HostlessJavaScriptImportBuilds++;
             return Body;
         }
         CilMethodBody INativeMarshallingStubBodyBuilder.Build(MethodInstanceModel method)

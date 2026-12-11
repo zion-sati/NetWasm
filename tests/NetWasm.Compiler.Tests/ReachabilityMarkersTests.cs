@@ -11,16 +11,24 @@ public sealed class ReachabilityMarkersTests
     private static readonly AssemblyIdentity Assembly = new("NetWasm.CoreLib");
 
     [Theory]
-    [InlineData("System", "Type", "get_Name", false)]
-    [InlineData("System", "Type", "GetDelegateInvokeMethod", false)]
-    [InlineData("System", "Type", "GetGenericArguments", true)]
-    [InlineData("System.Reflection", "MemberInfo", "get_Name", true)]
-    [InlineData("System", "Type", "get_IsValueType", false)]
-    [InlineData("System.Reflection", "MemberInfo", "get_DeclaringType", false)]
-    [InlineData("System", "Object", "GetGenericArguments", false)]
-    [InlineData("System", "Type", "MakeArrayType", true)]
-    [InlineData("System", "Type", "MakeByRefType", false)]
-    public void TheInlinerKeepsEveryMarkerCall(string ns, string type, string method, bool marker)
+    [InlineData("System", "Type", "get_Name", false, false)]
+    [InlineData("System", "Type", "GetDelegateInvokeMethod", false, false)]
+    [InlineData("System", "Type", "GetGenericArguments", true, false)]
+    [InlineData("System.Reflection", "MemberInfo", "get_Name", true, false)]
+    [InlineData("System", "Type", "get_IsValueType", false, false)]
+    [InlineData("System.Reflection", "MemberInfo", "get_DeclaringType", false, false)]
+    [InlineData("System", "Object", "GetGenericArguments", false, false)]
+    [InlineData("System", "Type", "MakeArrayType", true, false)]
+    [InlineData("System", "Type", "MakeByRefType", false, false)]
+    [InlineData("System", "Type", "FindByName", false, true)]
+    [InlineData("System", "Type", "FindConstructedType", false, true)]
+    [InlineData("System", "Type", "GetNestedTypes", false, true)]
+    [InlineData("System.Reflection", "RuntimeAssembly", "Types", false, true)]
+    [InlineData("System.Reflection", "RuntimeAssembly", "GetName", false, false)]
+    [InlineData("System", "Object", "FindByName", false, false)]
+    // A scan of the type table is not a marker: the inliner keeps its calls on its own, and a call with known arguments
+    // reaches a copy of it.
+    public void TheInlinerKeepsEveryMarkerCall(string ns, string type, string method, bool marker, bool scan)
     {
         var instance = Method(ns, type, method);
 
@@ -28,6 +36,7 @@ public sealed class ReachabilityMarkersTests
         Assert.Equal(method == "GetGenericArguments" && type == "Type", ReachabilityMarkers.RequiresGenericArguments(instance));
         Assert.Equal(method == "get_Name" && type == "MemberInfo", ReachabilityMarkers.RequiresMemberNames(instance));
         Assert.Equal(method == "MakeArrayType" && type == "Type", ReachabilityMarkers.MakesArrayTypes(instance));
+        Assert.Equal(scan, ReachabilityMarkers.ScansTypeTable(instance));
     }
 
     private static MethodInstanceModel Method(string ns, string type, string name)

@@ -66,6 +66,7 @@ public sealed class UnitFingerprintTests
             new CilOperand.CallSite(method.Signature), new CilOperand.NumericConversion(32, false, true, false, false),
             new CilOperand.UserString("text"), new CilOperand.ArrayInitializerData(field),
             new CilOperand.ReadOnlySpanData(field, type, type, 4), new CilOperand.NeverRuns(),
+            new CilOperand.VectorBytes(0x0706050403020100, 0x0f0e0d0c0b0a0908),
         ];
         // A body holds no switch, so its table is no operand a unit fingerprints.
         var kinds = typeof(CilOperand).GetNestedTypes()
@@ -80,6 +81,13 @@ public sealed class UnitFingerprintTests
         Assert.NotEqual(fingerprints[12], Of(new CilInstruction(0, 1, CilOperation.Nop,
             new CilOperand.CallSite(method.Signature, Unmanaged: true))));
     }
+
+    // Instructions differing only in the call of the program as read they make fingerprint apart: a unit restored for
+    // one would name the other's call sites.
+    [Fact]
+    public void ACallSiteFingerprintsApart() =>
+        Assert.NotEqual(Of(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.None()) { CallSite = 7 }),
+            Of(new CilInstruction(0, 1, CilOperation.Call, new CilOperand.None()) { CallSite = 8 }));
 
     [Fact]
     public void ARootMapFingerprintsByItsSlotsAndAnchors()

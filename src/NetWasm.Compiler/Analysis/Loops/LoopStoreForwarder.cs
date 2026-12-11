@@ -171,6 +171,7 @@ internal sealed class LoopStoreForwarder(
                     RenumberedInstructions.Operand(instruction.Operand, starts))
                 {
                     OriginalOffset = source,
+                    CallSite = instruction.CallSite,
                 });
             }
         }

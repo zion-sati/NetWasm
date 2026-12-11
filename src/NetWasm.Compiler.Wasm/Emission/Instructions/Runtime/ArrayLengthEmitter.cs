@@ -14,7 +14,7 @@ internal sealed class ArrayLengthEmitter(
     public void EmitLength(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var array = request.Local(0, CliValueKind.ManagedReference);
-        receivers.Validate(code, array, request.Instruction.Context.ManagedThrowFunction);
+        receivers.Validate(request, code, array);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
             WasmInstructionOperand.Unsigned((uint)array)));

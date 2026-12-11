@@ -102,7 +102,10 @@ internal sealed class LoopInvariantCallHoister(ICalledMethodResolver calledMetho
                 var local = locals.Count - 1;
                 for (var index = first; index <= call; index++)
                 {
-                    prefix.Add(new CilInstruction(0, 1, instructions[index].Operation, instructions[index].Operand));
+                    prefix.Add(new CilInstruction(0, 1, instructions[index].Operation, instructions[index].Operand)
+                    {
+                        CallSite = instructions[index].CallSite,
+                    });
                     replacements[index] = [];
                     claimed.Add(index);
                 }
@@ -156,7 +159,7 @@ internal sealed class LoopInvariantCallHoister(ICalledMethodResolver calledMetho
             int pushes, pops;
             switch (instruction.Operation)
             {
-                case CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64:
+                case CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128:
                     (pushes, pops) = (1, 0);
                     break;
                 case CilOperation.LoadLocal when instruction.Operand is CilOperand.Index { Value: var local }:

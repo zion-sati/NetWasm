@@ -33,7 +33,7 @@ public sealed class CommandInvokerTests
             ImmutableArray.Create("--definitely-invalid-netwasm-option"),
             directory.PathTo("logs/tool.log"));
 
-        var exception = Assert.Throws<InvalidOperationException>(() => new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command));
+        var exception = Assert.Throws<RuntimeToolFailureException>(() => new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command));
 
         Assert.Contains(Path.GetFullPath(command.LogPath), exception.Message, StringComparison.Ordinal);
         Assert.True(File.Exists(command.LogPath));
@@ -52,7 +52,7 @@ public sealed class CommandInvokerTests
             ImmutableArray.Create("--definitely-invalid-netwasm-option"),
             directory.PathTo("logs/tool.log"));
 
-        var exception = Assert.Throws<InvalidOperationException>(() => new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command));
+        var exception = Assert.Throws<RuntimeToolFailureException>(() => new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command));
 
         var log = File.ReadAllText(command.LogPath).ReplaceLineEndings("\n").TrimEnd('\n').Split('\n');
         Assert.NotEmpty(log[^1]);

@@ -16,11 +16,16 @@ internal sealed class GetArrayDataReferenceIntrinsicEmitter(
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var arrayLocal = request.Local(0, CliValueKind.ManagedReference);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(arrayLocal))));
-        addresses.Emit(code, AddressOperation.EqualZero);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.NullReference, request.Instruction.Context.ManagedThrowFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        // An array a null test or an earlier access proved non-null, as a vectorized loop's entry check proves its
+        // arrays, needs no check.
+        if (!ReceiverNullProof.Proves(request.Instruction))
+        {
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(arrayLocal))));
+            addresses.Emit(code, AddressOperation.EqualZero);
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
+            exceptions.Emit(code, ManagedExceptionKind.NullReference, request.Instruction.Context.ManagedThrowFunction);
+            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(arrayLocal))));
         // GetArrayDataReference<T>(T[]) takes a one-dimensional array, whose
         // elements are inline; the Array overload may take a rectangular one,

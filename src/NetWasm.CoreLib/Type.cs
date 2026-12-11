@@ -14,6 +14,17 @@ namespace System
         private RuntimeType() { }
 
         private protected RuntimeType(int semanticTypeId) : base(semanticTypeId) { }
+
+        // Mono's signature. The compiler replaces each call whose types are constants and whose arguments meet the
+        // generic type's constraints with a construction of the closed type (GenericInstanceCreationRewriter); without
+        // a type made at run time, any other call has nothing to construct.
+        [Intrinsic]
+        internal static object CreateInstanceForAnotherGenericParameter(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type genericType,
+            RuntimeType genericArgument,
+            RuntimeType? genericArgument2 = null) =>
+            throw new PlatformNotSupportedException(
+                $"Constructing {genericType} over a type known only at run time is not supported on NetWasm.");
     }
 
     public abstract partial class Type : MemberInfo
@@ -125,6 +136,11 @@ namespace System
                 return false;
             }
             if (this == typeof(object) && candidate.IsInterface)
+            {
+                return true;
+            }
+            // Type.IsAssignableFrom's documented case beyond casting: a Nullable<T> from its T.
+            if (IsNullable && candidate.SemanticTypeId == RuntimeTypeTable.NullableUnderlying(SemanticTypeId))
             {
                 return true;
             }

@@ -22,7 +22,8 @@ public partial class Type : IReflect
     {
         get
         {
-            if (HasElementType)
+            // Nullable<T> is not nested; its related type is its T.
+            if (HasElementType || IsNullable)
             {
                 return null;
             }

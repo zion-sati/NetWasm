@@ -25,9 +25,8 @@ internal interface IVirtualDispatchCasePlanner
 
 // Targets whose code is the same share a case, so a dispatch emits that code once for each run
 // of their receivers' type ids that no other receiver of the site interrupts; an id no receiver
-// has never reaches the dispatch. A target's code depends on its receiver only where it reads a
-// value type's fields or takes its payload address: the value type Equals and GetHashCode
-// intrinsics, and a method a value type declares. Every enum's IConvertible, Equals, GetHashCode
+// has never reaches the dispatch. A target's code is its method's and, where that code depends on
+// it, its receiver's type (DispatchTargetCode). Every enum's IConvertible, Equals, GetHashCode
 // and ToString is Enum's, whose intrinsics test the enum type themselves, so one case serves
 // them all where one case each made a dispatch's code grow with the square of the enum count.
 internal sealed class VirtualDispatchCasePlanner(
@@ -46,7 +45,7 @@ internal sealed class VirtualDispatchCasePlanner(
     {
         var occupied = receivers.Select(TypeId).Distinct().Order().ToArray();
         var cases = new List<VirtualDispatchCase>();
-        foreach (var group in checkedTargets.GroupBy(Key))
+        foreach (var group in checkedTargets.GroupBy(target => DispatchTargetCode.Of(target, _intrinsics)))
         {
             var members = group.Select(target => (Id: TypeId(target), Target: target))
                 .DistinctBy(member => member.Id)
@@ -72,12 +71,4 @@ internal sealed class VirtualDispatchCasePlanner(
 
     private int TypeId(DispatchTargetModel target) =>
         _typeLayouts.GetObjectLayout(target.ReceiverType).TypeId;
-
-    private (string Method, CliTypeIdentity? Receiver) Key(DispatchTargetModel target) =>
-        (target.Method.CanonicalName, DependsOnReceiver(target) ? target.ReceiverType : null);
-
-    private bool DependsOnReceiver(DispatchTargetModel target) =>
-        _intrinsics.TryGetIntrinsic(target.Method.Definition.Key, out var intrinsic) &&
-            RuntimeIntrinsicKinds.DependsOnReceiverType(intrinsic) ||
-        target.ReceiverType.IsValueType && target.Method.DeclaringType.IsValueType;
 }

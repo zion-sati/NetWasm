@@ -137,6 +137,12 @@ cc -std=c11 -Wall -Wextra -Werror -pedantic \
 "$output_dir/netwasm_gc_layout_contract"
 echo "Independent NetWasmGC layout and endpoint contract PASS"
 
+cc -std=c11 -Wall -Wextra -Werror -pedantic -DNWGC_VECTOR_ALIGNMENT=32u -DNWGC_LARGE_ALIGNMENT=128u \
+  "$script_dir/netwasm_gc_vector_alignment_contract.c" \
+  -o "$output_dir/netwasm_gc_vector_alignment_contract"
+"$output_dir/netwasm_gc_vector_alignment_contract"
+echo "Independent NetWasmGC vector alignment contract PASS"
+
 netwasm_gc_sources=(
   "$workspace_dir/src/NetWasm.Runtime/collector/netwasm/netwasm_gc.c"
   "$workspace_dir/src/NetWasm.Runtime/collector/netwasm/lifetime.c"

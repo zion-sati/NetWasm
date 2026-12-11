@@ -20,7 +20,7 @@ export function parseStackTraceSymbols(value) {
   try {
     return parseMethods(readMethodSymbols(bytes));
   } catch (error) {
-    throw new NetWasmHostError(`invalid NetWasm method-symbols sidecar: ${error.message}`);
+    throw new NetWasmHostError(`invalid NetWasm method-symbols sidecar: ${error.message}`, { cause: error });
   }
 }
 

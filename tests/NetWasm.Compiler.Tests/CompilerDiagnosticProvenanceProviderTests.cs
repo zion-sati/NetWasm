@@ -67,7 +67,7 @@ public sealed class CompilerDiagnosticProvenanceProviderTests
     }
 
     [Fact]
-    public void OmitsToolVersionWhenTheToolRunnerFails()
+    public void RecordsTheExceptionThatKeptTheToolFromRunning()
     {
         using var assets = TestAssets.Create();
         var files = new CompilerDiagnosticFileExistenceReader();
@@ -80,8 +80,9 @@ public sealed class CompilerDiagnosticProvenanceProviderTests
             CompilerTestSupport.Options(assets, [])));
 
         using var document = JsonDocument.Parse(provenance);
-        Assert.Equal(JsonValueKind.Null,
-            document.RootElement.GetProperty("WasmTools").ValueKind);
+        var wasmTools = document.RootElement.GetProperty("WasmTools").GetString();
+        Assert.StartsWith("System.InvalidOperationException: not installed", wasmTools, StringComparison.Ordinal);
+        Assert.Contains("   at ", wasmTools, StringComparison.Ordinal);
     }
 
     [Fact]

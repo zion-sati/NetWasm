@@ -270,6 +270,11 @@ internal sealed class ValueObjectBlockMemoryEmitter(
 
     private void EmitStoreObject(InstructionEmissionRequest request, IWasmInstructionWriter code)
     {
+        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        {
+            EmitStoreCallResult(request, code, whole);
+            return;
+        }
         if (aggregateProjections.TryEmit(request, code))
         {
             return;
@@ -303,6 +308,27 @@ internal sealed class ValueObjectBlockMemoryEmitter(
         }
         writeBarrier.Emit(request, code,
             GetStackLocal(request.Context, destination, request.Stack[destination]), type);
+        request.Stack.RemoveRange(destination, 2);
+    }
+
+    // A call's result stored whole: after the address's null check, its lanes go straight to the address.
+    private void EmitStoreCallResult(InstructionEmissionRequest request, IWasmInstructionWriter code,
+        StructResults.StructResultShape shape)
+    {
+        // The planner gives no such store to a projection.
+        if (request.Context.AddressTakenAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset) ||
+            request.Context.ManagedByRefAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset))
+        {
+            throw new InvalidOperationException(
+                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes through an aggregate projection");
+        }
+        var destination = request.Stack.Count - 2;
+        var address = GetStackLocal(request.Context, destination, request.Stack[destination]);
+        nullChecks.Emit(request, code, address, request.Stack[destination]);
+        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, shape, request.Context.StructResultLocals.For(shape),
+            writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)address))),
+            request.Context.VectorScratch);
+        writeBarrier.Emit(request, code, address, types.Resolve(request.Instruction, request.Header.MethodInstance));
         request.Stack.RemoveRange(destination, 2);
     }
 

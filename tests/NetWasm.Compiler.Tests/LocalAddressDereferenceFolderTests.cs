@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -51,18 +52,155 @@ public sealed class LocalAddressDereferenceFolderTests
         Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[1].Operand);
     }
 
-    // A narrow value is only read or cleared: a store through its address truncates it, where
-    // a store to the local may not.
+    // A store through a narrow local's address truncates the value, where a store to the local
+    // does not: the folded store converts it first, to the local's width and signedness.
     [Theory]
-    [InlineData(CilOperation.StoreObject)]
-    [InlineData(CilOperation.StoreField)]
-    public void StoringANarrowLocalThroughItsAddressStays(CilOperation store)
+    [InlineData(CilOperation.StoreObject, "i2", 16, false)]
+    [InlineData(CilOperation.StoreField, "i2", 16, false)]
+    [InlineData(CilOperation.StoreObject, "u1", 8, true)]
+    [InlineData(CilOperation.StoreObject, "i1", 8, false)]
+    [InlineData(CilOperation.StoreField, "char", 16, true)]
+    [InlineData(CilOperation.StoreObject, "bool", 8, true)]
+    public void StoringANarrowLocalThroughItsAddressTruncatesTheValueFirst(CilOperation store, string name, int bits, bool zeroExtends)
     {
-        var narrow = CliTypeIdentity.Primitive("i2", CliValueKind.I4);
-        var body = Body([narrow], code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadInt32, 5)
+        var narrow = CliTypeIdentity.Primitive(name, CliValueKind.I4);
+        var body = Body([narrow], code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadInt32, 300)
             .Op(store, store == CilOperation.StoreObject ? new CilOperand.TypeIdentity(narrow) : ValueField(narrow, narrow)).Return());
 
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadInt32, CilOperation.ConvertNumeric, CilOperation.StoreLocal, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.NumericConversion(bits, zeroExtends, false, false, false), rewritten.Instructions[2].Operand);
+        Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[3].Operand);
+    }
+
+    // CIL has no stind.u1 or stind.u2: a store through a byte's, bool's or char's address names
+    // i1 or i2, and writes the same bytes, so it folds, converting to the variable's own type.
+    [Theory]
+    [InlineData("u1", "i1", 8)]
+    [InlineData("bool", "i1", 8)]
+    [InlineData("char", "i2", 16)]
+    [InlineData("u2", "i2", 16)]
+    public void AStoreNamingTheOtherSignednessFoldsAsTheVariablesType(string local, string store, int bits)
+    {
+        var narrow = CliTypeIdentity.Primitive(local, CliValueKind.I4);
+        var body = Body([narrow], code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadInt32, -1)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive(store, CliValueKind.I4))).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadInt32, CilOperation.ConvertNumeric, CilOperation.StoreLocal, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.NumericConversion(bits, true, false, false, false), rewritten.Instructions[2].Operand);
+    }
+
+    // A load of the other signedness reads the bytes differently from the variable's value, so it
+    // stays a load through the address, as does a store of another size.
+    [Theory]
+    [InlineData(CilOperation.LoadObject, "u1", "i1")]
+    [InlineData(CilOperation.LoadObject, "i2", "char")]
+    [InlineData(CilOperation.StoreObject, "u2", "i1")]
+    [InlineData(CilOperation.StoreObject, "i1", "i2")]
+    public void AnAccessOfAnotherTypeStays(CilOperation access, string local, string type)
+    {
+        var narrow = CliTypeIdentity.Primitive(local, CliValueKind.I4);
+        var operand = new CilOperand.TypeIdentity(CliTypeIdentity.Primitive(type, CliValueKind.I4));
+        var body = Body([narrow], code => access == CilOperation.LoadObject
+            ? code.Local(CilOperation.LoadLocalAddress, 0).Op(access, operand).Op(CilOperation.Pop).Return()
+            : code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadInt32, 1).Op(access, operand).Return());
+
         Assert.Same(body, Folder().Rewrite(body));
+    }
+
+    // A narrow variable whose address an access that does not fold keeps (a read as a float here) stays in memory,
+    // where its stores truncate: its stores do not fold, a store, a compound assignment's or an argument's, so no
+    // store converts its value for nothing and the argument takes no width at entry. An int local folds what it can.
+    [Theory]
+    [InlineData("char store")]
+    [InlineData("char compound assignment")]
+    [InlineData("char argument")]
+    [InlineData("int store")]
+    public void AVariableKeepingAnAddressKeepsItsStoresWhenNarrow(string shape)
+    {
+        var type = CliTypeIdentity.Primitive(shape.StartsWith("char", StringComparison.Ordinal) ? "char" : "i4", CliValueKind.I4);
+        var load = shape.EndsWith("argument", StringComparison.Ordinal) ? CilOperation.LoadArgumentAddress : CilOperation.LoadLocalAddress;
+        Func<CilBuilder, CilBuilder> write = code =>
+        {
+            code.Local(load, 0);
+            _ = shape.EndsWith("compound assignment", StringComparison.Ordinal)
+                ? code.Op(CilOperation.Duplicate).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(type))
+                    .Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add)
+                : code.Op(CilOperation.LoadInt32, 300);
+            code.Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(type))
+                .Local(load, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Single)).Op(CilOperation.Pop);
+            // The argument's method returns an int.
+            return (load == CilOperation.LoadArgumentAddress ? code.Op(CilOperation.LoadInt32, 0) : code).Return();
+        };
+        var body = load == CilOperation.LoadArgumentAddress
+            ? ArgumentBody(new MethodDefinitionModel(new(Assembly, 0x06000007), new(Assembly, 0x02000100), "Write", true,
+                new MethodSignatureModel(Int32, [type]), 1), null, write)
+            : Body([type], write);
+
+        var rewritten = Folder().Rewrite(body);
+
+        if (shape == "int store")
+        {
+            Assert.Equal(
+                [CilOperation.Nop, CilOperation.LoadInt32, CilOperation.StoreLocal, CilOperation.LoadLocalAddress,
+                    CilOperation.LoadObject, CilOperation.Pop, CilOperation.Return],
+                rewritten.Instructions.Select(static instruction => instruction.Operation));
+        }
+        else
+        {
+            Assert.Same(body, rewritten);
+        }
+    }
+
+    // The same variable's plain read reads the memory its address names, so it still folds, with no conversion, and an
+    // argument, read from its frame copy, takes no width at entry.
+    [Theory]
+    [InlineData(CilOperation.LoadLocalAddress)]
+    [InlineData(CilOperation.LoadArgumentAddress)]
+    public void AVariableKeepingAnAddressStillFoldsItsReadsWhenNarrow(CilOperation load)
+    {
+        var type = CliTypeIdentity.Primitive("char", CliValueKind.I4);
+        var argument = load == CilOperation.LoadArgumentAddress;
+        Func<CilBuilder, CilBuilder> write = code =>
+        {
+            code.Local(load, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(type)).Op(CilOperation.Pop)
+                .Local(load, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Single)).Op(CilOperation.Pop);
+            // The argument's method returns an int.
+            return (argument ? code.Op(CilOperation.LoadInt32, 0) : code).Return();
+        };
+        var body = argument
+            ? ArgumentBody(new MethodDefinitionModel(new(Assembly, 0x06000008), new(Assembly, 0x02000100), "Read", true,
+                new MethodSignatureModel(Int32, [type]), 1), null, write)
+            : Body([type], write);
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, argument ? CilOperation.LoadArgument : CilOperation.LoadLocal, CilOperation.Pop, load,
+                CilOperation.LoadObject, CilOperation.Pop, .. argument ? [CilOperation.LoadInt32] : Array.Empty<CilOperation>(),
+                CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+    }
+
+    // A narrow local is read as it was stored, so its folded load takes no conversion.
+    [Fact]
+    public void ReadingANarrowLocalThroughItsAddressLoadsTheLocal()
+    {
+        var narrow = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
+        var body = Body([narrow], code => code.Local(CilOperation.LoadLocalAddress, 0)
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(narrow)).Op(CilOperation.Pop).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal([CilOperation.Nop, CilOperation.LoadLocal, CilOperation.Pop, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
     }
 
     // A native integer's zero depends on the target, so its initobj stays.
@@ -235,6 +373,89 @@ public sealed class LocalAddressDereferenceFolderTests
         Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[5].Operand);
     }
 
+    // x = cond ? 1 : 300 through a char's address, pushed before the arms as an inlined callee's caller leaves it: the
+    // store at the join folds, converting first.
+    [Fact]
+    public void AStoreAtAJoinThroughAnAddressPushedBeforeTheArmsFolds()
+    {
+        var narrow = CliTypeIdentity.Primitive("char", CliValueKind.I4);
+        var body = Body([narrow, Int32], code => code.Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 1)
+            .Branch(CilOperation.BranchIfTrue, "other").Op(CilOperation.LoadInt32, 1).Branch(CilOperation.Branch, "join")
+            .Label("other").Op(CilOperation.LoadInt32, 300).Label("join")
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive("i2", CliValueKind.I4))).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadLocal, CilOperation.BranchIfTrue, CilOperation.LoadInt32, CilOperation.Branch,
+                CilOperation.LoadInt32, CilOperation.ConvertNumeric, CilOperation.StoreLocal, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[7].Operand);
+        // The arm that branches to the join converts its value too.
+        Assert.Equal(new CilOperand.BranchTarget(6), rewritten.Instructions[4].Operand);
+    }
+
+    // A read of the address at a join both paths reach with it folds as well.
+    [Fact]
+    public void AReadAtAJoinThroughAnAddressPushedBeforeItFolds()
+    {
+        var body = Body([Int32, Int32], code => code.Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 1)
+            .Branch(CilOperation.BranchIfTrue, "join").Op(CilOperation.Nop).Label("join")
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Op(CilOperation.Pop).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadLocal, CilOperation.BranchIfTrue, CilOperation.Nop, CilOperation.LoadLocal,
+                CilOperation.Pop, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[4].Operand);
+    }
+
+    // The address also goes to a pop on the other path, which would lose it: it stays.
+    [Fact]
+    public void AnAddressAPathAlsoDropsStaysAtTheJoin()
+    {
+        var body = Body([Int32, Int32], code => code.Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 1)
+            .Branch(CilOperation.BranchIfTrue, "other").Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32))
+            .Op(CilOperation.Pop).Return().Label("other").Op(CilOperation.Pop).Return());
+
+        Assert.Same(body, Folder().Rewrite(body));
+    }
+
+    // x += cond ? 1 : 2 through x's address: the dup's load folds in its block and its store at the join.
+    [Fact]
+    public void BothUsesOfADuplicatedAddressFoldAcrossAJoin()
+    {
+        var body = Body([Int32, Int32], code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Duplicate)
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Local(CilOperation.LoadLocal, 1)
+            .Branch(CilOperation.BranchIfTrue, "other").Op(CilOperation.LoadInt32, 1).Branch(CilOperation.Branch, "join")
+            .Label("other").Op(CilOperation.LoadInt32, 2).Label("join").Op(CilOperation.Add)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.Nop, CilOperation.LoadLocal, CilOperation.LoadLocal, CilOperation.BranchIfTrue,
+                CilOperation.LoadInt32, CilOperation.Branch, CilOperation.LoadInt32, CilOperation.Add, CilOperation.StoreLocal,
+                CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+    }
+
+    // The dup's lower copy is stored through on one path and dropped on the other: its two found uses are not all its
+    // uses, so both stay.
+    [Fact]
+    public void ADuplicatedAddressAPathAlsoDropsStays()
+    {
+        var body = Body([Int32, Int32], code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Duplicate)
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Local(CilOperation.LoadLocal, 1)
+            .Branch(CilOperation.BranchIfTrue, "other").Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)).Return()
+            .Label("other").Op(CilOperation.Pop).Op(CilOperation.Pop).Return());
+
+        Assert.Same(body, Folder().Rewrite(body));
+    }
+
     // A generic method's body is read through its instance's signature, where the
     // argument is an int rather than a type parameter.
     [Fact]
@@ -254,23 +475,75 @@ public sealed class LocalAddressDereferenceFolderTests
         Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[1].Operand);
     }
 
-    // An instance method's `this` is already an address, and a narrow argument holds
-    // what its caller passed: neither address folds.
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ThisAndNarrowArgumentsKeepTheirAddresses(bool narrow)
+    // An instance method's `this` is already an address, so its address stays.
+    [Fact]
+    public void ThisKeepsItsAddress()
     {
-        var shortType = CliTypeIdentity.Primitive("i2", CliValueKind.I4);
-        var definition = narrow
-            ? new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000100), "Read", true,
-                new MethodSignatureModel(Int32, [shortType]), 1)
-            : new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000100), "Read", false,
-                new MethodSignatureModel(Int32, []), 1);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000100), "Read", false,
+            new MethodSignatureModel(Int32, []), 1);
         var body = ArgumentBody(definition, null, code => code.Local(CilOperation.LoadArgumentAddress, 0)
-            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(narrow ? shortType : Int32)).Return());
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Return());
 
         Assert.Same(body, Folder().Rewrite(body));
+    }
+
+    // A narrow argument holds what its caller passed, which its frame copy truncates for every
+    // read: once its address folds, the argument takes its width at entry, before any read.
+    [Fact]
+    public void AFoldedNarrowArgumentTakesItsWidthOnceAtEntry()
+    {
+        var shortType = CliTypeIdentity.Primitive("i2", CliValueKind.I4);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000100), "Read", true,
+            new MethodSignatureModel(Int32, [shortType]), 1);
+        var body = ArgumentBody(definition, null, code => code.Local(CilOperation.LoadArgumentAddress, 0)
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(shortType)).Local(CilOperation.LoadArgument, 0)
+            .Op(CilOperation.Add).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.LoadArgument, CilOperation.ConvertNumeric, CilOperation.StoreArgument, CilOperation.Nop,
+                CilOperation.LoadArgument, CilOperation.LoadArgument, CilOperation.Add, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.NumericConversion(16, false, false, false, false), rewritten.Instructions[1].Operand);
+    }
+
+    // The entry conversion runs once: a branch back to the body's first instruction lands after it.
+    [Fact]
+    public void ABranchToTheStartLandsAfterTheEntryConversion()
+    {
+        var byteType = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000005), new(Assembly, 0x02000100), "Loop", true,
+            new MethodSignatureModel(Int32, [byteType]), 1);
+        var body = ArgumentBody(definition, null, code => code.Label("start").Local(CilOperation.LoadArgumentAddress, 0)
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(byteType)).Branch(CilOperation.BranchIfTrue, "start")
+            .Op(CilOperation.LoadInt32, 0d).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(CilOperation.StoreArgument, rewritten.Instructions[2].Operation);
+        Assert.Equal(CilOperation.BranchIfTrue, rewritten.Instructions[5].Operation);
+        Assert.Equal(new CilOperand.BranchTarget(3), rewritten.Instructions[5].Operand);
+    }
+
+    // A narrow argument stored through its address is truncated before the store as well.
+    [Fact]
+    public void StoringANarrowArgumentThroughItsAddressTruncatesTheValueFirst()
+    {
+        var byteType = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000006), new(Assembly, 0x02000100), "Write", true,
+            new MethodSignatureModel(Int32, [byteType]), 1);
+        var body = ArgumentBody(definition, null, code => code.Local(CilOperation.LoadArgumentAddress, 0)
+            .Op(CilOperation.LoadInt32, 300).Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(byteType))
+            .Local(CilOperation.LoadArgument, 0).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.LoadArgument, CilOperation.ConvertNumeric, CilOperation.StoreArgument, CilOperation.Nop,
+                CilOperation.LoadInt32, CilOperation.ConvertNumeric, CilOperation.StoreArgument, CilOperation.LoadArgument,
+                CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
     }
 
     private static CilMethodBody ArgumentBody(
@@ -287,12 +560,27 @@ public sealed class LocalAddressDereferenceFolderTests
     private static FieldDefinitionModel Field(CliTypeIdentity type) =>
         new(ValueFieldKey, new(Assembly, 0x02000001), "m_value", type.StackKind, false) { SignatureType = type };
 
+    [Fact]
+    public void RejectsMissingCollaborators()
+    {
+        var program = new Program();
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
+        var lanes = new VectorLaneFields(program, program);
+        var origins = new StackValueOriginAnalysis();
+
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(null!, stacks, lanes, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, null!, lanes, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, null!, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, lanes, null!, true));
+    }
+
     private static LocalAddressDereferenceFolder Folder()
     {
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new VectorLaneFields(program, program), enabled: true);
+            new VectorLaneFields(program, program), new StackValueOriginAnalysis(), enabled: true);
     }
 
     private static CilMethodBody Body(CliTypeIdentity[] locals, Func<CilBuilder, CilBuilder> write)

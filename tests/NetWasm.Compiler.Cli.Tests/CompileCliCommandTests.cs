@@ -118,6 +118,19 @@ public sealed class CompileCliCommandTests
         Assert.False(warning.Sessions.Options!.MissingApiAsError);
     }
 
+    // -javascriptinteroperror+ makes JavaScript interop a program without a JavaScript host reaches fail the compile.
+    [Fact]
+    public void PassesTheJavaScriptInteropErrorChoice()
+    {
+        var error = new Harness(entryPoint: null);
+        error.Run("App.dll", "-out:app.wasm", "-target:library", "-javascriptinteroperror+");
+        var warning = new Harness(entryPoint: null);
+        warning.Run("App.dll", "-out:app.wasm", "-target:library");
+
+        Assert.True(error.Sessions.Options!.JavaScriptInteropAsError);
+        Assert.False(warning.Sessions.Options!.JavaScriptInteropAsError);
+    }
+
     [Fact]
     public void PassesEveryOptionToTheCompilerAndTheArtifactWriter()
     {
@@ -142,6 +155,7 @@ public sealed class CompileCliCommandTests
             "-managedarrayboundscheckelimination:Disabled", "-managedloopunrolling:Enabled",
             "-managedconstantargumentpropagation:Enabled", "-managedstaticarraypopulationelimination:Disabled",
             "-managedconstantcallfolding:Disabled", "-managedswitchbittests:Enabled",
+            "-managedknownargumentspecialization:Disabled",
             "-manageddevirtualization:Disabled", "-managedallocationelimination:Enabled",
             "-managedlooprotation:Enabled", "-managedarraystorecheckelimination:Disabled",
             "-manageddispatcherelimination:Disabled",
@@ -205,6 +219,7 @@ public sealed class CompileCliCommandTests
         Assert.Equal(ManagedStaticArrayPopulationElimination.Disabled, overrides.StaticArrayPopulationElimination);
         Assert.Equal(ManagedConstantCallFolding.Disabled, overrides.ConstantCallFolding);
         Assert.Equal(ManagedSwitchBitTests.Enabled, overrides.SwitchBitTests);
+        Assert.Equal(ManagedKnownArgumentSpecialization.Disabled, overrides.KnownArgumentSpecialization);
         Assert.Equal(ManagedDevirtualization.Disabled, overrides.Devirtualization);
         Assert.Equal(ManagedAllocationElimination.Enabled, overrides.AllocationElimination);
         Assert.Equal(ManagedLoopRotation.Enabled, overrides.LoopRotation);

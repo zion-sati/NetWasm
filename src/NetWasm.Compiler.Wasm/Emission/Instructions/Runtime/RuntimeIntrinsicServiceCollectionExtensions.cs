@@ -36,6 +36,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<AllocateUninitializedObjectIntrinsicEmitter>();
         services.AddSingleton<StructMarshallingDataIntrinsicEmitter>();
         services.AddSingleton<StructMarshallingConstructIntrinsicEmitter>();
+        services.AddSingleton<StructMarshallingObjectStartIntrinsicEmitter>();
         services.AddSingleton<ArrayCopyIntrinsicEmitter>();
         services.AddSingleton<ArrayClearIntrinsicEmitter>();
         services.AddSingleton<ArrayCloneIntrinsicEmitter>();
@@ -89,6 +90,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<SuppressFinalizeIntrinsicEmitter>();
         services.AddSingleton<ReRegisterForFinalizeIntrinsicEmitter>();
         services.AddSingleton<ReportUnobservedTaskExceptionIntrinsicEmitter>();
+        services.AddSingleton<ReportDispatchMissIntrinsicEmitter>();
         services.AddSingleton<ExceptionDispatchPreservedIntrinsicEmitter>();
         services.AddSingleton<IsReferenceOrContainsReferencesIntrinsicEmitter>();
         services.AddSingleton<GetArrayDataReferenceIntrinsicEmitter>();
@@ -290,6 +292,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         AddRegistration<GcCollectWhenIdleIntrinsicEmitter>(services, RuntimeIntrinsic.GcCollectWhenIdle);
         AddRegistration<GcCollectWhenQuietIntrinsicEmitter>(services, RuntimeIntrinsic.GcCollectWhenQuiet);
         AddRegistration<StructMarshallingConstructIntrinsicEmitter>(services, RuntimeIntrinsic.StructMarshallingConstruct);
+        AddRegistration<StructMarshallingObjectStartIntrinsicEmitter>(
+            services, RuntimeIntrinsic.StructMarshallingObjectStart);
         AddRegistration<TypeRegistryIntrinsicEmitter>(services, RuntimeIntrinsic.TypeBaseId);
         AddRegistration<TypeRegistryIntrinsicEmitter>(services, RuntimeIntrinsic.TypeIsAssignable);
         AddRegistration<GcGetMetricIntrinsicEmitter>(services, RuntimeIntrinsic.GcGetMetric);
@@ -326,6 +330,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
             services, RuntimeIntrinsic.ExceptionDispatchPreserved);
         AddRegistration<ReportUnobservedTaskExceptionIntrinsicEmitter>(
             services, RuntimeIntrinsic.ReportUnobservedTaskException);
+        AddRegistration<ReportDispatchMissIntrinsicEmitter>(services, RuntimeIntrinsic.ReportDispatchMiss);
         AddRegistration<IsReferenceOrContainsReferencesIntrinsicEmitter>(
             services, RuntimeIntrinsic.IsReferenceOrContainsReferences);
         AddRegistration<GetArrayDataReferenceIntrinsicEmitter>(

@@ -296,6 +296,11 @@ internal sealed class FieldInstructionEmitter(
             request.Stack.RemoveRange(request.Stack.Count - 2, 2);
             return;
         }
+        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        {
+            EmitStoreCallResult(request, code, whole);
+            return;
+        }
         if (aggregateProjections.TryEmit(request, code))
         {
             return;
@@ -335,6 +340,29 @@ internal sealed class FieldInstructionEmitter(
             layout.Offset,
             fieldType,
             layout.Size, scratch: request.Context.VectorScratch);
+        writeBarrier.Emit(request, code, objectLocal, fieldType);
+        request.Stack.RemoveRange(objectSlot, 2);
+    }
+
+    // A call's result stored whole into a value field: after the object's null check, its lanes go straight to the
+    // field, at the field's offset from the object.
+    private void EmitStoreCallResult(InstructionEmissionRequest request, IWasmInstructionWriter code,
+        StructResults.StructResultShape shape)
+    {
+        // The planner gives no such store to a projection or a lane.
+        if (request.Context.AddressTakenAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset) ||
+            request.Context.ManagedByRefAggregatePromotions.Plan.Projections.ContainsKey(request.Instruction.Offset))
+        {
+            throw new InvalidOperationException(
+                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes through an aggregate projection");
+        }
+        var (layout, fieldType) = Resolve(request.Instruction);
+        var objectSlot = request.Stack.Count - 2;
+        var objectLocal = GetStackLocal(request.Context, objectSlot, request.Stack[objectSlot]);
+        nullChecks.Emit(request, code, objectLocal, request.Stack[objectSlot]);
+        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, shape, request.Context.StructResultLocals.For(shape),
+            writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)objectLocal))),
+            request.Context.VectorScratch, layout.Offset);
         writeBarrier.Emit(request, code, objectLocal, fieldType);
         request.Stack.RemoveRange(objectSlot, 2);
     }

@@ -5,17 +5,20 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 
 namespace NetWasm.Compiler.Tasks.MsBuild;
 
-// The wasm-opt settings the link tasks take beside the managed ones: convergence is opt-in,
-// and an empty NetWasmOptimizerLowMemoryUnused leaves the fold off.
+// The wasm-opt settings the link tasks take beside the managed ones: convergence and merging similar functions are
+// opt-in, and an empty NetWasmOptimizerLowMemoryUnused leaves the fold off.
 internal static class OptimizerOverridesParser
 {
     public static WasmOptimizationOverrides? Apply(
         WasmOptimizationOverrides? overrides,
         bool converge,
-        string lowMemoryUnused)
+        string lowMemoryUnused,
+        bool mergeSimilarFunctions = false)
     {
         if (converge)
             overrides = (overrides ?? new()) with { Converge = true };
+        if (mergeSimilarFunctions)
+            overrides = (overrides ?? new()) with { MergeSimilarFunctions = true };
         return ParseLowMemoryUnused(lowMemoryUnused) is { } value
             ? (overrides ?? new()) with { LowMemoryUnused = value }
             : overrides;
@@ -26,7 +29,7 @@ internal static class OptimizerOverridesParser
         "" => null,
         "true" => true,
         "false" => false,
-        _ => throw new InvalidOperationException(
+        _ => throw new InvalidTaskInputException(
             "NetWasmOptimizerLowMemoryUnused must be true, false or empty."),
     };
 }

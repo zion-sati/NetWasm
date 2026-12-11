@@ -86,6 +86,66 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.Empty(sites);
     }
 
+    // A call renamed to a sealed type's override (OneMethodCallProgramReducer) stays at its offset and is the first
+    // build's call there: the flow still gates it, and it keeps that call's admission. A rename the call no longer shows
+    // (a chain that kept another change, or a later rewrite) matches nothing, and nor does a renamed call that is gone.
+    [Theory]
+    [InlineData("renamed", true)]
+    [InlineData("not taken", true)]
+    [InlineData("renamed again", false)]
+    [InlineData("gone", false)]
+    public void ACallRenamedToItsOneMethodIsTheFirstBuildsCall(string rename, bool kept)
+    {
+        var sealedMap = Map(CliTypeIdentity.Named(new("Test"), "Test", "SealedText", false));
+        var renames = new RenamedCalls();
+        var ledger = new ReachabilityLedger();
+        ledger.DispatchDeclarations.Add("Caller@31", Call("Caller", 31, MapToNumber));
+        MethodInstanceModel? now = rename switch
+        {
+            "renamed" => sealedMap,
+            "not taken" => MapToString,
+            "renamed again" => Map(CliTypeIdentity.Named(new("Test"), "Test", "Again", false)),
+            _ => null,
+        };
+        renames.Record("Caller", 20, new("Caller@20", MapToString.CanonicalName, sealedMap.CanonicalName));
+        renames.Record("Caller", 20, new("Caller@20", "ignored", "ignored"));
+        if (now is not null) ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, now));
+
+        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), renames).SiteAdmissions();
+
+        if (!kept)
+        {
+            Assert.Empty(sites);
+            return;
+        }
+        Assert.Equal([ArraySeq], sites["Caller@20"].Receivers);
+        Assert.Equal([ListSeq], sites["Caller@31"].Receivers);
+        Assert.Null(renames.Of("Other"));
+    }
+
+    // A rewritten body the optimizer ran over again, in this build or an earlier one (a later rewrite starts from the
+    // optimized body, and need not ask to be optimized again), replays nothing, even where its gated calls are the first
+    // build's: optimizing renumbered it, and a callee's inlined call of the same declaration can sit at one of the first
+    // build's offsets.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABodyOptimizedAgainTakesItsSlotUsesUnionEvenWhereItsCallsMatch(bool inThisBuild)
+    {
+        var ledger = new ReachabilityLedger();
+        ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
+        ledger.DispatchDeclarations.Add("Caller@31", Call("Caller", 31, MapToNumber));
+        if (inThisBuild) ledger.OptimizedAgain.Add("Caller");
+
+        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true),
+            optimizedEarlier: inThisBuild ? null : new HashSet<string>(StringComparer.Ordinal) { "Caller" })
+            .SiteAdmissions();
+
+        Assert.Empty(sites);
+    }
+
     // A bounded call admits every target of its slot use within its bounds. A reduction that reaches new code adds
     // targets after the first build (the IDynamicInterfaceCastable rewrite's helpers allocate the exceptions its dispatch
     // throws into a catch whose exception the flow bounds), so a replay expands the call's bounds again over its own
@@ -146,6 +206,54 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.False(gate.Holds(new(known, Call("Caller", 20, MapToString), ArraySeq)));
         Assert.True(gate.Holds(new(known, Call("Caller", 20, MapToString), ListSeq)));
         Assert.False(gate.Holds(new(unknown, Call("Caller", 31, MapToNumber), ListSeq)));
+    }
+
+    // A replay admits what the first build's flow followed. Once its closure opens a comparison's group the first build
+    // left closed, it reaches code that flow never followed: the gate releases what it held, in filing order, and admits
+    // every candidate from then on, and each dispatched call takes its slot use's targets. A group of a type the first
+    // build opened changes nothing, and a group that opens after the last settle fails the build.
+    [Fact]
+    public void AReplayThatOpensAGroupTheFirstBuildLeftClosedPassesEveryCandidate()
+    {
+        var known = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var admissions = new ClosureReceiverFlow.Admissions(
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            {
+                [known] = ([ArraySeq], []),
+            },
+            new Dictionary<string, ClosureReceiverFlow.MethodCalls>());
+        var closed = CliTypeIdentity.Named(new("Test"), "Test", "Closed", false);
+        var openedBefore = CliTypeIdentity.Named(new("Test"), "Test", "OpenedBefore", false);
+        var ledger = new ReachabilityLedger();
+        var flow = ClosureReceiverFlow.Replay(admissions, static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), closedInFirst: new HashSet<CliTypeIdentity> { closed });
+        var held = new DispatchCandidate(known, Call("Caller", 20, MapToString), ListSeq);
+        Assert.True(flow.Gate.Holds(held));
+
+        var switches = ledger.TypeSwitches;
+        var analyses = new[]
+        {
+            NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.MethodAnalysis(1,
+                NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.Group(openedBefore)),
+            NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.MethodAnalysis(2,
+                NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.Group(closed)),
+        };
+        foreach (var analysis in analyses) switches.File(analysis);
+        switches.Open(switches.Methods[analyses[0].Method.CanonicalName], 0);
+        Assert.Equal(0, flow.Settle());
+        Assert.Empty(ledger.PendingDispatches);
+
+        switches.Open(switches.Methods[analyses[1].Method.CanonicalName], 0);
+        var late = Assert.Throws<InvalidOperationException>(() => flow.SiteAdmissions());
+        Assert.Contains("the first build left closed after its receiver flow last settled", late.Message, StringComparison.Ordinal);
+
+        Assert.Equal(1, flow.Settle());
+        Assert.Equal((known, MapToString.CanonicalName, ListSeq),
+            (ledger.PendingDispatches.Peek().Slot, ledger.PendingDispatches.Peek().Declaration.Declaration.CanonicalName,
+                ledger.PendingDispatches.Peek().Receiver));
+        Assert.False(flow.Gate.Holds(new(known, Call("Caller", 31, MapToString), Sequence)));
+        Assert.Equal(0, flow.Settle());
+        Assert.Empty(flow.SiteAdmissions());
     }
 
     // Every virtual call waits for the flow under EveryVirtualCall; under GenericVirtualCalls only one with method
@@ -303,7 +411,8 @@ public sealed class ClosureReceiverFlowReplayTests
         Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
         Unused<ITypeRelationshipClassifier>(), Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(),
         Unused<IRuntimeWrittenFields>(),
-        Unused<IReflectionObjectBounds>(), new TypeNumbering());
+        Unused<IReflectionObjectBounds>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<IReceiverFlowInlineArrays>(), Unused<IReceiverFlowBaseTypes>(), Unused<ITypeIdentityResolver>());
 
     // A build that applies a body asks whether its method is an intrinsic.
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

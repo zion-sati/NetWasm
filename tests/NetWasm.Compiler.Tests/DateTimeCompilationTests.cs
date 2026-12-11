@@ -1318,7 +1318,8 @@ public sealed class DateTimeCompilationTests
         File.WriteAllBytes(assetPath, BuildTimeZoneAsset(
             "2026c",
             "Australia/Melbourne",
-            10 * 60 * 60));
+            File.ReadAllBytes(Path.Combine(TestAssets.FindRepositoryRoot(), "src", "NetWasm.Toolchain", "timezones", "zoneinfo",
+                "Australia", "Melbourne"))));
 
         ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
         var environment = ImmutableDictionary<string, string>.Empty.Add(
@@ -1395,21 +1396,21 @@ public sealed class DateTimeCompilationTests
         });
     }
 
+    // Asset format 2 with one entry: the zone's TZif file under its name.
     private static byte[] BuildTimeZoneAsset(
         string version,
         string name,
-        int initialOffsetSeconds)
+        byte[] tzif)
     {
         using var payload = new MemoryStream();
         using (var writer = new BinaryWriter(payload, Encoding.ASCII, leaveOpen: true))
         {
-            writer.Write(new byte[] { 0x4e, 0x57, 0x54, 0x5a, 1, 0, 0, 0 });
+            writer.Write(new byte[] { 0x4e, 0x57, 0x54, 0x5a, 2, 0, 0, 0 });
             WriteText(writer, version);
             writer.Write(1);
             WriteText(writer, name);
-            writer.Write(initialOffsetSeconds);
-            writer.Write(false);
-            writer.Write(0);
+            writer.Write(tzif.Length);
+            writer.Write(tzif);
         }
         var bytes = payload.ToArray();
         return [.. bytes, .. SHA256.HashData(bytes)];

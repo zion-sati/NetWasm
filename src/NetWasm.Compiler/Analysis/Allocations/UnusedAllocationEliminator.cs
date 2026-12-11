@@ -87,7 +87,7 @@ internal sealed class UnusedAllocationEliminator(
     private int? Drops(CilInstruction instruction) => instruction.Operation switch
     {
         CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
-            CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.Duplicate => 0,
+            CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or CilOperation.Duplicate => 0,
         CilOperation.NewObject when _calledMethods.Resolve(instruction) is { DeclaringType.IsValueType: false } constructor &&
             constructor.Signature.ParameterTypes.Length <= 2 && !Finalizable(constructor.DeclaringType) &&
             IsPure(constructor, 0) => constructor.Signature.ParameterTypes.Length,
@@ -136,7 +136,7 @@ internal sealed class UnusedAllocationEliminator(
                 case
                 {
                     Operation: CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or
-                    CilOperation.LoadFloat64 or CilOperation.LoadNull
+                    CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull
                 }:
                     stack.Push(false);
                     break;

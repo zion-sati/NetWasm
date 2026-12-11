@@ -76,11 +76,11 @@ typedef struct {
 } NetWasmGcRun;
 
 /* The collector's runs, indexed [slot_bytes / A - 1][contains_references],
- * where A is max_align_t's alignment and slot_bytes = (bytes + A) & ~(A - 1).
- * Code outside the collector may take an object of `bytes` (below 4 KiB) from
- * its run by advancing the cursor by slot_bytes while the cursor stays at or
- * below the end; the slot is zeroed and counted when the run closes. NULL when
- * the collector has no such runs (Compact). */
+ * where A is max_align_t's alignment and slot_bytes is
+ * NETWASM_ALLOCATION_SLOT(bytes). Code outside the collector may take an
+ * object of `bytes` (below NETWASM_ALLOCATION_RUN_LIMIT) from its run by
+ * advancing the cursor by slot_bytes while the cursor stays at or below the
+ * end; the slot is zeroed and counted when the run closes. */
 NetWasmGcRun *netwasm_gc_allocation_runs(NetWasmGc *gc);
 
 void netwasm_gc_collect(NetWasmGc *gc);

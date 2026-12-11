@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
@@ -29,36 +30,13 @@ internal sealed class ReachabilityInstructionAnalyzer(
     public ReachabilityInstructionAnalysis Analyze(ReachabilityInstructionRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var runtimeTypes = ImmutableArray.CreateBuilder<CliTypeIdentity>();
-        var constructedTypes = ImmutableArray.CreateBuilder<CliTypeIdentity>();
-        var allocatedTypes = ImmutableArray.CreateBuilder<CliTypeIdentity>();
-        var types = ImmutableArray.CreateBuilder<EntityKey>();
-        var strings = ImmutableArray.CreateBuilder<string>();
-        var methods = ImmutableArray.CreateBuilder<ReachabilityMethodReference>();
-        var entities = ImmutableArray.CreateBuilder<ReachabilityEntityReference>();
-        var fields = ImmutableArray.CreateBuilder<FieldInstanceModel>();
-        var methodDescriptors = ImmutableArray.CreateBuilder<MethodInstanceModel>();
-        var fieldDescriptors = ImmutableArray.CreateBuilder<FieldInstanceModel>();
-        var dispatches = ImmutableArray.CreateBuilder<ReachabilityDispatch>();
-        var callableMethods = ImmutableArray.CreateBuilder<MethodInstanceModel>();
-        var reachedNativeCallbacks = ImmutableArray.CreateBuilder<MethodInstanceModel>();
-        var callSites = ImmutableArray.CreateBuilder<ManagedCallSite>();
-        var requiresTypeFacts = false;
-        var requiresGenericArguments = false;
-        var requiresDeclaringTypes = false;
-        var requiresGenericDefinitions = false;
-        var requiresAssemblies = false;
-        var requiresElementTypes = false;
-        var requiresTypeAttributes = false;
-        var requiresInterfaces = false;
-        var requiresMemberNames = false;
-        var requiresManifestResources = false;
-        var requiresAssemblyNames = false;
-        var requiresAssemblyEnumeration = false;
+        var groups = new Facts[Math.Max(1, request.GroupCount + 1)];
+        for (var group = 0; group < groups.Length; group++) groups[group] = new Facts();
         var instructions = request.Body.Instructions;
         for (var instructionIndex = 0; instructionIndex < instructions.Length; instructionIndex++)
         {
             var instruction = instructions[instructionIndex];
+            var facts = groups[request.Groups.IsDefaultOrEmpty ? 0 : request.Groups[instructionIndex]];
             if (instruction.Operation == CilOperation.Constrained &&
                 instruction.Operand is not CilOperand.TypeIdentity)
             {
@@ -69,18 +47,19 @@ internal sealed class ReachabilityInstructionAnalyzer(
             var calledMethod = calledMethods.Resolve(instruction);
             if (calledMethod is not null)
             {
-                requiresMemberNames |= ReachabilityMarkers.RequiresMemberNames(calledMethod);
-                requiresGenericArguments |= ReachabilityMarkers.RequiresGenericArguments(calledMethod);
-                requiresDeclaringTypes |= ReachabilityMarkers.RequiresDeclaringTypes(calledMethod);
-                requiresGenericDefinitions |= ReachabilityMarkers.RequiresGenericDefinitions(calledMethod);
-                requiresAssemblies |= ReachabilityMarkers.RequiresAssemblies(calledMethod);
-                requiresElementTypes |= ReachabilityMarkers.RequiresElementTypes(calledMethod);
-                requiresTypeAttributes |= ReachabilityMarkers.RequiresTypeAttributes(calledMethod);
-                requiresInterfaces |= ReachabilityMarkers.RequiresInterfaces(calledMethod);
-                requiresManifestResources |= ReachabilityMarkers.RequiresManifestResources(calledMethod);
-                requiresAssemblyNames |= ReachabilityMarkers.RequiresAssemblyNames(calledMethod);
-                requiresAssemblyEnumeration |= ReachabilityMarkers.RequiresAssemblyEnumeration(calledMethod);
-                callSites.Add(managedCallSites.Create(
+                facts.RequiresMemberNames |= ReachabilityMarkers.RequiresMemberNames(calledMethod);
+                facts.RequiresGenericArguments |= ReachabilityMarkers.RequiresGenericArguments(calledMethod);
+                facts.RequiresDeclaringTypes |= ReachabilityMarkers.RequiresDeclaringTypes(calledMethod);
+                facts.RequiresGenericDefinitions |= ReachabilityMarkers.RequiresGenericDefinitions(calledMethod);
+                facts.RequiresAssemblies |= ReachabilityMarkers.RequiresAssemblies(calledMethod);
+                facts.RequiresElementTypes |= ReachabilityMarkers.RequiresElementTypes(calledMethod);
+                facts.RequiresNullableUnderlyingTypes |= ReachabilityMarkers.RequiresNullableUnderlyingTypes(calledMethod);
+                facts.RequiresTypeAttributes |= ReachabilityMarkers.RequiresTypeAttributes(calledMethod);
+                facts.RequiresInterfaces |= ReachabilityMarkers.RequiresInterfaces(calledMethod);
+                facts.RequiresManifestResources |= ReachabilityMarkers.RequiresManifestResources(calledMethod);
+                facts.RequiresAssemblyNames |= ReachabilityMarkers.RequiresAssemblyNames(calledMethod);
+                facts.RequiresAssemblyEnumeration |= ReachabilityMarkers.RequiresAssemblyEnumeration(calledMethod);
+                facts.CallSites.Add(managedCallSites.Create(
                     request.Method,
                     request.Body,
                     instructionIndex,
@@ -101,21 +80,21 @@ internal sealed class ReachabilityInstructionAnalyzer(
                         ? typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Attribute").Key)
                         : filter;
                 var answer = CliTypeIdentity.SzArray(element);
-                runtimeTypes.Add(element);
-                allocatedTypes.Add(answer);
-                constructedTypes.Add(answer);
+                facts.RuntimeTypes.Add(element);
+                facts.AllocatedTypes.Add(answer);
+                facts.ConstructedTypes.Add(answer);
             }
             if (instruction.Operation == CilOperation.NewObject && calledMethod is not null)
             {
                 if (!calledMethod.DeclaringType.IsValueType)
                 {
-                    allocatedTypes.Add(calledMethod.DeclaringType);
+                    facts.AllocatedTypes.Add(calledMethod.DeclaringType);
                 }
 
                 if (delegateMethods.Classify(calledMethod) == DelegateMethodKind.Constructor)
                 {
-                    types.Add(calledMethod.Definition.DeclaringType);
-                    constructedTypes.Add(calledMethod.DeclaringType);
+                    facts.Types.Add(calledMethod.Definition.DeclaringType);
+                    facts.ConstructedTypes.Add(calledMethod.DeclaringType);
                     continue;
                 }
             }
@@ -125,52 +104,52 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 var nullableUnderlyingType = nullableTypes.Resolve(boxedType.Value);
                 if (nullableUnderlyingType is not null)
                 {
-                    runtimeTypes.Add(nullableUnderlyingType);
+                    facts.RuntimeTypes.Add(nullableUnderlyingType);
                 }
-                allocatedTypes.Add(nullableUnderlyingType ?? boxedType.Value);
+                facts.AllocatedTypes.Add(nullableUnderlyingType ?? boxedType.Value);
             }
             if (instruction.Operation == CilOperation.NewArray)
             {
                 var elementType = typeOperands.Resolve(instruction, request.Method);
                 var arrayType = CliTypeIdentity.SzArray(elementType);
-                runtimeTypes.Add(elementType);
-                allocatedTypes.Add(arrayType);
-                constructedTypes.Add(arrayType);
+                facts.RuntimeTypes.Add(elementType);
+                facts.AllocatedTypes.Add(arrayType);
+                facts.ConstructedTypes.Add(arrayType);
             }
             if (instruction.Operation is CilOperation.NewRectangularArray or
                 CilOperation.NewBoundedRectangularArray)
             {
                 var arrayType = typeOperands.Resolve(instruction, request.Method);
-                runtimeTypes.Add(arrayType.ElementType!);
-                allocatedTypes.Add(arrayType);
-                constructedTypes.Add(arrayType);
+                facts.RuntimeTypes.Add(arrayType.ElementType!);
+                facts.AllocatedTypes.Add(arrayType);
+                facts.ConstructedTypes.Add(arrayType);
             }
             if (instruction.Operation is CilOperation.MaterializeType or CilOperation.GetObjectType)
             {
                 var typeFacade = typeFinder.FindType(RuntimeTypeObjects.ClassName);
-                types.Add(typeFacade.Key);
-                allocatedTypes.Add(typeIdentities.GetTypeIdentity(typeFacade.Key));
+                facts.Types.Add(typeFacade.Key);
+                facts.AllocatedTypes.Add(typeIdentities.GetTypeIdentity(typeFacade.Key));
                 if (instruction.Operation == CilOperation.GetObjectType &&
                     instruction.Operand is CilOperand.TypeIdentity constrainedType)
                 {
-                    runtimeTypes.Add(constrainedType.Value);
+                    facts.RuntimeTypes.Add(constrainedType.Value);
                 }
                 if (CilTypeMaterialization.IsExactObjectType(instruction))
                 {
                     var exactType = typeOperands.Resolve(instruction, request.Method);
-                    runtimeTypes.Add(exactType);
-                    constructedTypes.Add(exactType);
+                    facts.RuntimeTypes.Add(exactType);
+                    facts.ConstructedTypes.Add(exactType);
                 }
             }
             if (instruction.Operation == CilOperation.GetTypeFacts)
             {
-                requiresTypeFacts = true;
+                facts.RequiresTypeFacts = true;
             }
             if (instruction.Operation == CilOperation.LoadTypeToken)
             {
                 var runtimeType = typeOperands.Resolve(instruction, request.Method);
-                runtimeTypes.Add(runtimeType);
-                constructedTypes.Add(runtimeType);
+                facts.RuntimeTypes.Add(runtimeType);
+                facts.ConstructedTypes.Add(runtimeType);
                 continue;
             }
             if (instruction.Operation == CilOperation.LoadMethodToken)
@@ -179,7 +158,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
                     ? method.Value
                     : throw new InvalidOperationException(
                         "A method-token instruction requires a method instance operand.");
-                methodDescriptors.Add(descriptor);
+                facts.MethodDescriptors.Add(descriptor);
                 continue;
             }
             if (instruction.Operation == CilOperation.LoadFieldToken)
@@ -190,13 +169,13 @@ internal sealed class ReachabilityInstructionAnalyzer(
                     _ => throw new InvalidOperationException(
                         "A field-token instruction requires a field operand."),
                 };
-                fieldDescriptors.Add(descriptor);
+                facts.FieldDescriptors.Add(descriptor);
                 continue;
             }
             if (instruction.Operation == CilOperation.InitializeArrayData)
             {
                 // The initializer's bytes are copied from the field's static data.
-                fields.Add(((CilOperand.ArrayInitializerData)instruction.Operand).Field);
+                facts.Fields.Add(((CilOperand.ArrayInitializerData)instruction.Operand).Field);
                 continue;
             }
             if (instruction.Operation == CilOperation.CreateReadOnlySpanFromRva)
@@ -204,9 +183,9 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 var span = instruction.Operand as CilOperand.ReadOnlySpanData ??
                     throw new InvalidOperationException(
                         "An RVA span instruction requires span data metadata.");
-                fields.Add(span.Field);
-                constructedTypes.Add(span.SpanType);
-                constructedTypes.Add(span.ElementType);
+                facts.Fields.Add(span.Field);
+                facts.ConstructedTypes.Add(span.SpanType);
+                facts.ConstructedTypes.Add(span.ElementType);
                 continue;
             }
             if (instruction.Operation == CilOperation.LoadStaticDataElement)
@@ -214,8 +193,8 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 var data = instruction.Operand as CilOperand.ReadOnlySpanData ??
                     throw new InvalidOperationException(
                         "A static data element instruction requires span data metadata.");
-                fields.Add(data.Field);
-                constructedTypes.Add(data.ElementType);
+                facts.Fields.Add(data.Field);
+                facts.ConstructedTypes.Add(data.ElementType);
                 continue;
             }
             // A delegate's Invoke is the runtime's: its type's invoke helper, which a call, direct or
@@ -225,10 +204,10 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 instruction.Operation is CilOperation.Call or CilOperation.CallVirtual or CilOperation.LoadFunction &&
                 delegateMethods.Classify(calledMethod) == DelegateMethodKind.Invoke)
             {
-                types.Add(calledMethod.Definition.DeclaringType);
+                facts.Types.Add(calledMethod.Definition.DeclaringType);
                 if (instruction.Operation == CilOperation.LoadFunction)
                 {
-                    callableMethods.Add(calledMethod);
+                    facts.CallableMethods.Add(calledMethod);
                 }
                 continue;
             }
@@ -237,12 +216,12 @@ internal sealed class ReachabilityInstructionAnalyzer(
                 if (calledMethod.Definition.NativeCallback is not null)
                 {
                     nativeCallbacks.ValidateAddressTarget(calledMethod);
-                    reachedNativeCallbacks.Add(calledMethod);
-                    methods.Add(new(CilOperation.Call, calledMethod));
+                    facts.NativeCallbacks.Add(calledMethod);
+                    facts.Methods.Add(new(CilOperation.Call, calledMethod));
                     continue;
                 }
-                callableMethods.Add(calledMethod);
-                methods.Add(new(CilOperation.Call, calledMethod));
+                facts.CallableMethods.Add(calledMethod);
+                facts.Methods.Add(new(CilOperation.Call, calledMethod));
                 continue;
             }
             if (calledMethod?.Definition.NativeCallback is not null)
@@ -278,7 +257,7 @@ internal sealed class ReachabilityInstructionAnalyzer(
                     calledMethod,
                     instruction.Operation,
                     receiverBounds.Resolve(request, instructionIndex, calledMethod));
-                dispatches.Add(new(
+                facts.Dispatches.Add(new(
                     dispatchSiteKeys.Build(request.Method.CanonicalName, instruction.Offset),
                     declaration));
                 continue;
@@ -295,33 +274,33 @@ internal sealed class ReachabilityInstructionAnalyzer(
                     nullableUnderlyingType is not null)
                 {
                     var membershipType = nullableUnderlyingType ?? castType;
-                    runtimeTypes.Add(membershipType);
-                    constructedTypes.Add(membershipType);
+                    facts.RuntimeTypes.Add(membershipType);
+                    facts.ConstructedTypes.Add(membershipType);
                     if (castType.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
                     {
-                        allocatedTypes.Add(castType);
+                        facts.AllocatedTypes.Add(castType);
                     }
                 }
             }
 
             if (instruction.Operand is CilOperand.UserString literal)
             {
-                strings.Add(literal.Value);
+                facts.Strings.Add(literal.Value);
                 var stringType = typeFinder.FindType("System.String");
-                types.Add(stringType.Key);
-                allocatedTypes.Add(typeIdentities.GetTypeIdentity(stringType.Key));
+                facts.Types.Add(stringType.Key);
+                facts.AllocatedTypes.Add(typeIdentities.GetTypeIdentity(stringType.Key));
             }
             else if (instruction.Operand is CilOperand.Entity entity)
             {
-                entities.Add(new(instruction.Operation, entity.Key));
+                facts.Entities.Add(new(instruction.Operation, entity.Key));
             }
             else if (instruction.Operand is CilOperand.MethodInstance target)
             {
-                methods.Add(new(instruction.Operation, target.Value));
+                facts.Methods.Add(new(instruction.Operation, target.Value));
             }
             else if (instruction.Operand is CilOperand.FieldInstance field)
             {
-                fields.Add(field.Value);
+                facts.Fields.Add(field.Value);
             }
             else if (instruction.Operand is CilOperand.TypeIdentity type)
             {
@@ -331,45 +310,16 @@ internal sealed class ReachabilityInstructionAnalyzer(
                         CilOperation.UnboxAny
                     ? nullableTypes.Resolve(type.Value) ?? type.Value
                     : type.Value;
-                runtimeTypes.Add(runtimeType);
-                constructedTypes.Add(runtimeType);
+                facts.RuntimeTypes.Add(runtimeType);
+                facts.ConstructedTypes.Add(runtimeType);
                 if (instruction.Operation is (CilOperation.CastClass or CilOperation.IsInstance) &&
                     type.Value.Shape is (CliTypeShape.SzArray or CliTypeShape.Array))
                 {
-                    allocatedTypes.Add(type.Value);
+                    facts.AllocatedTypes.Add(type.Value);
                 }
             }
         }
-        return new(
-            runtimeTypes.ToImmutable(),
-            constructedTypes.ToImmutable(),
-            allocatedTypes.ToImmutable(),
-            types.ToImmutable(),
-            strings.ToImmutable(),
-            methods.ToImmutable(),
-            entities.ToImmutable(),
-            fields.ToImmutable(),
-            dispatches.ToImmutable(),
-            callableMethods.ToImmutable(),
-            callSites.ToImmutable())
-        {
-            MethodDescriptors = methodDescriptors.ToImmutable(),
-            FieldDescriptors = fieldDescriptors.ToImmutable(),
-            RequiresTypeFacts = requiresTypeFacts,
-            RequiresGenericArguments = requiresGenericArguments,
-            RequiresDeclaringTypes = requiresDeclaringTypes,
-            RequiresGenericDefinitions = requiresGenericDefinitions,
-            RequiresAssemblies = requiresAssemblies,
-            RequiresElementTypes = requiresElementTypes,
-            RequiresTypeAttributes = requiresTypeAttributes,
-            RequiresInterfaces = requiresInterfaces,
-            RequiresMemberNames = requiresMemberNames,
-            RequiresManifestResources = requiresManifestResources,
-            RequiresAssemblyNames = requiresAssemblyNames,
-            RequiresAssemblyEnumeration = requiresAssemblyEnumeration,
-            NativeCallbacks = reachedNativeCallbacks.ToImmutable(),
-        };
-
+        return groups[0].Analysis() with { Guarded = [.. groups.Skip(1).Select(static group => group.Analysis())] };
     }
 
     // The filter a retrieval names: its type argument (GetCustomAttributes<T>), or the typeof(X) its Type argument is
@@ -403,5 +353,74 @@ internal sealed class ReachabilityInstructionAnalyzer(
         { Operation: CilOperation.MaterializeType, Operand: CilOperand.TypeIdentity { Value: var named } }
                 ? named
                 : null;
+    }
+
+    // The facts the instructions of one part of a body add: the part outside every guarded region, or one region's.
+    private sealed class Facts
+    {
+        internal ImmutableArray<CliTypeIdentity>.Builder RuntimeTypes { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        internal ImmutableArray<CliTypeIdentity>.Builder ConstructedTypes { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        internal ImmutableArray<CliTypeIdentity>.Builder AllocatedTypes { get; } = ImmutableArray.CreateBuilder<CliTypeIdentity>();
+        internal ImmutableArray<EntityKey>.Builder Types { get; } = ImmutableArray.CreateBuilder<EntityKey>();
+        internal ImmutableArray<string>.Builder Strings { get; } = ImmutableArray.CreateBuilder<string>();
+        internal ImmutableArray<ReachabilityMethodReference>.Builder Methods { get; } =
+            ImmutableArray.CreateBuilder<ReachabilityMethodReference>();
+        internal ImmutableArray<ReachabilityEntityReference>.Builder Entities { get; } =
+            ImmutableArray.CreateBuilder<ReachabilityEntityReference>();
+        internal ImmutableArray<FieldInstanceModel>.Builder Fields { get; } = ImmutableArray.CreateBuilder<FieldInstanceModel>();
+        internal ImmutableArray<MethodInstanceModel>.Builder MethodDescriptors { get; } =
+            ImmutableArray.CreateBuilder<MethodInstanceModel>();
+        internal ImmutableArray<FieldInstanceModel>.Builder FieldDescriptors { get; } =
+            ImmutableArray.CreateBuilder<FieldInstanceModel>();
+        internal ImmutableArray<ReachabilityDispatch>.Builder Dispatches { get; } = ImmutableArray.CreateBuilder<ReachabilityDispatch>();
+        internal ImmutableArray<MethodInstanceModel>.Builder CallableMethods { get; } =
+            ImmutableArray.CreateBuilder<MethodInstanceModel>();
+        internal ImmutableArray<MethodInstanceModel>.Builder NativeCallbacks { get; } =
+            ImmutableArray.CreateBuilder<MethodInstanceModel>();
+        internal ImmutableArray<ManagedCallSite>.Builder CallSites { get; } = ImmutableArray.CreateBuilder<ManagedCallSite>();
+        internal bool RequiresTypeFacts { get; set; }
+        internal bool RequiresGenericArguments { get; set; }
+        internal bool RequiresDeclaringTypes { get; set; }
+        internal bool RequiresGenericDefinitions { get; set; }
+        internal bool RequiresAssemblies { get; set; }
+        internal bool RequiresElementTypes { get; set; }
+        internal bool RequiresTypeAttributes { get; set; }
+        internal bool RequiresInterfaces { get; set; }
+        internal bool RequiresNullableUnderlyingTypes { get; set; }
+        internal bool RequiresMemberNames { get; set; }
+        internal bool RequiresManifestResources { get; set; }
+        internal bool RequiresAssemblyNames { get; set; }
+        internal bool RequiresAssemblyEnumeration { get; set; }
+
+        internal ReachabilityInstructionAnalysis Analysis() => new(
+            RuntimeTypes.ToImmutable(),
+            ConstructedTypes.ToImmutable(),
+            AllocatedTypes.ToImmutable(),
+            Types.ToImmutable(),
+            Strings.ToImmutable(),
+            Methods.ToImmutable(),
+            Entities.ToImmutable(),
+            Fields.ToImmutable(),
+            Dispatches.ToImmutable(),
+            CallableMethods.ToImmutable(),
+            CallSites.ToImmutable())
+        {
+            MethodDescriptors = MethodDescriptors.ToImmutable(),
+            FieldDescriptors = FieldDescriptors.ToImmutable(),
+            RequiresTypeFacts = RequiresTypeFacts,
+            RequiresGenericArguments = RequiresGenericArguments,
+            RequiresDeclaringTypes = RequiresDeclaringTypes,
+            RequiresGenericDefinitions = RequiresGenericDefinitions,
+            RequiresAssemblies = RequiresAssemblies,
+            RequiresElementTypes = RequiresElementTypes,
+            RequiresNullableUnderlyingTypes = RequiresNullableUnderlyingTypes,
+            RequiresTypeAttributes = RequiresTypeAttributes,
+            RequiresInterfaces = RequiresInterfaces,
+            RequiresMemberNames = RequiresMemberNames,
+            RequiresManifestResources = RequiresManifestResources,
+            RequiresAssemblyNames = RequiresAssemblyNames,
+            RequiresAssemblyEnumeration = RequiresAssemblyEnumeration,
+            NativeCallbacks = NativeCallbacks.ToImmutable(),
+        };
     }
 }

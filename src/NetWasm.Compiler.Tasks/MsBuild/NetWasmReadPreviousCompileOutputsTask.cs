@@ -67,8 +67,10 @@ public sealed class NetWasmReadPreviousCompileOutputsTask : MsBuildTask
             ConditionalOutputs = [new TaskItem(NativeCallbackObjectPath)];
             return true;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
+            // Outputs it cannot read only cost the incremental build its shortcut; the compile runs in full.
+            Log.LogMessage(MessageImportance.Low, $"The previous compile outputs could not be read: {exception}");
             IsReadable = false;
             return true;
         }

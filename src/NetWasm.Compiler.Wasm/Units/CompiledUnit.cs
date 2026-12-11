@@ -46,6 +46,8 @@ internal sealed record CompiledUnit(
     // root map is not kept.
     public ImmutableArray<byte>? RootMap { get; init; }
     public ImmutableArray<UnitDependency> RootMapDependencies { get; init; } = [];
+    // The call of the program as read each of the body's calls makes (WasmFunctionDefinition.CallSites).
+    public ImmutableArray<long> CallSites { get; init; } = [];
 }
 
 /// <summary>An exception group as structuring formed it: its clauses are body exception regions.</summary>

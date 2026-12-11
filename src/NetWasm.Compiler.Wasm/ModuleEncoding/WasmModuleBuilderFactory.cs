@@ -14,6 +14,9 @@ internal static class WasmModuleBuilderFactory
         var unsigned = new UnsignedLeb128Encoder();
         var signed = new SignedLeb128Encoder();
         var signed64 = new SignedLeb12864Encoder();
+        var scanner = new WasmIndexOperandScanner();
+        var graphs = new InliningGraphReader(scanner);
+        var counter = new WasmInstructionCounter();
         var instructionEncoders = new WasmInstructionEncoderRegistry(
         [
             new(
@@ -37,14 +40,21 @@ internal static class WasmModuleBuilderFactory
                 static buffer => new WasmBinaryWriter(buffer),
                 static buffer => new WasmBinarySnapshotReader(buffer),
                 output => new WasmInstructionWriter(output, instructionEncoders),
-                new SingleCallerInliningLimitWriter(
-                    new FunctionInlineAnnotationWriter(
-                        unsigned,
-                        new Utf8StringEncoder(unsigned),
-                        new WasmSectionWriter(unsigned),
-                        static buffer => new WasmBinaryWriter(buffer),
-                        static buffer => new WasmBinarySnapshotReader(buffer)),
-                    new WasmIndexOperandScanner()),
+                new CopiedCallInliningWriter(
+                    new LoopNestInliningLimitWriter(
+                        new SingleCallerInliningLimitWriter(
+                            new FunctionInlineAnnotationWriter(
+                                unsigned,
+                                new Utf8StringEncoder(unsigned),
+                                new WasmSectionWriter(unsigned),
+                                static buffer => new WasmBinaryWriter(buffer),
+                                static buffer => new WasmBinarySnapshotReader(buffer)),
+                            graphs),
+                        graphs,
+                        counter,
+                        new WasmLoopCounter()),
+                    scanner,
+                    counter),
                 functionLimits ?? new WasmFunctionLimitValidator(new())));
     }
 }

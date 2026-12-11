@@ -36,6 +36,21 @@ public sealed class VirtualDispatchCasePlannerTests
         Assert.Equal(expected, cases);
     }
 
+    // Targets share one case where each runs the same code whatever its receiver: every enum's IConvertible is Enum's
+    // intrinsic; Int32's own method needs its own case; no targets share none.
+    [Fact]
+    public void TargetsShareOneCaseOnlyWhereTheirCodeIsTheSame()
+    {
+        int[] ids = [10, 11];
+        var enums = ids.Select(id => new DispatchTargetModel(Value("Enums", $"E{id}"), EnumToInt64)).ToArray();
+        var sharing = new VirtualDispatchCaseSharing(Intrinsic());
+
+        Assert.True(sharing.SharesOneCase([.. enums]));
+        Assert.False(sharing.SharesOneCase([.. enums, new DispatchTargetModel(Int32, Int32ToInt64)]));
+        Assert.False(sharing.SharesOneCase([]));
+        Assert.False(sharing.SharesOneCase(default));
+    }
+
     // Receivers the flow found are not every receiver the site can have: a run spans only consecutive ids, so a missed
     // receiver's id between two of them reaches the fallback, which throws.
     [Fact]
@@ -111,10 +126,14 @@ public sealed class VirtualDispatchCasePlannerTests
             new VirtualDispatchCasePlanner(null!, new Intrinsics(new()))).ParamName);
         Assert.Equal("intrinsics", Assert.Throws<ArgumentNullException>(() =>
             new VirtualDispatchCasePlanner(new Layouts([]), null!)).ParamName);
+        Assert.Equal("intrinsics", Assert.Throws<ArgumentNullException>(() =>
+            new VirtualDispatchCaseSharing(null!)).ParamName);
     }
 
     private static VirtualDispatchCasePlanner Planner(IEnumerable<(CliTypeIdentity Type, int Id)> ids) =>
-        new(new Layouts(ids), new Intrinsics(new() { [EnumToInt64.Definition.Key] = RuntimeIntrinsic.EnumConvert }));
+        new(new Layouts(ids), Intrinsic());
+
+    private static Intrinsics Intrinsic() => new(new() { [EnumToInt64.Definition.Key] = RuntimeIntrinsic.EnumConvert });
 
     private static MethodInstanceModel Method(int token, CliTypeIdentity declaringType)
     {

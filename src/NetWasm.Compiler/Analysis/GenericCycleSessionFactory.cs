@@ -149,7 +149,8 @@ internal sealed class GenericCycleSessionFactory(
         var constructor = _typeFinder.FindType("System.TypeLoadException").Methods
             .Select(_methods.GetMethod)
             .Where(static method => method.Name == ".ctor")
-            .Single(static method => method.Signature.ParameterTypes.AsSpan().SequenceEqual([CliValueKind.ManagedReference]));
+            .ContractMember(static method => method.Signature.ParameterTypes.AsSpan().SequenceEqual([CliValueKind.ManagedReference]),
+                "System.TypeLoadException", ".ctor", "taking a message");
         return _methodInstances.ResolveMethodInstance(
             constructor.Key.Assembly, constructor.Key.MetadataToken, _symbols.Format(constructor), 0);
     }

@@ -22,6 +22,24 @@ public sealed class WasmCoreModuleValidatorTests
         Assert.Equal("validate the linked core module", operations.Operation);
     }
 
+    // A module whose similar functions were merged calls through typed function references, which the validation
+    // then allows; nothing else is added.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AllowsFunctionReferencesOnlyWhenAsked(bool memory64)
+    {
+        var operations = new RecordingOperations();
+        var target = memory64 ? ComponentTarget.Wasm64Wasi02 : ComponentTarget.Wasm32Wasi02;
+        var features = "mvp,mutable-global,saturating-float-to-int,sign-extension,reference-types," +
+            "multi-value,bulk-memory,exceptions,multi-memory,simd" + (memory64 ? ",memory64" : "") +
+            ",function-references";
+
+        new WasmCoreModuleValidator(operations).Validate("linked.wasm", target, functionReferences: true);
+
+        Assert.Equal(["validate", "linked.wasm", "--features", features], operations.Arguments);
+    }
+
     [Fact]
     public void PropagatesValidationFailure()
     {

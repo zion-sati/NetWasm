@@ -41,6 +41,8 @@
     <None Include="IntegrationAssets/NativeRuntimeMetadata.proj" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"
           Link="IntegrationAssets/NetWasm.Compiler.Tasks.targets" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../../src/NetWasm.Sdk/Sdk/NetWasm.Toolchain.targets"
+          Link="IntegrationAssets/NetWasm.Toolchain.targets" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../../global.json" Link="IntegrationAssets/global.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

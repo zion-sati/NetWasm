@@ -11,6 +11,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Units;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
@@ -399,7 +400,8 @@ public sealed class ManagedMethodBodyEmitterTests
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader()),
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
                 new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
-                TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner()),
+                TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
+                new EmittedCallSiteReader(new WasmIndexOperandScanner())),
             new ManagedMethodSequenceEmitter(
                 layouts,
                 new ExceptionRegionEmitter(

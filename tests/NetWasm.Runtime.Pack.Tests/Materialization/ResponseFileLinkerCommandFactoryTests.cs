@@ -56,7 +56,7 @@ public sealed class ResponseFileLinkerCommandFactoryTests
         ];
         var command = new ResponseFileLinkerCommandFactory(new ResponseFileWriter(new LlvmResponseFileArgumentQuoter())).Create(linker, arguments, directory.PathTo("logs/link.log"));
 
-        Assert.Throws<InvalidOperationException>(() => new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command));
+        Assert.Throws<RuntimeToolFailureException>(() => new CommandInvoker(new ToolOutputExcerptFormatter()).Invoke(command));
 
         Assert.Contains($"cannot open {input}", File.ReadAllText(command.LogPath), StringComparison.Ordinal);
     }

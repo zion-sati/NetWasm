@@ -12,6 +12,7 @@ public sealed class StackTraceCompilationTests
     private const string Source = """
         using System;
         using System.Diagnostics;
+        using System.Runtime.CompilerServices;
 
         public static class EntryPoint
         {
@@ -149,8 +150,13 @@ public sealed class StackTraceCompilationTests
             private static string FirstFrame(string trace) =>
                 trace.Split('\n')[0];
 
+            // The methods a trace must start at are frames of their own: an optimized build inlines a small callee into
+            // its caller, as desktop's JIT does, and a known-argument copy of Capture calls the method it is passed
+            // directly.
+            [MethodImpl(MethodImplOptions.NoInlining)]
             private static void CallsHiddenHelper() => HiddenHelper.Fail();
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             private static void CallsHiddenType() => HiddenType.Fail();
 
             private static class HiddenHelper
@@ -172,6 +178,7 @@ public sealed class StackTraceCompilationTests
 
             private static void ThrowLeaf() => throw new Exception("leaf");
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
             private static void ThrowImplicitly()
             {
                 int[] values = null!;

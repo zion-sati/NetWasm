@@ -36,7 +36,8 @@ public static class BrowserRawCoreModules
         var execution = new RawModuleLinkExecution(new EmscriptenEnvironmentShimWriter(new BrowserLinkTextCapture(recorder)),
             new ComponentCoreModuleMergeRunner(tools, inline, new BrowserLinkExportCapture(recorder)),
             new ComponentCoreModuleOptimizer(tools, new BrowserLinkCaptureFileExistence(state),
-                new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline),
+                new WasmCoreModuleValidator(new BrowserLinkValidationCapture(recorder)), inline,
+                new BrowserLinkLoopBranchLayoutSkip()),
             new BrowserLinkMoveCapture(recorder), new WasmOptimizationSettingsResolver());
         execution.Run(request, new ComponentPackageWorkspace(new BrowserLinkDirectoryCleanupCapture(workspace.TemporaryDirectory),
             workspace.TemporaryDirectory, workspace.LinkedModulePath,

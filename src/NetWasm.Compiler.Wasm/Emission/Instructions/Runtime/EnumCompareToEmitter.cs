@@ -130,6 +130,12 @@ internal sealed class EnumCompareToEmitter(
         int right,
         int result)
     {
+        if (ReturnsDifference(storage))
+        {
+            EmitConstrainedValues(code, storage, left, right);
+            EmitDifference(code, result);
+            return;
+        }
         EmitConstrainedValues(code, storage, left, right);
         EmitLessThan(code, storage);
         code.Write(WasmInstruction.WithOperand(
@@ -186,6 +192,19 @@ internal sealed class EnumCompareToEmitter(
             : signed ? WasmOpcodes.I32GreaterThanSigned : WasmOpcodes.I32GreaterThanUnsigned));
     }
 
+    // Enum.CompareTo answers as the underlying type's CompareTo does: SByte's, Byte's, Int16's, UInt16's and Char's
+    // return the difference of the two values, which their extension to int32 keeps exact; Boolean's and the wider
+    // types' return -1, 0 or 1.
+    private static bool ReturnsDifference(EnumStorage storage) =>
+        storage.UnderlyingType.CanonicalName is
+            "primitive:i1" or "primitive:u1" or "primitive:i2" or "primitive:u2" or "primitive:char";
+
+    private static void EmitDifference(IWasmInstructionWriter code, int result)
+    {
+        code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32Subtract));
+        WriteLocal(code, WasmOpcodes.LocalSet, result);
+    }
+
     private static bool IsSigned(EnumStorage storage) =>
         storage.UnderlyingType.CanonicalName is
             "primitive:i1" or "primitive:i2" or "primitive:i4" or "primitive:i8";
@@ -209,6 +228,12 @@ internal sealed class EnumCompareToEmitter(
         int right,
         int result)
     {
+        if (ReturnsDifference(storage))
+        {
+            values.Emit(code, storage, left, right);
+            EmitDifference(code, result);
+            return;
+        }
         var signed = IsSigned(storage);
         values.Emit(code, storage, left, right);
         if (storage.Layout.Size == sizeof(long))

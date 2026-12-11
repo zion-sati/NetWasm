@@ -46,6 +46,23 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
+    // Kind holds back its equal arm until the program can make string's Type object, which only the whole program tells.
+    private const string Compares = """
+        public static class EntryPoint
+        {
+            public static int Run(int input) => Kind(input > 5 ? typeof(int) : typeof(long)) + input;
+
+            // A named type (typeof of a primitive is never held back) and an arm that calls, so the comparison keeps
+            // its branch (a conditional of two numbers becomes a select).
+            private static int Kind(System.Type type) => type == typeof(Marker) ? Named() : 2;
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private static int Named() => 1;
+        }
+
+        public sealed class Marker;
+        """;
+
     private const string Filtered = """
         public static class EntryPoint
         {
@@ -255,10 +272,12 @@ public sealed class EarlyCutoffDeclineTests
         public static class EntryPoint
         {
             private static Shape First = null!;
+            private static System.Type Expected = null!;
 
             public static int Run(int input)
             {
                 First = new Square();
+                Expected = typeof(Square);
                 return Measure(input, null);
             }
 
@@ -267,7 +286,7 @@ public sealed class EarlyCutoffDeclineTests
                 var offset = input;
                 var total = First.Area() + offset;
                 if (input > 1000) total += never!.Size();
-                total += First.GetType() == typeof(Square) ? 1 : 0;
+                total += First.GetType() == Expected ? 1 : 0;
                 return total;
             }
         }
@@ -428,6 +447,8 @@ public sealed class EarlyCutoffDeclineTests
         { "contribution", Plain, Plain.Replace("Twice(input) + 1", "input + 1", StringComparison.Ordinal),
             $"{Run} changed what it adds to the program" },
         { "filter", Filtered, Filtered.Replace("input + 1", "input + 2", StringComparison.Ordinal), "has an exception filter" },
+        { "type switch", Compares, Compares.Replace("? Named() : 2", "? Named() : 3", StringComparison.Ordinal),
+            "[UnitCutoff]EntryPoint::0x06000002 compares a Type with typeof, which only a full compile decides" },
         { "groups", Siblings, Nested, "changed its exception groups" },
         // The same writes, to the other argument.
         { "effects", References, References.Replace("        first = 7;", "        second = 7;", StringComparison.Ordinal),
@@ -806,7 +827,8 @@ public sealed class EarlyCutoffDeclineTests
         { "sites spread", Mixed, Mixed.Replace("var total = shape.Area();", "var total = shape.Area() + (offset ^ 3);",
             StringComparison.Ordinal) },
         // Sites the whole-program reducers rewrite from the flow (a virtual call no allocated type implements, GetType()
-        // of the one allocated type), moved: the served body takes the same rewrites a plain compile gives it.
+        // of the one allocated type), moved: the served body takes the same rewrites a plain compile gives it. GetType() is
+        // compared with a field, since a comparison with typeof declines the cutoff ("type switch").
         { "reduced sites moved", Reduced, Reduced.Replace("var offset = input;", "var offset = input * 7 + 2;",
             StringComparison.Ordinal) },
     };

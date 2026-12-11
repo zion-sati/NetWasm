@@ -90,7 +90,8 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         var monitor = _types.FindType("System.Threading.Monitor").Methods.Select(_methods.GetMethod)
             .Where(method => method.IsStatic).ToArray();
         return _members = new MonitorMembers(
-            monitor.Single(method => method.Name == "OwnershipObserved").Key,
+            monitor.ContractMember(method => method.Name == "OwnershipObserved", "System.Threading.Monitor", "OwnershipObserved",
+                "as a static method").Key,
             [.. monitor.Where(method => method.Name is "Exit" or "IsEntered").Select(method => method.Key)]);
     }
 

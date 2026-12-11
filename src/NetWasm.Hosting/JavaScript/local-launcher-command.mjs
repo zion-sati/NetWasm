@@ -7,6 +7,7 @@ import { assertExecutionResult, failedExecutionResult } from "./execution-result
 import { createFailureDetailRedaction } from "./failure-detail-redaction.mjs";
 import { validateInputSource } from "./input-source.mjs";
 import { validateOutputSink } from "./output-sink-stream.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const factoryKeys = [
   "deleteResult",
@@ -81,6 +82,7 @@ export function createLocalLauncherCommand(options) {
       }));
       assertExecutionResult(result);
     } catch (error) {
+      reportUnexpectedFailure("host.launcher-input", error);
       result = failedExecutionResult(
         "hostFailure",
         "validation",

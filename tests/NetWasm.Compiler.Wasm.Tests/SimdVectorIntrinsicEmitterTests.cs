@@ -153,6 +153,50 @@ public sealed class SimdVectorIntrinsicEmitterTests
         Assert.Equal(expected, string.Join(',', described));
     }
 
+    // A constant shuffle reads the vector twice when every lane is in range, and the vector and zero when a lane past
+    // the last reads zero (16), with its byte lanes as the immediate.
+    [Theory]
+    [InlineData(0x0302010007060504L, 0x0b0a09080f0e0d0cL, "get,get,shuffle 4 12,set")]
+    [InlineData(0x1010101003020100L, 0x0f0e0d0c0b0a0908L, "get,zero,shuffle 0 8,set")]
+    public void AConstantShuffleIsOneImmediateShuffle(long low, long high, string expected)
+    {
+        var request = CreateInstructionRequest(CilOperation.ShuffleConstant, [CliValueKind.V128],
+            new CilOperand.VectorBytes(low, high), maxStack: 1);
+        var command = new ConstantVectorEmitter(new RecordingLayoutProvider()).Commands
+            .Single(static command => command.Operation == CilOperation.ShuffleConstant);
+
+        command.Emit(request, GetCodeWriter(request), CreateFunctionIndexResolver());
+
+        var described = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions().Select(item =>
+            item.Opcode == WasmOpcodes.LocalGet ? "get"
+            : item.Opcode == WasmOpcodes.LocalSet ? "set"
+            : item.Operand.Bytes is [(byte)WasmSimdOpcodes.V128Constant, .. var zeros] && zeros.All(static b => b == 0) ? "zero"
+            : item.Operand.Bytes is [(byte)WasmSimdOpcodes.I8x16Shuffle, .. var lanes]
+                ? $"shuffle {lanes[0]} {lanes[8]}"
+                : "other");
+        Assert.Equal(expected, string.Join(',', described));
+    }
+
+    // A constant vector is one v128.const of its bytes, lowest first, pushed as a vector.
+    [Fact]
+    public void AConstantVectorIsOneVectorConstant()
+    {
+        var request = CreateInstructionRequest(CilOperation.LoadVector128, [],
+            new CilOperand.VectorBytes(0x0706050403020100L, unchecked((long)0xf0e0d0c0b0a09080UL)), maxStack: 1);
+        var command = new ConstantVectorEmitter(new RecordingLayoutProvider()).Commands
+            .Single(static command => command.Operation == CilOperation.LoadVector128);
+
+        command.Emit(request, GetCodeWriter(request), CreateFunctionIndexResolver());
+
+        var emitted = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        Assert.Equal(2, emitted.Length);
+        Assert.Equal(
+            new byte[] { (byte)WasmSimdOpcodes.V128Constant, 0, 1, 2, 3, 4, 5, 6, 7, 0x80, 0x90, 0xa0, 0xb0, 0xc0, 0xd0, 0xe0, 0xf0 },
+            emitted[0].Operand.Bytes.ToArray());
+        Assert.Equal(WasmOpcodes.LocalSet, emitted[1].Opcode);
+        Assert.Equal([CliValueKind.V128], request.Stack);
+    }
+
     // Upstream's internal PackedSimd.Shuffle takes its indices as a vector: a swizzle of the first source, one of the
     // second with the indices less 16, joined.
     [Theory]

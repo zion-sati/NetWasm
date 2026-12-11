@@ -47,6 +47,36 @@ public sealed class StringCharacterAtIntrinsicEmitterTests
         Assert.True(ContainsManagedThrow(bytes));
     }
 
+    // A string the analysis proved non-null is not tested for null; its bounds still are.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProvenStringSkipsOnlyItsNullTest(bool proven)
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
+        var request = CreateRuntimeIntrinsicRequest(
+            RuntimeIntrinsic.StringCharacterAt,
+            [CliValueKind.ManagedReference, CliValueKind.I4]) with
+        {
+            Target = WasmTargetLayout.Wasm32,
+        };
+        if (proven)
+        {
+            request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
+        }
+        var code = new RecordingInstructionWriter();
+
+        ThroughContract(new StringCharacterAtIntrinsicEmitter(
+            layouts,
+            layouts,
+            new ImplicitExceptionEmitter(layouts),
+            CreateAddressInstructions(layouts))).Emit(request, code);
+
+        var opcodes = code.ToInstructions().Select(instruction => instruction.Opcode).ToArray();
+        Assert.Equal(!proven, opcodes.Contains(WasmOpcodes.I32EqualZero));
+        Assert.Contains(WasmOpcodes.I32GreaterThanOrEqualUnsigned, opcodes);
+    }
+
     private static IRuntimeIntrinsicEmitter ThroughContract(
         StringCharacterAtIntrinsicEmitter emitter) => new[]
         {

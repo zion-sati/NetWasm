@@ -30,7 +30,7 @@ public sealed class DeterministicArchiveWriter : IArchiveWriter
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package output directory could not be created.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package output directory could not be created.", exception);
         }
 
         var outputPath = Path.GetFullPath(plan.OutputPath);
@@ -56,7 +56,7 @@ public sealed class DeterministicArchiveWriter : IArchiveWriter
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
             DeleteTemporaryFile(temporaryPath);
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package archive could not be written.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package archive could not be written.", exception);
         }
         finally
         {

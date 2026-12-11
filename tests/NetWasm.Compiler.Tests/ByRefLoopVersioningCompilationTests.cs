@@ -15,7 +15,8 @@ using static CompilerTestSupport;
 // The optimizing presets version span loops: a test ahead of the loop picks a copy whose element accesses check nothing,
 // where no element the loop reads is at address 0, and the loop as written elsewhere (NullManagedAddressCompilationTests
 // holds every level to O0's throws). None keeps each access's check. A null check is an address's eqz, an if and the
-// NullReferenceException throw; a throw's own test of its exception, which then throws the exception, is not one.
+// NullReferenceException throw (its kind an i64 on wasm64); a throw's own test of its exception, which then throws the
+// exception, is not one.
 public sealed class ByRefLoopVersioningCompilationTests
 {
     private const string Source = """
@@ -27,6 +28,12 @@ public sealed class ByRefLoopVersioningCompilationTests
         {
             public int A;
             public int B;
+        }
+
+        public ref struct Wrapper
+        {
+            public ReadOnlySpan<int> Span;
+            public ReadOnlySpan<int>.Enumerator GetEnumerator() => Span.GetEnumerator();
         }
 
         public static class Loops
@@ -55,6 +62,21 @@ public sealed class ByRefLoopVersioningCompilationTests
             public static int Find(ReadOnlySpan<int> values, int target)
             {
                 for (var index = 0; index < values.Length; index++) if (values[index] == target) return index;
+                return -1;
+            }
+
+            // Upstream's generic IndexOfAny over a value type: each element searched for among the values.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Nested(ref int first, int count, ref int values, int valueCount)
+            {
+                for (var index = 0; index < count; index++)
+                {
+                    var candidate = Unsafe.Add(ref first, index);
+                    for (var value = 0; value < valueCount; value++)
+                    {
+                        if (Unsafe.Add(ref values, value) == candidate) return index;
+                    }
+                }
                 return -1;
             }
 
@@ -114,6 +136,15 @@ public sealed class ByRefLoopVersioningCompilationTests
             {
                 var total = 0;
                 for (var index = 0; index < count; index++) total ^= table[keys[index] & 15] + index;
+                return total;
+            }
+
+            // A foreach over a wrapper whose enumerator is the span's own, with the span a struct field of the enumerator.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Wrapped(Wrapper wrapper)
+            {
+                var total = 1;
+                foreach (var value in wrapper) total = total * 5 + value;
                 return total;
             }
 
@@ -229,12 +260,17 @@ public sealed class ByRefLoopVersioningCompilationTests
                 foreach (var character in text) expected = expected * 31 + character;
                 if (hash != expected) return 1;
                 if (Loops.Find(values, input) != 40) return 2;
+                if (Loops.Nested(ref values[0], input, ref values[38], 3) != 38 ||
+                    Loops.Nested(ref values[0], input - 10, ref values[38], 3) != -1) return 14;
                 var fields = 1;
                 foreach (var pair in pairs) fields += pair.A * pair.B;
                 if (Loops.Fields(pairs) != fields) return 3;
                 var cursor = 1;
                 foreach (var value in values) cursor ^= value * 3;
                 if (Loops.Cursor(values) != cursor) return 4;
+                var wrapped = 1;
+                foreach (var value in values) wrapped = wrapped * 5 + value;
+                if (Loops.Wrapped(new Wrapper { Span = values }) != wrapped) return 15;
                 var ahead = 1;
                 for (var index = 2; index < 64; index++) ahead ^= values[index];
                 // Counts from the input, so the calls are not specialized on a constant bound.
@@ -298,6 +334,10 @@ public sealed class ByRefLoopVersioningCompilationTests
     private static readonly string[] Versioned =
         ["$Loops::Hash", "$Loops::Prefix", "$Loops::Find", "$Loops::Fields", "$Loops::Cursor", "$Loops::AheadSigned", "$Loops::AheadOne"];
 
+    // Versioned where the wrapper's GetEnumerator is inlined: O1 inlines only callees marked AggressiveInlining, so there
+    // its loop moves an enumerator the call returned.
+    private static readonly string[] InlinedVersioned = ["$Loops::Wrapped"];
+
     [Theory]
     [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32)]
     [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
@@ -308,13 +348,41 @@ public sealed class ByRefLoopVersioningCompilationTests
         var functions = Compile(optimization, target, out var result, out var assets);
         using (assets)
         {
-            foreach (var name in Versioned)
+            foreach (var name in optimization == FinalWasmOptimization.O1 ? Versioned : [.. Versioned, .. InlinedVersioned])
             {
                 // The original runs beside the copy, or, at the speed presets, in the method's loop twin, which a failed
                 // test calls.
                 var loops = Loops(functions[name]);
                 Assert.True(loops.Count >= 2 || CallsItsTwin(functions[name], name), $"{name} has {loops.Count} loops");
                 Assert.True(loops.Any(static loop => !NullCheck().IsMatch(loop)), $"every loop of {name} checks an address");
+            }
+            Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
+        }
+    }
+
+    // At the speed presets, a loop holding a loop versions both at once: one test ahead of the nest, both loops' reads
+    // unchecked, the twin where it fails. The size presets keep one function, so the inner loop is versioned alone and
+    // the outer loop's read keeps its check.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.Oz, WasmTarget.Wasm32)]
+    public void AtTheSpeedPresetsALoopNestIsVersionedAhead(FinalWasmOptimization optimization, WasmTarget target)
+    {
+        var functions = Compile(optimization, target, out var result, out var assets);
+        using (assets)
+        {
+            const string name = "$Loops::Nested";
+            var loops = Loops(functions[name]);
+            if (optimization == FinalWasmOptimization.Oz)
+            {
+                Assert.Contains(loops, static loop => NullCheck().IsMatch(loop));
+            }
+            else
+            {
+                Assert.True(CallsItsTwin(functions[name], name), $"{name} does not call its twin");
+                Assert.DoesNotMatch(NullCheck(), Assert.Single(loops));
             }
             Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
         }
@@ -436,7 +504,7 @@ public sealed class ByRefLoopVersioningCompilationTests
     }
 
     private static Regex NullCheck() => new(
-        @"i(32|64)\.eqz\s+if ;; label = @\d+\s+i32\.const 1\s+call \$managed\.throw\s+unreachable\s+end(?!\s+local\.get \d+\s+call \$managed\.throw)");
+        @"i(32|64)\.eqz\s+if ;; label = @\d+\s+i(32|64)\.const 1\s+call \$managed\.throw\s+unreachable\s+end(?!\s+local\.get \d+\s+call \$managed\.throw)");
 
     // The text of each outermost loop of a printed function: the printer indents a construct's body past its opening
     // line, so a loop runs until a line indented no further than its own.

@@ -5,7 +5,7 @@
 """Builds each open-source system under test in eng/open-source-suts against candidate
 packages and requires every build to print what desktop .NET prints.
 
-usage: qualify-open-source-suts.py <package directory> <version> [system ...]
+usage: qualify-open-source-suts.py <package directory> <version> [system ...] [--optimization PRESET]
 
 Each system is a Program.cs over stock packages from nuget.org, pinned in its
 packages.txt to the versions it was tested with ("Id Version" per line, exact
@@ -14,7 +14,9 @@ the packages only one side takes, such as a NetWasm port of a desktop package, a
 properties.netwasm.txt sets MSBuild properties of the NetWasm build ("Name=Value" per
 line), such as NetWasmMissingApiAsError for a system whose libraries must reach no
 member NetWasm lacks. It runs once on desktop .NET (net11.0), then as a net10.0-netwasm
-program: wasm32 (a component) and wasm64 (raw Wasm), each in Debug and Release.
+program: wasm32 (a component) and wasm64 (raw Wasm), each in Debug and Release. --optimization builds every
+NetWasm cell at one preset (O0, O1, O2, O3, Os or Oz) in place of each configuration's default (O0 in Debug, Oz in
+Release): a compiler change can break a system only at a level its defaults never build.
 Every run's exit code and standard output must equal desktop's, as desktop prints it with its hardware
 intrinsics or with them off. A library can take an instruction set's own paths whose output differs from
 its portable one, as ImageSharp's WebP lossy encoder does on x86, and NetWasm, whose vectors are
@@ -49,6 +51,7 @@ kept_log = _FAILURES.kept_log
 SYSTEMS = Path(__file__).resolve().parent / "open-source-suts"
 TARGETS = ("wasm32", "wasm64")
 CONFIGURATIONS = ("Debug", "Release")
+OPTIMIZATIONS = ("O0", "O1", "O2", "O3", "Os", "Oz")
 PIN = re.compile(r"^([A-Za-z0-9_.-]+) (\d+\.\d+\.\d+(?:\.\d+)?(?:-[0-9A-Za-z.-]+)?)$")
 PROPERTY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*)=(.*)$")
 TIMEOUT_SECONDS = 1200
@@ -117,9 +120,11 @@ def project(name: str, packages: list[tuple[str, str]], netwasm: bool,
             + "</Project>\n")
 
 
-def target_properties(target: str) -> list[str]:
-    """wasm32 builds the default component; wasm64 has no component model, so it is raw Wasm."""
-    return [f"-p:NetWasmTarget={target}"] + (["-p:NetWasmRawWasm=true"] if target == "wasm64" else [])
+def target_properties(target: str, optimization: str | None = None) -> list[str]:
+    """wasm32 builds the default component; wasm64 has no component model, so it is raw Wasm. A preset, where
+    given, replaces the configuration's default level."""
+    return ([f"-p:NetWasmTarget={target}"] + (["-p:NetWasmRawWasm=true"] if target == "wasm64" else [])
+            + ([f"-p:NetWasmOptimization={optimization}"] if optimization else []))
 
 
 def configure(root: Path, packages: Path, version: str) -> None:
@@ -221,10 +226,10 @@ def outcome(executed: Run, expected: list[Run]) -> str | None:
 
 
 def qualify(system: Path, target: str, expected: list[Run], root: Path,
-            environment: dict[str, str]) -> dict[str, str | None]:
+            environment: dict[str, str], optimization: str | None = None) -> dict[str, str | None]:
     """Each configuration's failure for one target, or None where it printed what desktop printed."""
     project_path = stage(system, root / system.name / target, netwasm=True)
-    properties = target_properties(target)
+    properties = target_properties(target, optimization)
     results: dict[str, str | None] = {}
     for configuration in CONFIGURATIONS:
         cell = f"{target} {configuration}"
@@ -251,6 +256,8 @@ def main() -> int:
     parser.add_argument("--parallel", type=int, default=4)
     parser.add_argument("--work", type=Path, help="work directory (default: a new temporary directory)")
     parser.add_argument("--systems-root", type=Path, default=SYSTEMS, help="directory of systems (default: %(default)s)")
+    parser.add_argument("--optimization", choices=OPTIMIZATIONS,
+                        help="build every NetWasm cell at this preset (default: each configuration's own)")
     arguments = parser.parse_args()
     systems_root = arguments.systems_root.resolve()
     available = sorted(path.name for path in systems_root.iterdir() if (path / "packages.txt").is_file())
@@ -281,17 +288,19 @@ def main() -> int:
     if cells:
         first, *rest = cells
         failures |= {(first[0].name, cell): failure
-                     for cell, failure in qualify(*first, expected[first[0].name], root, environment).items()}
+                     for cell, failure in qualify(*first, expected[first[0].name], root, environment,
+                                                  arguments.optimization).items()}
         with concurrent.futures.ThreadPoolExecutor(arguments.parallel) as pool:
             futures = {(system.name, target): pool.submit(qualify, system, target, expected[system.name], root,
-                                                          environment)
+                                                          environment, arguments.optimization)
                        for system, target in rest}
             for (name, _), future in futures.items():
                 failures |= {(name, cell): failure for cell, failure in future.result().items()}
     for (name, cell), failure in sorted(failures.items()):
         print(f"{name} {cell}: {'matches desktop' if failure is None else 'FAILED: ' + failure}")
     failed = [key for key, failure in failures.items() if failure is not None]
-    print(f"Open-source SUT qualification {'FAIL' if failed else 'PASS'}: "
+    level = f" at {arguments.optimization}" if arguments.optimization else ""
+    print(f"Open-source SUT qualification{level} {'FAIL' if failed else 'PASS'}: "
           f"{len(failures) - len(failed)} of {len(failures)} cells")
     return 1 if failed else 0
 

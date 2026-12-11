@@ -140,6 +140,7 @@ internal sealed class ManagedBodyBatchEmitter(
             !restored.Function.Body.AsSpan().SequenceEqual(emitted.Function.Body) ? "body" :
             restored.Function.IsAggressiveInlining != emitted.Function.IsAggressiveInlining ||
                 restored.Function.IsNoInlining != emitted.Function.IsNoInlining ? "inlining" :
+            !restored.Function.CallSites.AsSpan().SequenceEqual(emitted.Function.CallSites.AsSpan()) ? "call sites" :
             restored.EnvironmentKey != emitted.EnvironmentKey ? "environment key" :
             restored.Record.Emission.WasmInstructionCount != emitted.Record.Emission.WasmInstructionCount
                 ? "instruction count" :

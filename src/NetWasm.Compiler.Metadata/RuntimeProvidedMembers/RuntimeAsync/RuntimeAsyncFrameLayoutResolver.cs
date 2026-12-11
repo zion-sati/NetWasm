@@ -53,8 +53,9 @@ internal sealed class RuntimeAsyncFrameLayoutResolver(
     // parameters and a result, and a slots type that holds a slot has its type.
     private FieldInstanceModel Field(CliTypeIdentity owner, string name)
     {
-        var field = definitions.ResolveTypeIdentity(owner).Fields.Select(fields.GetField)
-            .Single(field => field.Name == name && !field.IsStatic);
+        var definition = definitions.ResolveTypeIdentity(owner);
+        var field = definition.Fields.Select(fields.GetField)
+            .ContractMember(field => field.Name == name && !field.IsStatic, definition.FullName, name, "as an instance field");
         return new(field, owner, field.SignatureType.Substitute(owner.TypeArguments));
     }
 

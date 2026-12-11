@@ -115,7 +115,8 @@ public sealed class ConsoleCompilationTests
             WitWorld: "netwasm:platform/platform@1.0.0"));
 
         CompilerTestSupport.ValidateWithNode(result.ApplicationModule, assets.Directory);
-        var reachableNames = result.Program.Methods.Values
+        // Copies for known arguments (a known writer) are reached methods too.
+        var reachableNames = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
             .Select(method => method.Method.Definition.Name)
             .ToArray();
         Assert.Contains("SetOut", reachableNames);

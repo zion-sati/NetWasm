@@ -49,9 +49,9 @@ typedef struct {
     unsigned char *end;
 } NetWasmAllocationRun;
 
-/* Whether this build's collector keeps runs: NetWasmGC does, except under
- * stress, where only its allocator collects before every allocation. */
-#if defined(NETWASM_GC_COMPACT) || defined(NETWASM_GC_STRESS) || defined(NETWASM_BUMP_COLLECTOR)
+/* Whether this build's collector keeps runs: NetWasmGC and Compact do, except
+ * under stress, where only the allocator collects before every allocation. */
+#if defined(NETWASM_GC_STRESS) || defined(NETWASM_BUMP_COLLECTOR)
 #define NETWASM_ALLOCATION_RUNS 0
 #else
 #define NETWASM_ALLOCATION_RUNS 1
@@ -67,9 +67,17 @@ typedef struct {
 
 #define NETWASM_ALLOCATION_ALIGNMENT alignof(max_align_t)
 #define NETWASM_ALLOCATION_RUN_LIMIT 256u
-#define NETWASM_ALLOCATION_RUN_CLASSES (NETWASM_ALLOCATION_RUN_LIMIT / NETWASM_ALLOCATION_ALIGNMENT)
+#ifdef NETWASM_GC_COMPACT
+/* Compact keeps a size_t header in front of each object, inside its slot. */
+#define NETWASM_ALLOCATION_SLOT(bytes) \
+    (((bytes) + sizeof(size_t) + NETWASM_ALLOCATION_ALIGNMENT - 1) & ~(size_t)(NETWASM_ALLOCATION_ALIGNMENT - 1))
+#else
 #define NETWASM_ALLOCATION_SLOT(bytes) \
     (((bytes) + NETWASM_ALLOCATION_ALIGNMENT) & ~(size_t)(NETWASM_ALLOCATION_ALIGNMENT - 1))
+#endif
+/* One class for each slot an object below the limit can take. */
+#define NETWASM_ALLOCATION_RUN_CLASSES \
+    (NETWASM_ALLOCATION_SLOT(NETWASM_ALLOCATION_RUN_LIMIT - 1) / NETWASM_ALLOCATION_ALIGNMENT)
 
 /* [NETWASM_ALLOCATION_RUN_CLASSES][2] runs at least; the collector may keep
  * more classes after them. */

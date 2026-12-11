@@ -490,6 +490,19 @@ public sealed class WasmBinaryTests
         Assert.Throws<ArgumentOutOfRangeException>(() => encoder.Encode(request));
     }
 
+    // A wasm32 module's memory import declares its maximum, one page short of 4 GiB (flags 1, minimum 1, maximum 65,535),
+    // so no host can give it a memory the compiler's null-check proofs do not hold in.
+    [Fact]
+    public void ModuleBuilderDeclaresTheWasm32MemoryMaximum()
+    {
+        var module = CreateModuleBuilder().Build([], "runtime", "memory", [], [], [], target: WasmTarget.Wasm32);
+
+        var memoryImport = Bytes(
+            0x07, 0x72, 0x75, 0x6e, 0x74, 0x69, 0x6d, 0x65,
+            0x06, 0x6d, 0x65, 0x6d, 0x6f, 0x72, 0x79, 0x02, 0x01, 0x01, 0xff, 0xff, 0x03);
+        Assert.True(module.AsSpan().IndexOf(memoryImport) >= 0);
+    }
+
     [Fact]
     public void ModuleBuilderWritesMemory64AddressesAndReferenceTypes()
     {

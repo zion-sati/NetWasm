@@ -47,6 +47,21 @@ public sealed class NonEscapingAllocationReplacerTests
         Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(rewritten));
     }
 
+    // What the replacer keeps keeps its call sites; the allocation it replaces leaves its site on nothing.
+    [Fact]
+    public void KeptInstructionsKeepTheirCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Shape("fields read and the object dropped"));
+        var allocation = body.Instructions.IndexOf(body.Instructions.First(static instruction => instruction.Operation == CilOperation.NewObject));
+
+        var rewritten = Replacer().Rewrite(body);
+
+        var copies = Enumerable.Range(0, body.Instructions.Length).Select(index => CallSiteStamps.Copies(body, rewritten, index)).ToArray();
+        Assert.All(copies, count => Assert.InRange(count, 0, 1));
+        Assert.Equal(0, copies[allocation]);
+        Assert.Equal(1, copies[^1]);
+    }
+
     public static TheoryData<string> AllocatedShapes() =>
     [
         "address of the object's local", "older object read after a newer one", "volatile field read",

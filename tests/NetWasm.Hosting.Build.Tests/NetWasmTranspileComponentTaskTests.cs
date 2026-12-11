@@ -72,7 +72,9 @@ public sealed class NetWasmTranspileComponentTaskTests
 
         Assert.False(task.Execute());
         Assert.Empty(task.Artifacts);
-        Assert.Contains("NWSDK045: failed", Assert.Single(build.Errors), StringComparison.Ordinal);
+        var error = Assert.Single(build.Errors);
+        Assert.StartsWith("NWSDK045: System.InvalidOperationException: failed", error, StringComparison.Ordinal);
+        Assert.Contains("   at ", error, StringComparison.Ordinal);
     }
 
     [Fact]

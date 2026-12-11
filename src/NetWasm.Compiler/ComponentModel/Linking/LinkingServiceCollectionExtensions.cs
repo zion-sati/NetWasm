@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel.Debugging;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.ComponentModel.Inlining;
+using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ComponentModel.ManagedExecutables;
 using NetWasm.Compiler.ComponentModel.Merging;
@@ -25,6 +26,8 @@ internal static class LinkingServiceCollectionExtensions
             ManagedCompilerOptimizationOverridesParser>();
         services.AddSingleton<IWasmInlineAnnotationFilter, WasmInlineAnnotationFilter>();
         services.AddSingleton<IWasmCoreModuleInlineAnnotationEditor, WasmCoreModuleInlineAnnotationEditor>();
+        services.AddSingleton<IWasmLoopBranchLayout, WasmLoopBranchLayout>();
+        services.AddSingleton<IWasmCoreModuleLoopBranchLayoutEditor, WasmCoreModuleLoopBranchLayoutEditor>();
         services.AddSingleton<IWasmDebugInformationWriter, WasmDebugInformationWriter>();
         services.AddSingleton<IWasmCoreModuleMerger, WasmCoreModuleMerger>();
         services.AddSingleton<IComponentCoreModuleMergeRunner, WasmCoreModuleMergeRunner>();

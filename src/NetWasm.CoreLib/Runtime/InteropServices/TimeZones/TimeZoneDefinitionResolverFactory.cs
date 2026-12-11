@@ -4,13 +4,13 @@
 namespace System.Runtime.InteropServices.TimeZones
 {
     internal sealed class TimeZoneDefinitionResolverFactory(
-        ITimeZoneTransitionTableReader transitions) :
+        ITimeZoneTzifReader tzif) :
         ITimeZoneDefinitionResolverFactory
     {
-        private readonly ITimeZoneTransitionTableReader _transitions =
-            transitions ?? throw new ArgumentNullException();
+        private readonly ITimeZoneTzifReader _tzif =
+            tzif ?? throw new ArgumentNullException();
 
         public ITimeZoneDefinitionResolver Create(TimeZoneAsset asset) =>
-            new TimeZoneDefinitionResolver(asset, _transitions);
+            new TimeZoneDefinitionResolver(asset, _tzif);
     }
 }

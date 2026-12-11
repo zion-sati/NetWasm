@@ -98,13 +98,15 @@ public sealed class LocalAddressDereferenceCompilationTests
     }
 
     // A store through the address truncates a narrow value and a local store
-    // may not, so the stored local keeps its address; its reads still fold.
+    // may not, so the folded store converts the value to the local's width
+    // first, and the local keeps no address; the NarrowStore rows below check
+    // the truncated results against desktop's.
     [Fact]
-    public void O3KeepsTheAddressOfANarrowLocalStoredThroughIt()
+    public void O3FoldsANarrowLocalStoredThroughIt()
     {
         var methods = CompileO3();
 
-        Assert.Single(methods["NarrowStore"].Instructions, instruction =>
+        Assert.DoesNotContain(methods["NarrowStore"].Instructions, instruction =>
             instruction.Operation == CilOperation.LoadLocalAddress);
     }
 

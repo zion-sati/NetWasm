@@ -35,8 +35,22 @@ public sealed class ArrayArgumentValidationCompatibilityTests(CorrectnessTestRun
         SameSourceReason = "Array's argument exceptions are ordinary CLR contracts.",
     });
 
+    // Array's members check their array for null, and read it unchecked where a null test or an earlier access proved
+    // it non-null.
+    [Fact]
+    public void ArrayMembersCheckTheirArrayAsDesktop() => runner.Run(new CorpusFixture(
+        "ArrayArgumentValidationReceivers",
+        "NetWasm.Correctness.ArrayArguments",
+        Source,
+        [8])
+    {
+        OracleMode = OracleMode.SameSource,
+        SameSourceReason = "Array's argument exceptions are ordinary CLR contracts.",
+    });
+
     private const string Source = """
         using System;
+        using System.Runtime.CompilerServices;
 
         namespace NetWasm.Correctness.ArrayArguments;
 
@@ -55,6 +69,7 @@ public sealed class ArrayArgumentValidationCompatibilityTests(CorrectnessTestRun
                 catch (ArgumentNullException exception) { result = "ArgumentNull:" + exception.ParamName; }
                 catch (ArgumentOutOfRangeException exception) { result = "ArgumentOutOfRange:" + exception.ParamName; }
                 catch (RankException) { result = "Rank"; }
+                catch (NullReferenceException) { result = "NullReference"; }
                 catch (ArgumentException exception) { result = "Argument:" + exception.ParamName; }
                 catch (Exception) { result = "other"; }
                 foreach (var character in name + "=" + result + ";")
@@ -73,6 +88,55 @@ public sealed class ArrayArgumentValidationCompatibilityTests(CorrectnessTestRun
                 {
                     _trace = unchecked((_trace ^ character) * 16777619);
                 }
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Tested(Array? array) =>
+                array is null ? -1 : array.Rank * 1000 + array.GetLength(0) * 10 + array.GetLowerBound(0);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int AfterLength(Array array) =>
+                array.Length + array.Rank * 100 + array.GetLength(array.Rank - 1) * 10000 + array.GetLowerBound(0) * 7;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Rank(Array array) => array.Rank;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Length(Array array) => array.GetLength(0);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int LowerBound(Array array) => array.GetLowerBound(0);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object? First(Array array) => array.GetValue(0);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Both(Array array) => (int)array.GetValue(1)! * 100 + (int)array.GetValue(0)!;
+
+            // Each member on a null array, and on arrays a null test or an earlier access proved non-null.
+            private static void Receivers()
+            {
+                Array? none = null;
+                var vector = new[] { 4, 7, 9 };
+                var matrix = new int[2, 3];
+                var bounded = Array.CreateInstance(typeof(int), new[] { 3 }, new[] { 5 });
+                Value("Tested null", () => Tested(none));
+                Value("Tested vector", () => Tested(vector));
+                Value("Tested matrix", () => Tested(matrix));
+                Value("Tested bounded", () => Tested(bounded));
+                Value("AfterLength vector", () => AfterLength(vector));
+                Value("AfterLength matrix", () => AfterLength(matrix));
+                Value("AfterLength bounded", () => AfterLength(bounded));
+                Check("AfterLength null", () => AfterLength(none!));
+                Check("Rank null", () => Rank(none!));
+                Check("GetLength null", () => Length(none!));
+                Check("GetLowerBound null", () => LowerBound(none!));
+                Check("GetValue null", () => First(none!));
+                Check("GetValue rank", () => First(matrix));
+                Check("GetValue below bound", () => First(bounded));
+                Value("GetValue", () => (int)First(vector)!);
+                Value("GetValue twice", () => Both(vector));
+                Check("GetValue twice null", () => Both(none!));
             }
 
             // A one-dimensional array whose indices run from 10 to 13 (int[*], not int[]).
@@ -126,6 +190,11 @@ public sealed class ArrayArgumentValidationCompatibilityTests(CorrectnessTestRun
                 if (input == 7)
                 {
                     LowerBounds();
+                    return _trace;
+                }
+                if (input == 8)
+                {
+                    Receivers();
                     return _trace;
                 }
                 var a = new int[] { 5, 3, 9, 1 };

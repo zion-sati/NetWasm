@@ -62,6 +62,7 @@ internal sealed class ReachabilityLedger
     internal bool RequiresGenericDefinitions { get; set; }
     internal bool RequiresAssemblies { get; set; }
     internal bool RequiresElementTypes { get; set; }
+    internal bool RequiresNullableUnderlyingTypes { get; set; }
     internal bool RequiresTypeAttributes { get; set; }
     internal bool RequiresInterfaces { get; set; }
     internal bool RequiresMemberNames { get; set; }
@@ -104,6 +105,11 @@ internal sealed class ReachabilityLedger
 
     // Types that only managed optimization kept out of the program (ReachableMethodAnalysis.RequiredTypes).
     internal HashSet<CliTypeIdentity> RequiredTypes { get; } = [];
+    // The comparisons with typeof the program makes, and what each holds back (TypeSwitches.TypeSwitchLedger).
+    internal TypeSwitches.TypeSwitchLedger TypeSwitches { get; } = new();
+
+    // The methods whose rewritten bodies the optimizer ran over again (ReachableMethodAnalysis.OptimizedAgain).
+    internal HashSet<string> OptimizedAgain { get; } = new(StringComparer.Ordinal);
     internal HashSet<CliTypeIdentity> StructMarshallingTypes { get; } = [];
     internal bool StructMarshallingFieldNames { get; set; }
     // The parameterless constructors PtrToStructure runs, by the structure type that declares them.

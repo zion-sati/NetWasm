@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { guestUnsigned } from "./guest-unsigned.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
 const readKeys = ["memory", "reference", "target", "targetLayout"];
@@ -128,7 +129,7 @@ function toMemoryOffset(address, target, memory) {
   if (!(memory instanceof WebAssembly.Memory)) {
     throw new NetWasmHostError("host service ran before NetWasm memory was available");
   }
-  const value = target === "wasm32" ? address : Number(address);
+  const value = guestUnsigned(address);
   if (!Number.isSafeInteger(value) || value < 0 || value + 4 > memory.buffer.byteLength) {
     throw new NetWasmHostError("host result descriptor is outside linear memory");
   }

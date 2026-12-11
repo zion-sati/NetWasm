@@ -366,7 +366,9 @@ public sealed class ComponentWorkflowContractTests
             FinalWasmOptimization optimization,
             bool converge,
             bool lowMemoryUnused,
-            bool keepNames)
+            bool keepNames,
+            bool mergeSimilarFunctions,
+            LoopBranchLayoutPolicy loopBranchLayout)
         {
             Calls++;
             InputPath = inputPath;

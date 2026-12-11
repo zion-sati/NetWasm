@@ -235,6 +235,18 @@ public sealed class LoopInvariantExpressionHoisterTests
     }
 
     // The hoisted branches land inside the copy, and a branch past its end on the store that keeps its value.
+    // A moved computation keeps its instructions' call sites, so a call in it stays the call of the program as read.
+    [Fact]
+    public void AMovedComputationKeepsItsCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Shape("choice of arguments"));
+
+        var rewritten = Hoister(enabled: true).Rewrite(body);
+
+        Assert.NotSame(body, rewritten);
+        Assert.All(Enumerable.Range(0, body.Instructions.Length), index => Assert.Equal(1, CallSiteStamps.Copies(body, rewritten, index)));
+    }
+
     [Fact]
     public void BranchesOfTheCopyLandOnTheCopy()
     {

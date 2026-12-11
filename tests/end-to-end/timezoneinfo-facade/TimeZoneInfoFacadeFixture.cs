@@ -43,9 +43,8 @@ public static class EntryPoint
     };
 
     // These entry points are run by the deployment-negative tests with the
-    // corresponding asset deliberately absent or corrupted. They intentionally
-    // leave the managed exception uncaught so the host can assert the public
-    // failure contract.
+    // corresponding asset deliberately absent or corrupted, TZ naming a zone:
+    // local time is then UTC, as on desktop .NET when it cannot read TZ's zone.
     public static int RunMissingAsset(int input)
     {
         _ = input;
@@ -60,6 +59,31 @@ public static class EntryPoint
         return TimeZoneInfo.Local
             .GetUtcOffset(new DateTime(2024, 7, 15, 0, 0, 0, DateTimeKind.Utc))
             .Hours;
+    }
+
+    // Lookups with no asset deployed, or one that cannot be read, the exceptions left uncaught: other zones are not
+    // found (invalid, when the asset cannot be read), the system zones are UTC alone, and UTC's aliases are UTC.
+    public static int RunWithoutAsset(int input) => input switch
+    {
+        0 => TimeZoneInfo.TryFindSystemTimeZoneById("America/New_York", out _) ? 1 : 0,
+        1 => TimeZoneInfo.FindSystemTimeZoneById("America/New_York").BaseUtcOffset.Hours,
+        2 => UtcAliasWithoutAsset(),
+        3 => TimeZoneInfo.GetSystemTimeZones().Count,
+        4 => ReferenceEquals(TimeZoneInfo.FindSystemTimeZoneById("utc"), TimeZoneInfo.Utc) ? 1 : 0,
+        _ => -300,
+    };
+
+    private static int UtcAliasWithoutAsset()
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("Etc/UTC");
+        return zone.Id == "Etc/UTC" &&
+            zone.BaseUtcOffset == TimeSpan.Zero &&
+            zone.HasIanaId &&
+            !zone.SupportsDaylightSavingTime &&
+            zone.DisplayName == "(UTC) Coordinated Universal Time" &&
+            !ReferenceEquals(zone, TimeZoneInfo.Utc)
+            ? 1
+            : 0;
     }
 
     private static int UtcIdentity()

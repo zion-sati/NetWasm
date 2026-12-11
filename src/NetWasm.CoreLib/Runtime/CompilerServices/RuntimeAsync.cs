@@ -904,22 +904,33 @@ namespace System.Runtime.CompilerServices
         // the call's value, which a direct call otherwise leaves null: no slot is written, then read and cleared (two stores
         // to one address per level, which slowed a chain of such awaits more than its frame did). Such a method is never
         // resumed, so a call of it is Normal or Direct; its direct callers take the value with TakeReturned.
-        // The result comes as an object, which a reference passes to with no conversion: a T would be boxed on the way to
-        // Unsafe.As, and a box is a safepoint that would publish the result on the direct path.
+        //
+        // What the compiler does here (RuntimeAsyncBodyBuilder): the lowered method returns whatever this returns, as its
+        // own Task<T> return value. On the Normal path that is a completed Task<T>. On the direct path it is the T itself,
+        // which the method's direct caller, and only it, hands straight to TakeReturned. A T in a Task<T> return is the
+        // compiler's own calling convention for these methods, which it produces and consumes; no C# here claims a T is a
+        // Task<T>, so this code stays within Unsafe.As's documented contract (docs/spec-deviations.md, "Unsafe code outside
+        // its documented contract").
+        //
+        // The result comes as an object, which a reference passes to with no conversion: a T would be boxed on the way, and
+        // a box is a safepoint that would publish the result on the direct path.
         // Inlined at every level: a call would publish the reference it passes, entering the caller's root frame on the
         // path that otherwise needs none.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static Task<T>? CompleteReturning<T>(object? value, RuntimeAsyncCallMode mode) where T : class?
+        internal static object? CompleteReturning<T>(object? value, RuntimeAsyncCallMode mode) where T : class?
         {
+            // Unsafe.As<T> on the T the lowered method passed: (T)value would succeed, so the re-typing is defined.
             if (mode == RuntimeAsyncCallMode.Normal) return CompletedTask(Unsafe.As<T>(value)!);
-            return Unsafe.As<Task<T>>(value);
+            return value;
         }
 
-        // A direct call's result from a method that completes through CompleteReturning, or the callee's exception.
+        // A direct call's result from a method that completes through CompleteReturning, or the callee's exception. The
+        // compiler passes the call's value as it came back: the T itself (see CompleteReturning), typed as the callee's
+        // Task<T> return in the caller's code and as an object here.
         // Inlined at every level: a call would publish the reference it passes, entering the caller's root frame on the
         // path that otherwise needs none.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static T TakeReturned<T>(Task<T>? returned) where T : class?
+        internal static T TakeReturned<T>(object? returned) where T : class?
         {
             // ThrowIfFaulted's test in place, which a call of it would not be where it is not inlined: the result is held
             // across it, so only the throw may be a call.
@@ -928,6 +939,7 @@ namespace System.Runtime.CompilerServices
                 s_fault = null;
                 ExceptionDispatchInfo.Throw(error);
             }
+            // The object is the T the callee completed with, so (T)returned would succeed: a defined re-typing.
             return Unsafe.As<T>(returned)!;
         }
 

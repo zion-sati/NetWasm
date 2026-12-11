@@ -81,9 +81,10 @@ public sealed class ConstantCallFoldingCompilationTests
 
         // None keeps every call; the whole-program presets fold the constant ones away.
         Assert.Equal(preset == FinalWasmOptimization.None ? Folded : [], Folded.Where(methods.Contains));
-        // O3 and Oz inline the helpers that do not fold (Oz as callees of at most 16 IL bytes); NoInlining keeps its
-        // call everywhere.
-        Assert.Equal(preset == FinalWasmOptimization.None, methods.Contains("EntryPoint::IsAdmin"));
+        // O3 inlines the helpers that do not fold; Oz inlines those of at most 16 IL bytes that compose no larger callee.
+        // IsAdmin's comparison with a literal calls the unrolled helper, which asks to be inlined, so at Oz IsAdmin is
+        // larger than the call it would replace and stays one. NoInlining keeps its call everywhere.
+        Assert.Equal(preset != FinalWasmOptimization.O3, methods.Contains("EntryPoint::IsAdmin"));
         Assert.Equal(preset == FinalWasmOptimization.None, methods.Contains("EntryPoint::SameObject"));
         Assert.Contains("EntryPoint::KeptAdmin", methods);
         // A precise static constructor must still run, so that call is neither folded nor inlined.
@@ -92,8 +93,9 @@ public sealed class ConstantCallFoldingCompilationTests
         Assert.Equal(8191, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 1, target, result.StaticDataEnd));
     }
 
+    // Copies for known arguments are kept methods too: a call to one is still a call.
     private static HashSet<string> Names(CompilationResult result) =>
-        [.. result.Program.Methods.Values.Select(body => $"{body.Method.DeclaringType.FullName}::{body.Method.Definition.Name}")];
+        [.. result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values).Select(body => $"{body.Method.DeclaringType.FullName}::{body.Method.Definition.Name}")];
 
     [Theory]
     [InlineData(false, WasmTarget.Wasm32)]

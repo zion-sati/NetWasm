@@ -202,3 +202,24 @@ test("rejects malformed managed-memory requests", () => {
     null, [], {}, { address: 0, memory: read.memory, target: "wasm32", extra: true },
   ]) assert.throws(() => projectManagedInteropMemoryOffset(value), TypeError);
 });
+
+// A wasm32 guest passes an address at 2 GiB or above as a negative i32; memories reach 4 GiB.
+const high = 0x8000_0100;
+const signed = address => address | 0;
+
+test("reads and writes at a wasm32 guest's addresses at 2 GiB and above", () => {
+  const memory = new WebAssembly.Memory({ initial: 32_769 });
+  const layout = layouts.wasm32;
+  const view = new DataView(memory.buffer);
+  const target = "wasm32";
+  view.setInt32(high + layout.stringLengthOffset, 2, true);
+  writeManagedInteropString({ memory, reference: signed(high), target, targetLayout: layout, value: "hi" });
+  assert.equal(readManagedInteropString({ memory, reference: signed(high), target, targetLayout: layout }), "hi");
+  view.setInt32(high + 32 + layout.arrayLengthOffset, 2, true);
+  view.setUint32(high + 32 + layout.arrayDataPointerOffset, high + 64, true);
+  new Int32Array(memory.buffer, high + 64, 2).set([5, 6]);
+  assert.deepEqual([...readValueArray(signed(high + 32), target, layout, memory, Int32Array)], [5, 6]);
+  const span = writeSpan(memory, target, high + 96, high + 64, 2);
+  assert.deepEqual([...readMemoryView(signed(span), target, layout, memory, Int32Array)], [5, 6]);
+  assert.equal(projectManagedInteropMemoryOffset({ address: signed(high), memory, target }), high);
+});

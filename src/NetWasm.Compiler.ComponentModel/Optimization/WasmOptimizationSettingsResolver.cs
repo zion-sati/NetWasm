@@ -304,6 +304,21 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             ManagedByRefNullCheckElimination.Enabled => ByRefNullCheckEliminationPolicy.VersionedLoops,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
+        // A call passing a value the compiler knows (an object of a known class, null, a delegate over a known method, a
+        // constant its callee tests) calls a copy of the callee with the value fixed: its calls through the value are
+        // direct and its tests of it fold. The speed presets and Oz take the copies, Oz for the speed they buy at a
+        // small cost in size; Os inlines no managed method, so its copies rarely fold into their callers and mostly
+        // add code. None and O0 are the dev loop, judged on compile speed.
+        var knownArgumentOverride = options?.KnownArgumentSpecialization ?? ManagedKnownArgumentSpecialization.Auto;
+        var knownArguments = knownArgumentOverride switch
+        {
+            ManagedKnownArgumentSpecialization.Auto => preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or
+                FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
+                ? KnownArgumentSpecializationPolicy.Copies : KnownArgumentSpecializationPolicy.Disabled,
+            ManagedKnownArgumentSpecialization.Disabled => KnownArgumentSpecializationPolicy.Disabled,
+            ManagedKnownArgumentSpecialization.Enabled => KnownArgumentSpecializationPolicy.Copies,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
         // A direct call replaces a dispatch, so it is smaller as well as faster.
         var devirtualizationOverride = options?.Devirtualization ?? ManagedDevirtualization.Auto;
         var devirtualization = devirtualizationOverride switch
@@ -608,6 +623,7 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
              newObjectsOverride == ManagedNewObjectNullCheckElimination.Enabled ||
              strengthReductionOverride == ManagedLoopStrengthReduction.Enabled ||
              rangeBranchesOverride == ManagedRangeBranchFolding.Enabled ||
+             knownArgumentOverride == ManagedKnownArgumentSpecialization.Enabled ||
              branchPrefixDuplicationOverride ==
                 ManagedBranchPrefixDuplication.Enabled))
         {
@@ -706,6 +722,14 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             byRefNullChecks == ByRefNullCheckEliminationPolicy.VersionedLoops &&
                 preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                 ? LoopVersionPlacementPolicy.MethodTwin
-                : LoopVersionPlacementPolicy.InFunction);
+                : LoopVersionPlacementPolicy.InFunction,
+            knownArguments,
+            options?.MergeSimilarFunctions ?? false,
+            // O3 lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout). The layout
+            // reads modules without typed references, which a merged similar function is called through, so a build
+            // that merges similar functions keeps wasm-opt's layout.
+            preset == FinalWasmOptimization.O3 && options?.MergeSimilarFunctions != true
+                ? LoopBranchLayoutPolicy.FallThrough
+                : LoopBranchLayoutPolicy.Disabled);
     }
 }

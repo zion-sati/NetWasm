@@ -50,7 +50,9 @@ internal sealed class CompilerDiagnosticProvenanceProvider :
     private string Hash(string path) =>
         Convert.ToHexStringLower(SHA256.HashData(_bytes.ReadBytes(path)));
 
-    private string? ReadToolVersion()
+    // What wasm-tools says its version is, or why it could not say: its error output, or the exception that kept it
+    // from running, whole.
+    private string ReadToolVersion()
     {
         try
         {
@@ -59,9 +61,9 @@ internal sealed class CompilerDiagnosticProvenanceProvider :
                 ? result.StandardOutput.Trim()
                 : result.StandardError.Trim();
         }
-        catch
+        catch (Exception exception)
         {
-            return null;
+            return exception.ToString();
         }
     }
 }

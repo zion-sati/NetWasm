@@ -51,7 +51,8 @@ internal sealed class DelegateFieldOffsetResolver(
             }
         }
 
-        throw new InvalidOperationException(
-            $"The delegate ABI field '{names[0]}' was not found.");
+        throw new CompilerException(new CompilerDiagnostic(
+            DiagnosticCode.RuntimeContract,
+            $"System.Delegate must define the field '{string.Join("' or '", names)}'"));
     }
 }

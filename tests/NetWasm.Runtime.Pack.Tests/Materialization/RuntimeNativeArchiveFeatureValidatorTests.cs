@@ -86,7 +86,7 @@ public sealed class RuntimeNativeArchiveFeatureValidatorTests
     {
         var failure = new InvalidOperationException("A NetWasm runtime tool failed; see 'native-archive-features-0.log'.");
 
-        var error = Assert.Throws<InvalidOperationException>(() =>
+        var error = Assert.Throws<InvalidTaskInputException>(() =>
             new RuntimeNativeArchiveFeatureValidator(new Modules(failure), new Logs(log)).Validate(Request()));
 
         Assert.Equal(

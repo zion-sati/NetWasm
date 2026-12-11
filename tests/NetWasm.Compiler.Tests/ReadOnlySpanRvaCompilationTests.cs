@@ -195,7 +195,7 @@ public sealed class ReadOnlySpanRvaCompilationTests
             [],
             Optimization: FinalWasmOptimization.O3));
         var entry = compilation.Program.Methods.Values.Single(method =>
-            method.Method.Definition.Name == "Run");
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Run");
 
         var load = Assert.Single(entry.Body.Instructions.Where(instruction =>
             instruction.Operation == CilOperation.LoadStaticDataElement));
@@ -250,7 +250,7 @@ public sealed class ReadOnlySpanRvaCompilationTests
             [],
             Optimization: FinalWasmOptimization.O3));
         var entry = compilation.Program.Methods.Values.Single(method =>
-            method.Method.Definition.Name == "Run");
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Run");
 
         Assert.DoesNotContain(entry.Body.Instructions, instruction =>
             instruction.Operation is CilOperation.Call or CilOperation.NewObject or CilOperation.LoadStaticFieldAddress);
@@ -331,7 +331,7 @@ public sealed class ReadOnlySpanRvaCompilationTests
             [],
             Optimization: FinalWasmOptimization.O3));
         var entry = compilation.Program.Methods.Values.Single(method =>
-            method.Method.Definition.Name == "Run");
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Run");
 
         Assert.DoesNotContain(entry.Body.Instructions, instruction =>
             instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.StoreLocal &&
@@ -388,7 +388,7 @@ public sealed class ReadOnlySpanRvaCompilationTests
             Optimization: FinalWasmOptimization.O3));
         var division = Assert.Single(
             compilation.Program.Methods.Values,
-            method => method.Method.Definition.Name == "VarDecDiv");
+            method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "VarDecDiv");
 
         Assert.Equal(
             3,

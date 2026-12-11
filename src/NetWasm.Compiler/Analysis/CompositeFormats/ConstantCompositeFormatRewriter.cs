@@ -357,7 +357,8 @@ internal sealed class ConstantCompositeFormatRewriter(
     {
         var helper = _stringHelpers.GetOrAdd(typeArguments.Length, count => types.FindType(StringHelperType).Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "Format" && method.GenericArity == count));
+            .ContractMember(method => method.Name == "Format" && method.GenericArity == count, StringHelperType, "Format",
+                $"of {count} type parameter(s)"));
         return methodInstances.ResolveMethodInstance(
             helper.Key.Assembly, helper.Key.MetadataToken, symbols.Format(helper), 0, new CliGenericContext([], [.. typeArguments]));
     }
@@ -368,8 +369,9 @@ internal sealed class ConstantCompositeFormatRewriter(
         {
             var text = types.FindType(StringHelperType).Methods
                 .Select(methods.GetMethod)
-                .Single(method => method.Name == "Text" &&
-                    method.Signature.ParameterSignatureTypes[0].CanonicalName == integer.CanonicalName);
+                .ContractMember(method => method.Name == "Text" &&
+                    method.Signature.ParameterSignatureTypes[0].CanonicalName == integer.CanonicalName, StringHelperType, "Text",
+                    $"taking {integer.CanonicalName}");
             return methodInstances.ResolveMethodInstance(
                 text.Key.Assembly, text.Key.MetadataToken, symbols.Format(text), 0, new CliGenericContext([], []));
         });
@@ -380,8 +382,9 @@ internal sealed class ConstantCompositeFormatRewriter(
     {
         var helper = _helpers.GetOrAdd(call, call => types.FindType(HelperType).Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "Format" && method.GenericArity == 2 * call.Arguments &&
-                (method.Signature.ParameterSignatureTypes[0].FullName == "System.IFormatProvider") == call.Provider));
+            .ContractMember(method => method.Name == "Format" && method.GenericArity == 2 * call.Arguments &&
+                (method.Signature.ParameterSignatureTypes[0].FullName == "System.IFormatProvider") == call.Provider, HelperType,
+                "Format", $"of {2 * call.Arguments} type parameter(s){(call.Provider ? " taking a provider" : "")}"));
         return methodInstances.ResolveMethodInstance(
             helper.Key.Assembly,
             helper.Key.MetadataToken,

@@ -19,6 +19,7 @@ namespace System.Runtime.InteropServices.TimeZones
                 throw new ArgumentNullException();
             }
             var seconds = ToUnixSeconds(ticks);
+            zone = zone.For(seconds);
             return basis == LocalTimeBasis.Utc
                 ? ResolveUtc(zone, seconds)
                 : ResolveLocal(
@@ -27,6 +28,7 @@ namespace System.Runtime.InteropServices.TimeZones
                     basis == LocalTimeBasis.LocalAmbiguousDaylight);
         }
 
+        // The period holding the instant; daylight saving time is ambiguous where the local time it gives is.
         private static LocalTimeOffset ResolveUtc(
             TimeZoneDefinition zone,
             long seconds)
@@ -34,13 +36,13 @@ namespace System.Runtime.InteropServices.TimeZones
             var transitions = zone.Transitions;
             var low = 0;
             var high = transitions.Length - 1;
-            var selected = -1;
+            var period = -1;
             while (low <= high)
             {
                 var middle = low + (high - low) / 2;
                 if (transitions[middle].UnixSeconds <= seconds)
                 {
-                    selected = middle;
+                    period = middle;
                     low = middle + 1;
                 }
                 else
@@ -48,151 +50,115 @@ namespace System.Runtime.InteropServices.TimeZones
                     high = middle - 1;
                 }
             }
-            var offset = selected < 0
-                ? zone.InitialOffsetSeconds
-                : transitions[selected].OffsetSeconds;
-            var daylight = selected < 0
-                ? zone.InitialDaylightSavingTime
-                : transitions[selected].IsDaylightSavingTime;
-            var next = selected + 1;
+            var offset = Offset(zone, period);
+            var daylight = Daylight(zone, period);
             var ambiguousDaylight = daylight &&
-                next < transitions.Length &&
-                transitions[next].OffsetSeconds < offset &&
-                seconds >= transitions[next].UnixSeconds -
-                    (offset - transitions[next].OffsetSeconds);
+                FindLocalPeriods(zone, AddSaturating(seconds, offset)).Count > 1;
             return Create(offset, daylight, ambiguousDaylight);
         }
 
+        // As desktop .NET resolves a local time: the first period that holds it, except that when that period is daylight
+        // saving time and the next one holds it too (an ambiguous time), the next one's offset, unless the time is the
+        // daylight half by its DateTime; daylight saving time is reported only when the time is not ambiguous. A time in a
+        // gap takes the standard offset of the period after the gap.
         private static LocalTimeOffset ResolveLocal(
             TimeZoneDefinition zone,
             long localSeconds,
             bool preferDaylight)
         {
-            var candidateFound = false;
-            var candidateOffset = zone.InitialOffsetSeconds;
-            var candidateDaylight = zone.InitialDaylightSavingTime;
-            var transitions = zone.Transitions;
-            var first = FindFirstRelevantTransition(transitions, localSeconds);
-            var periodStart = first == 0
-                ? long.MinValue
-                : transitions[first - 1].UnixSeconds;
-            var periodOffset = first == 0
-                ? zone.InitialOffsetSeconds
-                : transitions[first - 1].OffsetSeconds;
-            var periodDaylight = first == 0
-                ? zone.InitialDaylightSavingTime
-                : transitions[first - 1].IsDaylightSavingTime;
-            for (var index = first; index <= transitions.Length; index++)
+            var periods = FindLocalPeriods(zone, localSeconds);
+            if (periods.Count == 0)
             {
-                var periodEnd = index < transitions.Length
-                    ? transitions[index].UnixSeconds
-                    : long.MaxValue;
-                var candidateUtc = AddSaturating(localSeconds, -periodOffset);
-                if (candidateUtc >= periodStart && candidateUtc < periodEnd &&
-                    (!candidateFound ||
-                     (preferDaylight && !candidateDaylight && periodDaylight) ||
-                     (!preferDaylight && candidateDaylight && !periodDaylight)))
-                {
-                    candidateFound = true;
-                    candidateOffset = periodOffset;
-                    candidateDaylight = periodDaylight;
-                }
-
-                if (index == transitions.Length)
-                {
-                    break;
-                }
-
-                var transition = transitions[index];
-                if (transition.OffsetSeconds > periodOffset &&
-                    localSeconds >= AddSaturating(transition.UnixSeconds, periodOffset) &&
-                    localSeconds < AddSaturating(
-                        transition.UnixSeconds,
-                        transition.OffsetSeconds))
-                {
-                    return !periodDaylight
-                        ? Create(periodOffset, false)
-                        : Create(
-                            transition.OffsetSeconds,
-                            transition.IsDaylightSavingTime);
-                }
-                periodStart = transition.UnixSeconds;
-                periodOffset = transition.OffsetSeconds;
-                periodDaylight = transition.IsDaylightSavingTime;
-
-                if (periodStart > AddSaturating(localSeconds, MaxOffsetSeconds))
-                {
-                    break;
-                }
+                return Create(zone.Transitions[periods.AfterGap].StandardOffsetSeconds, false, invalid: true);
             }
-            return Create(candidateOffset, candidateDaylight);
+            var first = periods.First;
+            var daylight = Daylight(zone, first);
+            var nextHoldsIt = periods.Count > 1 && periods.Second == first + 1;
+            var offset = daylight && nextHoldsIt && !preferDaylight
+                ? Offset(zone, first + 1)
+                : Offset(zone, first);
+            return Create(offset, daylight && !nextHoldsIt);
         }
 
-        internal static bool IsInvalidLocalTime(
-            TimeZoneDefinition zone,
-            long localTicks)
-        {
-            var localSeconds = ToUnixSeconds(localTicks);
-            var transitions = zone.Transitions;
-            var first = FindFirstRelevantTransition(transitions, localSeconds);
-            var previousOffset = first == 0
-                ? zone.InitialOffsetSeconds
-                : transitions[first - 1].OffsetSeconds;
-            for (var index = first; index < transitions.Length; index++)
-            {
-                var transition = transitions[index];
-                if (transition.UnixSeconds > AddSaturating(localSeconds, MaxOffsetSeconds))
-                {
-                    break;
-                }
-                if (transition.OffsetSeconds > previousOffset &&
-                    localSeconds >= AddSaturating(transition.UnixSeconds, previousOffset) &&
-                    localSeconds < AddSaturating(
-                        transition.UnixSeconds,
-                        transition.OffsetSeconds))
-                {
-                    return true;
-                }
-                previousOffset = transition.OffsetSeconds;
-            }
-            return false;
-        }
-
-        internal static bool TryGetAmbiguousOffsets(
+        // The offsets of an ambiguous local time's first two periods, the lower one first.
+        public bool TryGetAmbiguousOffsets(
             TimeZoneDefinition zone,
             long localTicks,
-            out int firstOffsetSeconds,
-            out int secondOffsetSeconds)
+            out int lowerOffsetSeconds,
+            out int higherOffsetSeconds)
         {
-            var localSeconds = ToUnixSeconds(localTicks);
-            var transitions = zone.Transitions;
-            var first = FindFirstRelevantTransition(transitions, localSeconds);
-            var previousOffset = first == 0
-                ? zone.InitialOffsetSeconds
-                : transitions[first - 1].OffsetSeconds;
-            for (var index = first; index < transitions.Length; index++)
+            if (zone == null)
             {
-                var transition = transitions[index];
-                if (transition.UnixSeconds > AddSaturating(localSeconds, MaxOffsetSeconds))
+                throw new ArgumentNullException();
+            }
+            var localSeconds = ToUnixSeconds(localTicks);
+            zone = zone.For(localSeconds);
+            var periods = FindLocalPeriods(zone, localSeconds);
+            if (periods.Count < 2)
+            {
+                lowerOffsetSeconds = 0;
+                higherOffsetSeconds = 0;
+                return false;
+            }
+            var first = Offset(zone, periods.First);
+            var second = Offset(zone, periods.Second);
+            lowerOffsetSeconds = Math.Min(first, second);
+            higherOffsetSeconds = Math.Max(first, second);
+            return true;
+        }
+
+        // The periods (-1 for the one before the first transition) whose UTC span holds the local time less their offset:
+        // the first two of them and how many there are, and, when none does, the period after the gap the time is in. Only
+        // periods that start within a day of the time can hold it.
+        private static LocalPeriods FindLocalPeriods(
+            TimeZoneDefinition zone,
+            long localSeconds)
+        {
+            var transitions = zone.Transitions;
+            var count = 0;
+            var first = 0;
+            var second = 0;
+            var afterGap = -1;
+            var limit = AddSaturating(localSeconds, MaxOffsetSeconds);
+            for (var period = FindFirstRelevantTransition(transitions, localSeconds) - 1;
+                period < transitions.Length;
+                period++)
+            {
+                var start = period < 0 ? long.MinValue : transitions[period].UnixSeconds;
+                var end = period + 1 < transitions.Length ? transitions[period + 1].UnixSeconds : long.MaxValue;
+                var utc = AddSaturating(localSeconds, -Offset(zone, period));
+                if (utc < start)
+                {
+                    if (afterGap < 0)
+                    {
+                        afterGap = period;
+                    }
+                }
+                else if (utc < end)
+                {
+                    if (count == 0)
+                    {
+                        first = period;
+                    }
+                    else if (count == 1)
+                    {
+                        second = period;
+                    }
+                    count++;
+                }
+                if (start > limit)
                 {
                     break;
                 }
-                if (transition.OffsetSeconds < previousOffset &&
-                    localSeconds >= AddSaturating(
-                        transition.UnixSeconds,
-                        transition.OffsetSeconds) &&
-                    localSeconds < AddSaturating(transition.UnixSeconds, previousOffset))
-                {
-                    firstOffsetSeconds = previousOffset;
-                    secondOffsetSeconds = transition.OffsetSeconds;
-                    return true;
-                }
-                previousOffset = transition.OffsetSeconds;
             }
-            firstOffsetSeconds = 0;
-            secondOffsetSeconds = 0;
-            return false;
+            return new LocalPeriods(count, first, second, afterGap);
         }
+
+        private static int Offset(TimeZoneDefinition zone, int period) =>
+            period < 0 ? zone.InitialOffsetSeconds : zone.Transitions[period].OffsetSeconds;
+
+        private static bool Daylight(TimeZoneDefinition zone, int period) =>
+            period < 0 ? zone.InitialDaylightSavingTime : zone.Transitions[period].IsDaylightSavingTime;
 
         private static int FindFirstRelevantTransition(
             TimeZoneTransition[] transitions,
@@ -234,7 +200,19 @@ namespace System.Runtime.InteropServices.TimeZones
         private static LocalTimeOffset Create(
             int seconds,
             bool daylight,
-            bool ambiguousDaylight = false) =>
-            new((long)seconds * TicksPerSecond, daylight, ambiguousDaylight);
+            bool ambiguousDaylight = false,
+            bool invalid = false) =>
+            new((long)seconds * TicksPerSecond, daylight, ambiguousDaylight, invalid);
+
+        private readonly struct LocalPeriods(int count, int first, int second, int afterGap)
+        {
+            internal int Count { get; } = count;
+
+            internal int First { get; } = first;
+
+            internal int Second { get; } = second;
+
+            internal int AfterGap { get; } = afterGap;
+        }
     }
 }

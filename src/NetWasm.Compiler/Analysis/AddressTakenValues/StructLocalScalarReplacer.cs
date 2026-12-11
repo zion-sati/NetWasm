@@ -18,12 +18,13 @@ internal interface IStructLocalScalarReplacer
 // A struct local whose address is only taken to read, write or clear its
 // fields, as inlined constructors, operators and accessors leave it, becomes a
 // local per field, which needs no value-frame storage and stays in registers.
-// Copies between two such locals copy field by field, also when other locals'
-// loads and stores come between, as an inlined call's argument spill puts
-// them; any other whole load or store goes through one temporary of the struct
-// type. A
-// store to a narrow field truncates, as a store to a local of that type does
-// not, so it gains the conversion. A whole load whose dups a deconstruction's
+// Copies between two such locals copy field by field, also when other work
+// comes between that leaves the source alone, as an inlined call's argument
+// spill or an argument's expression evaluated after the struct puts it; any
+// other whole load or store goes through one temporary of the struct type. A
+// store to a narrow field truncates, and the field's local keeps what it is
+// given (ImplicitCoercionRewriter fits only the stores the IL had to their
+// types), so it gains the conversion. A whole load whose dups a deconstruction's
 // field reads take reads the field locals instead. A whole store straight from
 // memory, as a foreach's element copy out of an array or a span is, loads only
 // the fields the local's reads need from the element's address, and no
@@ -31,7 +32,14 @@ internal interface IStructLocalScalarReplacer
 // never read again, which is the only way its padding could be seen. A struct
 // argument whose address is taken, as an inlined call on a span parameter
 // takes it, is split as a local the method copies it into on entry, where it
-// splits. .NET's JIT promotes struct locals and arguments the same way.
+// splits. A struct field, as an enumerator's span, becomes a local of its own
+// struct type, which the next round splits in its turn, and a by-reference
+// local that holds the address of a local or of its field at every load, as an
+// inlined call's spill of its receiver, is that address. An address pushed before
+// a join and taken past it, as an inlined callee's branches leave the address its
+// caller pushed under them, is followed there when every path brings it and its
+// access is all that takes it (StackValueOrigins). .NET's JIT promotes
+// struct locals and arguments the same way.
 internal sealed class StructLocalScalarReplacer(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
@@ -42,6 +50,8 @@ internal sealed class StructLocalScalarReplacer(
     IStructLocalJoinFinder joins,
     IStructJoinSplitConstraint joinSplits,
     IStackDepthFitter depths,
+    IByReferenceAddressHolders holders,
+    IStackValueOriginAnalysis origins,
     bool enabled) : IStructLocalScalarReplacer
 {
     // More fields than this are more locals than registers to keep them in.
@@ -58,22 +68,35 @@ internal sealed class StructLocalScalarReplacer(
     private readonly IStructJoinSplitConstraint _joinSplits = joinSplits ??
         throw new ArgumentNullException(nameof(joinSplits));
     private readonly IStackDepthFitter _depths = depths ?? throw new ArgumentNullException(nameof(depths));
+    private readonly IByReferenceAddressHolders _holders = holders ?? throw new ArgumentNullException(nameof(holders));
+    private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         if (!enabled) return body;
-        // The entry copy costs a copy of each argument that stays whole, so
-        // only those that split keep it.
+        var temporaries = new HashSet<int>();
+        var rewritten = Promote(body, temporaries, out var nested);
+        // A struct field's local is a struct local in its turn: another round splits it, with what its split lets go.
+        // Temporaries hold whole values the split built and stay as they are, so each round splits a struct nested
+        // less deeply than one the round before did, and the rounds end.
+        while (nested) rewritten = Split(rewritten, temporaries, out _, out nested);
+        return rewritten;
+    }
+
+    // The entry copy costs a copy of each argument that stays whole, so only those that split keep it.
+    private CilMethodBody Promote(CilMethodBody body, HashSet<int> temporaries, out bool nested)
+    {
         var arguments = AddressedStructArguments(body);
         if (arguments.Length != 0)
         {
-            var promoted = Split(WithArgumentLocals(body, arguments), out var split);
+            var promoted = Split(WithArgumentLocals(body, arguments), temporaries, out var split, out nested);
             var kept = arguments.Where((_, index) => split.Contains(body.Locals.Length + index)).ToImmutableArray();
             if (kept.Length == arguments.Length) return promoted;
-            if (kept.Length != 0) return Split(WithArgumentLocals(body, kept), out _);
+            temporaries.Clear();
+            if (kept.Length != 0) return Split(WithArgumentLocals(body, kept), temporaries, out _, out nested);
         }
-        return Split(body, out _);
+        return Split(body, temporaries, out _, out nested);
     }
 
     // The arguments past this whose address is taken and whose type splits.
@@ -139,15 +162,18 @@ internal sealed class StructLocalScalarReplacer(
         };
     }
 
-    private CilMethodBody Split(CilMethodBody body, out HashSet<int> split)
+    // Temporaries: the locals earlier rounds built whole values in, which are no candidates; nested: whether a split
+    // local has a struct field, whose local the next round may split.
+    private CilMethodBody Split(CilMethodBody body, HashSet<int> temporaries, out HashSet<int> split, out bool nested)
     {
         split = [];
+        nested = false;
         var layouts = new Dictionary<int, ImmutableArray<Field>>();
         var sized = new HashSet<int>();
         foreach (var instruction in body.Instructions)
         {
             if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } } &&
-                (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) &&
+                (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) && !temporaries.Contains(local) &&
                 Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields)
             {
                 layouts.Add(local, localFields);
@@ -160,7 +186,7 @@ internal sealed class StructLocalScalarReplacer(
         foreach (var instruction in body.Instructions)
         {
             if (instruction is { Operation: CilOperation.StoreLocal or CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } &&
-                (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) &&
+                (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) && !temporaries.Contains(local) &&
                 Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields && !declaredSize)
             {
                 layouts.Add(local, localFields);
@@ -170,8 +196,12 @@ internal sealed class StructLocalScalarReplacer(
         if (layouts.Count == 0) return body;
 
         var graph = _graphs.Build(body);
-        var entryStacks = _stacks.Validate(graph).InstructionEntryStacks;
+        var validated = _stacks.Validate(graph);
+        var entryStacks = validated.InstructionEntryStacks;
         var producers = new StackSlotProducers(body, entryStacks);
+        // Where the values that leave a block go, analyzed only once an access's walk back stops at a block's entry or
+        // a candidate's address leaves its block.
+        StackValueOrigins? origins = null;
         var instructions = body.Instructions;
         var plans = new Dictionary<int, Plan>();
         // The instructions that push a candidate's address, ldloca and the dup
@@ -186,11 +216,49 @@ internal sealed class StructLocalScalarReplacer(
         // with the load they copy, and the instructions that take their copies.
         var wholeDuplicates = new Dictionary<int, (int Load, int Local)>();
         var duplicateConsumers = new HashSet<(int Consumer, int Duplicate)>();
+        // The by-reference locals that hold one address at every load, and what their store took: a candidate's address,
+        // which each load then pushes as its ldloca does, or the address of a candidate's field, which each load pushes
+        // as the field's ldflda does (the local keeps holding the field local's address).
+        var holders = _holders.Find(body, graph);
+        var heldLocals = new Dictionary<int, int>();
+        var heldFields = new Dictionary<int, FieldAddress>();
         for (var index = 0; index < instructions.Length; index++)
         {
             var instruction = instructions[index];
             if (!entryStacks.TryGetValue(instruction.Offset, out var stack))
             {
+                continue;
+            }
+            if (instruction is { Operation: CilOperation.StoreLocal or CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var holder } } &&
+                holders.ContainsKey(holder))
+            {
+                // The one store comes before every load.
+                if (instruction.Operation == CilOperation.StoreLocal)
+                {
+                    if (!producers.Enters(index) && producers.FindTop(index) is { } stored)
+                    {
+                        if (addresses.TryGetValue(stored, out var storedLocal))
+                        {
+                            heldLocals[holder] = storedLocal;
+                            consumed[stored] = consumed.GetValueOrDefault(stored) + 1;
+                            plans[stored] = new Removed(storedLocal);
+                            plans[index] = new Removed(storedLocal);
+                        }
+                        else if (fieldAddresses.TryGetValue(stored, out var storedField))
+                        {
+                            heldFields[holder] = storedField;
+                            consumed[stored] = consumed.GetValueOrDefault(stored) + 1;
+                        }
+                    }
+                }
+                else if (heldLocals.TryGetValue(holder, out var heldLocal))
+                {
+                    addresses[index] = heldLocal;
+                }
+                else if (heldFields.TryGetValue(holder, out var heldField))
+                {
+                    fieldAddresses[index] = heldField;
+                }
                 continue;
             }
             if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var addressed } } &&
@@ -226,7 +294,7 @@ internal sealed class StructLocalScalarReplacer(
             };
             // A prefixed access keeps its memory semantics.
             if (slot < 0 || index > 0 && instructions[index - 1].Operation is CilOperation.Volatile or CilOperation.Unaligned ||
-                producers.Find(index, slot, duplicates: true) is not { } producer)
+                (producers.Find(index, slot, duplicates: true) ?? AcrossJoin(index, slot)) is not { } producer)
             {
                 continue;
             }
@@ -248,6 +316,22 @@ internal sealed class StructLocalScalarReplacer(
                     {
                         fieldAddresses[index] = new FieldAddress(fieldAddress.Local, lane);
                     }
+                }
+                else if (InnerField(instruction, fieldAddress.Field.Type) is { } inner)
+                {
+                    // A struct field's own fields are what its local, a struct local in its turn, reads and writes,
+                    // and an inner field's address may only reach that field.
+                    consumed[producer] = consumed.GetValueOrDefault(producer) + 1;
+                    if (instruction.Operation == CilOperation.LoadFieldAddress)
+                    {
+                        fieldAddresses[index] = new FieldAddress(fieldAddress.Local, inner);
+                    }
+                }
+                else if (instruction.Operation is CilOperation.LoadObject or CilOperation.StoreObject or CilOperation.InitializeObject &&
+                    Operates(instruction, fieldAddress.Field.Type))
+                {
+                    // So is a struct field's whole value of its type; a scalar field's is the access above.
+                    consumed[producer] = consumed.GetValueOrDefault(producer) + 1;
                 }
                 continue;
             }
@@ -336,8 +420,31 @@ internal sealed class StructLocalScalarReplacer(
             .Concat(wholeDuplicates
                 .Where(pair => duplicateConsumers.Count(edge => edge.Duplicate == pair.Key) != 2)
                 .Select(pair => pair.Value.Local))
-            .Concat(AddressesLeavingBlocks(graph, instructions, entryStacks, producers, addresses, fieldAddresses))
+            .Concat(AddressesLeavingBlocks(graph, instructions, entryStacks, producers, addresses, fieldAddresses, Accounted))
             .ToHashSet();
+        // The candidate's address or a field's that every path brings to the access past a join before it.
+        int? AcrossJoin(int access, int slot) =>
+            (origins ??= _origins.Analyze(validated)).Producer(access, slot) is { } pushed &&
+            (addresses.ContainsKey(pushed) || fieldAddresses.ContainsKey(pushed))
+                ? pushed
+                : null;
+        // Whether every instruction that takes the addresses the producer pushes, on every path, is known, and there are
+        // as many as there are addresses: then the planned consumers counted for it are all of them.
+        bool Accounted(int producer) =>
+            (origins ??= _origins.Analyze(validated)).ConsumersOf(producer) is { } all &&
+            all.Count == (instructions[producer].Operation == CilOperation.Duplicate ? 2 : 1);
+        // Whether the instruction at `between`, which runs between a copy's load and its store, leaves the source as
+        // the load saw it, so that copying field by field at the store reads the same value: it neither stores the
+        // source nor pushes the source's address or a field's, by ldloca, ldflda or the load of a by-reference local
+        // holding one, the only ways to write a split local. FindTop found the loaded value on the stack at the store,
+        // so the instructions between run one after another, with no branch or entry among them and none of them
+        // reading the value. The copy is field by field only when both locals split; with either kept whole, each side
+        // loads or stores where the IL does.
+        bool LeavesLocal(int between, int local) =>
+            (instructions[between] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var stored } } ||
+                stored != local) &&
+            !(addresses.TryGetValue(between, out var address) && address == local) &&
+            !(fieldAddresses.TryGetValue(between, out var field) && field.Local == local);
         // Whole loads and stores, and the copies between two candidates of one type.
         for (var index = 0; index < instructions.Length; index++)
         {
@@ -351,9 +458,20 @@ internal sealed class StructLocalScalarReplacer(
             switch (instruction.Operation)
             {
                 case CilOperation.LoadLocal:
+                    // A whole value stored straight through a candidate's address, as an inlined out parameter's store
+                    // leaves it (TryGetSpan's span), is a copy between the two, as a stloc of it is: field by field
+                    // when both split, so neither stays whole for the other's sake. The whole store is a stobj of the
+                    // target's type, so the value it takes from the load before it is of that type; with no other way
+                    // into the stobj, that load is the value it stores.
+                    if (plans.TryGetValue(index + 1, out var stored) && stored is StoreWhole { Local: var target } &&
+                        !producers.Enters(index + 1))
+                    {
+                        plans[index] = new CopySource(local, target);
+                        plans[index + 1] = new CopyTarget(local, target);
+                    }
                     // A whole value stored straight into a field or an address of its own type, as a suspension saves
                     // an awaited value task into its frame, stores each of its fields there.
-                    if (index + 1 < instructions.Length && !plans.ContainsKey(index + 1) &&
+                    else if (index + 1 < instructions.Length && !plans.ContainsKey(index + 1) &&
                         entryStacks.ContainsKey(instructions[index + 1].Offset) && !producers.Enters(index + 1) &&
                         producers.FindTop(index + 1) == index &&
                         WholeDestination(instructions[index + 1], body.LocalSignatureTypes[local]) is { } destination)
@@ -367,15 +485,16 @@ internal sealed class StructLocalScalarReplacer(
                     }
                     break;
                 case CilOperation.StoreLocal:
-                    // A copy from another candidate, also when other locals' loads
-                    // and stores come between, as an inlined call's argument spill
-                    // stores its arguments after loading them all.
+                    // A copy from another candidate, also when other work comes between that leaves the source
+                    // alone (LeavesLocal): an inlined call's argument spill stores its arguments after loading them
+                    // all, and an argument's expression, as span.BinarySearch(_value)'s field read, runs after the
+                    // span's load.
                     if (producers.FindTop(index) is { } copied &&
                         plans.TryGetValue(copied, out var previous) &&
                         previous is LoadWhole { Local: var from } && from != local &&
                         body.LocalSignatureTypes[from].Equals(body.LocalSignatureTypes[local]) &&
                         !producers.Enters(index) &&
-                        instructions[(copied + 1)..index].All(between => LeavesLocal(between, from)))
+                        Enumerable.Range(copied + 1, index - copied - 1).All(between => LeavesLocal(between, from)))
                     {
                         plans[copied] = new CopySource(from, local);
                         plans[index] = new CopyTarget(from, local);
@@ -436,11 +555,26 @@ internal sealed class StructLocalScalarReplacer(
             // splits with it, or the copy would be a transfer keeping both whole.
             plans.Values.Any(plan => plan is CopySource { From: var from, To: var into } && from == local && accessed.Contains(into) ||
                 plan is CopyTarget { From: var source, To: var target } && target == local && accessed.Contains(source)))).ToHashSet();
+        // So does each candidate along a chain of such copies, as an enumerator's span passes from an argument through its
+        // constructor's parameter into the enumerator: each copy is then field by field.
+        var copyEdges = plans.Values.OfType<CopySource>()
+            .Where(copy => !rejected.Contains(copy.From) && !rejected.Contains(copy.To))
+            .SelectMany(static copy => new[] { (copy.From, copy.To), (copy.To, copy.From) })
+            .ToLookup(static edge => edge.Item1, static edge => edge.Item2);
+        var chained = new Stack<int>(split);
+        while (chained.TryPop(out var local))
+        {
+            foreach (var other in copyEdges[local])
+            {
+                if (split.Add(other)) chained.Push(other);
+            }
+        }
         _joinSplits.Apply(split, joinSources);
         if (split.Count != 0)
             KeepAmortizedTransfers(graph, instructions, plans, split, joinSources, callResultStores, body.LocalSignatureTypes);
         if (split.Count == 0) return body;
-        return _depths.Fit(Splice(body, layouts, split, plans, callResultStores));
+        nested = split.Any(local => layouts[local].Any(static field => field.Type.StackKind == CliValueKind.ValueType));
+        return _depths.Fit(Splice(body, layouts, split, plans, callResultStores, temporaries));
 
         // The candidate's whole load a field read's dup copies, through the
         // chain of dups a deconstruction makes, recording who takes each copy.
@@ -480,10 +614,11 @@ internal sealed class StructLocalScalarReplacer(
     // locals, arguments and constants between: a call taking the struct by its fields passes them from lanes.
     private bool ArgumentOfCall(ImmutableArray<CilInstruction> instructions, int index, CliTypeIdentity type)
     {
-        // Only a struct the convention passes by its fields (at most four scalars), to a method with a body, with nothing
-        // between that branches, calls or could collect: the call then takes it from lanes. A local of declared size read
-        // whole never splits (rejected above), so the type has no declared size here.
-        if (Fields(type, out _) is not { Length: <= 4 }) return false;
+        // Only a struct the convention passes by its fields (at most four scalars, those of a struct field among them),
+        // to a method with a body, with nothing between that branches, calls or could collect: the call then takes it
+        // from lanes. A local of declared size read whole never splits (rejected above), so the type has no declared
+        // size here, and a struct field declares none.
+        if (Leaves(type) > 4) return false;
         var above = 0;
         // A body ends with a return, a throw or a branch, none of which keeps lanes, so the walk ends inside it.
         for (var next = index + 1; ; next++)
@@ -510,7 +645,7 @@ internal sealed class StructLocalScalarReplacer(
     private static bool KeepsLanes(CilOperation operation) => operation is
         CilOperation.Nop or CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.StoreArgument or
         CilOperation.LoadLocal or CilOperation.LoadLocalAddress or CilOperation.StoreLocal or CilOperation.LoadInt32 or
-        CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull or
+        CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or
         CilOperation.Duplicate or CilOperation.Pop or CilOperation.LoadField or CilOperation.LoadFieldAddress or
         CilOperation.StoreField or CilOperation.InitializeObject or
         CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.BitwiseAnd or
@@ -521,7 +656,8 @@ internal sealed class StructLocalScalarReplacer(
         CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or
         CilOperation.ConvertNumeric or CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
         CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or
-        CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select;
+        CilOperation.CompareLessThanUnsigned or CilOperation.LoadArrayLength or CilOperation.Select or
+        CilOperation.ShuffleConstant;
 
     // A whole load or store through the temporary copies the struct and every
     // field, so it pays off only where the fields are accessed in a loop it
@@ -585,12 +721,16 @@ internal sealed class StructLocalScalarReplacer(
         };
     }
 
+    private ImmutableArray<Field>? Fields(CliTypeIdentity type, out bool declaredSize) => Fields(type, out declaredSize, out _);
+
     // The instance fields of a sequential struct, when each is a primitive or a
-    // reference a local can hold, and there are few enough of them, and whether
-    // the struct declares its size.
-    private ImmutableArray<Field>? Fields(CliTypeIdentity type, out bool declaredSize)
+    // reference a local can hold or a struct that splits in its turn, and they
+    // hold few enough of those (its leaves), and whether the struct declares
+    // its size.
+    private ImmutableArray<Field>? Fields(CliTypeIdentity type, out bool declaredSize, out int leaves)
     {
         declaredSize = false;
+        leaves = 0;
         if (!type.IsValueType || type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation) ||
             type.ContainsGenericParameters)
         {
@@ -616,11 +756,26 @@ internal sealed class StructLocalScalarReplacer(
             var field = _fields.GetField(key);
             if (field.IsStatic || field.IsLiteral) continue;
             var fieldType = field.SignatureType.Substitute(typeArguments, []);
-            if (!IsScalar(fieldType) || result.Count == MaximumFields) return null;
+            var fieldLeaves = Leaves(fieldType);
+            if (fieldLeaves == 0 || (leaves += fieldLeaves) > MaximumFields) return null;
             result.Add(new(new(field, type, fieldType)));
         }
         return result.Count == 0 ? null : result.ToImmutable();
     }
+
+    // The locals a field of the type splits into: one for a scalar, those of a
+    // struct field's own fields (an enumerator's span), and none for a field that
+    // keeps the struct whole. Only the outermost struct may declare its size,
+    // which a whole read of it checks.
+    private int Leaves(CliTypeIdentity type) =>
+        IsScalar(type) ? 1 :
+        type is { StackKind: CliValueKind.ValueType, Shape: not CliTypeShape.Modified } &&
+            Fields(type, out var declaredSize, out var leaves) is not null && !declaredSize ? leaves : 0;
+
+    // The field of the struct type an ldfld, stfld or ldflda names.
+    private Field? InnerField(CilInstruction instruction, CliTypeIdentity type) =>
+        instruction.Operation is CilOperation.LoadField or CilOperation.StoreField or CilOperation.LoadFieldAddress &&
+        Fields(type, out _) is { } fields ? FieldOf(fields, instruction.Operand) : null;
 
     // A byref field, as a span's reference, becomes a byref local, which the
     // root maps report as they report any other. A generic parameter's kind is
@@ -639,15 +794,6 @@ internal sealed class StructLocalScalarReplacer(
     private static bool Operates(CilInstruction instruction, CliTypeIdentity type) =>
         CilOperands.Type(instruction.Operand).Equals(type);
 
-    // Whether the instruction only pushes a value or stores another local, so
-    // the local keeps the value an earlier load of it read.
-    private static bool LeavesLocal(CilInstruction instruction, int local) => instruction switch
-    {
-        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var stored } } => stored != local,
-        _ => instruction.Operation is CilOperation.Nop or CilOperation.LoadLocal or CilOperation.LoadArgument or
-            CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or
-            CilOperation.LoadNull,
-    };
 
     // Whether the instruction reads a whole value of the type from memory, unprefixed: an ldobj or ldelem, which follows
     // the address or array it reads, or an ldfld of a field of the type through an object or an address (not from a
@@ -671,10 +817,11 @@ internal sealed class StructLocalScalarReplacer(
     // The candidates whose address, or the address of one of their fields, is still on the stack where control leaves a
     // block for another: a consumer past a branch target is one the walk back from it cannot find (Roslyn's `x?.M()` on a
     // nullable local dups the address, then reads HasValue, pops one copy on the null path and calls through the other on
-    // the value path), so counting the consumers it does find cannot prove every copy reaches a planned access.
+    // the value path), so counting the consumers it does find cannot prove every copy reaches a planned access, unless
+    // every consumer of the address on every path is known (accounted) and as many as its addresses.
     private static IEnumerable<int> AddressesLeavingBlocks(ControlFlowGraph graph, ImmutableArray<CilInstruction> instructions,
         ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks, StackSlotProducers producers,
-        Dictionary<int, int> addresses, Dictionary<int, FieldAddress> fieldAddresses)
+        Dictionary<int, int> addresses, Dictionary<int, FieldAddress> fieldAddresses, Func<int, bool> accounted)
     {
         var indices = new Dictionary<int, int>(instructions.Length);
         for (var index = 0; index < instructions.Length; index++) indices[instructions[index].Offset] = index;
@@ -699,9 +846,8 @@ internal sealed class StructLocalScalarReplacer(
                 var producer = slot < untouched
                     ? producers.Find(last, slot, duplicates: true)
                     : effect is { Pushes: > 0 } ? last : null;
-                if (producer is not { } at) continue;
-                if (addresses.TryGetValue(at, out var local)) yield return local;
-                else if (fieldAddresses.TryGetValue(at, out var field)) yield return field.Local;
+                if (producer is not { } at || !(addresses.ContainsKey(at) || fieldAddresses.ContainsKey(at)) || accounted(at)) continue;
+                yield return addresses.TryGetValue(at, out var local) ? local : fieldAddresses[at].Local;
             }
         }
     }
@@ -779,12 +925,13 @@ internal sealed class StructLocalScalarReplacer(
         Dictionary<int, ImmutableArray<Field>> layouts,
         HashSet<int> split,
         Dictionary<int, Plan> plans,
-        HashSet<int> callResultStores)
+        HashSet<int> callResultStores,
+        HashSet<int> temporaries)
     {
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         var fieldLocals = new Dictionary<int, ImmutableArray<int>>();
-        var temporaries = new Dictionary<int, int>();
+        var shared = new Dictionary<int, int>();
         foreach (var local in split.Order())
         {
             fieldLocals[local] = [.. layouts[local].Select(field => Add(field.Type))];
@@ -795,9 +942,16 @@ internal sealed class StructLocalScalarReplacer(
             localTypes.Add(type);
             return localTypes.Count - 1;
         }
-        int Temporary(int local) => temporaries.TryGetValue(local, out var temporary)
+        // A whole value's temporary, which later rounds leave as it is.
+        int Whole(int local)
+        {
+            var temporary = Add(body.LocalSignatureTypes[local]);
+            temporaries.Add(temporary);
+            return temporary;
+        }
+        int Temporary(int local) => shared.TryGetValue(local, out var temporary)
             ? temporary
-            : temporaries[local] = Add(body.LocalSignatureTypes[local]);
+            : shared[local] = Whole(local);
 
         var loadedFields = new Dictionary<int, ImmutableArray<(Field Field, int Local)>>();
         var replacements = new List<CilInstruction>[body.Instructions.Length];
@@ -829,6 +983,13 @@ internal sealed class StructLocalScalarReplacer(
                 case Clear clear:
                     foreach (var (field, local) in Pairs(clear.Local))
                     {
+                        // A struct field's local is cleared in place, as the struct was.
+                        if (field.Type.StackKind == CliValueKind.ValueType)
+                        {
+                            replacement.Add(Local(CilOperation.LoadLocalAddress, local));
+                            replacement.Add(Synthetic(CilOperation.InitializeObject, new CilOperand.TypeIdentity(field.Type)));
+                            continue;
+                        }
                         replacement.AddRange(Zero(field.Type));
                         replacement.Add(Local(CilOperation.StoreLocal, local));
                     }
@@ -849,7 +1010,7 @@ internal sealed class StructLocalScalarReplacer(
                     {
                         var argument = ArgumentOfCall(body.Instructions, index, body.LocalSignatureTypes[load.Local]);
                         // A call's argument gets a temporary of its own, built here and read only by the call.
-                        var temporary = argument ? Add(body.LocalSignatureTypes[load.Local]) : Temporary(load.Local);
+                        var temporary = argument ? Whole(load.Local) : Temporary(load.Local);
                         if (argument || index + 1 < body.Instructions.Length && body.Instructions[index + 1].Operation == CilOperation.Return)
                         {
                             replacement.Add(Local(CilOperation.LoadLocalAddress, temporary));
@@ -914,7 +1075,7 @@ internal sealed class StructLocalScalarReplacer(
                 case StoreWhole store:
                     {
                         // A call's result gets a temporary of its own, read only here.
-                        var temporary = callResultStores.Contains(index) ? Add(body.LocalSignatureTypes[store.Local]) : Temporary(store.Local);
+                        var temporary = callResultStores.Contains(index) ? Whole(store.Local) : Temporary(store.Local);
                         replacement.Add(Local(CilOperation.StoreLocal, temporary));
                         foreach (var (field, local) in Pairs(store.Local))
                         {
@@ -945,6 +1106,7 @@ internal sealed class StructLocalScalarReplacer(
                     RenumberedInstructions.Operand(instruction.Operand, starts))
                 {
                     OriginalOffset = source,
+                    CallSite = instruction.CallSite,
                 });
             }
         }

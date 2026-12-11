@@ -157,7 +157,7 @@ internal sealed class NonEscapingAllocationReplacer(
                 case
                 {
                     Operation: CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or
-                    CilOperation.LoadFloat64 or CilOperation.LoadNull
+                    CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull
                 }:
                     stack.Push((false, null, instruction));
                     break;
@@ -494,13 +494,14 @@ internal sealed class NonEscapingAllocationReplacer(
         for (var index = 0; index < body.Instructions.Length; index++)
         {
             var instruction = body.Instructions[index];
-            var replacement = replaced.TryGetValue(index, out var code) ? code : [(instruction.Operation, instruction.Operand)];
-            foreach (var (operation, operand) in replacement)
+            var kept = !replaced.TryGetValue(index, out var code);
+            foreach (var (operation, operand) in kept ? [(instruction.Operation, instruction.Operand)] : code!)
             {
                 rewritten.Add(new CilInstruction(rewritten.Count, rewritten.Count + 1, operation,
                     RenumberedInstructions.Operand(operand, starts))
                 {
                     OriginalOffset = instruction.SourceOffset,
+                    CallSite = kept ? instruction.CallSite : 0,
                 });
             }
         }

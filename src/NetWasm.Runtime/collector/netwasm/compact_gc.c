@@ -8,8 +8,12 @@
  * each behind a one-word header holding its slot size and its mark, traced and
  * free flags. A bitmap per chunk records where objects start, so any address
  * resolves to its object. Freed slots go to free lists by size; objects over
- * 4 KiB are allocated singly. Marking uses a stack that grows on demand, and
- * rescans the heap for marked objects if it cannot grow. */
+ * 4 KiB are allocated singly. Zeroed objects whose slot fits a run come from
+ * the run of their size class: slots taken together, zeroed and given their
+ * headers and start bits at once, that the runtime bumps through inline; a
+ * collection first returns what the runs did not hand out. Marking uses a
+ * stack that grows on demand, and rescans the heap for marked objects if it
+ * cannot grow. */
 #include "netwasm_gc.h"
 
 #include <stdalign.h>
@@ -33,7 +37,17 @@
 #define TRACED ((size_t)2)
 #define FREE ((size_t)4)
 #define FLAGS (MARKED | TRACED | FREE)
+/* A run holds at most this many bytes of slots, and at least one slot. Where the runtime does not bump runs
+ * (stress), a run is one slot, so a freed object's slot stays garbage until it is allocated again. */
+#define RUN_BYTES (NETWASM_ALLOCATION_RUNS ? 1024u : 0u)
+#define RUN_CLASSES NETWASM_ALLOCATION_RUN_CLASSES
+/* The largest slot a run holds. */
+#define RUN_SLOT_LIMIT (RUN_CLASSES * ALIGNMENT)
 _Static_assert(ALIGNMENT > FLAGS && ALIGNMENT >= HEADER, "the header must fit a granule and leave flag bits");
+_Static_assert(ALIGNMENT == NETWASM_ALLOCATION_ALIGNMENT &&
+                   NETWASM_ALLOCATION_SLOT(NETWASM_ALLOCATION_RUN_LIMIT - 1) <= RUN_SLOT_LIMIT &&
+                   RUN_SLOT_LIMIT <= SMALL_LIMIT,
+               "every slot the runtime bumps has a run");
 
 /* A chunk's data, or a large object's payload, in address order. */
 typedef struct {
@@ -69,6 +83,14 @@ struct NetWasmGc {
     size_t area_capacity;
     Chunk *current;
     unsigned char *free[SMALL_LIMIT / ALIGNMENT];
+    /* The chunk each size's free list last gave a slot from. The sweep frees a chunk's slots one after another, so
+     * the next slot is mostly in the same chunk, and only one outside it is looked up among the areas. */
+    Chunk *free_chunks[SMALL_LIMIT / ALIGNMENT];
+    /* Each run-sized class's run, which the runtime bumps (netwasm_gc_allocation_runs), with where it began and
+     * the chunk it is in; a run that is not open is all null. */
+    NetWasmGcRun runs[RUN_CLASSES][2];
+    unsigned char *run_starts[RUN_CLASSES][2];
+    Chunk *run_chunks[RUN_CLASSES][2];
     unsigned char **stack;
     size_t stack_count;
     size_t stack_capacity;
@@ -105,7 +127,18 @@ static void set_start(Chunk *chunk, unsigned char *object, bool started)
 }
 
 /* The object a precise address names: its start, inside it, or one past it. */
-static unsigned char *resolve_in(const Area *area, uintptr_t address)
+/* Whether a started slot is one an open run has not handed out: its header and start bit are set, but it is no
+ * object yet. */
+static bool unconsumed(const NetWasmGc *gc, unsigned char *object)
+{
+    size_t word = *header(object);
+    size_t size = word & ~FLAGS;
+    if (size > RUN_SLOT_LIMIT) return false;
+    const NetWasmGcRun *run = &gc->runs[size / ALIGNMENT - 1][(word & TRACED) != 0];
+    return object >= run->cursor && object < run->end;
+}
+
+static unsigned char *resolve_in(const NetWasmGc *gc, const Area *area, uintptr_t address)
 {
     unsigned char *object;
     size_t bytes;
@@ -123,6 +156,7 @@ static unsigned char *resolve_in(const Area *area, uintptr_t address)
             bits = chunk->starts[--word];
         }
         object = (unsigned char *)chunk->data + (word * WORD_BITS + highest_bit(bits)) * ALIGNMENT;
+        if (unconsumed(gc, object)) return NULL;
         if ((uintptr_t)object == address) return object;
         NetWasmCollectorLayout layout;
         collector_object_layout(object, &layout);
@@ -151,7 +185,7 @@ static unsigned char *resolve(const NetWasmGc *gc, uintptr_t address)
     for (size_t index = low; index > 0 && index + 2 > low; index--) {
         const Area *area = gc->areas[index - 1];
         if (address > area->end) return NULL;
-        unsigned char *object = resolve_in(area, address);
+        unsigned char *object = resolve_in(gc, area, address);
         if (object != NULL) return object;
     }
     return NULL;
@@ -181,39 +215,143 @@ static bool insert_area(NetWasmGc *gc, Area *area)
     return true;
 }
 
+/* The chunk of a slot just taken from a size's free list. The sweep frees a chunk's slots one after another, so it
+ * is mostly the chunk the list last gave a slot from, and only one outside it is looked up among the areas. */
+static inline __attribute__((always_inline)) Chunk *free_slot_chunk(
+    NetWasmGc *gc, size_t index, unsigned char *object)
+{
+    Chunk *chunk = gc->free_chunks[index];
+    if (chunk == NULL || (uintptr_t)object - chunk->area.start >= CHUNK_BYTES) {
+        chunk = (Chunk *)gc->areas[areas_before(gc, (uintptr_t)object) - 1];
+        gc->free_chunks[index] = chunk;
+    }
+    return chunk;
+}
+
+/* The current chunk when `size` more bytes fit at its end, or else a new one. */
+static Chunk *chunk_with_room(NetWasmGc *gc, size_t size)
+{
+    Chunk *chunk = gc->current;
+    if (chunk != NULL && chunk->cursor + size <= chunk->data + CHUNK_BYTES) return chunk;
+    chunk = gc->allocate(sizeof(Chunk) + CHUNK_BYTES, ALIGNMENT);
+    if (chunk == NULL) return NULL;
+    memset(chunk, 0, sizeof(Chunk));
+    chunk->area.start = (uintptr_t)chunk->data;
+    chunk->area.end = (uintptr_t)chunk->data + CHUNK_BYTES;
+    chunk->cursor = chunk->data + ALIGNMENT - HEADER;
+    if (!insert_area(gc, &chunk->area)) {
+        gc->release(chunk, sizeof(Chunk) + CHUNK_BYTES, ALIGNMENT);
+        return NULL;
+    }
+    gc->backing_bytes += sizeof(Chunk) + CHUNK_BYTES;
+    gc->current = chunk;
+    return chunk;
+}
+
 /* Inlined into each allocation entry with a constant zero, so the zeroing entry is
  * compiled as it is without the uninitialized one. */
 static inline __attribute__((always_inline)) unsigned char *allocate_small(
     NetWasmGc *gc, size_t size, bool zero)
 {
-    unsigned char **free = &gc->free[size / ALIGNMENT - 1];
+    size_t index = size / ALIGNMENT - 1;
+    unsigned char **free = &gc->free[index];
     unsigned char *object = *free;
     Chunk *chunk;
     if (object != NULL) {
         memcpy(free, object, sizeof(*free));
-        chunk = (Chunk *)gc->areas[areas_before(gc, (uintptr_t)object) - 1];
+        chunk = free_slot_chunk(gc, index, object);
     } else {
-        chunk = gc->current;
-        if (chunk == NULL || chunk->cursor + size > chunk->data + CHUNK_BYTES) {
-            chunk = gc->allocate(sizeof(Chunk) + CHUNK_BYTES, ALIGNMENT);
-            if (chunk == NULL) return NULL;
-            memset(chunk, 0, sizeof(Chunk));
-            chunk->area.start = (uintptr_t)chunk->data;
-            chunk->area.end = (uintptr_t)chunk->data + CHUNK_BYTES;
-            chunk->cursor = chunk->data + ALIGNMENT - HEADER;
-            if (!insert_area(gc, &chunk->area)) {
-                gc->release(chunk, sizeof(Chunk) + CHUNK_BYTES, ALIGNMENT);
-                return NULL;
-            }
-            gc->backing_bytes += sizeof(Chunk) + CHUNK_BYTES;
-            gc->current = chunk;
-        }
+        chunk = chunk_with_room(gc, size);
+        if (chunk == NULL) return NULL;
         object = chunk->cursor + HEADER;
         chunk->cursor += size;
     }
     set_start(chunk, object, true);
     if (zero) memset(object, 0, size - HEADER);
     return object;
+}
+
+/* Ends a class's run. The objects it handed out are counted; the slots it did not become free again, pushed in
+ * address order so that the list still steps down one slot at a time. */
+static void close_run(NetWasmGc *gc, size_t index, size_t traced)
+{
+    NetWasmGcRun *run = &gc->runs[index][traced];
+    unsigned char *start = gc->run_starts[index][traced];
+    if (start == NULL) return;
+    size_t size = (index + 1) * ALIGNMENT;
+    size_t consumed = (size_t)(run->cursor - start);
+    gc->object_count += consumed / size;
+    gc->allocated_bytes += consumed;
+    for (unsigned char *object = run->cursor; object < run->end; object += size) {
+        *header(object) = size | FREE;
+        set_start(gc->run_chunks[index][traced], object, false);
+        memcpy(object, &gc->free[index], sizeof(unsigned char *));
+        gc->free[index] = object;
+    }
+    run->cursor = run->end = NULL;
+    gc->run_starts[index][traced] = NULL;
+    gc->run_chunks[index][traced] = NULL;
+}
+
+/* Opens a class's run: the free list's head with the slots below it that follow it on the list, or else room at the
+ * current chunk's end, at most RUN_BYTES. Chunks never adjoin (each begins with its header), so a free slot one size
+ * below another is in its chunk. Each slot is zeroed and given its header and start bit, so it is an object once the
+ * cursor passes it; the run's bytes count as occupied from now on. */
+static bool open_run(NetWasmGc *gc, size_t size, size_t traced)
+{
+    size_t index = size / ALIGNMENT - 1;
+    size_t limit = RUN_BYTES / size;
+    if (limit == 0) limit = 1;
+    unsigned char **free = &gc->free[index];
+    unsigned char *low = *free;
+    size_t count = 1;
+    Chunk *chunk;
+    if (low != NULL) {
+        chunk = free_slot_chunk(gc, index, low);
+        unsigned char *next;
+        memcpy(&next, low, sizeof(next));
+        while (count < limit && next == low - size) {
+            low = next;
+            count++;
+            memcpy(&next, low, sizeof(next));
+        }
+        *free = next;
+    } else {
+        chunk = chunk_with_room(gc, size);
+        if (chunk == NULL) return false;
+        size_t room = (size_t)(chunk->data + CHUNK_BYTES - chunk->cursor) / size;
+        count = room < limit ? room : limit;
+        low = chunk->cursor + HEADER;
+        chunk->cursor += count * size;
+    }
+    unsigned char *end = low + count * size;
+    memset(low - HEADER, 0, count * size);
+    for (unsigned char *object = low; object < end; object += size) {
+        *header(object) = size | (traced != 0 ? TRACED : 0);
+        set_start(chunk, object, true);
+    }
+    NetWasmGcRun *run = &gc->runs[index][traced];
+    gc->run_starts[index][traced] = run->cursor = low;
+    run->end = end;
+    gc->run_chunks[index][traced] = chunk;
+    gc->occupied_bytes += count * size;
+    return true;
+}
+
+/* What the open runs have handed out and what they still hold, which closing them counts and frees. */
+static void open_runs(const NetWasmGc *gc, size_t *objects, size_t *consumed, size_t *unconsumed_bytes)
+{
+    *objects = *consumed = *unconsumed_bytes = 0;
+    for (size_t index = 0; index < RUN_CLASSES; index++) {
+        for (size_t traced = 0; traced < 2; traced++) {
+            const NetWasmGcRun *run = &gc->runs[index][traced];
+            const unsigned char *start = gc->run_starts[index][traced];
+            if (start == NULL) continue;
+            *objects += (size_t)(run->cursor - start) / ((index + 1) * ALIGNMENT);
+            *consumed += (size_t)(run->cursor - start);
+            *unconsumed_bytes += (size_t)(run->end - run->cursor);
+        }
+    }
 }
 
 static inline __attribute__((always_inline)) unsigned char *allocate_large(
@@ -244,15 +382,28 @@ static inline __attribute__((always_inline)) NetWasmGcResult allocate_object(
 {
     if (gc == NULL || result == NULL || gc->collecting) return NETWASM_GC_INVALID_ARGUMENT;
     if (bytes > SIZE_MAX - HEADER - ALIGNMENT * 2 - sizeof(Large)) return NETWASM_GC_SIZE_OVERFLOW;
-    size_t size = (HEADER + (bytes == 0 ? 1 : bytes) + ALIGNMENT - 1) & ~(ALIGNMENT - 1);
+    size_t size = NETWASM_ALLOCATION_SLOT(bytes == 0 ? 1 : bytes);
+    /* A zeroed object whose slot fits a run comes from its class's run, and counts when the run closes. */
+    bool run_sized = zero && size <= RUN_SLOT_LIMIT;
+    size_t index = size / ALIGNMENT - 1;
+    size_t traced = contains_references ? 1 : 0;
+    if (run_sized && gc->runs[index][traced].cursor == gc->runs[index][traced].end) close_run(gc, index, traced);
+    /* Runs count their bytes as occupied when they open, and their objects when they close. */
 #ifdef NETWASM_GC_STRESS
     // Qualification only: collect before every allocation, so a reference
     // held without a root is freed at the first chance.
-    if (gc->object_count != 0) netwasm_gc_collect(gc);
+    if (gc->occupied_bytes != 0) netwasm_gc_collect(gc);
 #else
     if ((size >= gc->next_collection || gc->occupied_bytes >= gc->next_collection - size) &&
-        gc->object_count != 0) netwasm_gc_collect(gc);
+        gc->occupied_bytes != 0) netwasm_gc_collect(gc);
 #endif
+    if (run_sized) {
+        NetWasmGcRun *run = &gc->runs[index][traced];
+        if (run->cursor == run->end && !open_run(gc, size, traced)) return NETWASM_GC_OUT_OF_MEMORY;
+        *result = run->cursor;
+        run->cursor += size;
+        return NETWASM_GC_OK;
+    }
     unsigned char *object = size <= SMALL_LIMIT
         ? allocate_small(gc, size, zero) : allocate_large(gc, bytes, &size, zero);
     if (object == NULL) return NETWASM_GC_OUT_OF_MEMORY;
@@ -414,6 +565,10 @@ void netwasm_gc_collect(NetWasmGc *gc)
 {
     if (gc == NULL || gc->collecting) return;
     gc->collecting = true;
+    for (size_t index = 0; index < RUN_CLASSES; index++) {
+        close_run(gc, index, 0);
+        close_run(gc, index, 1);
+    }
     if (gc->trace_roots != NULL) gc->trace_roots(gc, gc->root_state);
     netwasm_gc_drain(gc);
     if (gc->complete_mark != NULL) gc->complete_mark(gc, gc->mark_state);
@@ -423,10 +578,20 @@ void netwasm_gc_collect(NetWasmGc *gc)
     gc->collecting = false;
 }
 
+/* The occupied bytes less what open runs have not handed out. */
+static size_t live_bytes(const NetWasmGc *gc)
+{
+    size_t objects, consumed, unconsumed_bytes;
+    open_runs(gc, &objects, &consumed, &unconsumed_bytes);
+    return gc->occupied_bytes - unconsumed_bytes;
+}
+
 bool netwasm_gc_collect_when_idle(NetWasmGc *gc)
 {
-    if (gc == NULL || gc->collecting || gc->occupied_bytes < gc->survived_bytes) return false;
-    size_t grown = gc->occupied_bytes - gc->survived_bytes;
+    if (gc == NULL || gc->collecting) return false;
+    size_t live = live_bytes(gc);
+    if (live < gc->survived_bytes) return false;
+    size_t grown = live - gc->survived_bytes;
     if (grown < gc->minimum_collection_budget / 4 || grown < gc->survived_bytes / 2) return false;
     netwasm_gc_collect(gc);
     return true;
@@ -434,8 +599,9 @@ bool netwasm_gc_collect_when_idle(NetWasmGc *gc)
 
 unsigned netwasm_gc_collect_when_quiet(NetWasmGc *gc)
 {
-    if (gc == NULL || gc->collecting || gc->occupied_bytes == 0) return 0;
-    size_t before = gc->occupied_bytes;
+    if (gc == NULL || gc->collecting) return 0;
+    size_t before = live_bytes(gc);
+    if (before == 0) return 0;
     netwasm_gc_collect(gc);
     size_t freed = before > gc->occupied_bytes ? before - gc->occupied_bytes : 0;
     return 1u + (unsigned)((uint64_t)freed * 255u / before);
@@ -495,12 +661,27 @@ uint64_t netwasm_gc_collection_count(const NetWasmGc *gc) { return gc == NULL ? 
 void netwasm_gc_collect_young(NetWasmGc *gc) { netwasm_gc_collect(gc); }
 uint64_t netwasm_gc_oldest_generation_collection_count(const NetWasmGc *gc) { return netwasm_gc_collection_count(gc); }
 unsigned netwasm_gc_object_generation(const NetWasmGc *gc, uintptr_t address) { (void)gc; (void)address; return 0; }
-uint64_t netwasm_gc_total_allocated_bytes(const NetWasmGc *gc) { return gc == NULL ? 0 : gc->allocated_bytes; }
-/* Compact allocates from free lists, so code outside it always calls in. */
-NetWasmGcRun *netwasm_gc_allocation_runs(NetWasmGc *gc) { (void)gc; return NULL; }
-uint64_t netwasm_gc_live_bytes(const NetWasmGc *gc) { return gc == NULL ? 0 : gc->occupied_bytes; }
+uint64_t netwasm_gc_total_allocated_bytes(const NetWasmGc *gc)
+{
+    if (gc == NULL) return 0;
+    size_t objects, consumed, unconsumed_bytes;
+    open_runs(gc, &objects, &consumed, &unconsumed_bytes);
+    return gc->allocated_bytes + consumed;
+}
+
+NetWasmGcRun *netwasm_gc_allocation_runs(NetWasmGc *gc) { return gc == NULL ? NULL : &gc->runs[0][0]; }
+
+uint64_t netwasm_gc_live_bytes(const NetWasmGc *gc) { return gc == NULL ? 0 : live_bytes(gc); }
+
 uint64_t netwasm_gc_reserved_bytes(const NetWasmGc *gc) { return gc == NULL ? 0 : gc->backing_bytes; }
-size_t netwasm_gc_object_count(const NetWasmGc *gc) { return gc == NULL ? 0 : gc->object_count; }
+
+size_t netwasm_gc_object_count(const NetWasmGc *gc)
+{
+    if (gc == NULL) return 0;
+    size_t objects, consumed, unconsumed_bytes;
+    open_runs(gc, &objects, &consumed, &unconsumed_bytes);
+    return gc->object_count + objects;
+}
 
 void netwasm_gc_destroy(NetWasmGc *gc)
 {

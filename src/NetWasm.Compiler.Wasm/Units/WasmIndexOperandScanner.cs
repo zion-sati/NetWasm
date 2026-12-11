@@ -16,21 +16,56 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal sealed class WasmIndexOperandScanner : IWasmIndexOperandScanner
 {
+    private const byte Loop = 0x03;
+    private const byte Else = 0x05;
+    private const byte End = 0x0B;
+
     public ImmutableArray<WasmIndexOperand> Scan(ReadOnlySpan<byte> body)
     {
-        var reader = new BodyReader(body);
         var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
+        Decode(body, operands);
+        return operands.ToImmutable();
+    }
+
+    // Adds the body's index operands to operands and returns how many of its instructions are neither end nor else.
+    internal static int Decode(ReadOnlySpan<byte> body, ImmutableArray<WasmIndexOperand>.Builder operands)
+    {
+        var reader = Code(body);
+        var count = 0;
+        while (!reader.AtEnd)
+        {
+            if (body[reader.Position] is not (Else or End)) count++;
+            Instruction(ref reader, operands);
+        }
+        return count;
+    }
+
+    // Returns how many loops the body's code opens.
+    internal static int CountLoops(ReadOnlySpan<byte> body)
+    {
+        var reader = Code(body);
+        var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
+        var count = 0;
+        while (!reader.AtEnd)
+        {
+            if (body[reader.Position] == Loop) count++;
+            Instruction(ref reader, operands);
+            operands.Clear();
+        }
+        return count;
+    }
+
+    // A reader at the first instruction of a body, past its local declarations.
+    private static BodyReader Code(ReadOnlySpan<byte> body)
+    {
+        var reader = new BodyReader(body);
         var groups = reader.Unsigned();
         for (var group = 0u; group < groups; group++)
         {
             reader.Unsigned();
             reader.ValueType();
         }
-        while (!reader.AtEnd)
-        {
-            Instruction(ref reader, operands);
-        }
-        return operands.ToImmutable();
+        return reader;
     }
 
     private static void Instruction(ref BodyReader reader, ImmutableArray<WasmIndexOperand>.Builder operands)

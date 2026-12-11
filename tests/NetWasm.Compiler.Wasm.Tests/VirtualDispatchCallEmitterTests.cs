@@ -148,6 +148,61 @@ public sealed class VirtualDispatchCallEmitterTests
         Assert.True(ContainsManagedThrow(code.ToArray()));
     }
 
+    // A call whose receivers the flow found all run one method, or of a final method, calls it with the null check
+    // only (its one if); otherwise the receiver's type is tested too.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void ACallThatRunsOneMethodCallsItWithoutATypeTest(bool precise, bool final)
+    {
+        var program = new FakeProgram();
+        var type = CliTypeIdentity.Named(Assembly, "Test", "Type", isValueType: false);
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4);
+        var definition = new MethodDefinitionModel(EntryKey, TypeKey, "Read", false, signature, 1)
+        {
+            IsVirtual = true,
+            IsFinal = final,
+        };
+        var method = new MethodInstanceModel(definition, type, [], signature);
+        var callerDefinition = program.GetMethod(EntryKey);
+        var caller = new MethodInstanceModel(callerDefinition, type, [], callerDefinition.Signature);
+        var site = new DispatchCallSiteModel(caller.CanonicalName, 0, method, [new DispatchTargetModel(type, method)])
+        {
+            PreciseTargets = precise,
+        };
+        var body = new CilMethodBody(callerDefinition, 3, [], [])
+        {
+            MethodInstance = caller,
+        };
+        var code = new RecordingInstructionWriter();
+        var instruction = new InstructionEmissionRequest(
+            Header(body),
+            I(0, CilOperation.CallVirtual, new CilOperand.MethodInstance(method)) with { CallSite = 9 },
+            [CliValueKind.ManagedReference, CliValueKind.I4],
+            CreateMethodEmissionContext(),
+            CreateInstructionModuleTarget(program) with
+            {
+                DispatchCallSites =
+                    Lookups.Of(ImmutableDictionary<string, DispatchCallSiteModel>.Empty.Add(site.Key, site)),
+            });
+        RegisterInstructionWriter(instruction, code);
+        var indices = new FunctionIndexMap(
+            ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(EntryKey, new WasmFunctionIndex(30)), [], [], []);
+
+        Emit((ICallEmitter)CreateEmitter(new RecordingLayoutProvider()), new CallEmissionRequest(instruction, method, 0, 2),
+            CreateFunctionIndexResolver(program, indices));
+
+        Assert.Equal([CliValueKind.I4], instruction.Stack);
+        // The target's call is the callvirt's call of the program as read.
+        Assert.Contains(code.ToInstructions(), static emitted => emitted.Opcode == WasmOpcodes.Call && emitted.Operand.UnsignedValue == 30 &&
+            emitted.CallSite == 9);
+        var ifs = code.ToInstructions().Count(static emitted => emitted.Opcode == WasmOpcodes.If);
+        if (precise || final) Assert.Equal(1, ifs);
+        else Assert.True(ifs > 1, $"{ifs} ifs");
+        Assert.Contains(code.ToInstructions(), static emitted => emitted.Opcode == WasmOpcodes.Call);
+    }
+
     [Fact]
     public void EmitsOverrideCheckAndConcreteObjectFallbackOnce()
     {
@@ -409,7 +464,8 @@ public sealed class VirtualDispatchCallEmitterTests
                     [convert.Definition.Key] = RuntimeIntrinsic.EnumConvert,
                 }),
                 enumConvert: enumConvert,
-                cases: new FixedCases(runs)),
+                cases: new FixedCases(runs),
+                caseSharing: new FixedSharing(runs.Length == 1)),
             request,
             indices);
 
@@ -431,6 +487,11 @@ public sealed class VirtualDispatchCallEmitterTests
             ImmutableArray<DispatchTargetModel> checkedTargets,
             ImmutableArray<DispatchTargetModel> receivers,
             bool exhaustive) => cases;
+    }
+
+    private sealed class FixedSharing(bool shares) : IVirtualDispatchCaseSharing
+    {
+        public bool SharesOneCase(ImmutableArray<DispatchTargetModel> targets) => shares;
     }
 
     [Theory]
@@ -916,11 +977,13 @@ public sealed class VirtualDispatchCallEmitterTests
         IValueTypeHashCodeEmitter? valueTypeHashCode = null,
         IStaticInitializationEmitter? initialization = null,
         IMethodInitializationTriggerClassifier? initializationTriggers = null,
-        IVirtualDispatchCasePlanner? cases = null) => new(
+        IVirtualDispatchCasePlanner? cases = null,
+        IVirtualDispatchCaseSharing? caseSharing = null) => new(
         layouts,
         layouts,
         new VirtualDispatchEmissionPlanBuilder(),
         cases ?? new VirtualDispatchCasePlanner(layouts, intrinsics ?? new FakeIntrinsics()),
+        caseSharing ?? new VirtualDispatchCaseSharing(intrinsics ?? new FakeIntrinsics()),
         new KeyedDispatchEmitter(),
         intrinsics ?? new FakeIntrinsics(),
         new ImplicitExceptionEmitter(layouts),

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.TestInfrastructure;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -615,7 +616,12 @@ public sealed class GenericMethodDispatchCompilationTests
             [assets.CoreLib],
             "GenericInterfaceMethodFixture.EntryPoint",
             "Run",
-            []));
+            [])
+        {
+            // Copies off: a copy of Read for its known mapper would call Map directly, and this test is about the
+            // generic interface dispatch.
+            OptimizationOverrides = new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
+        });
 
         Assert.Contains(result.Program.MethodInstances.Values, method =>
             method.Definition.Name.Contains("Map", StringComparison.Ordinal) &&

@@ -156,6 +156,7 @@ internal sealed class CompilerArtifactWriter(
                 json.WriteNumber("number", piece.Number);
                 json.WriteString("fileName", Path.GetFileName(path));
                 json.WriteNumber("functions", piece.FunctionCount);
+                json.WriteNumber("keptFunctions", piece.KeptFunctionCount);
                 json.WriteEndObject();
             }
             json.WriteEndArray();

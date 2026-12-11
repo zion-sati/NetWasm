@@ -8,7 +8,7 @@ import { commandExecutionContract } from "./execution-contracts.mjs";
 import { executeWithProgramSidecars } from "./sidecar-execution.mjs";
 import { materializeProgramSidecars } from "./program-sidecar-materializer.mjs";
 import { selectProgramSidecars } from "./program-sidecar-selector.mjs";
-import { timeZoneContainer } from "./timezone-sidecar-zones.test.mjs";
+import { timeZoneContainer } from "./timezone-container-fixture.test.mjs";
 import { createWasiFilesystem } from "./wasi-filesystem.mjs";
 
 const bytes = timeZoneContainer([["Australia/Melbourne", 1]]);
@@ -178,12 +178,22 @@ test("provider disposal recovers a mount acquired before materialization fails o
   }
 });
 
-test("UTC still executes the component without sidecar transport or mount", async () => {
+// Desktop .NET finds every zone of its data in any local zone, so UTC mounts the deployment's time zone data too.
+test("UTC still mounts the deployment's time-zone data for lookups", async () => {
   const f = fixture("UTC");
   const outcome = await execute(f, strategy(f, ({ imports }) => {
-    assert.deepEqual(imports[preopensModule].getDirectories(), []);
-    return { command: { run: async () => 0 } };
+    f.calls.push("instantiate");
+    return {
+      command: {
+        async run() {
+          const file = await f.openTimeZone(imports[preopensModule]);
+          assert.deepEqual((await readAll(file.readViaStream(0n))).bytes, bytes);
+          return 0;
+        },
+      },
+    };
   }));
   assert.equal(outcome.exitCode, 0);
-  assert.deepEqual(f.calls, ["filesystem", "load", "filesystem-release", "caller-release"]);
+  assert.deepEqual(f.calls, ["filesystem", "read", "hash", "mount", "load", "instantiate",
+    "mount-release", "filesystem-release", "caller-release"]);
 });

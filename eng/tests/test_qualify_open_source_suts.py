@@ -92,6 +92,12 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(["-p:NetWasmTarget=wasm32"], MODULE.target_properties("wasm32"))
         self.assertEqual(["-p:NetWasmTarget=wasm64", "-p:NetWasmRawWasm=true"], MODULE.target_properties("wasm64"))
 
+    def test_a_preset_replaces_each_configurations_default_level(self) -> None:
+        self.assertEqual(["-p:NetWasmTarget=wasm32", "-p:NetWasmOptimization=O1"],
+                         MODULE.target_properties("wasm32", "O1"))
+        self.assertEqual(["-p:NetWasmTarget=wasm64", "-p:NetWasmRawWasm=true", "-p:NetWasmOptimization=O3"],
+                         MODULE.target_properties("wasm64", "O3"))
+
 
 class ConfigureTests(unittest.TestCase):
     def test_selects_the_candidate_and_stops_the_directory_build_search(self) -> None:

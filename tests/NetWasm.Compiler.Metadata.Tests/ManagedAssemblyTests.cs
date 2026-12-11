@@ -361,6 +361,8 @@ public sealed class ManagedAssemblyTests
         Assert.Contains("method body is malformed", exception.Message);
     }
 
+    // With a JavaScript host NetWasm's own JSImport is an import. Without one it is no import, and its method needs a
+    // JavaScript host: its body throws PlatformNotSupportedException (HostlessJavaScriptImportBodyBuilder).
     [Fact]
     public void ManagedAssemblyReadsJSImportAndJSExportDeclarations()
     {
@@ -377,16 +379,31 @@ public sealed class ManagedAssemblyTests
                 public static int Published(int value) => value;
             }
             """);
-        using var assembly = ManagedAssemblyTestFactory.Load(assemblyPath);
-        var type = assembly.Types.Values.Single(
-            candidate => candidate.FullName == "InteropDeclarations");
-        var methods = type.Methods
-            .Select(key => assembly.Methods[key.MetadataToken])
-            .ToDictionary(method => method.Name);
+        using var assembly = ManagedAssemblyTestFactory.Load(assemblyPath,
+            javaScriptBinding: JavaScriptImportBinding.HostInterop);
+        using var hostless = ManagedAssemblyTestFactory.Load(assemblyPath,
+            javaScriptBinding: JavaScriptImportBinding.NoHost);
+        var methods = Methods(assembly);
+        var hostlessMethods = Methods(hostless);
 
         Assert.Equal("sum", methods["Sum"].JSImport!.FunctionName);
         Assert.Equal("consumer.math", methods["Sum"].JSImport!.ModuleName);
+        Assert.False(methods["Sum"].RequiresJavaScriptHost);
         Assert.Equal("published", methods["Published"].JSExport!.ExportName);
+        Assert.Null(hostlessMethods["Sum"].JSImport);
+        // The declaration stays, unbound, for the interop validators.
+        Assert.Equal("consumer.math", hostlessMethods["Sum"].UnboundJSImport!.ModuleName);
+        Assert.Null(methods["Sum"].UnboundJSImport);
+        Assert.True(hostlessMethods["Sum"].RequiresJavaScriptHost);
+        Assert.True(hostlessMethods["Sum"].HasManagedBody);
+        Assert.False(hostlessMethods["Sum"].HasBody);
+        Assert.Equal("published", hostlessMethods["Published"].JSExport!.ExportName);
+        Assert.False(hostlessMethods["Published"].RequiresJavaScriptHost);
+
+        static Dictionary<string, MethodDefinitionModel> Methods(ManagedAssembly assembly) => assembly.Types.Values
+            .Single(candidate => candidate.FullName == "InteropDeclarations").Methods
+            .Select(key => assembly.Methods[key.MetadataToken])
+            .ToDictionary(method => method.Name);
     }
 
     [Fact]
@@ -411,7 +428,8 @@ public sealed class ManagedAssemblyTests
                 [ComponentExport("[async-lift]run")] public static int Lift() => 0;
             }
             """);
-        using var assembly = ManagedAssemblyTestFactory.Load(assemblyPath);
+        using var assembly = ManagedAssemblyTestFactory.Load(assemblyPath,
+            javaScriptBinding: JavaScriptImportBinding.HostInterop);
         var methods = assembly.Types.Values
             .Single(type => type.FullName == "AllInteropDeclarations")
             .Methods

@@ -5,6 +5,7 @@ using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Splitting;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -126,8 +127,9 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
-    // A piece whose code runs before it loads finds its stand-in's slot empty: the stand-in throws
-    // InvalidOperationException, which the program catches, rather than running anything else.
+    // A piece whose code runs before it loads finds its stand-in's slot empty: the host names the piece and the program
+    // stops with a trap. The program's catch never runs: the caller may hold references the collector does not see, so
+    // nothing of the program may run after it.
     private const string NotLoadedSource = """
         using System;
         using NetWasm.Splitting;
@@ -145,7 +147,37 @@ public sealed class CodeSplittingCompilationTests
                 {
                     return LazyModule.LoadAsync("heavy", () => Heavy.Compute(input)).GetAwaiter().GetResult();
                 }
-                catch (InvalidOperationException exception) when (exception.Message.Contains("piece 'heavy' ran before the piece was loaded"))
+                catch (Exception)
+                {
+                    return 7;
+                }
+            }
+        }
+        """;
+
+    // A marked forwarder that runs its body itself, in a program that never calls LoadAsync: nothing can load a piece, so
+    // the call is no split point (NW1022) and runs its body from the main module.
+    private const string LoaderlessSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using NetWasm.Splitting;
+
+        public static class Early
+        {
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Run(string piece, Func<int> body) => body();
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                try
+                {
+                    return Early.Run("early", () => input * 3 + 1);
+                }
+                catch (Exception)
                 {
                     return 7;
                 }
@@ -212,14 +244,36 @@ public sealed class CodeSplittingCompilationTests
     private const string UnmarkedSource = """
         using System;
         using System.Collections.Generic;
+        using System.Runtime.CompilerServices;
         public static class EntryPoint
         {
             public static int Run(int input)
             {
                 var values = new List<string> { "a", input.ToString() };
                 try { if (values.Count == 2) throw new InvalidOperationException(values[1]); }
-                catch (InvalidOperationException exception) { return exception.Message.Length + 40; }
+                catch (InvalidOperationException exception)
+                {
+                    return exception.Message.Length + 40 + LazyModuleHost.LoadFromHostAsync(0) +
+                        NetWasm.Splitting.Loader.LoadFromHostAsync(0);
+                }
                 return 0;
+            }
+        }
+
+        // Methods named as the one whose reach keeps the stand-ins' callee, in types that are not the core library's:
+        // they keep nothing of code splitting.
+        public static class LazyModuleHost
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int LoadFromHostAsync(int value) => value;
+        }
+
+        namespace NetWasm.Splitting
+        {
+            public static class Loader
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static int LoadFromHostAsync(int value) => value;
             }
         }
         """;
@@ -319,6 +373,38 @@ public sealed class CodeSplittingCompilationTests
             }
 
             public static int Run(int input) => Open(input).GetAwaiter().GetResult();
+        }
+        """;
+
+    // A piece that stores references into an object the main module made, which a collector with generations records.
+    private const string ReferenceStoresSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using NetWasm.Splitting;
+
+        public sealed class Holder { public object? Value; public Holder? Next; }
+
+        public static class Links
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Fill(Holder holder, int count)
+            {
+                for (var index = 0; index < count; index++)
+                    holder.Next = new Holder { Value = index.ToString(), Next = holder.Next };
+                var length = 0;
+                for (var node = holder.Next; node is not null; node = node.Next) length += ((string)node.Value!).Length;
+                return length;
+            }
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                var holder = new Holder();
+                var length = LazyModule.LoadAsync("links", () => Links.Fill(holder, input)).GetAwaiter().GetResult();
+                return length * 10 + (holder.Next is null ? 0 : 1);
+            }
         }
         """;
 
@@ -424,7 +510,7 @@ public sealed class CodeSplittingCompilationTests
 
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
-        ILoggerProvider? logs = null)
+        ILoggerProvider? logs = null, Action<IServiceCollection>? configure = null, RuntimeCollector? collector = null)
     {
         var assembly = source.Contains("unsafe", StringComparison.Ordinal)
             ? assets.CompileOptimizedUnsafeSource(name, source)
@@ -433,16 +519,23 @@ public sealed class CodeSplittingCompilationTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization)
         {
             CodeSplitting = split,
+            Collector = collector,
         };
-        if (logs is null) return NetWasmCompiler.Compile(options);
-        using var services = new ServiceCollection().AddNetWasmCompiler().AddSingleton(logs).BuildServiceProvider();
+        if (logs is null && configure is null) return NetWasmCompiler.Compile(options);
+        var collection = new ServiceCollection().AddNetWasmCompiler();
+        if (logs is not null) collection.AddSingleton(logs);
+        configure?.Invoke(collection);
+        using var services = collection.BuildServiceProvider();
         return services.GetRequiredService<INetWasmCompiler>().Compile(options);
     }
 
     [Theory]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O0)]
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O0)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O2)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
     public void SplitProgramRunsAsTheUnsplitProgramDoes(WasmTarget target, FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
@@ -508,19 +601,89 @@ public sealed class CodeSplittingCompilationTests
         }
     }
 
-    [Fact]
-    public void AStandInWhosePieceIsNotLoadedThrows()
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AStandInWhosePieceIsNotLoadedStopsTheProgram(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
-        var split = Compile(assets, "SplitNotLoaded", NotLoadedSource, split: true);
+        var split = Compile(assets, "SplitNotLoaded", NotLoadedSource, split: true, optimization: optimization);
         var heavy = Assert.Single(split.Pieces);
         Assert.Equal("heavy", heavy.Name);
         var modules = split.Pieces.Select(piece => piece.Module).ToArray();
         Assert.Equal(55, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, modules, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd));
-        Assert.Equal(7, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
-            split.ApplicationModule, modules, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd,
-            piecesLinked: false, pieceNames: [.. split.Pieces.Select(piece => piece.Name)]));
+        var report = CompilerTestSupport.ExecuteSplitWithStandardWasiNodeExpectingStop(
+            split.ApplicationModule, assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd,
+            [.. split.Pieces.Select(piece => piece.Name)]);
+        Assert.Contains("piece 'heavy' ran before the piece was loaded, so the program stops", report, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AProgramThatLoadsNoPieceSplitsNothing(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitLoaderless", LoaderlessSource, split: true, optimization: optimization, logs: logs);
+
+        Assert.Empty(split.Pieces);
+        var warning = Assert.Single(logs.Entries, entry => entry.Id.Name == "NW1022");
+        Assert.Equal("Lazily loaded piece 'early' stays in the main module: nothing in the program loads a piece (no call " +
+            "reaches LazyModule.LoadAsync or PreloadAsync).", warning.Message);
+        Assert.Equal(19, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [], assets.Directory, 6, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    // A piece's function the splitter keeps in the main module (one that uses a table, takes a function reference or
+    // uses a segment; the compiler's own output has few, so a splitter that keeps one stands in) is counted for its
+    // piece and named at debug level, and the program still runs.
+    [Fact]
+    public void FunctionsThatCannotMoveAreCountedAndLogged()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider(LogLevel.Debug);
+        var splitter = new KeepingSplitter(new WasmModuleSplitter());
+        var split = Compile(assets, "SplitKept", TwoPieceSource, split: true, logs: logs,
+            configure: services => services.AddSingleton<IWasmModuleSplitter>(splitter));
+
+        Assert.Equal(new[] { splitter.Piece == "editor" ? 1 : 0, splitter.Piece == "reports" ? 1 : 0 },
+            split.Pieces.Select(piece => piece.KeptFunctionCount));
+        var kept = Assert.Single(logs.Entries, entry => entry.Id.Name == "CodeSplittingKeptFunction");
+        Assert.Equal(LogLevel.Debug, kept.Level);
+        Assert.Matches(
+            $@"^Code splitting keeps function {splitter.Function} \(.+\) of piece '{splitter.Piece}' in the main module: uses a table\.$",
+            kept.Message);
+        Assert.Equal(255, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [.. split.Pieces.Select(piece => piece.Module)], assets.Directory, 4, WasmTarget.Wasm32,
+            split.StaticDataEnd));
+    }
+
+    // Keeps the last function of the first piece that asks for more than one in the main module, as the splitter does
+    // for a function that uses a table.
+    private sealed class KeepingSplitter(IWasmModuleSplitter inner) : IWasmModuleSplitter
+    {
+        public string? Piece { get; private set; }
+        public uint Function { get; private set; }
+
+        public WasmSplitResult Split(WasmSplitRequest request)
+        {
+            var index = request.Pieces.IndexOf(request.Pieces.First(piece => piece.Functions.Length > 1));
+            var piece = request.Pieces[index];
+            (Piece, Function) = (piece.Name, piece.Functions[^1]);
+            var result = inner.Split(request with
+            {
+                Pieces = request.Pieces.SetItem(index, piece with { Functions = piece.Functions[..^1] }),
+            });
+            return result with { Kept = [.. result.Kept, (Function, "uses a table")] };
+        }
     }
 
     [Fact]
@@ -600,7 +763,10 @@ public sealed class CodeSplittingCompilationTests
 
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
     public void FunctionPointersGenericVirtualMethodsAndStaticsReachIntoAPiece(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
@@ -634,17 +800,23 @@ public sealed class CodeSplittingCompilationTests
 
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
     public void AsynchronousBodiesSplit(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
         var logs = new CapturingLoggerProvider();
+        var whole = Compile(assets, "SplitAsyncBodiesWhole", AsyncBodySource, split: false, optimization: optimization);
         var split = Compile(assets, "SplitAsyncBodies", AsyncBodySource, split: true, optimization: optimization, logs: logs);
         Assert.DoesNotContain(logs.Entries, entry => entry.Id.Name == "NW1022");
         var piece = Assert.Single(split.Pieces);
         if (optimization == FinalWasmOptimization.O0)
             Assert.Contains(piece.Methods, method => method.Contains("Feed::Fetch", StringComparison.Ordinal));
         // Fetch(3) = 7, Fetch(7) = 15, so 22 * 10 + 3.
+        Assert.Equal(223, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            whole.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32, whole.StaticDataEnd));
         Assert.Equal(223, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [.. split.Pieces.Select(item => item.Module)], assets.Directory, 3,
             WasmTarget.Wasm32, split.StaticDataEnd));
@@ -652,7 +824,10 @@ public sealed class CodeSplittingCompilationTests
 
     [Theory]
     [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
     [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
     public void CallsToAMarkedForwarderSplitAsLoadAsyncCallsDo(FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
@@ -679,6 +854,41 @@ public sealed class CodeSplittingCompilationTests
             WasmTarget.Wasm32, split.StaticDataEnd));
     }
 
+    // A piece shares the main module's memory, so under a collector with generations its reference stores reach the
+    // main module's write barrier, through an import from the main module as any other main-module function. The other
+    // collectors ask nothing of compiled code (ReferenceWriteBarrierCompilationTests); the browser runs the split
+    // fixture under each of them on the linked runtime.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0)]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O2)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void APieceRecordsItsReferenceStoresThroughTheMainModule(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var whole = Compile(assets, "SplitStoresWhole", ReferenceStoresSource, split: false, optimization: optimization,
+            collector: RuntimeCollector.NetWasmGen);
+        var split = Compile(assets, "SplitStores", ReferenceStoresSource, split: true, optimization: optimization,
+            collector: RuntimeCollector.NetWasmGen);
+        var piece = Assert.Single(split.Pieces);
+        var barriers = WasmModuleInspection.ReadFunctionImports(split.ApplicationModule)
+            .Select((import, index) => (import.Name, Index: (uint)index))
+            .Where(import => import.Name.StartsWith("record_reference_write", StringComparison.Ordinal))
+            .Select(import => import.Index)
+            .ToHashSet();
+        Assert.NotEmpty(barriers);
+        var exports = WasmModuleInspection.ReadFunctionExports(split.ApplicationModule);
+        Assert.Contains(WasmModuleInspection.ReadFunctionImports(piece.Module), import =>
+            exports.TryGetValue("netwasm.split." + import.Name, out var index) && barriers.Contains(index));
+        // "0" to "11": ten digits and two pairs, then one for the list the piece left in the holder.
+        const int expected = 14 * 10 + 1;
+        Assert.Equal(expected, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            whole.ApplicationModule, assets.Directory, 12, WasmTarget.Wasm32, whole.StaticDataEnd));
+        Assert.Equal(expected, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [piece.Module], assets.Directory, 12, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
     [Fact]
     public void SplittingABuildNoJavaScriptHostLoadsIsAnError()
     {
@@ -693,7 +903,7 @@ public sealed class CodeSplittingCompilationTests
         })
         {
             var exception = Assert.Throws<CompilerException>(() => NetWasmCompiler.Compile(options));
-            Assert.Equal(DiagnosticCode.CodeSplitting, exception.Diagnostic.Code);
+            Assert.Equal(DiagnosticCode.CodeSplittingWithoutJavaScriptHost, exception.Diagnostic.Code);
             Assert.Contains("code splitting needs the JavaScript host", exception.Message, StringComparison.Ordinal);
         }
     }
@@ -761,13 +971,13 @@ public sealed class CodeSplittingCompilationTests
         return items;
     }
 
-    private sealed class CapturingLoggerProvider : ILoggerProvider, ILogger
+    private sealed class CapturingLoggerProvider(LogLevel minimum = LogLevel.Warning) : ILoggerProvider, ILogger
     {
         public ConcurrentQueue<(LogLevel Level, EventId Id, string Message)> Entries { get; } = new();
 
         public ILogger CreateLogger(string categoryName) => this;
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= minimum;
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
             Func<TState, Exception?, string> formatter)
         {

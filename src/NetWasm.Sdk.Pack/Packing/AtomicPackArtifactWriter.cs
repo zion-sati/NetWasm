@@ -40,11 +40,11 @@ public sealed class AtomicPackArtifactWriter : IPackArtifactWriter
                 published.Add(item.Destination);
             }
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             DeleteStaged(staged);
             DeletePublished(published);
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "A package artifact could not be persisted.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "A package artifact could not be persisted.", exception);
         }
     }
 
@@ -63,7 +63,7 @@ public sealed class AtomicPackArtifactWriter : IPackArtifactWriter
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package artifact path is invalid.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package artifact path is invalid.", exception);
         }
         targets.Add((fullPath, bytes));
     }

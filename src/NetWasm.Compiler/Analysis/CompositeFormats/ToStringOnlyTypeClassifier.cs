@@ -35,7 +35,7 @@ internal sealed class ToStringOnlyTypeClassifier(
     public bool IsToStringOnly(CliTypeIdentity type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return _types.GetOrAdd(type, Classify);
+        return _types.GetOrAdd(type, static (type, self) => self.Classify(type), this);
     }
 
     private bool Classify(CliTypeIdentity type)

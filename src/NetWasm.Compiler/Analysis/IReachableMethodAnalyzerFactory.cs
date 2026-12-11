@@ -22,6 +22,8 @@ internal interface IReachableMethodAnalyzerFactory
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings,
+        // The target's native int size, 4 or 8 bytes.
+        int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
         IReachabilityInstructionAnalyzer instructionAnalyzer);
 }

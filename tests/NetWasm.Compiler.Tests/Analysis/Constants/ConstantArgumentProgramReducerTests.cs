@@ -19,12 +19,13 @@ public sealed class ConstantArgumentProgramReducerTests
         var body = Managed();
         var calls = new FixedArguments([new(body.Method, []), new(body.Method, [new ScalarConstant.Int32(1)])]);
         var rewrites = new RecordingRewrites();
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(null!, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts()));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, null!, rewrites, new GraphAnalyzer(), new MethodFacts()));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), null!, new GraphAnalyzer(), new MethodFacts()));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, null!, new MethodFacts()));
-        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, new GraphAnalyzer(), null!));
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(null!, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, null!, rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), null!, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, null!, new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, new GraphAnalyzer(), null!, new ReachingStores(StoredSlots.Arguments)));
+        Assert.Throws<ArgumentNullException>(() => new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), null!));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(calls, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(Program(body), null!));
         Assert.Throws<InvalidOperationException>(() => reducer.Reduce(Program(body), ReachabilityRoots.Empty));
@@ -45,7 +46,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(method, [new ScalarConstant.Null()])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(method, [new ScalarConstant.Null()])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty);
 
@@ -56,6 +57,91 @@ public sealed class ConstantArgumentProgramReducerTests
             Assert.Empty(result);
             Assert.Null(rewrites.Body);
         }
+    }
+
+    // A test against null of a parameter no caller passes null is decided, unless a branch enters it in the middle, and
+    // every parameter no caller passes null is recorded as non-null for the proofs, tested or not, along with what the
+    // body recorded before.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecordsTheParametersNoCallerPassesNull(bool enteredInTheMiddle)
+    {
+        var original = Managed();
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference);
+        var method = original.Method with { Signature = signature, Definition = original.Method.Definition with { Signature = signature } };
+        // ldarg.0; brfalse 6; ldarg.1; pop; [ldarg.0; br 1 | nop; nop]; ldc.i4.1; ret
+        var body = original.Body with
+        {
+            Method = method.Definition,
+            MethodInstance = method,
+            Instructions =
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                Instruction(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(6)),
+                Instruction(2, CilOperation.LoadArgument, new CilOperand.Index(1)),
+                Instruction(3, CilOperation.Pop),
+                enteredInTheMiddle ? Instruction(4, CilOperation.LoadArgument, new CilOperand.Index(0)) : Instruction(4, CilOperation.Nop),
+                enteredInTheMiddle ? Instruction(5, CilOperation.Branch, new CilOperand.BranchTarget(1)) : Instruction(5, CilOperation.Nop),
+                Instruction(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                Instruction(7, CilOperation.Return),
+            ],
+            NonNullArguments = [5],
+        };
+        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(
+            new FixedArguments([new(method, [new ScalarConstant.NonNull(), new ScalarConstant.NonNull()])]), new NoReturns(),
+            new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+
+        var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty).Single().Value;
+
+        Assert.Equal([0, 1, 5], result.NonNullArguments.Order());
+        Assert.Equal(enteredInTheMiddle ? CilOperation.LoadArgument : CilOperation.Nop, result.Instructions[0].Operation);
+    }
+
+    // A body that already records every parameter no caller passes null, and has nothing else to reduce, is left as it
+    // is, so the reduction ends; a parameter a caller passes null, or something not known, is not recorded; nor is one
+    // of the generic cycle cutoff's body, which only throws and which the next closure makes again.
+    [Theory]
+    [InlineData("recorded")]
+    [InlineData("null")]
+    [InlineData("unknown")]
+    [InlineData("cut")]
+    public void RecordsNoParameterACallerMayPassNull(string passed)
+    {
+        var original = Managed();
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedAddress);
+        var method = original.Method with { Signature = signature, Definition = original.Method.Definition with { Signature = signature } };
+        var body = original.Body with
+        {
+            Method = method.Definition,
+            MethodInstance = method,
+            Instructions =
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                Instruction(1, CilOperation.Pop),
+                Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                Instruction(3, CilOperation.Return),
+            ],
+            NonNullArguments = passed == "recorded" ? [0] : [],
+            GenericRecursion = passed == "cut" ? new("M<List<List<int>>>", "aborted") : null,
+        };
+        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        ScalarConstant? argument = passed switch
+        {
+            "recorded" or "cut" => new ScalarConstant.NonNull(),
+            "null" => new ScalarConstant.Null(),
+            _ => null,
+        };
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(
+            new FixedArguments([new(method, [argument])]), new NoReturns(),
+            new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+
+        Assert.Empty(reducer.Reduce(Program(managed), ReachabilityRoots.Empty));
     }
 
     [Theory]
@@ -70,7 +156,7 @@ public sealed class ConstantArgumentProgramReducerTests
             new(body.Method, [second is { } value ? new ScalarConstant.Int32(value) : null]),
         ]);
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(collector, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(collector, new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(body), ReachabilityRoots.Empty);
 
@@ -117,10 +203,35 @@ public sealed class ConstantArgumentProgramReducerTests
                 break;
         }
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(body.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(body.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         Assert.Empty(reducer.Reduce(program, roots));
         Assert.Null(rewrites.Body);
+    }
+
+    // A known-argument copy is reached only by the direct calls that pass its values, so the boundaries its method's key
+    // names (a root, an export, the entry point, a method invoked by reflection) are the method's, not the copy's.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(5)]
+    [InlineData(6)]
+    public void ACopyOfABoundaryIsNoBoundary(int boundary)
+    {
+        var body = Managed(known: KnownArgumentSet.Of([new KnownArgument(0, KnownNull.Instance)]));
+        var program = Program(body);
+        var roots = ReachabilityRoots.Empty;
+        switch (boundary)
+        {
+            case 0: roots = roots with { Methods = [body.Method.Definition.Key] }; break;
+            case 1: program = program with { Exports = [new("entry", body.Method.Definition.Key)] }; break;
+            case 5: program = program with { EntryPoint = body.Method.Definition }; break;
+            default: roots = roots with { InvokedMethods = [body.Method.Definition.Key] }; break;
+        }
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(body.Method, [new ScalarConstant.Int32(7)])]),
+            new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
+
+        Assert.Equal(new CilOperand.ConstantI4(7), Assert.Single(reducer.Reduce(program, roots)).Value.Instructions[0].Operand);
     }
 
     // A virtual call's arguments reach the targets its dispatch site lists. A site the reducer cannot account for leaves
@@ -158,7 +269,7 @@ public sealed class ConstantArgumentProgramReducerTests
             DispatchSite = shape == "unlisted" ? "elsewhere@00000000" : site.Key,
         };
         var rewrites = new RecordingRewrites();
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([call]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([call]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites }, ReachabilityRoots.Empty);
 
@@ -187,7 +298,7 @@ public sealed class ConstantArgumentProgramReducerTests
             new(declaration, [new ScalarConstant.Int32(7)]) { DispatchSite = first.Key },
             new(declaration, [new ScalarConstant.Int32(second)]) { DispatchSite = other.Key },
         ];
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites }, ReachabilityRoots.Empty);
 
@@ -230,7 +341,7 @@ public sealed class ConstantArgumentProgramReducerTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
         var reducer = AsReducer(new ConstantArgumentProgramReducer(
             new FixedArguments([new(method, [empty ? new ScalarConstant.EmptySpan() : null])]), new NoReturns(), new RecordingRewrites(),
-            new GraphAnalyzer(), new MethodFacts()));
+            new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(managed), ReachabilityRoots.Empty);
 
@@ -262,9 +373,53 @@ public sealed class ConstantArgumentProgramReducerTests
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var method = new ManagedMethodBody(original.Method, new(graph, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(method.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([new(method.Method, [new ScalarConstant.Int32(7)])]), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         Assert.Empty(reducer.Reduce(Program(method), ReachabilityRoots.Empty));
+    }
+
+    // A parameter the method stores to holds its callers' constant until the store: the load only the method's start
+    // reaches reads the constant, and the one a store may reach keeps the parameter. Callers that pass two values, or a
+    // body too large to follow its stores, leave every load.
+    [Theory]
+    [InlineData("one value", true)]
+    [InlineData("two values", false)]
+    [InlineData("too large", false)]
+    public void AStoredParametersLoadsBeforeItsStoresReadTheConstant(string shape, bool changes)
+    {
+        var original = Managed();
+        // ldarg.0; brfalse 4; ldc.i4 2; starg 0; ldarg.0; ret
+        var body = original.Body with
+        {
+            Instructions =
+            [
+                Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                Instruction(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
+                Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+                Instruction(3, CilOperation.StoreArgument, new CilOperand.Index(0)),
+                Instruction(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                Instruction(5, CilOperation.Return),
+            ],
+        };
+        var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+        var method = new ManagedMethodBody(original.Method, new(graph, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        ImmutableArray<ConstantCallEvaluation> calls = shape == "two values"
+            ? [new(method.Method, [new ScalarConstant.Int32(7)]), new(method.Method, [new ScalarConstant.Int32(8)])]
+            : [new(method.Method, [new ScalarConstant.Int32(7)])];
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(),
+            new GraphAnalyzer(), new MethodFacts(), shape == "too large" ? new UnfollowedStores() : new ReachingStores(StoredSlots.Arguments)));
+
+        var result = reducer.Reduce(Program(method), ReachabilityRoots.Empty);
+
+        if (!changes)
+        {
+            Assert.Empty(result);
+            return;
+        }
+        var instructions = Assert.Single(result).Value.Instructions;
+        Assert.Equal((CilOperation.LoadInt32, (CilOperand)new CilOperand.ConstantI4(7)), (instructions[0].Operation, instructions[0].Operand));
+        Assert.Equal((CilOperation.LoadArgument, (CilOperand)new CilOperand.Index(0)), (instructions[4].Operation, instructions[4].Operand));
     }
 
     // A rewrite that makes a caller pass a constant specializes the callee in the same reduction: the caller's rewritten
@@ -289,7 +444,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var found = new NonNullCalls(ImmutableHashSet<string>.Empty, ImmutableDictionary<string, DispatchCallSiteModel>.Empty
             .Add("site", new DispatchCallSiteModel(outer.Method.CanonicalName, 0, callee.Method, [])));
         var reducer = AsReducer(new ConstantArgumentProgramReducer(collector, new KnownReturns(found), new RecordingRewrites(), analyzer,
-            new MethodFacts()));
+            new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
         var program = Program(outer) with
         {
             Methods = Program(outer).Methods.Add(caller.Method.Definition.Key, caller).Add(callee.Method.Definition.Key, callee),
@@ -321,7 +476,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var method = SwitchMethod(3);
         var calls = passed.Select(value => new ConstantCallEvaluation(method.Method, [new ScalarConstant.Int32(value)]))
             .ToImmutableArray();
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(Program(method), ReachabilityRoots.Empty);
 
@@ -362,7 +517,7 @@ public sealed class ConstantArgumentProgramReducerTests
                 CallableMethods = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(caller.Method.CanonicalName, caller.Method),
             };
         }
-        var reducer = AsReducer(new ConstantArgumentProgramReducer(collector, new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts()));
+        var reducer = AsReducer(new ConstantArgumentProgramReducer(collector, new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
         var result = reducer.Reduce(program, ReachabilityRoots.Empty);
 
@@ -422,11 +577,11 @@ public sealed class ConstantArgumentProgramReducerTests
 
     private static IReachableProgramReducer AsReducer(IReachableProgramReducer reducer) => reducer;
 
-    internal static ManagedMethodBody Managed(int token = 1)
+    internal static ManagedMethodBody Managed(int token = 1, KnownArgumentSet? known = null)
     {
         var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4);
         var method = Method(token);
-        method = method with { Definition = method.Definition with { Signature = signature }, Signature = signature };
+        method = method with { Definition = method.Definition with { Signature = signature }, Signature = signature, KnownArguments = known };
         var body = new CilMethodBody(method.Definition, 1, [],
             [Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)), Instruction(1, CilOperation.Return)])
         { MethodInstance = method };
@@ -439,6 +594,12 @@ public sealed class ConstantArgumentProgramReducerTests
         ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body),
         [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
         ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
+
+    // A body too large to follow its stores one at a time.
+    private sealed class UnfollowedStores : IReachingStores
+    {
+        public IReadOnlyDictionary<int, ImmutableArray<int>>? Resolve(ControlFlowGraph graph, IReadOnlySet<int> slots) => null;
+    }
 
     private sealed class FixedArguments(ImmutableArray<ConstantCallEvaluation> calls) : ICallArgumentConstantCollector
     {

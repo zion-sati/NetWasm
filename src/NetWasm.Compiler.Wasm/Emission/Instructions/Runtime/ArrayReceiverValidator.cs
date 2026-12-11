@@ -13,10 +13,12 @@ internal sealed class ArrayReceiverValidator(
     IAddressInstructionEmitter addresses) : IArrayReceiverValidator
 {
     public void Validate(
+        RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code,
-        int receiverLocal,
-        OptionalFunctionIndex throwFunction)
+        int receiverLocal)
     {
+        // A reference a null test or an earlier access proved non-null needs no check.
+        if (ReceiverNullProof.Proves(request.Instruction)) return;
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalGet,
             WasmInstructionOperand.Unsigned((uint)receiverLocal)));
@@ -24,7 +26,7 @@ internal sealed class ArrayReceiverValidator(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.If,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, ManagedExceptionKind.NullReference, throwFunction);
+        exceptions.Emit(code, ManagedExceptionKind.NullReference, request.Instruction.Context.ManagedThrowFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 }

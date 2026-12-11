@@ -301,6 +301,23 @@ void report_unhandled_exception(void)
     write_diagnostic_bytes(line, sizeof(line) - 1);
 }
 
+NETWASM_EXPORT("report_dispatch_miss")
+void report_dispatch_miss(void)
+{
+    /* A call met an object, delegate or function pointer whose type the
+     * compiler's analysis ruled out there, which only unsafe code outside a
+     * documented contract causes. The process traps after this line, which,
+     * like the hints above, needs no managed formatting or stream, so a
+     * program pays only for the line. Its first words are those of desktop
+     * .NET's Environment.FailFast report. */
+    static const char line[] =
+        "Process terminated. A call reached an object, delegate or function pointer whose "
+        "type does not match the type the program declared for it, which only "
+        "unsafe code outside its documented contract causes (such as "
+        "Unsafe.As<T>(o) where (T)o would fail).\n";
+    write_diagnostic_bytes(line, sizeof(line) - 1);
+}
+
 static int grow_exception_frames(void)
 {
     u32 capacity = exception_frame_capacity == 0 ? 16 :

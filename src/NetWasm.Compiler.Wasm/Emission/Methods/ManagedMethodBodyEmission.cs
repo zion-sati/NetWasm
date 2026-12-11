@@ -12,4 +12,8 @@ internal sealed record ManagedMethodBodyEmission(
     long? PeakObservedManagedMemoryBytes,
     string MethodKey,
     FilterEnvironmentLayout FilterEnvironment,
-    ImmutableDictionary<int, int> OriginalBlockEmissionCounts);
+    ImmutableDictionary<int, int> OriginalBlockEmissionCounts)
+{
+    // The call of the program as read each of the body's calls makes (IEmittedCallSiteReader).
+    public ImmutableArray<long> CallSites { get; init; } = [];
+}

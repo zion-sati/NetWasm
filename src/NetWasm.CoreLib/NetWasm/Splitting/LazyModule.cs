@@ -88,16 +88,58 @@ namespace NetWasm.Splitting
             {
                 return Task.CompletedTask;
             }
-            // A piece already linked runs its body without waiting for a turn of the host's event loop.
-            return IsLoaded(piece) ? Task.CompletedTask : LoadFromHostAsync(piece);
+            // A piece already linked runs its body without waiting for a turn of the host's event loop, and once this
+            // program has seen it linked, without asking the host again.
+            if (WasSeenLoaded(piece))
+            {
+                return Task.CompletedTask;
+            }
+            if (IsLoaded(piece))
+            {
+                SeenLoaded(piece);
+                return Task.CompletedTask;
+            }
+            return LoadFromHostAsync(piece);
+        }
+
+        // The pieces this program has seen linked; a linked piece stays linked. A program has few pieces, so a list.
+        private static string[] s_seenLoaded = [];
+        private static int s_seenLoadedCount;
+
+        private static bool WasSeenLoaded(string piece)
+        {
+            for (var index = 0; index < s_seenLoadedCount; index++)
+            {
+                // Ordinal; a StringComparison overload would reach culture-aware comparison too.
+                if (s_seenLoaded[index] == piece)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        private static void SeenLoaded(string piece)
+        {
+            if (s_seenLoadedCount == s_seenLoaded.Length)
+            {
+                Array.Resize(ref s_seenLoaded, Math.Max(4, s_seenLoaded.Length * 2));
+            }
+            s_seenLoaded[s_seenLoadedCount++] = piece;
         }
 
         private static async Task LoadFromHostAsync(string piece)
         {
-            var number = await Load(piece);
+            await Load(piece);
             if (!IsLoaded(piece))
             {
-                ThrowNotLoaded(number);
+                // The host's fault, not the program's: it completed the load without linking the piece.
+                throw new InvalidOperationException(
+                    "The host completed loading lazily loaded piece '" + piece + "' without linking it.");
+            }
+            if (!WasSeenLoaded(piece))
+            {
+                SeenLoaded(piece);
             }
         }
 
@@ -109,10 +151,6 @@ namespace NetWasm.Splitting
         // piece, and a failed load leaves the piece unloaded, so a later call tries again.
         [JSImport("split_load", Module)]
         private static extern Task<int> Load(string piece);
-
-        // The name of the piece the build numbered `number`, as the deployment lists it.
-        [JSImport("split_piece_name", Module)]
-        private static extern string PieceName(int number);
 
         // Never called: the compiler's code-splitting partition analysis puts a call to it in place of a lazily loaded
         // piece's lambda, to ask what runs while the piece is not loaded. Its value is unknown to the analysis, so the
@@ -128,13 +166,17 @@ namespace NetWasm.Splitting
         }
 
         // The main module's stand-in for a function of a piece calls this, with the piece's number, when the piece is
-        // not linked yet. The closed-world analysis that cut the pieces makes that unreachable in a correct program;
-        // it fails clearly rather than running anything else. LoadFromHostAsync calls it too, for a host that reports
-        // a piece loaded without linking it, and that call keeps it in every build that loads a piece.
+        // not linked yet, then traps. The closed-world analysis that cut the pieces makes that unreachable in a correct
+        // program, and the program cannot go on: a caller of a moved method that never allocates may hold references
+        // the collector does not see, so nothing on this path may allocate or run the program's handlers. The host
+        // names the piece and returns; the stand-in's trap, which no catch or finally sees, stops the program. Nothing
+        // calls this in IL: the compiler keeps it in every build that loads a piece. A JSImport has no function of its
+        // own (each call site calls the host), so this method is the function the stand-ins call.
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static void ThrowNotLoaded(int piece) =>
-            throw new InvalidOperationException(
-                "Code from lazily loaded piece '" + PieceName(piece) +
-                "' ran before the piece was loaded. Call it through NetWasm.Splitting.LazyModule.LoadAsync.");
+        internal static void NotLoaded(int piece) => ReportNotLoaded(piece);
+
+        // Names the piece the build numbered `piece` and returns; it never fails.
+        [JSImport("split_not_loaded", Module)]
+        private static extern void ReportNotLoaded(int piece);
     }
 }

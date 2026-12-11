@@ -47,7 +47,7 @@ public sealed class MsBuildProjectPackageIdentityResolver : IProjectPackageIdent
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or InvalidProjectFileException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK015, "A referenced project could not be evaluated for packing.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK015, "A referenced project could not be evaluated for packing.", exception);
         }
     }
 

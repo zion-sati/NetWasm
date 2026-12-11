@@ -106,7 +106,7 @@ public sealed class CompilerArtifactWriterTests
         var files = new RecordingFiles();
         var compilation = CliTestData.Compilation() with
         {
-            Pieces = [new("editor", 0, [0, 97, 115, 109], 3), new("reports", 1, [0, 97, 115, 109], 2)],
+            Pieces = [new("editor", 0, [0, 97, 115, 109], 3), new("reports", 1, [0, 97, 115, 109], 2) { KeptFunctionCount = 4 }],
         };
 
         CreateWriter(files).Write(new(compilation, "out/app.wasm", "out/app.callbacks.o"));
@@ -117,10 +117,11 @@ public sealed class CompilerArtifactWriterTests
             "text:out/app.wasm.lazy-pieces.json", "binary:out/app.wasm"], files.Operations);
         var list = Json(files, "out/app.wasm.lazy-pieces.json").RootElement;
         Assert.Equal(1, list.GetProperty("schemaVersion").GetInt32());
-        Assert.Equal(["editor:0:app.editor.piece.wasm:3", "reports:1:app.reports.piece.wasm:2"],
+        Assert.Equal(["editor:0:app.editor.piece.wasm:3:0", "reports:1:app.reports.piece.wasm:2:4"],
             list.GetProperty("pieces").EnumerateArray().Select(piece =>
                 $"{piece.GetProperty("name").GetString()}:{piece.GetProperty("number").GetInt32()}:" +
-                $"{piece.GetProperty("fileName").GetString()}:{piece.GetProperty("functions").GetInt32()}"));
+                $"{piece.GetProperty("fileName").GetString()}:{piece.GetProperty("functions").GetInt32()}:" +
+                $"{piece.GetProperty("keptFunctions").GetInt32()}"));
     }
 
     [Fact]

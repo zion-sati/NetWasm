@@ -113,7 +113,7 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             if (instructions[at].Operation == CilOperation.Return) return [instructions[at]];
             return at + 1 < instructions.Length && instructions[at + 1].Operation == CilOperation.Return &&
                 instructions[at].Operation is CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or
-                    CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull
+                    CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull
                 ? [instructions[at], instructions[at + 1]]
                 : null;
         }
@@ -173,6 +173,7 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             {
                 OriginalOffset = source.SourceOffset,
                 SequencePointOffset = source.SequencePointOffset,
+                CallSite = source.CallSite,
             });
         }
         void EmitCopies(int offset)

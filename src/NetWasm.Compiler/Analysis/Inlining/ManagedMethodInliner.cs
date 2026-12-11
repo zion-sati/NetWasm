@@ -286,6 +286,7 @@ internal sealed class ManagedMethodInliner(
                 rewritten with
                 {
                     Operand = Remap(rewritten.Operand, calleeOffsets),
+                    CallSite = CallSites.Inlined(call.CallSite, rewritten.CallSite),
                 },
                 RemapCallerBranch: false));
         }
@@ -349,6 +350,7 @@ internal sealed class ManagedMethodInliner(
                 rewritten with
                 {
                     Operand = Remap(rewritten.Operand, calleeOffsets),
+                    CallSite = CallSites.Inlined(call.CallSite, rewritten.CallSite),
                 },
                 RemapCallerBranch: false));
         }
@@ -368,12 +370,12 @@ internal sealed class ManagedMethodInliner(
     private static readonly FrozenSet<CilOperation> PlainOperations = new[]
     {
         CilOperation.Nop, CilOperation.LoadLocal, CilOperation.StoreLocal, CilOperation.LoadArgument,
-        CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32, CilOperation.LoadFloat64,
+        CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32, CilOperation.LoadFloat64, CilOperation.LoadVector128,
         CilOperation.LoadNull, CilOperation.Duplicate, CilOperation.Pop,
         CilOperation.Add, CilOperation.Subtract, CilOperation.Multiply,
         CilOperation.BitwiseAnd, CilOperation.BitwiseOr, CilOperation.BitwiseXor,
         CilOperation.ShiftLeft, CilOperation.ShiftRightSigned, CilOperation.ShiftRightUnsigned,
-        CilOperation.Negate, CilOperation.OnesComplement, CilOperation.Select,
+        CilOperation.Negate, CilOperation.OnesComplement, CilOperation.Select, CilOperation.ShuffleConstant,
     }.ToFrozenSet();
 
     // The store of a constructed value type into a local of that type, when

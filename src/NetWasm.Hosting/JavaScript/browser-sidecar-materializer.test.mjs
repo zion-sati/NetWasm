@@ -7,7 +7,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { createBrowserSidecarMaterializer } from "./browser-sidecar-materializer.mjs";
 import { selectProgramSidecars } from "./program-sidecar-selector.mjs";
-import { timeZoneContainer } from "./timezone-sidecar-zones.test.mjs";
+import { timeZoneContainer } from "./timezone-container-fixture.test.mjs";
 
 const manifestUrl = "https://example.test/deploy%20dir/app.netwasm.deployment.json";
 const bytes = timeZoneContainer([["Australia/Melbourne", 1]]);

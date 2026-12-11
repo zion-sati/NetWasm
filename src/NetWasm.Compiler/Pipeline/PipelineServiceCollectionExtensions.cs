@@ -27,6 +27,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IUnlinkedNativeImportReporter, UnlinkedNativeImportReporter>();
         services.AddSingleton<IDeclinedJavaScriptBindingReporter, DeclinedJavaScriptBindingReporter>();
         services.AddSingleton<IMissingMemberReporter, MissingMemberReporter>();
+        services.AddSingleton<IJavaScriptHostRequirementReporter, JavaScriptHostRequirementReporter>();
         services.AddSingleton<IUnplannedAttributeQueryReporter, UnplannedAttributeQueryReporter>();
         services.AddSingleton<IGenericRecursionReporter, GenericRecursionReporter>();
         services.AddSingleton<IMissingMemberBodyReaderFactory, MissingMemberBodyReaderFactory>();
@@ -35,12 +36,19 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<INativeArchiveFunctionTypeReader, NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader>();
         services.AddSingleton<ICompilationPreparationBuilder,
             CompilationPreparationBuilder>();
+        services.AddSingleton<IProgramReachabilityBuilder, ProgramReachabilityBuilder>();
         services.AddSingleton<ICompilationAnalysisBuilder,
             CompilationAnalysisBuilder>();
         services.AddSingleton<Splitting.IStubbingMethodBodyReaderFactory,
             Splitting.StubbingMethodBodyReaderFactory>();
         services.AddSingleton<Splitting.IIncomingBranchesFactory, Splitting.IncomingBranchesFactory>();
+        services.AddSingleton<Splitting.ILazyLoadForwarderReader, Splitting.LazyLoadForwarderReader>();
+        services.AddSingleton<Splitting.ISplitCallMatcher, Splitting.SplitCallMatcher>();
+        services.AddSingleton<Splitting.ICodeSplittingRootFinder, Splitting.CodeSplittingRootFinder>();
+        services.AddSingleton<Splitting.ICodeSplittingPlanner, Splitting.CodeSplittingPlanner>();
         services.AddSingleton<Splitting.ICodeSplittingPartitioner, Splitting.CodeSplittingPartitioner>();
+        services.AddSingleton<Splitting.ICodeSplittingModuleCutter, Splitting.CodeSplittingModuleCutter>();
+        services.AddSingleton<Splitting.ICodeSplittingHostValidator, Splitting.CodeSplittingHostValidator>();
         services.AddSingleton<ICompilationLayoutBuilder,
             CompilationLayoutBuilder>();
         services.AddSingleton<ICompilationRootMapBuilder,

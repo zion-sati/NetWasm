@@ -97,7 +97,7 @@ public sealed class HostToolsOverrideSelectorTests
         var paths = new RecordingPaths();
         var chooser = new HostToolsOverrideSelector(environment, paths);
 
-        Assert.Throws<ArgumentException>(() => chooser.Choose(
+        Assert.Throws<InvalidTaskInputException>(() => chooser.Choose(
             PackagedNode with { ToolId = HostToolIds.BinaryenWasmOpt }));
 
         Assert.Empty(paths.Requests);

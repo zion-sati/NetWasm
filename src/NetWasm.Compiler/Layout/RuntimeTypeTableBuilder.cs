@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
@@ -50,6 +51,7 @@ internal sealed class RuntimeTypeTableBuilder(
     private readonly IRuntimeTypeTableEncoder _encoder = encoder ?? throw new ArgumentNullException(nameof(encoder));
     private readonly IProgramAssemblyNames _names = names ?? throw new ArgumentNullException(nameof(names));
     private readonly IProgramManifestResources _resources = resources ?? throw new ArgumentNullException(nameof(resources));
+    private readonly NullableTypeResolver _nullableTypes = new();
 
     public void Build()
     {
@@ -115,7 +117,8 @@ internal sealed class RuntimeTypeTableBuilder(
             : 0;
         var assemblyTable = ProgramAssemblyTable();
         var table = _encoder.Encode(new(entries, _target.ObjectReferenceSize,
-            _program.RequiresGenericArguments, _program.RequiresDeclaringTypes || _program.RequiresElementTypes,
+            _program.RequiresGenericArguments,
+            _program.RequiresDeclaringTypes || _program.RequiresElementTypes || _program.RequiresNullableUnderlyingTypes,
             _program.RequiresGenericDefinitions)
         {
             IncludeAssemblies = _program.RequiresAssemblies,
@@ -157,13 +160,17 @@ internal sealed class RuntimeTypeTableBuilder(
                     resources.GetValueOrDefault(pair.Key, [])))]);
         }
 
-        // The declaring type DeclaringType returns, or the element GetElementType returns, as far as
-        // the program can ask for either; an array, pointer or by-reference type has no declaring type.
+        // The declaring type DeclaringType returns, the element GetElementType returns, or the T IsAssignableFrom
+        // compares a Nullable<T> target's candidate with, as far as the program can ask for each; an array, pointer
+        // or by-reference type has no declaring type, and Nullable<T> has none either (DeclaringType checks for it).
         int Related(PendingRuntimeTypeFacts type) =>
             _program.RequiresElementTypes && type.Identity.Shape is CliTypeShape.SzArray or CliTypeShape.Array or
                 CliTypeShape.UnmanagedPointer or CliTypeShape.ManagedByReference
                 ? Registered(type.Identity.ElementType!.CanonicalName, type, "element")
-                : _program.RequiresDeclaringTypes ? Declaring(type) : 0;
+                : _program.RequiresNullableUnderlyingTypes && !type.Identity.ContainsGenericParameters &&
+                    _nullableTypes.Resolve(type.Identity) is { } underlying
+                    ? Registered(underlying.CanonicalName, type, "underlying type")
+                    : _program.RequiresDeclaringTypes ? Declaring(type) : 0;
 
         int Registered(string canonicalName, PendingRuntimeTypeFacts type, string role) =>
             ids.TryGetValue(canonicalName, out var id)

@@ -61,6 +61,36 @@ public sealed class StoredParameterLoadForwarderTests
         if (forwards) Assert.Equal(new CilOperand.ConstantI4(constant), rewritten.Instructions[3].Operand);
     }
 
+    // CIL has no stind.u1 or stind.u2, so C# stores a bool, byte or char out parameter through i1 or i2 and reads it back
+    // as bool, u1 or char: the same bytes, so the constant forwards where it is within the loaded type's range (what the
+    // load extends the stored low bytes to). A load of another size keeps the reload.
+    [Theory]
+    [InlineData("i1", "bool", 1, true)]
+    [InlineData("i1", "u1", 200, true)]
+    [InlineData("i1", "u1", -1, false)]
+    [InlineData("u1", "i1", 200, false)]
+    [InlineData("u1", "i1", -1, true)]
+    [InlineData("i2", "char", 65_535, true)]
+    [InlineData("i2", "u2", -2, false)]
+    [InlineData("i1", "i2", 1, false)]
+    [InlineData("i4", "u1", 1, false)]
+    public void AConstantForwardsBetweenTypesOfOneSizeWithinTheLoadsRange(string stored, string loaded, int constant, bool forwards)
+    {
+        var body = Stores(CliTypeIdentity.Primitive(stored, CliValueKind.I4), Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(constant)));
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(4, body.Instructions[4] with
+            {
+                Operand = new CilOperand.TypeIdentity(CliTypeIdentity.Primitive(loaded, CliValueKind.I4)),
+            }),
+        };
+
+        var rewritten = Forwarder().Rewrite(body);
+
+        Assert.Equal(forwards, !ReferenceEquals(body, rewritten));
+        if (forwards) Assert.Equal(new CilOperand.ConstantI4(constant), rewritten.Instructions[3].Operand);
+    }
+
     [Fact]
     public void NullStoredIntoAValueTypeKeepsTheReload()
     {

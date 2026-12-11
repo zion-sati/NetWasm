@@ -4,10 +4,11 @@
 namespace NetWasm.Compiler.Analysis;
 
 // The type facts a program reads at run time, which decide the types those reads can return beyond base types, which
-// any read takes: generic arguments, declaring types, generic definitions, element types and interfaces.
+// any read takes: generic arguments, declaring types, generic definitions, element types, interfaces and each Nullable<T>'s T.
 internal readonly record struct RuntimeTypeFactReads(
     bool GenericArguments = false,
     bool DeclaringTypes = false,
     bool GenericDefinitions = false,
     bool ElementTypes = false,
-    bool Interfaces = false);
+    bool Interfaces = false,
+    bool NullableUnderlyingTypes = false);

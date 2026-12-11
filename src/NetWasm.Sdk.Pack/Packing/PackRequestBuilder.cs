@@ -501,7 +501,7 @@ public sealed class CanonicalPackPlanBuilder : IPackRequestBuilder
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK009, "A source input has an invalid path.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK009, "A source input has an invalid path.", exception);
         }
 
         if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase))
@@ -524,7 +524,7 @@ public sealed class CanonicalPackPlanBuilder : IPackRequestBuilder
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK009, "A source input could not be checked against its declared source root.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK009, "A source input could not be checked against its declared source root.", exception);
         }
     }
 

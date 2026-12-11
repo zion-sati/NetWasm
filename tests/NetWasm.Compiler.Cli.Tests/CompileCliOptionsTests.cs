@@ -61,6 +61,7 @@ public sealed class CompileCliOptionsTests
             "-managedarrayboundscheckelimination:Disabled", "-managedloopunrolling:Enabled",
             "-managedconstantargumentpropagation:Enabled", "-managedstaticarraypopulationelimination:Disabled",
             "-managedconstantcallfolding:Enabled", "-managedswitchbittests:Disabled",
+            "-managedknownargumentspecialization:Enabled",
             "-manageddevirtualization:Enabled", "-managedallocationelimination:Disabled",
             "-managedlooprotation:Disabled", "-managedarraystorecheckelimination:Enabled",
             "-manageddispatcherelimination:Disabled",
@@ -140,6 +141,7 @@ public sealed class CompileCliOptionsTests
         Assert.Equal("Disabled", options.ManagedStaticArrayPopulationElimination);
         Assert.Equal("Enabled", options.ManagedConstantCallFolding);
         Assert.Equal("Disabled", options.ManagedSwitchBitTests);
+        Assert.Equal("Enabled", options.ManagedKnownArgumentSpecialization);
         Assert.Equal("Enabled", options.ManagedDevirtualization);
         Assert.Equal("Disabled", options.ManagedAllocationElimination);
         Assert.Equal("Disabled", options.ManagedLoopRotation);
@@ -202,6 +204,14 @@ public sealed class CompileCliOptionsTests
     [InlineData("-jsexportboundary-", false)]
     public void ReadsASwitchAsCscDoes(string spelling, bool expected) =>
         Assert.Equal(expected, Parse("App.dll", "-out:app.wasm", spelling).UseJavaScriptExportBoundary);
+
+    // The SDK passes -codesplitting+ for every host and leaves the host rule to the compiler (NW1024).
+    [Theory]
+    [InlineData("-codesplitting", true)]
+    [InlineData("-codesplitting+", true)]
+    [InlineData("-codesplitting-", false)]
+    public void ReadsTheCodeSplittingSwitch(string spelling, bool expected) =>
+        Assert.Equal(expected, Parse("App.dll", "-out:app.wasm", spelling).CodeSplitting);
 
     [Fact]
     public void TheLastSwitchWins() =>
@@ -354,6 +364,10 @@ public sealed class CompileCliOptionsTests
         Assert.True(options.LinkedNativeOnly);
         Assert.False(options.MissingApiError);
         Assert.True(Parse("App.dll", "-out:app.wasm", "-missingapierror+").MissingApiError);
+        Assert.False(options.JavaScriptInteropError);
+        Assert.True(Parse("App.dll", "-out:app.wasm", "-javascriptinteroperror+").JavaScriptInteropError);
+        Assert.False(options.ReceiverFlowAudit);
+        Assert.True(Parse("App.dll", "-out:app.wasm", "-receiverflowaudit+").ReceiverFlowAudit);
         Assert.Equal(["libz", "libgpu"], options.NativeLibraries);
         Assert.Equal([("Example.A", ""), ("Example.Z", "last")], options.RuntimeProperties);
         Assert.Equal("a=b", Parse("App.dll", "-out:app.wasm", "-runtimeproperty:Example.Z=a=b").RuntimeProperties[0].Value);

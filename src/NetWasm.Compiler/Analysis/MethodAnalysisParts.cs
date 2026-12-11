@@ -67,7 +67,10 @@ internal sealed class MethodAnalysisParts
     private ISymbolFormatter _symbols = null!;
     private IRuntimeIntrinsicRegistry _intrinsics = null!;
     private WasmOptimizationSettings _settings = null!;
+    private int _nativeIntegerSize;
     private ConstantOperandReader _operands = null!;
+    // The bodies constant folding reads: the specializer's, with string comparisons as the source wrote them.
+    private IMethodSpecializer _foldedCallees = null!;
 
     public IBaseTypeResolver BaseTypes { get; private init; } = null!;
     public ITypeRelationshipClassifier Relationships { get; private init; } = null!;
@@ -86,6 +89,8 @@ internal sealed class MethodAnalysisParts
     public IManagedMethodOptimizer Optimizer { get; private set; } = null!;
     public Loops.IVectorLoopMethodResolver VectorLoopMethods { get; private set; } = null!;
     public IDispatchTargetResolver DispatchTargets { get; private set; } = null!;
+    // The calls a whole-program reduction chose to inline, which the optimizer's resolver reads.
+    public Inlining.ProgramInliningChoices ProgramInlining { get; } = new();
     // What a body gives the receiver flow, summarized over the services the flow uses.
     public ReceiverFlow.IReceiverFlowFingerprinter FlowFingerprints { get; private init; } = null!;
 
@@ -142,7 +147,7 @@ internal sealed class MethodAnalysisParts
             factories.DispatchSiteKeys,
             delegateMethodClassifier,
             intrinsics);
-        var specializer = factories.Specializers.Create(
+        IMethodSpecializer Specializer(bool unrollsLiteralComparisons) => factories.Specializers.Create(
             typeDefinitions,
             typeRepository,
             methodRepository,
@@ -159,11 +164,35 @@ internal sealed class MethodAnalysisParts
             world,
             typeIdentities,
             new CompositeFormats.ToStringOnlyTypeClassifier(
-                metadata.Types, typeDefinitions, typeIdentities, baseTypes, implementedInterfaces));
+                metadata.Types, typeDefinitions, typeIdentities, baseTypes, implementedInterfaces),
+            new ClosedGenericConstraintClassifier(new ClosedGenericConstraintValidator(
+                new MetadataGenericParameterConstraintReader(metadata, typeDefinitions),
+                new GenericArgumentSpecialConstraintValidator(typeDefinitions, methodRepository, new NullableTypeResolver()),
+                relationships,
+                typeDefinitions)),
+            factories.DispatchTargets.Create(
+                typeFinder,
+                typeDefinitions,
+                methodRepository,
+                methodImplementations,
+                implementedInterfaces,
+                methodInstances,
+                symbols,
+                relationships,
+                baseTypes),
+            delegateMethodClassifier,
+            new NestedTypeResolver(metadata.Types),
+            new UnsafeAccessorFieldExposure(metadata.Methods, new Metadata.UnsafeAccessors.UnsafeAccessorFieldExposureClassifier()),
+            unrollsLiteralComparisons);
+        var specializer = Specializer(unrollsLiteralComparisons: true);
         var attributeQueries = factories.AttributeQueries.Create(specializer, metadata, typeRepository,
             fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities, methodInstances,
             relationships, baseTypes, calls, types, symbols);
         specializer = attributeQueries.Specializer;
+        // Constant folding reads a callee as its source compares strings: an unrolled comparison passes constants folding
+        // does not represent, so it would not fold.
+        var foldedCallees = new AttributeQueryMethodSpecializer(Specializer(unrollsLiteralComparisons: false),
+            attributeQueries.Queries);
         var parts = new MethodAnalysisParts
         {
             RuntimeTypeAttributeQueries = attributeQueries.RuntimeTypeQueries,
@@ -177,6 +206,8 @@ internal sealed class MethodAnalysisParts
             _symbols = symbols,
             _intrinsics = intrinsics,
             _settings = optimizationSettings,
+            _nativeIntegerSize = world.NativeIntegerSize,
+            _foldedCallees = foldedCallees,
             _operands = new ConstantOperandReader(calls, fieldRepository, typeRepository,
                 new PreciseStaticConstructorClassifier(methodRepository)),
             BaseTypes = baseTypes,
@@ -190,7 +221,8 @@ internal sealed class MethodAnalysisParts
             Specializer = specializer,
             FlowFingerprints = new ReceiverFlow.ReceiverFlowFingerprinter(new ReceiverFlow.ReceiverFlowSummarizerFactory(calls,
                 types, fieldRepository, delegateTypeRecognizer, factories.DispatchSiteKeys,
-                new ReceiverFlow.RuntimeWrittenFields(typeRepository), new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities))),
+                new ReceiverFlow.RuntimeWrittenFields(typeRepository), new ReceiverFlow.ReflectionObjectBounds(typeFinder, typeIdentities),
+                typeIdentities, new ReceiverFlow.ReceiverFlowInlineArrays(typeDefinitions, fieldRepository))),
         };
         parts.ConstantCallFolding = optimizationSettings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative
             ? new ConstantCallFoldingRule(parts.ConstantCalls(), new MethodSpecializer(
@@ -227,14 +259,16 @@ internal sealed class MethodAnalysisParts
             new Loops.SpanLengthResolver(typeFinder, methodRepository, methodInstances, symbols),
             parts.VectorLoopMethods,
             optimizationSettings,
-            inliningExcludedCallers);
+            world.NativeIntegerSize,
+            inliningExcludedCallers,
+            parts.ProgramInlining);
         return parts;
     }
 
     internal IMethodRewriteRule ConstantCalls() => new ConstantCallRewriter(_factories.GraphBuilders.Create(), Calls,
         new ConstantCallEvaluator(new CalleeMethodBodyReader(_methodBodies), Calls, _typeDefinitions,
             new PreciseStaticConstructorClassifier(_methodRepository), _intrinsics, _operands,
-            new ConstantComparisonEvaluator(_typeDefinitions), Specializer),
+            new ConstantComparisonEvaluator(_typeDefinitions), _foldedCallees),
         _operands,
         new EffectFreeLoadFinder(_fieldRepository, _typeRepository, new PreciseStaticConstructorClassifier(_methodRepository)));
 
@@ -251,6 +285,7 @@ internal sealed class MethodAnalysisParts
         _intrinsics,
         VectorLoopMethods,
         _settings,
+        _nativeIntegerSize,
         _factories.ExceptionDiscoveries.Create(_methodRepository, _symbols, _intrinsics),
         InstructionAnalyzer);
 }

@@ -15,6 +15,7 @@ import {
 import { bindRawExecutionInstance } from "./raw-execution-instance-binder.mjs";
 import { composeRawImports } from "./raw-import-composer.mjs";
 import { createTerminalManagedExport } from "./terminal-managed-export.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 // The module the Component Model's own built-ins come from, such as waitable sets.
 const componentModelRootModule = "$root";
@@ -211,6 +212,7 @@ function importInventory(plan) {
 }
 
 function rawAbiFailure(cause) {
+  reportUnexpectedFailure("contract.raw-abi", cause);
   return failedExecutionResult(
     "contractFailure",
     "instantiation",
@@ -228,6 +230,7 @@ function canonicalReleaseAction(binding) {
 }
 
 function rawInstantiationFailure(cause) {
+  reportUnexpectedFailure("host.raw-instantiate", cause);
   return failedExecutionResult(
     "hostFailure",
     "instantiation",
@@ -237,6 +240,7 @@ function rawInstantiationFailure(cause) {
 }
 
 function rawInstanceBindingFailure(cause) {
+  reportUnexpectedFailure("host.raw-instance-bind", cause);
   return failedExecutionResult(
     "hostFailure",
     "instantiation",
@@ -246,6 +250,7 @@ function rawInstanceBindingFailure(cause) {
 }
 
 function rawExportFailure(cause) {
+  reportUnexpectedFailure("contract.raw-exports", cause);
   return failedExecutionResult(
     "contractFailure",
     "instantiation",

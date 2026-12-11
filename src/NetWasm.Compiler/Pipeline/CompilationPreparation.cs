@@ -48,6 +48,9 @@ internal sealed class CompilationPreparation(
     // Whether a reached method naming a member its declaring type lacks fails the compile (CompilerOptions).
     public bool MissingApiAsError { get; init; }
 
+    // Whether reaching JavaScript interop without a JavaScript host fails the compile (CompilerOptions).
+    public bool JavaScriptInteropAsError { get; init; }
+
     // Whether the program's collector has generations, whose stores into old objects the program records.
     public bool CollectorHasGenerations { get; init; }
 

@@ -151,13 +151,21 @@ internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoop
     }
 
     // Each copy: `ldc v; stloc i`, then the body with i read as v, a continue
-    // landing on the next copy; after the last, `ldc k; stloc i`.
+    // landing on the next copy; after the last, `ldc k; stloc i`. A copied
+    // instruction reports the line of the one it copies, where the copies,
+    // spliced in for the loop's entry branch, would report the branch's: a
+    // frame in a copy (a call that throws) reads as O0's.
     private static List<CilInstruction> Unroll(ImmutableArray<CilInstruction> instructions, Dictionary<int, int> indices, Loop loop)
     {
         var bodyStart = loop.Head + 1;
         var copySize = 2 + loop.Increment - bodyStart;
         var unrolled = new List<CilInstruction>();
-        void Add(CilOperation operation, CilOperand operand) => unrolled.Add(new CilInstruction(0, 1, operation, operand));
+        void Add(CilOperation operation, CilOperand operand, CilInstruction? copied = null) =>
+            unrolled.Add(new CilInstruction(0, 1, operation, operand)
+            {
+                SequencePointOffset = copied?.LineOffset,
+                CallSite = copied?.CallSite ?? 0,
+            });
         for (var value = loop.Start; value <= loop.End; value++)
         {
             Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
@@ -172,18 +180,18 @@ internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoop
                 var instruction = instructions[index];
                 if (IsLocal(instruction, CilOperation.LoadLocal, loop.Counter))
                 {
-                    Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
+                    Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(value), instruction);
                 }
                 else if (instruction.Operand is CilOperand.BranchTarget { Offset: var offset } &&
                     indices[offset] is var target && target > loop.Head && target <= loop.Increment)
                 {
                     Add(instruction.Operation, RenumberedInstructions.Local(target == loop.Increment
                         ? copy + copySize
-                        : copy + 2 + target - bodyStart));
+                        : copy + 2 + target - bodyStart), instruction);
                 }
                 else
                 {
-                    Add(instruction.Operation, instruction.Operand);
+                    Add(instruction.Operation, instruction.Operand, instruction);
                 }
             }
         }

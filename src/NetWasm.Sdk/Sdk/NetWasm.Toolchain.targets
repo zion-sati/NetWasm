@@ -898,21 +898,20 @@
                                 Minify="true" />
   </Target>
 
-  <!-- Code splitting's lazily loaded pieces (docs/code-splitting.md): the raw link writes each beside the application
-       as <output>.<piece>.lazy.wasm and removes pieces a build no longer cuts, so the pieces are the files that match.
-       Each deploys as <assembly>.<piece>.lazy.wasm, a lazy-piece artifact the JavaScript host loads on first use. -->
+  <!-- Code splitting's lazily loaded pieces (docs/code-splitting.md): the pieces the build cut, from the list nwc writes
+       beside the core module, so a build that skips the link deploys the same pieces. The raw link writes each beside
+       the application as <output>.<piece>.lazy.wasm; each deploys as <assembly>.<piece>.lazy.wasm, a lazy-piece
+       artifact the JavaScript host loads on first use. -->
   <Target Name="_NetWasmResolveLazyPieces"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(NetWasmRawWasm)' == 'true' AND '$(NetWasmCodeSplitting)' == 'true'">
-    <PropertyGroup>
-      <_NetWasmLazyPieceStem>$([System.IO.Path]::GetFileNameWithoutExtension('$(NetWasmOutputPath)'))</_NetWasmLazyPieceStem>
-    </PropertyGroup>
     <ItemGroup>
       <_NetWasmLazyPieceFile Remove="@(_NetWasmLazyPieceFile)" />
-      <_NetWasmLazyPieceFile Include="$([System.IO.Path]::GetDirectoryName('$(NetWasmOutputPath)'))/$(_NetWasmLazyPieceStem).*.lazy.wasm" />
-      <_NetWasmLazyPieceFile>
-        <RelativePath>$(AssemblyName)$([System.String]::Copy('%(Filename)').Substring($(_NetWasmLazyPieceStem.Length)))%(Extension)</RelativePath>
-      </_NetWasmLazyPieceFile>
     </ItemGroup>
+    <NetWasmReadLazyPiecesTask CoreModulePath="$(NetWasmCoreModuleOutputPath)"
+                               OutputPath="$(NetWasmOutputPath)"
+                               AssemblyName="$(AssemblyName)">
+      <Output TaskParameter="LazyPieces" ItemName="_NetWasmLazyPieceFile" />
+    </NetWasmReadLazyPiecesTask>
   </Target>
 
   <Target Name="NetWasmSdkPrepareLocalDeployment"

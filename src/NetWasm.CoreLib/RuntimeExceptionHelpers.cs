@@ -97,5 +97,16 @@ namespace System
         // A failed JavaScript import's exception, carrying what the import threw or rejected with.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal static Exception GetJSImportFailureException() => System.Runtime.InteropServices.JavaScript.JSHostError.TakeFailure();
+
+        // NetWasm: managed.throw calls this, in place of a getter, when a call met an object, delegate or function
+        // pointer whose type the compiler's analysis ruled out at that call, and traps once it returns: no handler
+        // catches a trap, in any host. Only code outside a documented contract gets there (a reference re-typed by
+        // Unsafe.As<T>(o) where (T)o would fail, or copied as data and read back as another type; a function pointer
+        // forged to a method of another signature), and its behavior is undefined: NetWasm stops instead of calling a
+        // method the program never named (docs/spec-deviations.md, "Unsafe code outside its documented contract").
+        // The runtime writes the report (DispatchMissRuntime); where the host has no standard error, the trap still
+        // stops the program.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static void ReportDispatchMiss() => DispatchMissRuntime.Report();
     }
 }

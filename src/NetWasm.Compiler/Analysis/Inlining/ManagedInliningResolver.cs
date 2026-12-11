@@ -24,7 +24,8 @@ internal sealed class ManagedInliningResolver(
     int smallBodyInstructionLimit,
     int leafBodyInstructionLimit,
     int loopBodyInstructionLimit,
-    int leafBodyILBytes = 0) : IManagedInliningResolver
+    int leafBodyILBytes = 0,
+    IMembership<(string Caller, string Callee)>? programInlining = null) : IManagedInliningResolver
 {
     private readonly ICalleeMethodBodyReader _methodBodies = methodBodies ??
         throw new ArgumentNullException(nameof(methodBodies));
@@ -38,6 +39,7 @@ internal sealed class ManagedInliningResolver(
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
+    private readonly CompilerHandledCallClassifier _handledCalls = new(intrinsics!);
     private readonly ManagedMethodInliningPolicy _policy = policy switch
     {
         ManagedMethodInliningPolicy.Disabled or
@@ -60,6 +62,10 @@ internal sealed class ManagedInliningResolver(
         : throw new ArgumentOutOfRangeException(nameof(leafBodyILBytes));
     // Whether a callee qualifies depends only on the callee, so each is examined once.
     private readonly ConcurrentDictionary<string, Candidate?> _candidates = new(StringComparer.Ordinal);
+    // The calls a whole-program reduction chose (FewCallSiteInliningProgramReducer), and the callees of those calls
+    // examined as candidates whatever their shape.
+    private readonly IMembership<(string Caller, string Callee)>? _programInlining = programInlining;
+    private readonly ConcurrentDictionary<string, Candidate?> _chosenCandidates = new(StringComparer.Ordinal);
 
     // .NET's JIT always inlines a legal callee of up to 16 IL bytes, about
     // eight instructions. O3 trades size for speed, and sixteen measured faster
@@ -132,30 +138,32 @@ internal sealed class ManagedInliningResolver(
     // The plan for the call as a call to the method; a forwarder's call resolves once more, as a call to its callee.
     private ManagedInliningPlan? Resolve(ManagedInliningRequest request, MethodInstanceModel method, bool forwarded)
     {
+        // A method that needs the JavaScript host the program lacks stays a call, so NW1023 names it at every level.
         if (!method.Definition.HasManagedBody ||
             method.Definition.IsNoInlining ||
-            // The compiler replaces these calls; their bodies are placeholders or stubs.
-            _intrinsics.TryGetIntrinsic(method.Definition.Key, out _) ||
-            method.Definition.JSImport is not null || method.Definition.WitImport is not null ||
-            method.Definition.NativeImport is not null ||
+            ReachabilityMarkers.ScansTypeTable(method) ||
+            method.Definition.RequiresJavaScriptHost ||
+            _handledCalls.Handles(method) ||
             _initializationTriggers.Classify(method.Definition) && !TriggeredByCaller(request.Caller, method) ||
-            // Reachability reads these calls to emit the runtime facts they read.
-            ReachabilityMarkers.IsMarker(method) ||
-            // The attribute query lowering reads these calls' targets and filters.
-            Attributes.AttributeQueryApis.IsQuery(method) ||
             method.CanonicalName == request.Caller.CanonicalName ||
             !HasSupportedCallMetadata(request.Call, method))
         {
             return null;
         }
 
-        var candidate = _candidates.GetOrAdd(method.CanonicalName, _ => Examine(method));
+        // A call the program chose is taken outside the caller's loops whatever the callee's size, in whichever round
+        // exposes it: it is one of the callee's few calls in the whole program, every one of which the reduction chose.
+        // Only the speed policy runs that reduction (WholeProgramAnalyzerFactory), so no other policy sees a choice.
+        var chosen = !request.InLoop &&
+            _programInlining?.Contains((request.Caller.CanonicalName, method.CanonicalName)) == true;
+        var candidate = _candidates.GetOrAdd(method.CanonicalName, _ => Examine(method)) ??
+            (chosen ? _chosenCandidates.GetOrAdd(method.CanonicalName, _ => Examine(method, chosen: true)) : null);
         if (candidate is null)
         {
             return null;
         }
         // The speed policy takes a forwarder's call as the call to the callee it forwards to (see ForwardTarget).
-        if (!forwarded && _policy == ManagedMethodInliningPolicy.Speed && candidate.ForwardsTo is { } target)
+        if (!forwarded && !chosen && _policy == ManagedMethodInliningPolicy.Speed && candidate.ForwardsTo is { } target)
         {
             return Resolve(request, target, forwarded: true);
         }
@@ -166,7 +174,7 @@ internal sealed class ManagedInliningResolver(
         // earlier round take only small and explicitly aggressive callees, and
         // not allocating ones: a lazily initialized getter inlined through its
         // allocating initializer put that cold path into every caller.
-        if (request.SmallOnly && !(small && !candidate.Allocates) ||
+        if (request.SmallOnly && !chosen && !(small && !candidate.Allocates) ||
             !(_policy == ManagedMethodInliningPolicy.Aggressive
                 // Only what the callee asks for.
                 ? candidate.Requested
@@ -178,7 +186,8 @@ internal sealed class ManagedInliningResolver(
                   small && candidate.ReceivesAnAddress && !(request.Nested && candidate.Allocates) ||
                   request.InLoop && (small && !(request.Nested && candidate.Allocates) ||
                                      candidate.Leaf || candidate.LoopBody)
-                : small && !(request.Nested && candidate.Allocates) ||
+                : chosen ||
+                  small && !(request.Nested && candidate.Allocates) ||
                   (candidate.Leaf || candidate.LoopBody) && request.InLoop ||
                   candidate.CallsInlineNextRound && request.InLoop && !request.Nested ||
                   (request.Nested
@@ -205,7 +214,8 @@ internal sealed class ManagedInliningResolver(
         callee.Definition.IsStatic && callee.DeclaringType.Equals(caller.DeclaringType) &&
         OwnTypeInitialization.InitializedOnEntry(caller.Definition, caller.DeclaringType.IsValueType);
 
-    private Candidate? Examine(MethodInstanceModel method)
+    // A callee the program chose is a candidate whatever its shape; the others only in the shapes the policies take.
+    private Candidate? Examine(MethodInstanceModel method, bool chosen = false)
     {
         if (!_methodBodies.TryReadMethodBody(method, out var read))
         {
@@ -245,7 +255,8 @@ internal sealed class ManagedInliningResolver(
             !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.Throw or CilOperation.Rethrow);
         var forwardsTo = requested || _policy != ManagedMethodInliningPolicy.Speed ? null : ForwardTarget(method, body);
         var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
-        return priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null || callsInlineNextRound
+        return chosen || priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null ||
+            callsInlineNextRound
             ? new(new(method, body) { InstructionEntryStacks = stacks.Value }, requested, forwardsTo, priority,
                 accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
                 TakesAnArgumentByReference(method) || !method.Definition.IsStatic && method.DeclaringType.IsValueType,
@@ -384,7 +395,8 @@ internal sealed class ManagedInliningResolver(
     // A value type's constructor counts as such a call: newobj runs it on
     // storage the caller provides.
     private bool InlinedInTheNextRound(CilInstruction call) =>
-        _calledMethods.Resolve(call) is { Definition: { HasManagedBody: true, IsNoInlining: false } definition } target &&
+        _calledMethods.Resolve(call) is { Definition: var definition } target &&
+        definition is { HasManagedBody: true, IsNoInlining: false, RequiresJavaScriptHost: false } &&
         (call.Operation == CilOperation.Call ||
             call.Operation == CilOperation.NewObject && target.DeclaringType.IsValueType) &&
         !_intrinsics.TryGetIntrinsic(definition.Key, out _) &&

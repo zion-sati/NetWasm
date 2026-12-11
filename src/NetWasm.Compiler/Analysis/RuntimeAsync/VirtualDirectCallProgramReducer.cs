@@ -155,10 +155,11 @@ internal sealed class VirtualDirectCallProgramReducer(
     {
         var awaited = DefinitionName(helper.Definition.Signature.ParameterSignatureTypes[0]);
         var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName);
-        var method = runtime.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == name &&
+        var method = runtime.Methods.Select(_methods.GetMethod).ContractMember(candidate => candidate.Name == name &&
             candidate.GenericArity == helper.Definition.GenericArity &&
             candidate.Signature.ParameterSignatureTypes.Length > 0 &&
-            DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == awaited);
+            DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == awaited,
+            RuntimeAsyncVirtualRequest.RuntimeAsyncName, name, $"taking {awaited}");
         return new MethodInstanceModel(method, helper.DeclaringType, helper.MethodArguments,
             method.Signature.Substitute([], helper.MethodArguments));
     }
@@ -201,7 +202,9 @@ internal sealed class VirtualDirectCallProgramReducer(
     {
         if (_decline is not null) return _decline;
         var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName);
-        var method = runtime.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "DeclineDirect");
+        var method = runtime.Methods.Select(_methods.GetMethod)
+            .ContractMember(candidate => candidate.Name == "DeclineDirect", RuntimeAsyncVirtualRequest.RuntimeAsyncName,
+                "DeclineDirect");
         return _decline = new MethodInstanceModel(method, CliTypeIdentity.FromDefinition(runtime), [], method.Signature);
     }
 }

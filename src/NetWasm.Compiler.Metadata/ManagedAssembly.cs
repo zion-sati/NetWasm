@@ -304,11 +304,14 @@ public sealed class ManagedAssembly : IDisposable
                 methodKeys.Add(methodKey);
                 var methodName = Reader.GetString(method.Name);
                 var methodSignature = new MethodSignatureModel(signature.ReturnType, signature.ParameterTypes);
-                var (Import, Export, WitImport, WitExport, WitPostReturn, declinedBinding, generatedImportBody) =
+                var (Import, Export, WitImport, WitExport, WitPostReturn, declinedBinding, generatedImportBody,
+                        hostlessImport) =
                     ReadInteropDeclarations(method, methodKey, methodName, methodSignature);
                 var nativeImport = pinvokes.GetValueOrDefault(methodToken);
                 // NetWasm's own [JSImport] has no body. Where no JavaScript host runs the program, as in a WASI
-                // component, nothing binds it: it is unbound, and calling it throws PlatformNotSupportedException.
+                // component, nothing binds it: it is unbound, and calling it throws PlatformNotSupportedException
+                // (HostlessJavaScriptImportBodyBuilder), as a generated import's body does. Its declaration passed the
+                // checks a bound one does, and the interop validators still check it.
                 var unboundJSImport = Import is not null && method.RelativeVirtualAddress == 0 &&
                     !_javaScriptBinding.BindsToHost
                         ? Import
@@ -416,6 +419,11 @@ public sealed class ManagedAssembly : IDisposable
                         IsStackTraceHidden = stackTraceHidden,
                         // The JIT honors the attribute only in the core library, whose internal type it is.
                         IsIntrinsic = Identity.Name == CoreLibraryName && HasIntrinsicAttribute(method),
+                        // The core library's marker is internal to it, as IntrinsicAttribute is, and means something
+                        // only where no JavaScript host runs the program.
+                        RequiresJavaScriptHost = hostlessImport || unboundJSImport is not null ||
+                            !_javaScriptBinding.BindsToHost &&
+                            Identity.Name == CoreLibraryName && HasJavaScriptHostOnlyAttribute(method),
                         IsDelegateAsynchronousCall =
                             (method.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.Runtime &&
                             methodName is "BeginInvoke" or "EndInvoke",
@@ -682,6 +690,12 @@ public sealed class ManagedAssembly : IDisposable
             .Select(handle => Reader.GetCustomAttribute(handle))
             .Any(attribute => GetAttributeTypeName(attribute.Constructor) ==
                 "System.Runtime.CompilerServices.IntrinsicAttribute");
+
+    private bool HasJavaScriptHostOnlyAttribute(MethodDefinition method) =>
+        method.GetCustomAttributes()
+            .Select(handle => Reader.GetCustomAttribute(handle))
+            .Any(attribute => GetAttributeTypeName(attribute.Constructor) ==
+                "System.Runtime.InteropServices.JavaScript.JavaScriptHostOnlyAttribute");
 
     private bool HasPreserveBaseOverridesAttribute(MethodDefinition method) =>
         method.GetCustomAttributes()
@@ -987,7 +1001,8 @@ public sealed class ManagedAssembly : IDisposable
         WitExportDeclaration? WitExport,
         WitPostReturnDeclaration? WitPostReturn,
         DeclinedJavaScriptBinding? Declined,
-        bool SetsGeneratedBodyAside)
+        bool SetsGeneratedBodyAside,
+        bool HostlessImport)
         ReadInteropDeclarations(MethodDefinition method, EntityKey methodKey, string methodName,
             MethodSignatureModel signature)
     {
@@ -1094,11 +1109,13 @@ public sealed class ManagedAssembly : IDisposable
         // own, which has none, stays an error.
         DeclinedJavaScriptBinding? declined = null;
         var setsGeneratedBodyAside = false;
+        var hostlessImport = false;
         if (import is not null && generatedBinding && method.RelativeVirtualAddress != 0)
         {
             if (!_javaScriptBinding.BindsToHost)
             {
                 import = null;
+                hostlessImport = true;
             }
             else if (JavaScriptBoundaryShapes.UnsupportedImport(signature, import.MarshalAs, import.IsPromise,
                          JavaScriptBoundaryShapes.StandardDelegateInvoke) is { } reason)
@@ -1131,7 +1148,8 @@ public sealed class ManagedAssembly : IDisposable
             throw InvalidInteropDeclaration(methodKey,
                 "a method cannot declare more than one host/component interop boundary");
         }
-        return (import, export, witImport, witExport, witPostReturn, declined, setsGeneratedBodyAside);
+        return (import, export, witImport, witExport, witPostReturn, declined, setsGeneratedBodyAside,
+            hostlessImport);
     }
 
     // .NET's JSExport generator names its wrapper __Wrapper_<method>_<hash> and marks it [DebuggerNonUserCode], in the

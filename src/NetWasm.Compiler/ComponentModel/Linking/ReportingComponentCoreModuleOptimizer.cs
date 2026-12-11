@@ -4,6 +4,7 @@
 using System;
 using System.IO;
 using Microsoft.Extensions.Logging;
+using NetWasm.Compiler.ComponentModel.Optimization;
 
 namespace NetWasm.Compiler.ComponentModel.Linking;
 
@@ -41,16 +42,22 @@ internal sealed class ReportingComponentCoreModuleOptimizer(
         FinalWasmOptimization optimization,
         bool converge = false,
         bool lowMemoryUnused = false,
-        bool keepNames = false)
+        bool keepNames = false,
+        bool mergeSimilarFunctions = false,
+        LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled)
     {
         if (optimization is FinalWasmOptimization.None or FinalWasmOptimization.O0 || !File.Exists(inputPath))
         {
-            _optimizer.Optimize(inputPath, outputPath, target, optimization, converge, lowMemoryUnused, keepNames);
+            _optimizer.Optimize(
+                inputPath, outputPath, target, optimization, converge, lowMemoryUnused, keepNames, mergeSimilarFunctions,
+            loopBranchLayout);
             return;
         }
         LogStarted(_logger, new FileInfo(inputPath).Length / 1_000_000d, optimization, null);
         var started = _time.GetTimestamp();
-        _optimizer.Optimize(inputPath, outputPath, target, optimization, converge, lowMemoryUnused, keepNames);
+        _optimizer.Optimize(
+            inputPath, outputPath, target, optimization, converge, lowMemoryUnused, keepNames, mergeSimilarFunctions,
+            loopBranchLayout);
         LogFinished(_logger, _time.GetElapsedTime(started).TotalSeconds, null);
     }
 }

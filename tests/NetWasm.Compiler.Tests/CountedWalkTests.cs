@@ -34,6 +34,21 @@ public sealed class CountedWalkTests
         Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(new OperandMethods(), null!, true));
     }
 
+    // The unrolled walk's copies of the body keep its instructions' call sites.
+    [Fact]
+    public void TheUnrolledWalkKeepsTheBodysCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Walk(CilOperation.Nop));
+
+        var unrolled = new WalkLoopUnroller(new OperandMethods(), new MarkMethods(), enabled: true).Rewrite(body);
+
+        Assert.NotSame(body, unrolled);
+        // sum's load, the element's load and the add are copied for each unrolled element.
+        Assert.All(Enumerable.Range(1, 4).Where(static index => index != 2),
+            index => Assert.True(CallSiteStamps.Copies(body, unrolled, index) > 1));
+        Assert.All(Enumerable.Range(0, body.Instructions.Length), index => CallSiteStamps.Copies(body, unrolled, index));
+    }
+
     // before, then do { sum += *p; p = ref Unsafe.Add(ref p, 1); n--; } while (n != 0),
     // with p in local 0, sum in local 1 and n in local 2.
     private static CilMethodBody Walk(CilOperation before)
@@ -76,6 +91,11 @@ public sealed class CountedWalkTests
     {
         public MethodInstanceModel Resolve(VectorLoopMethod method, CliTypeIdentity lane) =>
             throw new InvalidOperationException("No vector loop method is resolved.");
+    }
+
+    private sealed class MarkMethods : IVectorLoopMethodResolver
+    {
+        public MethodInstanceModel Resolve(VectorLoopMethod method, CliTypeIdentity lane) => UnsafeAdd();
     }
 
     private sealed class OperandMethods : ICalledMethodResolver

@@ -103,7 +103,8 @@ internal sealed class ReachabilitySession : IDisposable
         _state.RequiresDeclaringTypes,
         _state.RequiresGenericDefinitions,
         _state.RequiresElementTypes,
-        _state.RequiresInterfaces);
+        _state.RequiresInterfaces,
+        _state.RequiresNullableUnderlyingTypes);
 
     // The type facts closure planned so far for the reads the program has, which each derived root expansion grows by
     // the types the closure has gained since.
@@ -174,7 +175,8 @@ internal sealed class ReachabilitySession : IDisposable
         bool RequiresMemberNames,
         bool RequiresManifestResources,
         bool RequiresAssemblyNames,
-        bool RequiresAssemblyEnumeration)
+        bool RequiresAssemblyEnumeration,
+        bool RequiresNullableUnderlyingTypes)
         CaptureClosureStamp() => (
         _state.Types.Count,
         _state.RuntimeTypeDefinitions.Count,
@@ -203,7 +205,8 @@ internal sealed class ReachabilitySession : IDisposable
         _state.RequiresMemberNames,
         _state.RequiresManifestResources,
         _state.RequiresAssemblyNames,
-        _state.RequiresAssemblyEnumeration);
+        _state.RequiresAssemblyEnumeration,
+        _state.RequiresNullableUnderlyingTypes);
 
     private void EnsureModuleInitialized(AssemblyIdentity assembly)
     {
@@ -309,10 +312,13 @@ internal sealed class ReachabilitySession : IDisposable
         ReachabilityImportAnalysis import;
         try
         {
+            // A known-argument copy is reached only by the direct calls that pass its values, never from outside: it
+            // is no boundary nor the entry point, though it shares their key.
+            var copy = method.KnownArguments is not null;
             import = _importClassifier.Classify(new ReachabilityImportRequest(
                 method,
-                _outwardBoundaries.Contains(method.Definition.Key),
-                _entryPoint?.Key == method.Definition.Key)
+                !copy && _outwardBoundaries.Contains(method.Definition.Key),
+                !copy && _entryPoint?.Key == method.Definition.Key)
             {
                 DependencyPath = _state.MethodDependencyPaths[method.CanonicalName],
             });
@@ -341,6 +347,8 @@ internal sealed class ReachabilitySession : IDisposable
         {
             return;
         }
+
+        SeeTypeObject(type);
 
         EnqueueDispatches(_dispatchCandidateIndex.Index(
             new DispatchReceiverCandidate(type)));
@@ -390,7 +398,8 @@ internal sealed class ReachabilitySession : IDisposable
             (isElementModifier || type.Shape == CliTypeShape.FunctionPointer) && retainElementModifierIdentity)
         {
             AddConstructedIdentity(type.CanonicalName);
-            _state.ConstructedTypes.Add(type);
+            if (_state.ConstructedTypes.Add(type) && type.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
+                _state.TypeSwitches.See(type.ElementType!);
         }
         if (isElementModifier)
         {
@@ -410,7 +419,7 @@ internal sealed class ReachabilitySession : IDisposable
     internal void AddRuntimeType(CliTypeIdentity type)
     {
         _state.TypeDependencyPaths.TryAdd(type.CanonicalName, CurrentDependencyPath);
-        _state.RuntimeTypes.Add(type);
+        if (_state.RuntimeTypes.Add(type)) SeeTypeObject(type);
         if (type.Shape is CliTypeShape.Named or
             CliTypeShape.GenericInstantiation)
         {
@@ -437,6 +446,14 @@ internal sealed class ReachabilitySession : IDisposable
         {
             _state.Types.Add(_typeFinder.FindType(primitive).Key);
         }
+    }
+
+    // A type whose Type object the program can make, and an array type's element, whose Type object the array's element
+    // type id makes (TypeSwitches.TypeSwitchLedger).
+    private void SeeTypeObject(CliTypeIdentity type)
+    {
+        _state.TypeSwitches.See(type);
+        if (type.Shape is CliTypeShape.SzArray or CliTypeShape.Array) _state.TypeSwitches.See(type.ElementType!);
     }
 
     internal void VisitEntity(CilOperation operation, EntityKey key)
@@ -676,17 +693,22 @@ internal sealed class ReachabilitySession : IDisposable
             new CliGenericContext(typeArguments, []));
 
     // managed.throw calls the kind's CoreLib getter for a failed check's
-    // exception.
-    internal void AddImplicit(ManagedExceptionKind kind, string typeName)
+    // exception, or for the report of a stop, which allocates no exception.
+    internal void AddImplicit(ManagedExceptionKind kind, string? typeName)
     {
         if (_state.ImplicitExceptions.Add(kind))
         {
-            var type = _typeFinder.FindType(typeName);
-            _state.Types.Add(type.Key);
-            AddAllocatedType(_typeIdentities.GetTypeIdentity(type.Key));
+            if (typeName is not null)
+            {
+                var type = _typeFinder.FindType(typeName);
+                _state.Types.Add(type.Key);
+                AddAllocatedType(_typeIdentities.GetTypeIdentity(type.Key));
+            }
+            var getter = RuntimeExceptionGetters.MethodName(kind);
             EnqueueGenerated(DirectInstance(_typeFinder.FindType(RuntimeExceptionGetters.TypeName).Methods
                 .Select(_methodRepository.GetMethod)
-                .Single(method => method.Name == RuntimeExceptionGetters.MethodName(kind))));
+                .ContractMember(method => method.Name == getter, RuntimeExceptionGetters.TypeName, getter,
+                    $"for implicit {kind} checks")));
         }
     }
 

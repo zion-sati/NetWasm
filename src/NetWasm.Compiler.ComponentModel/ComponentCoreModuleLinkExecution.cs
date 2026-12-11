@@ -91,7 +91,9 @@ public sealed class ComponentCoreModuleLinkExecution(
                 settings.BackendPreset,
                 settings.Converge,
                 settings.LowMemoryUnused,
-                request.DebugInformation is not null);
+                request.DebugInformation is not null,
+                settings.MergeSimilarFunctions,
+                settings.LoopBranchLayout);
         }
         finally
         {

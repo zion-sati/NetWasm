@@ -27,6 +27,8 @@ public sealed class DispatchReceiverBoundResolverTests
         Constrained,
     }
 
+    // Whatever pushes a virtual call's receiver, its declared type only claims what the reference is: code that
+    // re-types memory can put another type's object behind it, so no producer bounds the call.
     [Theory]
     [InlineData(Producer.Local)]
     [InlineData(Producer.InstanceReceiver)]
@@ -35,9 +37,8 @@ public sealed class DispatchReceiverBoundResolverTests
     [InlineData(Producer.Cast)]
     [InlineData(Producer.Construction)]
     [InlineData(Producer.Constrained)]
-    public void BoundsTheReceiverByWhatPushesIt(Producer producer)
+    public void AVirtualCallHasNoStaticReceiverBound(Producer producer)
     {
-        var expected = producer == Producer.InstanceReceiver ? Owner : Specific;
         var previous = producer switch
         {
             Producer.Local => Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
@@ -52,26 +53,7 @@ public sealed class DispatchReceiverBoundResolverTests
             _ => Instruction(0, CilOperation.Constrained, new CilOperand.TypeIdentity(Specific)),
         };
 
-        Assert.Equal(expected, Resolve([previous, Call(1)], [Specific]));
-    }
-
-    [Fact]
-    public void KnowsNoBoundWhereTheReceiverIsUnclear()
-    {
-        var local = Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(0));
-        // The receiver is not the last value pushed when the call takes arguments.
-        Assert.Null(Resolve([local, Call(1)], [Specific], argument: true));
-        // Control can enter the call with another receiver.
-        Assert.Null(Resolve([Instruction(0, CilOperation.Branch, new CilOperand.BranchTarget(2)), local, Call(2)], [Specific]));
-        Assert.Null(Resolve([local, Call(1)], [Specific], handlerAt: 1));
-        Assert.Null(Resolve([local, Call(1)], [Specific], filterAt: 1));
-        Assert.Null(Resolve([Call(0)], [Specific]));
-        Assert.Null(Resolve([Instruction(0, CilOperation.Duplicate, new CilOperand.None()), Call(1)], [Specific]));
-        // A value-type receiver is passed by address, and an open type is no closed bound.
-        Assert.Null(Resolve([local, Call(1)], [Value]));
-        Assert.Null(Resolve([local, Call(1)], [CliTypeIdentity.GenericParameter(true, 0)]));
-        Assert.Null(Resolve([Instruction(0, CilOperation.LoadLocal, new CilOperand.Index(3)), Call(1)], [Specific]));
-        Assert.Null(Resolve([Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(4)), Call(1)], [Specific]));
+        Assert.Null(Resolve([previous, Call(1)], [Specific]));
     }
 
     // A struct's base.Equals(other) and base.GetHashCode() box the struct and call ValueType's
@@ -91,7 +73,8 @@ public sealed class DispatchReceiverBoundResolverTests
             [], arguments: arguments));
     }
 
-    public static TheoryData<string> UnprovenBoxes => ["no box", "first", "computed argument", "entered", "nullable", "reference", "open"];
+    public static TheoryData<string> UnprovenBoxes =>
+        ["no box", "first", "computed argument", "entered", "handler", "filter", "nullable", "reference", "open"];
 
     [Theory]
     [MemberData(nameof(UnprovenBoxes))]
@@ -106,19 +89,21 @@ public sealed class DispatchReceiverBoundResolverTests
             "first" => [load, call with { Offset = 1, NextOffset = 2 }],
             "computed argument" => [box, Instruction(1, CilOperation.Duplicate, new CilOperand.None()), call],
             "entered" => [box, load, call, Instruction(3, CilOperation.Branch, new CilOperand.BranchTarget(1))],
+            "handler" or "filter" => [box, load, call],
             "nullable" => [box with { Operand = new CilOperand.TypeIdentity(CliTypeIdentity.GenericInstantiation(
                 CliTypeIdentity.Named(new("System.Private.CoreLib"), "System", "Nullable`1", isValueType: true), [Value])) }, load, call],
             "reference" => [box with { Operand = new CilOperand.TypeIdentity(Specific) }, load, call],
             _ => [box with { Operand = new CilOperand.TypeIdentity(CliTypeIdentity.GenericParameter(true, 0)) }, load, call],
         };
 
-        Assert.Null(Resolve(instructions, [], arguments: shape == "first" ? 2 : 1, callIndex: shape == "entered" ? 2 : null));
+        // A handler or filter that starts at the load enters it with another stack.
+        Assert.Null(Resolve(instructions, [], arguments: shape == "first" ? 2 : 1, callIndex: shape == "entered" ? 2 : null,
+            handlerAt: shape == "handler" ? 1 : null, filterAt: shape == "filter" ? 1 : null));
     }
 
     private static CliTypeIdentity? Resolve(
         ImmutableArray<CilInstruction> instructions,
         ImmutableArray<CliTypeIdentity> locals,
-        bool argument = false,
         int? handlerAt = null,
         int? filterAt = null,
         int arguments = 0,
@@ -134,7 +119,7 @@ public sealed class DispatchReceiverBoundResolverTests
                     0, 1, handlerAt ?? 0, 1, null, filterAt)],
         };
         var declaration = Method("Invoke", Contract, isStatic: false,
-            parameters: argument ? [Specific] : [.. Enumerable.Repeat(Specific, arguments)]);
+            parameters: [.. Enumerable.Repeat(Specific, arguments)]);
         return new DispatchReceiverBoundResolver(new FixedTypeOperands(), new NullableTypeResolver()).Resolve(
             new ReachabilityInstructionRequest(caller, body), callIndex ?? instructions.Length - 1, declaration);
     }

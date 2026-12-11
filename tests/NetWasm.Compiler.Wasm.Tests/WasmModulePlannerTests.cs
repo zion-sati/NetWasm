@@ -456,6 +456,64 @@ public sealed class WasmModulePlannerTests
         Assert.Equal(invokes + 4, plan.StaticInitializerFunctionBase);
     }
 
+    // A known-argument copy's frames are its method's: a copy of a method that is no generic instance gives that method a
+    // direct frame after the compiled ones, and a copy of a generic instance gives the instance a constructed frame, once
+    // however many copies there are and whether or not the instance is compiled itself.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AKnownArgumentCopyGivesItsMethodAFrame(bool compiled)
+    {
+        var program = new PlannerProgram();
+        var entry = program.Entry;
+        var methods = new Dictionary<EntityKey, StructuredMethod>
+        {
+            [EntryKey] = Structure(new FakeProgram(), entry, I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return)),
+        };
+        var generic = new MethodInstanceModel(program.NonInvoke, CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(Assembly, "Test", "Generic`1", isValueType: false), [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]),
+            [], program.NonInvoke.Signature);
+        MethodInstanceModel[] instances =
+        [
+            program.NonInvokeInstance with { KnownArguments = KnownArgumentSet.Of([new(0, KnownNull.Instance)]) },
+            program.NonInvokeInstance with { KnownArguments = KnownArgumentSet.Of([new(0, new KnownExactObject(program.DelegateType))]) },
+            generic with { KnownArguments = KnownArgumentSet.Of([new(0, KnownNull.Instance)]) },
+            generic with { KnownArguments = KnownArgumentSet.Of([new(0, new KnownExactObject(program.DelegateType))]) },
+            .. compiled ? [generic] : Array.Empty<MethodInstanceModel>(),
+        ];
+        var request = WasmEmissionRequest.Create(
+            entry,
+            methods,
+            EmptyRootMaps(methods.Keys),
+            [],
+            ImmutableDictionary<string, EntityKey>.Empty,
+            constructedMethods: instances.ToDictionary(static instance => instance.CanonicalName, static instance =>
+                UnvalidatedMethod(new CilMethodBody(instance.Definition, 0, [], [I(0, CilOperation.Return)]) { MethodInstance = instance })),
+            methodInstances: instances.ToImmutableDictionary(static instance => instance.CanonicalName),
+            callableMethods: CreateCallableMethods(program, methods.Keys)) with
+        {
+            EmitStackTrace = true,
+        };
+        var tracePlans = new RecordingStackTraceMethodPlanBuilder();
+
+        BuildThroughContract(
+            new WasmModulePlanner(
+                program,
+                program,
+                program,
+                new FakeIntrinsics(),
+                new InteropImportPlanner(),
+                WasmRuntimeImports.CreateCatalog(),
+                tracePlans,
+                new WasmModulePlanInvariantValidator(),
+                new NativeImportPlanner(NativeAbiTestSupport.ScalarPlanner()),
+                NativeAbiTestSupport.CallbackPlanner(), NativeAbiTestSupport.CallSitePlanner(), FinalizationPlans()),
+            request);
+
+        Assert.Equal([EntryKey, PlannerProgram.NonInvokeKey], tracePlans.DirectMethods);
+        Assert.Equal([new StackTraceConstructedMethod(generic.CanonicalName, PlannerProgram.NonInvokeKey)], tracePlans.ConstructedMethods);
+    }
+
     // A delegate's Invoke reached by a direct call, or bound by a delegate converted from
     // another delegate (ldftn, ldvirtftn), has its type's invoke helper, which is also the
     // Invoke's address: a definition's by key, a generic delegate's by canonical name (issue 223).

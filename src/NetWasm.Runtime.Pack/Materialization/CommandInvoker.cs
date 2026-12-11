@@ -40,7 +40,7 @@ internal sealed class CommandInvoker(IToolOutputExcerptFormatter excerpts) : ICo
             File.WriteAllText(command.LogPath, output);
             if (process.ExitCode != 0)
             {
-                throw new InvalidOperationException(
+                throw new RuntimeToolFailureException(
                     $"A NetWasm runtime tool ('{Path.GetFileName(command.ExecutablePath)}') failed with exit code " +
                     $"{process.ExitCode}; see '{Path.GetFullPath(command.LogPath)}'.{_excerpts.Format(output)}");
             }
@@ -51,7 +51,7 @@ internal sealed class CommandInvoker(IToolOutputExcerptFormatter excerpts) : ICo
         }
         catch (Exception exception)
         {
-            // The cause goes in the message: NWPACK001 reports only the message (zion-sati/NetWasm#236).
+            // The cause goes in the message as well, so the error's own line names it (zion-sati/NetWasm#236).
             throw new InvalidOperationException(
                 $"A NetWasm runtime tool could not be executed ('{command.ExecutablePath}'): {exception.Message}", exception);
         }

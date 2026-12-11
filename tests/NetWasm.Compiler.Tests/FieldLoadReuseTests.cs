@@ -189,6 +189,6 @@ public sealed class FieldLoadReuseTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3,
             OptimizationOverrides: overrides));
-        return compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Probe").Body;
+        return compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body;
     }
 }

@@ -14,6 +14,7 @@ import { prepareComponentExecution } from "./component-execution-preparation.mjs
 import { createDiagnosticCommandExport } from "./diagnostic-command-export.mjs";
 import { failedExecutionResult } from "./execution-result.mjs";
 import { createTerminalManagedExport } from "./terminal-managed-export.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const adapterKeys = ["contractKey", "instantiate"];
 
@@ -80,6 +81,7 @@ export async function executeComponent(request = {}) {
       instantiateCore: prepared.instantiateCore,
     }));
   } catch (error) {
+    reportUnexpectedFailure("host.component-instantiate", error);
     return closeScope(failedExecutionResult(
       "hostFailure",
       "instantiation",
@@ -92,6 +94,7 @@ export async function executeComponent(request = {}) {
   try {
     binding = bindCanonicalComponent({ contractKey: commandComponentContract, instance });
   } catch (error) {
+    reportUnexpectedFailure("contract.component-exports", error);
     return closeScope(failedExecutionResult(
       "contractFailure",
       "instantiation",
