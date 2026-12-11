@@ -122,3 +122,45 @@ test("rejects malformed handle-table options", () => {
     assert.throws(() => createInteropHandleTable(value), TypeError);
   }
 });
+
+// Released handles are reused before a new one is issued, so the table never grows past the most handles live at
+// once, and a reused handle carries none of its former kind.
+test("reuses released handles before issuing new ones and keeps no former kind", () => {
+  const table = createInteropHandleTable({ maximumHandle: 1000 });
+  const handles = [];
+  for (let index = 0; index < 1000; index++) handles.push(table.acquireHeldError(new Error(`${index}`)));
+  assert.throws(() => table.acquire("overflow"), /exhausted/);
+  for (const handle of handles) table.release(handle);
+  assert.deepEqual([table.count, table.heldErrorCount], [0, 0]);
+  const reused = new Set();
+  for (let index = 0; index < 1000; index++) reused.add(table.acquire(index));
+  assert.deepEqual([reused.size, Math.min(...reused), Math.max(...reused)], [1000, 1, 1000]);
+  assert.deepEqual([table.count, table.heldErrorCount], [1000, 0]);
+  assert.throws(() => table.acquire("overflow"), /exhausted/);
+});
+
+// A subscription's dispose may release other handles, or take new ones, while the table closes; each subscription is
+// still disposed and its callbacks released exactly once.
+test("closes every subscription once when one releases others while the table is disposed", () => {
+  const calls = [];
+  const table = createInteropHandleTable();
+  let second;
+  let third;
+  table.acquireSubscription({
+    dispose() {
+      calls.push("first");
+      table.releaseSubscription(third);
+      table.release(second);
+      table.acquire("taken while closing");
+    },
+  }, [() => calls.push("first callback")]);
+  second = table.acquireSubscription({ dispose() { calls.push("second"); } }, [() => calls.push("second callback")]);
+  third = table.acquireSubscription({ dispose() { calls.push("third"); } }, [() => calls.push("third callback")]);
+  table.dispose();
+  assert.deepEqual(calls, ["first", "third", "third callback", "first callback"]);
+  assert.equal(table.count, 0);
+  assert.throws(() => table.get(third), /stale/);
+  table.releaseSubscription(third);
+  table.dispose();
+  assert.deepEqual(calls, ["first", "third", "third callback", "first callback"]);
+});
