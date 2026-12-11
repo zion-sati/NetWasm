@@ -44,6 +44,22 @@ test("reads and writes managed UTF-16 strings at both target widths", () => {
   }
 });
 
+// The runtime's direct forms copy code units in bulk at an even address and one at a time at an odd one; both
+// keep lone surrogates, which a managed string may hold, and write little-endian code units.
+test("copies strings with lone surrogates at even and odd addresses through the direct forms", () => {
+  const layout = layouts.wasm32;
+  const value = `a\uD800b\uDFFFc${"\u00E9".repeat(9000)}\uD83D\uDE00`;
+  for (const reference of [16, 17]) {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const view = new DataView(memory.buffer);
+    view.setInt32(reference + layout.stringLengthOffset, value.length, true);
+    writeString(value, reference, "wasm32", layout, memory);
+    assert.equal(view.getUint16(reference + layout.stringDataOffset + 2, true), 0xD800);
+    assert.equal(view.getUint16(reference + layout.stringDataOffset + 6, true), 0xDFFF);
+    assert.equal(readString(reference, "wasm32", layout, memory), value);
+  }
+});
+
 // A managed array going out to JavaScript is copied, so the guest's array and the typed array stay independent.
 // (A number array coming into managed code is staged; see value-array-staging.test.mjs.)
 test("copies every managed number array out as its typed array at both widths", () => {
@@ -204,6 +220,24 @@ test("the direct string forms reject bad values and ranges without partial write
   assert.throws(() => readString(16, "wasm32", layout, memory), /outside/);
   assert.equal(readString(0, "wasm32", layout, memory), null);
   assert.equal(readString(0n, "wasm64", layouts.wasm64, memory), null);
+});
+
+// A bulk write covers exactly the string's code units: the bytes on either side stay as they were.
+test("a string write touches only its own code units at both widths", () => {
+  for (const target of ["wasm32", "wasm64"]) {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const layout = layouts[target];
+    const reference = target === "wasm32" ? 16 : 16n;
+    const data = 16 + layout.stringDataOffset;
+    const value = "\u00E9t\u00E9";
+    new Uint8Array(memory.buffer).fill(0xAA, data, data + 64);
+    new DataView(memory.buffer).setInt32(16 + layout.stringLengthOffset, value.length, true);
+    writeString(value, reference, target, layout, memory);
+    const bytes = new Uint8Array(memory.buffer);
+    assert.deepEqual([...bytes.subarray(data, data + 6)], [0xE9, 0, 0x74, 0, 0xE9, 0]);
+    assert.ok(bytes.subarray(data + 6, data + 64).every(byte => byte === 0xAA));
+    assert.equal(readString(reference, target, layout, memory), value);
+  }
 });
 
 test("rejects malformed managed-memory requests", () => {

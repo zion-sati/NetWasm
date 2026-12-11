@@ -6,6 +6,11 @@ import { NetWasmHostError } from "./managed-errors.mjs";
 const readKeys = ["memory", "reference", "target", "targetLayout"];
 const writeKeys = ["memory", "reference", "target", "targetLayout", "value"];
 const offsetKeys = ["address", "memory", "target"];
+// Strings are read and written in chunks of this many UTF-16 code units, within any engine's argument limit.
+const stringChunk = 8192;
+// Wasm memory is little-endian; a Uint16Array view uses the platform's order, which is little-endian on every
+// engine NetWasm runs on. Elsewhere, or at an odd address, the code units go through a DataView one at a time.
+const codeUnitsAreNative = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 
 // The request forms check an object a caller built. The runtime's own calls,
 // one per JSImport or JSExport call, pass the values directly: checking an
@@ -33,14 +38,24 @@ export function readString(reference, target, targetLayout, memory) {
   if (length < 0 || !Number.isSafeInteger(end) || end > memory.buffer.byteLength) {
     throw new NetWasmHostError("managed string is outside linear memory");
   }
+  const data = address + targetLayout.stringDataOffset;
+  // A view over the string's UTF-16 code units, read in one call per chunk: copying them one at a time through a
+  // DataView into an array made most of a short string's read.
+  if (codeUnitsAreNative && data % 2 === 0) {
+    const codeUnits = new Uint16Array(memory.buffer, data, length);
+    if (length <= stringChunk) return String.fromCharCode.apply(null, codeUnits);
+    const chunks = [];
+    for (let start = 0; start < length; start += stringChunk) {
+      chunks.push(String.fromCharCode.apply(null, codeUnits.subarray(start, Math.min(start + stringChunk, length))));
+    }
+    return chunks.join("");
+  }
   const chunks = [];
-  for (let start = 0; start < length; start += 8192) {
-    const limit = Math.min(start + 8192, length);
+  for (let start = 0; start < length; start += stringChunk) {
+    const limit = Math.min(start + stringChunk, length);
     const codeUnits = [];
     for (let index = start; index < limit; index++) {
-      codeUnits.push(view.getUint16(
-        address + targetLayout.stringDataOffset + index * 2,
-        true));
+      codeUnits.push(view.getUint16(data + index * 2, true));
     }
     chunks.push(String.fromCharCode(...codeUnits));
   }
@@ -59,18 +74,21 @@ export function writeString(value, reference, target, targetLayout, memory) {
     throw new TypeError("managed interop string value is invalid");
   }
   const address = toMemoryOffset(reference, target, memory);
-  const view = new DataView(memory.buffer);
+  const view = memoryView(memory);
   const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
-  const end = address + targetLayout.stringDataOffset + length * 2;
+  const data = address + targetLayout.stringDataOffset;
+  const end = data + length * 2;
   if (length !== value.length || !Number.isSafeInteger(end)
       || end > memory.buffer.byteLength) {
     throw new NetWasmHostError("managed string result destination is invalid");
   }
+  if (codeUnitsAreNative && data % 2 === 0) {
+    const codeUnits = new Uint16Array(memory.buffer, data, length);
+    for (let index = 0; index < length; index++) codeUnits[index] = value.charCodeAt(index);
+    return;
+  }
   for (let index = 0; index < length; index++) {
-    view.setUint16(
-      address + targetLayout.stringDataOffset + index * 2,
-      value.charCodeAt(index),
-      true);
+    view.setUint16(data + index * 2, value.charCodeAt(index), true);
   }
 }
 
