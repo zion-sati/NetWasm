@@ -22,17 +22,21 @@ sockets, HTTP, clocks, randomness and streams.
 ### Queued tasks and waits
 
 On `Exe` and `Component` outputs, the default task scheduler keeps the tasks
-that `Task.Run`, `Task.Factory.StartNew` and task continuations queue, and runs
-the oldest one each turn of the host's event loop, so other ready work, such as
-timers and I/O completions, still runs between tasks. The event loop holds at
-most one entry for the whole queue.
+that `Task.Run`, `Task.Factory.StartNew` and task continuations queue, and the
+host's event loop holds one entry for the whole queue. Each time the loop
+reaches that entry, it runs the oldest task and, if more are waiting, puts the
+entry back behind the loop's other ready work, so work already ready, such as
+the continuations of awaits, runs between tasks.
 
 A wait on a queued task that has not started, such as `Task.Run(...).Result`,
-`Wait()` or `GetAwaiter().GetResult()`, takes the task off the queue and runs
-it at once on the waiting code's stack, as .NET's thread pool does. Once the
+`Wait()` or `GetAwaiter().GetResult()`, runs it at once on the waiting code's
+stack, as .NET's thread pool does. When the task is the one queued last, as
+with `Task.Run(...).Result`, or the one queued first, as when waiting on tasks
+in the order they were queued, the wait also takes it off the queue: once the
 wait returns, nothing but the program's own references keeps the finished task
 alive, so code that waits in a loop without yielding to the event loop does not
-grow the heap.
+grow the heap. A task queued between others also runs at once, but it stays
+queued, and alive, until its turn comes; it does not run again then.
 
 Tasks run in the order they were queued. A task queued while the scheduler's
 loop entry is already pending can run after other loop work posted in the
