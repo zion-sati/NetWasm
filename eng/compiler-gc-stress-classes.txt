@@ -252,6 +252,7 @@ NetWasm.Compiler.Tests.Correctness.TaskSchedulerAwaitTests
 NetWasm.Compiler.Tests.Correctness.TaskSchedulerContinuationTests
 NetWasm.Compiler.Tests.Correctness.TaskSchedulerEventTests
 NetWasm.Compiler.Tests.Correctness.TaskSchedulerInlineReleaseTests
+NetWasm.Compiler.Tests.Correctness.TaskSchedulerQueueTests
 NetWasm.Compiler.Tests.Correctness.TaskSchedulerTests
 NetWasm.Compiler.Tests.Correctness.TextInfoCorpusTests
 NetWasm.Compiler.Tests.Correctness.TextReaderCompatibilityCorpusTests

@@ -1869,6 +1869,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
                     await Step("factory and from async", FactoryCases);
                     await Step("unwrap and when each", UnwrapAndWhenEach);
                     await Step("task run", TaskRun);
+                    await Step("queued tasks", QueuedTasks);
                     await Step("attached child", AttachedChild);
                     await Step("scheduler pair", SchedulerPair);
                     return 0;
@@ -2104,6 +2105,25 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
                     Note("Task.Run async: " + await Task.Run(async () => { await Task.Yield(); return 6; }));
                 }
 
+                // The default scheduler's queue on the host's event loop: a wait on a task queued between two others runs
+                // it at once, and it does not run again when its turn comes; a task nobody waits on runs once the
+                // program awaits something else.
+                private static async Task QueuedTasks()
+                {
+                    var runs = new int[3];
+                    Task<int> Start(int index) => Task.Run(() => { Interlocked.Increment(ref runs[index]); return index; });
+                    var first = Start(0);
+                    var middle = Start(1);
+                    var last = Start(2);
+                    Note("middle task ran at once: " + (middle.Result == 1 && Volatile.Read(ref runs[1]) == 1));
+                    await Task.WhenAll(first, middle, last);
+                    Note("each ran once: " + (Volatile.Read(ref runs[0]) == 1 && Volatile.Read(ref runs[1]) == 1 && Volatile.Read(ref runs[2]) == 1));
+
+                    var ran = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    _ = Task.Run(() => ran.SetResult(7));
+                    Note("unwaited task ran: " + await ran.Task);
+                }
+
                 private static async Task AttachedChild()
                 {
                     Task? child = null;
@@ -2252,6 +2272,10 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             "== task run\n" +
             "Task.Run: 5\n" +
             "Task.Run async: 6\n" +
+            "== queued tasks\n" +
+            "middle task ran at once: True\n" +
+            "each ran once: True\n" +
+            "unwaited task ran: 7\n" +
             "== attached child\n" +
             "parent waited for child: True\n" +
             "await faulted parent: FormatException\n" +
