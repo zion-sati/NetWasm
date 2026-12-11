@@ -284,3 +284,85 @@ test("rejects malformed managed-memory requests", () => {
     null, [], {}, { address: 0, memory: read.memory, target: "wasm32", extra: true },
   ]) assert.throws(() => projectManagedInteropMemoryOffset(value), TypeError);
 });
+
+// A reference whose string header runs past the end of memory is out of range like any other, whether it is read or
+// written: a host error, not a DataView RangeError, and nothing is written.
+test("a string header past the end of memory is out of range at both widths", () => {
+  for (const target of ["wasm32", "wasm64"]) {
+    const memory = new WebAssembly.Memory({ initial: 1 });
+    const layout = layouts[target];
+    const size = memory.buffer.byteLength;
+    new Uint8Array(memory.buffer).fill(0xAA, size - 16);
+    for (let address = size - layout.stringLengthOffset - 3; address <= size - 4; address++) {
+      const reference = target === "wasm32" ? address : BigInt(address);
+      assert.throws(() => readString(reference, target, layout, memory),
+        error => error.name === "NetWasmHostError" && /outside linear memory/.test(error.message));
+      assert.throws(() => writeString("", reference, target, layout, memory),
+        error => error.name === "NetWasmHostError" && /destination is invalid/.test(error.message));
+    }
+    assert.ok(new Uint8Array(memory.buffer, size - 16).every(byte => byte === 0xAA));
+    // The last reference whose header fits: a length of zero reads and writes the empty string.
+    const last = size - layout.stringLengthOffset - 4;
+    new DataView(memory.buffer).setInt32(last + layout.stringLengthOffset, 0, true);
+    const reference = target === "wasm32" ? last : BigInt(last);
+    assert.equal(readString(reference, target, layout, memory), "");
+    writeString("", reference, target, layout, memory);
+  }
+});
+
+// Addresses come from the guest: any that is not a non-negative safe integer inside memory, a wasm64 BigInt past
+// 2^53 or 2^64 included, is rejected before memory is read.
+test("the direct string forms reject addresses outside memory at both widths", () => {
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const size = memory.buffer.byteLength;
+  const cases = [
+    ["wasm32", [-1, -16, 1.5, Number.NaN, Infinity, size, size - 3, 2 ** 32, 2 ** 53, 16n, "16"]],
+    ["wasm64", [-1n, -(2n ** 63n), BigInt(size), BigInt(size - 3), 2n ** 53n, 2n ** 53n + 16n, 2n ** 64n - 2n]],
+  ];
+  for (const [target, addresses] of cases) {
+    for (const reference of addresses) {
+      assert.throws(() => readString(reference, target, layouts[target], memory),
+        error => error.name === "NetWasmHostError", `${target} ${String(reference)}`);
+      assert.throws(() => writeString("", reference, target, layouts[target], memory),
+        error => error.name === "NetWasmHostError", `${target} ${String(reference)}`);
+    }
+  }
+  assert.ok(new Uint8Array(memory.buffer).every(byte => byte === 0));
+});
+
+// Long strings are copied in chunks within the engine's argument limit; the lengths either side of a chunk boundary
+// cross unchanged at even and odd addresses.
+test("copies strings either side of a chunk boundary at even and odd addresses", () => {
+  const layout = layouts.wasm32;
+  const memory = new WebAssembly.Memory({ initial: 2 });
+  for (const length of [8191, 8192, 8193, 16_384, 16_385]) {
+    let value = "";
+    for (let index = 0; index < length; index++) value += String.fromCharCode((index * 7919) & 0xffff);
+    for (const reference of [64, 65]) {
+      new DataView(memory.buffer).setInt32(reference + layout.stringLengthOffset, length, true);
+      writeString(value, reference, "wasm32", layout, memory);
+      assert.equal(readString(reference, "wasm32", layout, memory), value, `${length} at ${reference}`);
+    }
+  }
+});
+
+// A shared memory's buffer is a SharedArrayBuffer, which is never detached; the bulk copies work over it as over an
+// ordinary buffer, also after it grows.
+test("copies strings through a shared memory before and after it grows", () => {
+  const layout = layouts.wasm32;
+  const memory = new WebAssembly.Memory({ initial: 1, maximum: 2, shared: true });
+  assert.ok(memory.buffer instanceof SharedArrayBuffer);
+  const place = (reference, value) => {
+    new DataView(memory.buffer).setInt32(reference + layout.stringLengthOffset, value.length, true);
+    writeString(value, reference, "wasm32", layout, memory);
+  };
+  place(16, "shared \uD800 string");
+  place(101, "odd address");
+  assert.equal(readString(16, "wasm32", layout, memory), "shared \uD800 string");
+  assert.equal(readString(101, "wasm32", layout, memory), "odd address");
+  memory.grow(1);
+  place(65_600, "grown");
+  assert.equal(readString(65_600, "wasm32", layout, memory), "grown");
+  assert.equal(readString(16, "wasm32", layout, memory), "shared \uD800 string");
+  assert.throws(() => readString(2 * 65_536 - 4, "wasm32", layout, memory), /outside/);
+});

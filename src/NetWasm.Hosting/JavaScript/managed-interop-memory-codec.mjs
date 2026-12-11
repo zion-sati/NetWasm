@@ -34,6 +34,11 @@ export function readString(reference, target, targetLayout, memory) {
   // The buffer is read once: each memory.buffer read is a call into the engine.
   const buffer = memoryBuffer(memory);
   const address = bufferOffset(reference, target, buffer);
+  // The length is guest memory too: a reference whose header runs past the end of memory is out of range, not a
+  // DataView RangeError.
+  if (address + targetLayout.stringLengthOffset + 4 > buffer.byteLength) {
+    throw new NetWasmHostError("managed string is outside linear memory");
+  }
   const view = bufferView(buffer);
   const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
   const end = address + targetLayout.stringDataOffset + length * 2;
@@ -77,6 +82,9 @@ export function writeString(value, reference, target, targetLayout, memory) {
   }
   const buffer = memoryBuffer(memory);
   const address = bufferOffset(reference, target, buffer);
+  if (address + targetLayout.stringLengthOffset + 4 > buffer.byteLength) {
+    throw new NetWasmHostError("managed string result destination is invalid");
+  }
   const view = bufferView(buffer);
   const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
   const data = address + targetLayout.stringDataOffset;
