@@ -25,7 +25,9 @@ namespace System
         internal static string FormatShortestFloating<TNumber>(ulong bits, NumberFormatInfo? info = null)
             where TNumber : unmanaged, IBinaryFloatParseAndFormatInfo<TNumber>
         {
-            var builder = new ValueStringBuilder(32);
+            // The longest result with the invariant symbols, "-2.2250738585072014E-308", is 24 characters; other
+            // symbols grow the builder.
+            var builder = new ValueStringBuilder(stackalloc char[32]);
             AppendShortestFloating<TNumber>(ref builder, bits, info);
             return builder.ToString();
         }
@@ -116,16 +118,15 @@ namespace System
                 if (decimalExponent >= 0)
                 {
                     var wholeDigits = decimalExponent + 1;
-                    var fractionDigits = digitCount > wholeDigits ? digitCount - wholeDigits : 0;
-                    for (var index = 0; index < wholeDigits; index++)
+                    if (wholeDigits >= digitCount)
                     {
-                        builder.Append(index < digitCount ? digits[index] : '0');
+                        builder.Append(digits.Slice(0, digitCount));
+                        builder.Append('0', wholeDigits - digitCount);
+                        return;
                     }
-                    if (fractionDigits != 0)
-                    {
-                        builder.Append(decimalSeparator);
-                        for (var index = wholeDigits; index < digitCount; index++) builder.Append(digits[index]);
-                    }
+                    builder.Append(digits.Slice(0, wholeDigits));
+                    builder.Append(decimalSeparator);
+                    builder.Append(digits.Slice(wholeDigits, digitCount - wholeDigits));
                     return;
                 }
                 var zeros = -decimalExponent - 1;
