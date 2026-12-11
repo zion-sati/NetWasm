@@ -8,8 +8,10 @@ import {
   projectManagedInteropMemoryOffset,
   readManagedInteropString,
   readMemoryView,
+  readString,
   readValueArray,
   writeManagedInteropString,
+  writeString,
 } from "./managed-interop-memory-codec.mjs";
 
 const layouts = Object.freeze({
@@ -176,6 +178,32 @@ test("rejects invalid values and memory ranges without partial writes", () => {
   assert.equal(projectManagedInteropMemoryOffset({
     address: 32n, memory, target: "wasm64",
   }), 32);
+});
+
+// The direct forms take the runtime's values without a request object to check, so they must reject the same bad
+// values and ranges themselves, and write nothing when they do.
+test("the direct string forms reject bad values and ranges without partial writes", () => {
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const layout = layouts.wasm32;
+  const view = new DataView(memory.buffer);
+  const untouched = () => new Uint8Array(memory.buffer, 24, 16).every(byte => byte === 0xAA);
+  new Uint8Array(memory.buffer, 24, 16).fill(0xAA);
+  view.setInt32(20, 2, true);
+  assert.throws(() => writeString("x", 16, "wasm32", layout, memory), /destination/);
+  assert.throws(() => writeString("xyz", 16, "wasm32", layout, memory), /destination/);
+  assert.throws(() => writeString(null, 16, "wasm32", layout, memory), TypeError);
+  assert.throws(() => writeString(42, 16, "wasm32", layout, memory), TypeError);
+  assert.throws(() => writeString("xy", 16, "component", layout, memory), /target/);
+  assert.throws(() => writeString("xy", 16, "wasm32", layout, {}), /memory/);
+  assert.ok(untouched());
+  view.setInt32(65_520 + layout.stringLengthOffset, 8, true);
+  assert.throws(() => writeString("12345678", 65_520, "wasm32", layout, memory), /destination/);
+  view.setInt32(20, -1, true);
+  assert.throws(() => readString(16, "wasm32", layout, memory), /outside/);
+  view.setInt32(20, 0x7fffffff, true);
+  assert.throws(() => readString(16, "wasm32", layout, memory), /outside/);
+  assert.equal(readString(0, "wasm32", layout, memory), null);
+  assert.equal(readString(0n, "wasm64", layouts.wasm64, memory), null);
 });
 
 test("rejects malformed managed-memory requests", () => {

@@ -49,21 +49,27 @@ export function readString(reference, target, targetLayout, memory) {
 
 export function writeManagedInteropString(request) {
   assertExactDataObject(request, writeKeys, "managed interop string write");
-  if (typeof request.value !== "string") {
+  writeString(request.value, request.reference, request.target, request.targetLayout, request.memory);
+}
+
+// The runtime's own form, one call per string a JavaScript value gives managed code: the values come straight
+// from the runtime, so there is no request object to check.
+export function writeString(value, reference, target, targetLayout, memory) {
+  if (typeof value !== "string") {
     throw new TypeError("managed interop string value is invalid");
   }
-  const address = toMemoryOffset(request.reference, request.target, request.memory);
-  const view = new DataView(request.memory.buffer);
-  const length = view.getInt32(address + request.targetLayout.stringLengthOffset, true);
-  const end = address + request.targetLayout.stringDataOffset + length * 2;
-  if (length !== request.value.length || !Number.isSafeInteger(end)
-      || end > request.memory.buffer.byteLength) {
+  const address = toMemoryOffset(reference, target, memory);
+  const view = new DataView(memory.buffer);
+  const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
+  const end = address + targetLayout.stringDataOffset + length * 2;
+  if (length !== value.length || !Number.isSafeInteger(end)
+      || end > memory.buffer.byteLength) {
     throw new NetWasmHostError("managed string result destination is invalid");
   }
   for (let index = 0; index < length; index++) {
     view.setUint16(
-      address + request.targetLayout.stringDataOffset + index * 2,
-      request.value.charCodeAt(index),
+      address + targetLayout.stringDataOffset + index * 2,
+      value.charCodeAt(index),
       true);
   }
 }
