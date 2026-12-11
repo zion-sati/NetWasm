@@ -325,6 +325,41 @@ test("lifts typed array arguments with their element type", () => {
   assert.equal(invoke(64, 0), 0);
 });
 
+// Results go through one view per memory buffer; growing memory replaces the buffer, and the next result is written
+// to the new one.
+test("writes a result to the new buffer after memory grows", () => {
+  const state = request({ descriptor: descriptor({ result: "string" }), service: () => "value" });
+  const invoke = createInteropStatusService(state);
+  assert.equal(invoke(0), 0);
+  const first = new DataView(state.getMemory().buffer).getInt32(0, true);
+  assert.equal(state.handles.get(first), "value");
+  state.getMemory().grow(1);
+  assert.equal(invoke(16), 0);
+  const second = new DataView(state.getMemory().buffer).getInt32(16, true);
+  assert.notEqual(second, 0);
+  assert.equal(state.handles.get(second), "value");
+});
+
+// Two instances, two memories: the view one result used is never used to write the other's.
+test("writes each instance's results to its own memory", () => {
+  const first = request({ descriptor: descriptor({ result: "string" }), service: () => "first" });
+  const second = request({ descriptor: descriptor({ result: "object" }), service: () => ({ second: true }) });
+  const invokeFirst = createInteropStatusService(first);
+  const invokeSecond = createInteropStatusService(second);
+  for (let round = 0; round < 3; round++) {
+    assert.equal(invokeFirst(round * 8), 0);
+    assert.equal(invokeSecond(round * 8 + 4), 0);
+  }
+  for (let round = 0; round < 3; round++) {
+    const firstView = new DataView(first.getMemory().buffer);
+    const secondView = new DataView(second.getMemory().buffer);
+    assert.equal(first.handles.get(firstView.getInt32(round * 8, true)), "first");
+    assert.equal(firstView.getInt32(round * 8 + 4, true), 0);
+    assert.deepEqual(second.handles.get(secondView.getInt32(round * 8 + 4, true)), { second: true });
+    assert.equal(secondView.getInt32(round * 8, true), 0);
+  }
+});
+
 test("writes every reference-shaped host-service result", () => {
   const cases = [
     ["string", "value", value => assert.equal(value, "value")],

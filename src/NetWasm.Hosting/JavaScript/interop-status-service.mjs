@@ -441,7 +441,21 @@ function writeResult(request, result, descriptorAddress, callbackHandles) {
 }
 
 function writeHandle(_handles, handle, memory, byteOffset) {
-  new DataView(memory.buffer).setInt32(byteOffset, handle, true);
+  memoryView(memory).setInt32(byteOffset, handle, true);
+}
+
+// One view per memory buffer, kept until memory grows and replaces it: a result written on every import call
+// should not allocate a view to do it.
+let viewedBuffer = null;
+let cachedView = null;
+
+function memoryView(memory) {
+  const buffer = memory.buffer;
+  if (buffer !== viewedBuffer) {
+    viewedBuffer = buffer;
+    cachedView = new DataView(buffer);
+  }
+  return cachedView;
 }
 
 
