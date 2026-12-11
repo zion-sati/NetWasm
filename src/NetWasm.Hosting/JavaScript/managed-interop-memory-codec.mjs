@@ -80,6 +80,8 @@ export function writeString(value, reference, target, targetLayout, memory) {
   if (typeof value !== "string") {
     throw new TypeError("managed interop string value is invalid");
   }
+  // The target, then the memory, then the address: the order the request form has always checked them in.
+  validateTarget(target);
   const buffer = memoryBuffer(memory);
   const address = bufferOffset(reference, target, buffer);
   if (address + targetLayout.stringLengthOffset + 4 > buffer.byteLength) {
@@ -159,6 +161,7 @@ function isNullReference(reference, target) {
 }
 
 function toMemoryOffset(address, target, memory) {
+  validateTarget(target);
   return bufferOffset(address, target, memoryBuffer(memory));
 }
 
@@ -169,8 +172,8 @@ function memoryBuffer(memory) {
   return memory.buffer;
 }
 
+// The target was validated first.
 function bufferOffset(address, target, buffer) {
-  validateTarget(target);
   const value = target === "wasm32" ? address : Number(address);
   if (!Number.isSafeInteger(value) || value < 0 || value + 4 > buffer.byteLength) {
     throw new NetWasmHostError("host result descriptor is outside linear memory");

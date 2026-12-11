@@ -366,3 +366,17 @@ test("copies strings through a shared memory before and after it grows", () => {
   assert.equal(readString(16, "wasm32", layout, memory), "shared \uD800 string");
   assert.throws(() => readString(2 * 65_536 - 4, "wasm32", layout, memory), /outside/);
 });
+
+// A target and a memory that are both invalid report the target, as the request forms always have.
+test("the string forms check the target before the memory", () => {
+  const layout = layouts.wasm32;
+  for (const read of [
+    () => readString(16, "component", layout, {}),
+    () => writeString("x", 16, "component", layout, {}),
+    () => readManagedInteropString({ memory: {}, reference: 16, target: "component", targetLayout: layout }),
+    () => writeManagedInteropString({ memory: {}, reference: 16, target: "component", targetLayout: layout, value: "x" }),
+    () => projectManagedInteropMemoryOffset({ address: 16, memory: {}, target: "component" }),
+  ]) {
+    assert.throws(read, error => error instanceof TypeError && /target is unsupported/.test(error.message));
+  }
+});
