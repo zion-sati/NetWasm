@@ -6,6 +6,7 @@ namespace System.Text.Encodings.Web;
 internal static class Debug
 {
     internal static void Assert(bool condition, string? message = null) { }
+    internal static void Fail(string? message) { }
 }
 
 internal static class EncoderHexConverter
@@ -23,4 +24,7 @@ internal static class EncoderHexConverter
         buffer[startingIndex] = Hex[value >> 4];
         buffer[startingIndex + 1] = Hex[value & 0xF];
     }
+
+    // The low nibble's uppercase hex digit, as upstream's HexConverter.ToCharUpper (the HTML encoder's &#xH; form).
+    internal static char ToCharUpper(int value) => Hex[value & 0xF];
 }
