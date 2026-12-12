@@ -47,14 +47,11 @@ void netwasm_gc_set_mark_completion(
 
 /* Allocations return zeroed storage. Only objects that contain references
  * are traced. */
-#ifndef NETWASM_GC_COMPACT
-/* Returns NULL without changing state when no precharged run is available.
- * Compact (compact_gc.c) has no fast path. */
+/* Returns NULL without changing state when no precharged run is available. */
 void *netwasm_gc_try_allocate_available(
     NetWasmGc *gc,
     size_t bytes,
     bool contains_references);
-#endif
 
 NetWasmGcResult netwasm_gc_allocate(
     NetWasmGc *gc,
@@ -76,11 +73,12 @@ typedef struct {
 } NetWasmGcRun;
 
 /* The collector's runs, indexed [slot_bytes / A - 1][contains_references],
- * where A is max_align_t's alignment and slot_bytes = (bytes + A) & ~(A - 1).
- * Code outside the collector may take an object of `bytes` (below 4 KiB) from
- * its run by advancing the cursor by slot_bytes while the cursor stays at or
- * below the end; the slot is zeroed and counted when the run closes. NULL when
- * the collector has no such runs (Compact). */
+ * where A is max_align_t's alignment and slot_bytes is
+ * NETWASM_ALLOCATION_SLOT(bytes) (collector_allocation.h). Code outside the
+ * collector may take an object of `bytes` (below NetWasmGC's 4 KiB, or below
+ * NETWASM_ALLOCATION_RUN_LIMIT with Compact) from its run by advancing the
+ * cursor by slot_bytes while the cursor stays at or below the end; the slot is
+ * zeroed and counted when the run closes. */
 NetWasmGcRun *netwasm_gc_allocation_runs(NetWasmGc *gc);
 
 void netwasm_gc_collect(NetWasmGc *gc);

@@ -75,7 +75,6 @@ static inline NetWasmGcResult test_allocate(
     return status;
 }
 
-#ifndef NETWASM_GC_COMPACT
 static inline void *test_try_allocate_available(
     NetWasmGc *gc,
     size_t count,
@@ -88,6 +87,5 @@ static inline void *test_try_allocate_available(
     if (result != NULL) test_record(result, count, size, descriptor);
     return result;
 }
-#endif
 
 #endif

@@ -185,6 +185,14 @@ for optimization in O0 Oz O3; do
     "$script_dir/compact_gc_contract.c" \
     -o "$output_dir/compact_gc_contract_$optimization"
   "$output_dir/compact_gc_contract_$optimization"
+  # Runs and free spans, and again as qualification builds them, collecting before every allocation.
+  for qualification in "" -DNETWASM_GC_STRESS; do
+    cc -std=c11 -Wall -Wextra -Werror -pedantic "-$optimization" -DNETWASM_GC_COMPACT $qualification \
+      "$workspace_dir/src/NetWasm.Runtime/collector/netwasm/compact_gc.c" \
+      "$script_dir/compact_gc_runs_contract.c" \
+      -o "$output_dir/compact_gc_runs_contract_$optimization"
+    "$output_dir/compact_gc_runs_contract_$optimization"
+  done
 done
 cc -std=c11 -Wall -Wextra -Werror -pedantic -DNETWASM_GC_COMPACT \
   -I"$workspace_dir/src/NetWasm.Runtime" \
