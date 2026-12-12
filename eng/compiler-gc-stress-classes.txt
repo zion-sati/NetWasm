@@ -147,6 +147,7 @@ NetWasm.Compiler.Tests.Correctness.JsonMetadataCollectionsCompatibilityCorpusTes
 NetWasm.Compiler.Tests.Correctness.JsonPolymorphismCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.KnownConstantPathTests
 NetWasm.Compiler.Tests.Correctness.LambdaIteratorDifferentialTests
+NetWasm.Compiler.Tests.Correctness.LargeArrayAllocationCorpusTests
 NetWasm.Compiler.Tests.Correctness.LeafTypesUpstreamCompilationTests
 NetWasm.Compiler.Tests.Correctness.LinkedListCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ListCompatibilityCorpusTests

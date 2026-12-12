@@ -17,6 +17,7 @@ public sealed class LargeArrayAllocationCorpusTests(CorrectnessTestRunner runner
         runner.Run(new("LargeArrayAllocation", "LargeArrayAllocation", Source, [0])
         {
             ExpectedReturnValue = 42,
+            ExposesLegacyTrace = false,
             Matrix = new(CorpusMatrixProfile.Extended, Backend: CorpusExecutionBackend.Linked),
         });
 
