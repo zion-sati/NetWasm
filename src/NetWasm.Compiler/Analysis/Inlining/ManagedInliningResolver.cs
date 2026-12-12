@@ -129,6 +129,17 @@ internal sealed class ManagedInliningResolver(
     // NonReturningCallRewriter).
     internal const int ReceiverLoopBodyILBytes = 128;
 
+    // A value type's instance method whose result is the condition of the caller's loop, called on the address of one of
+    // the caller's locals, as a foreach calls MoveNext, may also loop itself, to skip what it does not yield: the hash
+    // collections' enumerators step past free entries. The speed policy takes such a callee within 192 IL bytes, which
+    // holds HashSet<T>'s and Dictionary<TKey, TValue>'s key and value collections' MoveNext (135) and Dictionary<TKey,
+    // TValue>'s (159) with room to spare, under the rules of ReceiverLoopBodyILBytes with backward branches allowed.
+    // Inlined, the enumerator splits into locals and the call is gone. The JIT keeps such a MoveNext a call, but a call
+    // costs it less: its frame holds the enumerator in registers around the call, where this compiler keeps it in
+    // memory. Only a call that decides whether the loop goes round again counts, so a struct's method with a loop that a
+    // loop merely calls stays a call, as does a MoveNext called outside a loop's condition.
+    internal const int LoopConditionBodyILBytes = 192;
+
     // What the priority tier may compose into a wrapper that still counts as small under the speed policy (see IsSmall).
     internal const int ComposedBodyInstructionLimit = LoopBodyInstructionLimit;
 
@@ -194,6 +205,7 @@ internal sealed class ManagedInliningResolver(
                 : small && !(request.Nested && candidate.Allocates) ||
                   (candidate.Leaf || candidate.LoopBody) && request.InLoop ||
                   candidate.ReceiverLoopBody && request.InLoop && request.LocalAddressArguments.Contains(0) ||
+                  candidate.LoopCondition && request.InLoop && request.ConditionsLoop && request.LocalAddressArguments.Contains(0) ||
                   candidate.CallsInlineNextRound && request.InLoop && !request.Nested ||
                   (request.Nested
                       // A by-reference callee passed a local's address keeps the local in memory for the
@@ -258,11 +270,16 @@ internal sealed class ManagedInliningResolver(
         var always = !allocates && ilBytes <= AlwaysInlineILBytes &&
             !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.Throw or CilOperation.Rethrow);
         var receiverLoopBody = _policy == ManagedMethodInliningPolicy.Speed && !method.Definition.IsStatic &&
-            method.DeclaringType.IsValueType && ilBytes <= ReceiverLoopBodyILBytes && IsReceiverLoopBody(body);
+            method.DeclaringType.IsValueType && ilBytes <= ReceiverLoopBodyILBytes && IsReceiverLoopBody(body, loops: false);
+        // A bool result (I4 on the stack) can be the caller's loop condition; whether it is depends on the call site
+        // (ManagedInliningRequest.ConditionsLoop).
+        var loopCondition = _policy == ManagedMethodInliningPolicy.Speed && !method.Definition.IsStatic &&
+            method.DeclaringType.IsValueType && method.Signature.ReturnType == CliValueKind.I4 &&
+            ilBytes <= LoopConditionBodyILBytes && IsReceiverLoopBody(body, loops: true);
         var forwardsTo = requested || _policy != ManagedMethodInliningPolicy.Speed ? null : ForwardTarget(method, body);
         var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
         return priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null ||
-            callsInlineNextRound || receiverLoopBody
+            callsInlineNextRound || receiverLoopBody || loopCondition
             ? new(new(method, body) { InstructionEntryStacks = stacks.Value }, requested, forwardsTo, priority,
                 accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
                 TakesAnArgumentByReference(method) || !method.Definition.IsStatic && method.DeclaringType.IsValueType,
@@ -270,6 +287,7 @@ internal sealed class ManagedInliningResolver(
             {
                 WithinByReferenceBudget = withinByReferenceBudget,
                 ReceiverLoopBody = receiverLoopBody,
+                LoopCondition = loopCondition,
             }
             : null;
     }
@@ -318,6 +336,10 @@ internal sealed class ManagedInliningResolver(
         // A value type's instance method that a loop takes where it calls it on a local's address (see
         // ReceiverLoopBodyILBytes).
         public bool ReceiverLoopBody { get; init; }
+
+        // A value type's instance method that a loop takes where its result is the loop's condition and it is called on
+        // a local's address, though it loops itself (see LoopConditionBodyILBytes).
+        public bool LoopCondition { get; init; }
     }
 
     // The IL bytes of a body as read whose code specialization left, as .NET's JIT measures a callee after ILLink has
@@ -390,16 +412,16 @@ internal sealed class ManagedInliningResolver(
                 InlinedInTheNextRound(instruction)));
 
     // The body of a value type's instance method that a loop takes where it calls the method on one of its locals (see
-    // ReceiverLoopBodyILBytes): it branches only forward, within the loop body's branches, and allocates nothing; it
-    // throws only where a call that never returns precedes the throw, and each other call is one the next round
-    // inlines.
-    private bool IsReceiverLoopBody(CilMethodBody body) =>
+    // ReceiverLoopBodyILBytes): it branches only forward, or also back where it may loop (LoopConditionBodyILBytes),
+    // within the loop body's branches, and allocates nothing; it throws only where a call that never returns precedes
+    // the throw, and each other call is one the next round inlines.
+    private bool IsReceiverLoopBody(CilMethodBody body, bool loops) =>
         body.Instructions.Count(static instruction => instruction.Operand is CilOperand.BranchTarget) <=
             LoopBodyBranchLimit &&
         Enumerable.Range(0, body.Instructions.Length).All(index =>
             body.Instructions[index] is var instruction &&
             !Allocates(body, index) &&
-            (instruction.Operand is not CilOperand.BranchTarget target || target.Offset > instruction.Offset) &&
+            (loops || instruction.Operand is not CilOperand.BranchTarget target || target.Offset > instruction.Offset) &&
             (instruction.Operation != CilOperation.Throw || instruction.Operand is CilOperand.NeverRuns) &&
             (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
                 InlinedInTheNextRound(instruction) || NeverReturns(body, index)));

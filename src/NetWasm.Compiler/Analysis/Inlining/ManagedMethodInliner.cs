@@ -78,6 +78,7 @@ internal sealed class ManagedMethodInliner(
                     Nested = nested,
                     SmallOnly = smallOnly,
                     InLoop = LoopSpans.Contain(loops, instruction.Offset),
+                    ConditionsLoop = ConditionsLoop(body, callerIndex),
                     LocalAddressArguments = Inlining.LocalAddressArguments.Of(body, callerIndex, instructionEntryStacks, producers),
                 });
             }
@@ -423,6 +424,17 @@ internal sealed class ManagedMethodInliner(
         instruction.Operation == CilOperation.StoreArgument ||
         instruction.Operation == CilOperation.LoadArgumentAddress && !ReadsFieldOnly(body, index)).Any(instruction =>
         ((CilOperand.Index)instruction.Operand).Value == argument);
+
+    // Whether the call's result is the condition of a backward brtrue right after it, past nops: the loop goes round
+    // again when the call returns true, as a foreach's MoveNext decides.
+    private static bool ConditionsLoop(CilMethodBody body, int index)
+    {
+        var next = index + 1;
+        while (next < body.Instructions.Length && body.Instructions[next].Operation == CilOperation.Nop) next++;
+        return next < body.Instructions.Length &&
+            body.Instructions[next] is { Operation: CilOperation.BranchIfTrue, Operand: CilOperand.BranchTarget target } &&
+            target.Offset <= body.Instructions[index].Offset;
+    }
 
     // The field load consumes the address at once, so the slot neither changes
     // nor stays reachable through it. A body ends in ret, so an address load
