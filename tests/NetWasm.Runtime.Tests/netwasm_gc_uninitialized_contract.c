@@ -9,7 +9,8 @@
 /* The memory the collector takes from its host comes filled with a pattern, so what an
  * allocation leaves uncleared shows. A zeroed allocation reads zero; an uninitialized one
  * keeps the pattern wherever the collector does not clear in bulk: Compact's objects and
- * NetWasmGC's large ones (NetWasmGC's small objects come from runs, zeroed when they open). */
+ * NetWasmGC's large ones (NetWasmGC's small objects come from runs, zeroed when they open).
+ * Compact's small uninitialized objects come from free spans, whose link word it clears. */
 #define PATTERN 0xCD
 
 typedef union {
@@ -74,14 +75,19 @@ int main(void)
             assert(netwasm_gc_allocate_uninitialized(gc, bytes, &uninitialized) == NETWASM_GC_OK);
             test_record(uninitialized, bytes, 1, NULL);
             assert(uninitialized != zeroed && netwasm_gc_contains(gc, (uintptr_t)uninitialized));
-#ifdef NETWASM_GC_COMPACT
-            bool cleared = false;
-#else
+#ifndef NETWASM_GC_COMPACT
             bool cleared = bytes <= 4096 - 16;
 #endif
             /* The first round's memory is fresh from the host; later rounds may reuse what a
              * collection freed, which held the pattern or what the program wrote. */
+#ifdef NETWASM_GC_COMPACT
+            size_t link = bytes <= 4096 ? sizeof(void *) : 0;
+            if (round == 0)
+                assert((filled_with(uninitialized, link, 0) || filled_with(uninitialized, link, PATTERN)) &&
+                       filled_with((unsigned char *)uninitialized + link, bytes - link, PATTERN));
+#else
             if (round == 0) assert(filled_with(uninitialized, bytes, cleared ? 0 : PATTERN));
+#endif
             memset(uninitialized, 0x11, bytes);
             memset(zeroed, 0x22, bytes);
         }

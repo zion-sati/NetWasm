@@ -7,8 +7,8 @@
 
 #include <stdlib.h>
 
-/* Empty until collector_initialize publishes NetWasmGC's runs (Compact has none),
- * so every cursor equals its end and allocation calls the collector. */
+/* Empty until collector_initialize publishes the collector's runs (never under
+ * stress), so every cursor equals its end and allocation calls the collector. */
 static NetWasmAllocationRun no_allocation_runs[NETWASM_ALLOCATION_RUN_CLASSES][2];
 NetWasmAllocationRun *collector_allocation_runs = &no_allocation_runs[0][0];
 
@@ -32,7 +32,7 @@ void *collector_allocate_uninitialized_object(size_t bytes)
 void *collector_allocate_object(size_t bytes, bool contains_references)
 {
     /* Stress collects in the slow path, so every allocation takes it. */
-#if defined(NETWASM_GC_COMPACT) || defined(NETWASM_GC_STRESS)
+#if defined(NETWASM_GC_STRESS)
     return allocate_slow(bytes, contains_references);
 #else
     void *result = netwasm_gc_try_allocate_available(
