@@ -38,13 +38,36 @@ internal sealed class StructuredControlFlowBuilder(
     {
         var enclosingFallsOutTo = state.FallsOutTo;
         state.FallsOutTo = fallsOutTo;
+        // A sequence nested in one that falls out to the same block takes that block's label over while it is built.
+        var enclosingExit = default((int Scope, int Loops));
+        var hasEnclosingExit = fallsOutTo is int exit && state.SequenceExits.TryGetValue(exit, out enclosingExit);
+        if (fallsOutTo is int registered)
+        {
+            state.SequenceExits[registered] = (state.LabelScope, state.LoopExitTargets.Count);
+        }
         try
         {
-            return BuildSequence(state, start, stop, allowed, path);
+            var built = BuildSequence(state, start, stop, allowed, path);
+            // Code in a loop nested in the sequence that leaves for where it falls out to branches to the label ending
+            // it, so the branch goes on to that block as falling out of the sequence does.
+            return fallsOutTo is int target && state.BranchedSequenceExits.Remove(target)
+                ? new StructuredSequenceDraft([new StructuredLabeledBlockDraft(target, built)])
+                : built;
         }
         finally
         {
             state.FallsOutTo = enclosingFallsOutTo;
+            if (fallsOutTo is int restored)
+            {
+                if (hasEnclosingExit)
+                {
+                    state.SequenceExits[restored] = enclosingExit;
+                }
+                else
+                {
+                    state.SequenceExits.Remove(restored);
+                }
+            }
         }
     }
 
@@ -86,6 +109,15 @@ internal sealed class StructuredControlFlowBuilder(
                 {
                     regions.Add(new StructuredLabelBranchDraft(current.Value));
                     state.BranchedLoopExits.Add(current.Value);
+                }
+                // Where an enclosing sequence falls out to, reached inside a loop nested in it: the code branches to the
+                // label ending that sequence (ControlFlowStructuringState.SequenceExits).
+                else if (current != state.FallsOutTo &&
+                    state.SequenceExits.TryGetValue(current.Value, out var exit) && exit.Scope == state.LabelScope &&
+                    exit.Loops < state.LoopExitTargets.Count)
+                {
+                    regions.Add(new StructuredLabelBranchDraft(current.Value));
+                    state.BranchedSequenceExits.Add(current.Value);
                 }
                 break;
             }

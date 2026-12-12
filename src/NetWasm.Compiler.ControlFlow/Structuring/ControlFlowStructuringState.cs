@@ -44,6 +44,16 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
     // The enclosing loop exits code has branched to: the loop with that exit is wrapped in a labeled block ending there.
     internal HashSet<int> BranchedLoopExits { get; } = [];
 
+    // Where the sequences being built fall out to, each with its sequence's label scope and the number of loops being
+    // built around it. Code in a loop nested in such a sequence that reaches where the sequence falls out to, as a loop
+    // in an if's arm that leaves for the if's join, leaves every loop up to the sequence by a branch to a label ending
+    // the sequence, when both are in the same scope: ending the loop's own sequence there would continue the loop.
+    internal Dictionary<int, (int Scope, int Loops)> SequenceExits { get; } = [];
+
+    // The sequence exits code has branched to: the sequence that falls out there is wrapped in a labeled block ending
+    // there.
+    internal HashSet<int> BranchedSequenceExits { get; } = [];
+
     // Starts a label scope and returns the one it replaces, for EndLabelScope to restore.
     internal int BeginLabelScope()
     {
