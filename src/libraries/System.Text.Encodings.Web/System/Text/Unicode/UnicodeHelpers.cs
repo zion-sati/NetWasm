@@ -23,19 +23,6 @@ namespace System.Text.Unicode
         /// </summary>
         internal static ReadOnlySpan<byte> GetDefinedBmpCodePointsBitmapLittleEndian() => DefinedCharsBitmapSpan;
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal static void GetUtf16SurrogatePairFromAstralScalarValue(uint scalar, out char highSurrogate, out char lowSurrogate)
-        {
-            Debug.Assert(0x10000 <= scalar && scalar <= UNICODE_LAST_CODEPOINT);
-
-            UnicodeDebug.AssertIsValidSupplementaryPlaneScalar(scalar);
-
-            // This calculation comes from the Unicode specification, Table 3-5.
-
-            highSurrogate = (char)((scalar + ((0xD800u - 0x40u) << 10)) >> 10);
-            lowSurrogate = (char)((scalar & 0x3FFu) + 0xDC00u);
-        }
-
         /// <summary>
         /// Given a Unicode scalar value, returns the UTF-8 representation of the value.
         /// The return value's bytes should be popped from the LSB.

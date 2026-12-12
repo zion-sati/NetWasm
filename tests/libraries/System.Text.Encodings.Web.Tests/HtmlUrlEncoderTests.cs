@@ -353,6 +353,61 @@ public sealed class HtmlUrlEncoderTests
         await Assert.That(ReferenceEquals(UnicodeRanges.All, UnicodeRanges.All)).IsTrue();
     }
 
+    // The JavaScript escapes the same way: the two-char form, \uXXXX, and a surrogate pair as \uXXXX\uXXXX.
+    [Test]
+    public async Task JavaScriptEscapesStopWhenTheDestinationIsFull()
+    {
+        (string Input, string Escaped)[] cases =
+        [
+            ("\n", "\\n"),
+            ("é", "\\u00E9"),
+            ("😀", "\\uD83D\\uDE00"),
+            ("\U0010FFFD", "\\uDBFF\\uDFFD"),
+        ];
+
+        foreach (var (input, escaped) in cases)
+        {
+            await AssertEscapeStopsWhenFull(JavaScriptEncoder.Default, input, escaped);
+        }
+    }
+
+    // Every hexadecimal digit, in each escape form that writes them: \uXXXX in UTF-16 and UTF-8, and &#xXXXX;.
+    [Test]
+    public async Task EscapesWriteEveryHexadecimalDigit()
+    {
+        const string input = "ģ䕧覫췯";
+        const string javaScript = "\\u0123\\u4567\\u89AB\\uCDEF";
+
+        await Assert.That(JavaScriptEncoder.Default.Encode(input)).IsEqualTo(javaScript);
+        await Assert.That(HtmlEncoder.Default.Encode(input)).IsEqualTo("&#x123;&#x4567;&#x89AB;&#xCDEF;");
+        await Assert.That(UrlEncoder.Default.Encode(input)).IsEqualTo("%C4%A3%E4%95%A7%E8%A6%AB%EC%B7%AF");
+
+        var destination = new byte[64];
+        await Assert.That(JavaScriptEncoder.Default.EncodeUtf8(Encoding.UTF8.GetBytes(input), destination, out _, out var written))
+            .IsEqualTo(OperationStatus.Done);
+        await Assert.That(Encoding.UTF8.GetString(destination, 0, written)).IsEqualTo(javaScript);
+    }
+
+    // A non-ASCII character the settings allow is copied as it is, and only when the destination has room for it.
+    [Test]
+    public async Task AllowedNonAsciiCharactersNeedRoomInTheDestination()
+    {
+        var encoder = HtmlEncoder.Create(UnicodeRanges.BasicLatin, UnicodeRanges.Latin1Supplement);
+
+        // The escaped '<' comes first, so 'é' goes through the encoder's loop rather than the leading copy.
+        var destination = new char[5];
+        await Assert.That(encoder.Encode("<é".AsSpan(), destination, out var consumed, out var written))
+            .IsEqualTo(OperationStatus.Done);
+        await Assert.That(new string(destination, 0, written)).IsEqualTo("&lt;é");
+        await Assert.That(encoder.Encode("<é".AsSpan(), new char[4], out consumed, out written))
+            .IsEqualTo(OperationStatus.DestinationTooSmall);
+        await Assert.That(consumed).IsEqualTo(1);
+        await Assert.That(written).IsEqualTo(4);
+        await Assert.That(encoder.Encode("éé".AsSpan(), new char[1], out consumed, out written))
+            .IsEqualTo(OperationStatus.DestinationTooSmall);
+        await Assert.That(consumed).IsEqualTo(1);
+    }
+
     // System.Text.Json's usual setting for an application that writes Cyrillic text unescaped.
     [Test]
     public async Task JavaScriptEncoderTakesNamedRanges()

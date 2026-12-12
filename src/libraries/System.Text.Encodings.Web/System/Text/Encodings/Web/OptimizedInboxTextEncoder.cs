@@ -180,7 +180,27 @@ namespace System.Text.Encodings.Web
 
             NotAscii:
 
-                if (!Rune.TryCreate(thisChar, out Rune scalarValue))
+                Rune scalarValue;
+                if (!char.IsSurrogate(thisChar))
+                {
+                    // A BMP scalar value: copy it if allowed, otherwise escape it, without decoding a Rune first.
+                    if (_allowedBmpCodePoints.IsCharAllowed(thisChar))
+                    {
+                        if ((uint)destination.Length <= (uint)dstIdx)
+                        {
+                            goto DestTooSmall;
+                        }
+
+                        destination[dstIdx++] = thisChar;
+                        srcIdx++;
+                        continue;
+                    }
+
+                    scalarValue = new Rune(thisChar);
+                    goto MustEncodeNonAscii;
+                }
+
+                if (!Rune.TryCreate(thisChar, out scalarValue))
                 {
                     int srcIdxTemp = srcIdx + 1;
                     if ((uint)source.Length > (uint)srcIdxTemp)
