@@ -388,6 +388,47 @@ public sealed class HtmlUrlEncoderTests
         await Assert.That(Encoding.UTF8.GetString(destination, 0, written)).IsEqualTo(javaScript);
     }
 
+    // Every byte value as the low and as the high byte of a \uXXXX escape, in UTF-16 and UTF-8. Every char used is one
+    // the default encoder escapes: U+70xx are CJK ideographs, and U+xx41 for xx >= 0x01 skips the surrogates.
+    [Test]
+    public async Task JavaScriptEscapesWriteEveryByteValue()
+    {
+        var destination = new byte[16];
+        for (var value = 0; value <= 0xFF; value++)
+        {
+            var chars = new[] { (char)(0x7000 | value), (char)((value << 8) | 0x41) };
+            foreach (var character in chars)
+            {
+                if (character < 0x100 || char.IsSurrogate(character))
+                {
+                    continue;
+                }
+
+                var expected = $"\\u{(int)character:X4}";
+                var input = character.ToString();
+                await Assert.That(JavaScriptEncoder.Default.Encode(input)).IsEqualTo(expected);
+                await Assert.That(JavaScriptEncoder.Default.EncodeUtf8(Encoding.UTF8.GetBytes(input), destination, out _, out var written))
+                    .IsEqualTo(OperationStatus.Done);
+                await Assert.That(Encoding.UTF8.GetString(destination, 0, written)).IsEqualTo(expected);
+            }
+        }
+    }
+
+    // Surrogates through the encoder's loop: a pair is one scalar value, a lone surrogate becomes U+FFFD, and a high
+    // surrogate at the end of a block that isn't final waits for more data.
+    [Test]
+    public async Task HtmlEncoderDecodesSurrogates()
+    {
+        await Assert.That(HtmlEncoder.Default.Encode("<\uD800x\uDC00😀\uD83D"))
+            .IsEqualTo("&lt;&#xFFFD;x&#xFFFD;&#x1F600;&#xFFFD;");
+
+        var destination = new char[16];
+        await Assert.That(HtmlEncoder.Default.Encode("<\uD83D".AsSpan(), destination, out var consumed, out var written, isFinalBlock: false))
+            .IsEqualTo(OperationStatus.NeedMoreData);
+        await Assert.That(consumed).IsEqualTo(1);
+        await Assert.That(new string(destination, 0, written)).IsEqualTo("&lt;");
+    }
+
     // A non-ASCII character the settings allow is copied as it is, and only when the destination has room for it.
     [Test]
     public async Task AllowedNonAsciiCharactersNeedRoomInTheDestination()
