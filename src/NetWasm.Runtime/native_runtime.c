@@ -2744,8 +2744,12 @@ netwasm_reference_t allocate_value_array(
         __builtin_trap();
     }
 #endif
+    /* On wasm32 a valid length and element size can exceed the address space:
+       report it as a failed allocation, which managed code throws as
+       OutOfMemoryException. allocate_inline_array_slow checks again with the
+       array's fields included before it sizes the allocation. */
     if (element_size != 0 && (size_t)length > SIZE_MAX / element_size) {
-        __builtin_trap();
+        return 0;
     }
     collect_for_allocation_test();
     return allocate_inline_array(type_id, element_type_id, length,

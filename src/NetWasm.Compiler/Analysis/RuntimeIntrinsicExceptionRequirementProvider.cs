@@ -100,9 +100,13 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
             // HasFlag(null) throws ArgumentNullException, as Enum's own check does.
             RuntimeIntrinsic.EnumHasFlag => [NullReference, ArgumentNull, Argument],
 
+            // GetValues allocates the array it fills, and throws when that allocation fails.
+            RuntimeIntrinsic.EnumGetValues => method.GenericArity == 0
+                ? [ArgumentNull, Argument, OutOfMemory]
+                : [OutOfMemory],
+
             RuntimeIntrinsic.EnumGetNames or
             RuntimeIntrinsic.EnumGetName or
-            RuntimeIntrinsic.EnumGetValues or
             RuntimeIntrinsic.EnumIsDefined when method.GenericArity == 0 =>
                 [ArgumentNull, Argument],
 
