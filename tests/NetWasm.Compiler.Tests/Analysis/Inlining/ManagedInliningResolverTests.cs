@@ -623,6 +623,145 @@ public sealed class ManagedInliningResolverTests
         Assert.Equal(aggressive, fixture.Resolver().Resolve(request with { Nested = true }) is not null);
     }
 
+    public enum ReceiverBodyShape
+    {
+        // Checks, calls a throw helper that never returns on the failed path, and falls through: List<T>.Enumerator's
+        // MoveNext.
+        ThrowHelper,
+        // The same, without the throw helper.
+        Straight,
+        // Throws an exception it constructs.
+        Throws,
+        // Loops back.
+        BackwardBranch,
+        // Allocates an array.
+        Allocates,
+        // Calls a method that returns, which the next round does not inline.
+        Call,
+        // Branches more often than the loop-body tier allows.
+        ManyBranches,
+    }
+
+    // A value type's instance method called inside a loop on the address of one of the caller's locals, as a foreach
+    // calls a struct enumerator's MoveNext: the speed policy takes it within the JIT's 128 IL bytes at a loop's call
+    // site, past the 100 bytes of the by-reference tier, when it branches forward only, allocates nothing and leaves
+    // only through a throw helper that never returns.
+    [Theory]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 59, true)]
+    [InlineData(ReceiverBodyShape.Straight, 59, true)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 64, true)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 65, false)]
+    [InlineData(ReceiverBodyShape.Throws, 59, false)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 59, false)]
+    [InlineData(ReceiverBodyShape.Allocates, 59, false)]
+    [InlineData(ReceiverBodyShape.Call, 59, false)]
+    [InlineData(ReceiverBodyShape.ManyBranches, 59, false)]
+    public void ALoopTakesAValueTypesMethodCalledOnALocalWithinTheJitsLoopBudget(
+        ReceiverBodyShape shape, int instructions, bool resolves)
+    {
+        // Two IL bytes an instruction, as MoveNext's 117 bytes of IL hold about sixty: past the by-reference tier's 100.
+        Fixture Callee(ManagedMethodInliningPolicy policy, bool valueType = true, bool instance = true) =>
+            new(byReferenceParameter: false, instance: instance, valueType: valueType,
+                instructions: Spaced(ReceiverBody(shape, instructions), 2))
+            {
+                Policy = policy,
+                CalleeShape = shape == ReceiverBodyShape.Call
+                    ? (false, ManagedInliningResolver.SmallBodyInstructionLimit + 1, 1)
+                    : null,
+            };
+
+        var callee = Callee(ManagedMethodInliningPolicy.Speed);
+        var request = callee.Request() with { InLoop = true, LocalAddressArguments = [0] };
+        Assert.Equal(resolves, callee.Resolver().Resolve(request) is not null);
+        // A call an earlier round exposed takes it too, as a foreach in an inlined helper; the rounds past the general
+        // depth take only small callees.
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { Nested = true }) is not null);
+        Assert.Null(callee.Resolver().Resolve(request with { Nested = true, SmallOnly = true }));
+
+        // Outside a loop, on an address that is not a local's, or on a local passed as another argument, it stays a
+        // call; the call is the cost only where it repeats on the local the loop keeps in memory.
+        Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
+        Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
+        Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
+        // The size policies keep it a call: a foreach would grow by MoveNext's body at every site.
+        foreach (var policy in new[] { ManagedMethodInliningPolicy.Loops, ManagedMethodInliningPolicy.Aggressive })
+        {
+            var sized = Callee(policy);
+            Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, LocalAddressArguments = [0] }));
+        }
+        // A reference type's method, or a static one, does not receive a local's address as its instance.
+        var reference = Callee(ManagedMethodInliningPolicy.Speed, valueType: false);
+        Assert.Null(reference.Resolver().Resolve(reference.Request() with { InLoop = true, LocalAddressArguments = [0] }));
+        var isStatic = Callee(ManagedMethodInliningPolicy.Speed, instance: false);
+        Assert.Null(isStatic.Resolver().Resolve(isStatic.Request() with { InLoop = true, LocalAddressArguments = [0] }));
+    }
+
+    // Counts every instruction, including the final return. Each shape starts with a forward branch over its failed
+    // path, as a check does.
+    private static ImmutableArray<CilInstruction> ReceiverBody(ReceiverBodyShape shape, int count)
+    {
+        var assembly = new AssemblyIdentity("InliningTests");
+        var exception = new CilOperand.MethodInstance(new(
+            new(new(assembly, 0x06000009), new(assembly, 0x02000002), ".ctor", false,
+                MethodSignatureModel.Create(CliValueKind.Void), 1),
+            CliTypeIdentity.Named(assembly, "", "Reference", false), [],
+            MethodSignatureModel.Create(CliValueKind.Void)));
+        CilOperand Skip(int length) => new CilOperand.BranchTarget(length);
+        CilInstruction[] head = shape switch
+        {
+            ReceiverBodyShape.ThrowHelper =>
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                new(1, 2, CilOperation.BranchIfTrue, Skip(5)),
+                // What NonReturningCallRewriter leaves after a call that never returns.
+                new(2, 3, CilOperation.Call, new CilOperand.Entity(new(assembly, 0x06000002))),
+                new(3, 4, CilOperation.LoadNull, new CilOperand.None()),
+                new(4, 5, CilOperation.Throw, new CilOperand.NeverRuns()),
+            ],
+            ReceiverBodyShape.Straight =>
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                new(1, 2, CilOperation.BranchIfTrue, Skip(2)),
+            ],
+            ReceiverBodyShape.Throws =>
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                new(1, 2, CilOperation.BranchIfTrue, Skip(4)),
+                new(2, 3, CilOperation.NewObject, exception),
+                new(3, 4, CilOperation.Throw, new CilOperand.None()),
+            ],
+            ReceiverBodyShape.BackwardBranch =>
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                new(1, 2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(0)),
+            ],
+            ReceiverBodyShape.Allocates =>
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                new(1, 2, CilOperation.NewArray, new CilOperand.TypeIdentity(CliTypeIdentity.Primitive("i4", CliValueKind.I4))),
+                new(2, 3, CilOperation.Pop, new CilOperand.None()),
+            ],
+            ReceiverBodyShape.Call =>
+            [
+                new(0, 1, CilOperation.Call, new CilOperand.None()),
+                new(1, 2, CilOperation.Pop, new CilOperand.None()),
+            ],
+            _ => [.. Enumerable.Range(0, ManagedInliningResolver.LoopBodyBranchLimit + 1).SelectMany(index =>
+                new CilInstruction[]
+                {
+                    new(2 * index, 2 * index + 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                    new(2 * index + 1, 2 * index + 2, CilOperation.BranchIfTrue, Skip(2 * index + 2)),
+                })],
+        };
+        return
+        [
+            .. head,
+            .. Enumerable.Range(head.Length, count - 1 - head.Length).Select(static index =>
+                new CilInstruction(index, index + 1, CilOperation.Nop, new CilOperand.None())),
+            new(count - 1, count, CilOperation.Return, new CilOperand.None()),
+        ];
+    }
+
     [Fact]
     public void ALocalsAddressDoesNotMakeAnInstanceOrByValueCalleeAPriorityCandidate()
     {
