@@ -1719,7 +1719,6 @@ namespace System
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void InternalClear(Array array, int index, int length);
 
-        // LastIndexOf<T>'s start and count, checked as upstream checks them.
         // NetWasm: upstream's Array.IndexOf<T> and LastIndexOf<T> search a T whose equality is its bits with SpanHelpers'
         // vectorized search, by the element's size, as Span<T>.IndexOf does; this CoreLib compared each element through
         // EqualityComparer<T>.Default, so List<int>.Contains ran element by element. RuntimeHelpers.IsBitwiseEquatable
@@ -1762,6 +1761,7 @@ namespace System
                 : SpanHelpers.IndexOfValueType(ref wide, wideTarget, length);
         }
 
+        // LastIndexOf<T>'s start and count, checked as upstream checks them.
         private static void ValidateLastSearchRange<T>([NotNull] T[]? array, int startIndex, int count)
         {
             if (array is null)
