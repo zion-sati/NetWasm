@@ -24,24 +24,34 @@ export function writeInteropScalarResult(request) {
   writeScalarResult(request.memory, request.byteOffset, request.type, request.value);
 }
 
+// Each scalar type's lifting and lowering, chosen once: a call site that knows its type takes the function for it
+// rather than finding the type on every value. A Map, so that no type name reaches an object's prototype.
+const scalarLifters = new Map([
+  ["bool", value => value !== 0],
+  ["i8", value => (value << 24) >> 24],
+  ["u8", value => value & 0xff],
+  ["char", value => String.fromCharCode(value & 0xffff)],
+  ["i16", value => (value << 16) >> 16],
+  ["u16", value => value & 0xffff],
+  ["i32", value => value | 0],
+  ["u32", value => value >>> 0],
+  ["i64", value => BigInt.asIntN(64, value)],
+  ["u64", value => BigInt.asUintN(64, value)],
+  ["f32", value => Math.fround(value)],
+  ["f64", value => value],
+  ["date", value => new Date(value)],
+  ["i52", value => safeNumber(value)],
+]);
+
 export function liftScalar(type, value) {
-  switch (type) {
-    case "bool": return value !== 0;
-    case "i8": return (value << 24) >> 24;
-    case "u8": return value & 0xff;
-    case "char": return String.fromCharCode(value & 0xffff);
-    case "i16": return (value << 16) >> 16;
-    case "u16": return value & 0xffff;
-    case "i32": return value | 0;
-    case "u32": return value >>> 0;
-    case "i64": return BigInt.asIntN(64, value);
-    case "u64": return BigInt.asUintN(64, value);
-    case "f32": return Math.fround(value);
-    case "f64": return value;
-    case "date": return new Date(value);
-    case "i52": return safeNumber(value);
-    default: throw new NetWasmHostError(`unsupported scalar type ${type}`);
-  }
+  const lift = scalarLifters.get(type);
+  if (lift === undefined) throw new NetWasmHostError(`unsupported scalar type ${type}`);
+  return lift(value);
+}
+
+/** The function that lifts a scalar of this type; for any other type, one that fails as liftScalar does. */
+export function scalarLifter(type) {
+  return scalarLifters.get(type) ?? (value => liftScalar(type, value));
 }
 
 // A long crossing as a Number must be one JavaScript represents exactly.
@@ -53,59 +63,78 @@ function safeNumber(value) {
 
 // The value a plain scalar takes for null or undefined, as .NET's browser runtime
 // gives it: the default, and DateTime.MinValue for a date.
-const defaults = Object.freeze({
-  bool: 0, i8: 0, u8: 0, char: 0, i16: 0, u16: 0, i32: 0, u32: 0,
-  i64: 0n, u64: 0n, f32: 0, f64: 0, date: -62_135_596_800_000, i52: 0n,
-});
+function lowering(defaultValue, lower) {
+  return value => value === null || value === undefined ? defaultValue : lower(value);
+}
 
-export function lowerScalar(type, value) {
-  if ((value === null || value === undefined) && Object.hasOwn(defaults, type)) return defaults[type];
-  const integer = (minimum, maximum) => {
+function integerLowering(type, minimum, maximum) {
+  return lowering(0, value => {
     if (!Number.isInteger(value) || value < minimum || value > maximum) {
       throw new NetWasmHostError(`${type} value is outside its range`);
     }
     return value;
-  };
-  switch (type) {
-    case "bool":
-      if (typeof value !== "boolean") throw new NetWasmHostError("bool value must be a boolean");
-      return value ? 1 : 0;
-    case "i8": return integer(-0x80, 0x7f);
-    case "u8": return integer(0, 0xff);
-    case "char":
-      if (typeof value !== "string" || value.length !== 1) {
-        throw new NetWasmHostError("char value must be one UTF-16 code unit");
-      }
-      return value.charCodeAt(0);
-    case "i16": return integer(-0x8000, 0x7fff);
-    case "u16": return integer(0, 0xffff);
-    case "i32": return integer(-0x8000_0000, 0x7fff_ffff);
-    case "u32": return integer(0, 0xffff_ffff) >>> 0;
-    case "i64":
-      if (typeof value !== "bigint" || value < -0x8000_0000_0000_0000n
-          || value > 0x7fff_ffff_ffff_ffffn) {
-        throw new NetWasmHostError("i64 value is outside its range");
-      }
-      return BigInt.asIntN(64, value);
-    case "u64":
-      if (typeof value !== "bigint" || value < 0n || value > 0xffff_ffff_ffff_ffffn) {
-        throw new NetWasmHostError("u64 value is outside its range");
-      }
-      return BigInt.asIntN(64, value);
-    case "f32":
-      if (typeof value !== "number") throw new NetWasmHostError("f32 value must be a number");
-      return Math.fround(value);
-    case "f64":
-      if (typeof value !== "number") throw new NetWasmHostError("f64 value must be a number");
-      return value;
-    case "date":
-      if (!(value instanceof Date)) throw new NetWasmHostError("date value must be a Date");
-      return value.getTime();
-    case "i52":
-      if (!Number.isSafeInteger(value)) throw new NetWasmHostError("i52 value must be an integer within 2^53 - 1");
-      return BigInt(value);
-    default: throw new NetWasmHostError(`unsupported scalar type ${type}`);
-  }
+  });
+}
+
+const u32Lowering = integerLowering("u32", 0, 0xffff_ffff);
+
+const scalarLowerers = new Map([
+  ["bool", lowering(0, value => {
+    if (typeof value !== "boolean") throw new NetWasmHostError("bool value must be a boolean");
+    return value ? 1 : 0;
+  })],
+  ["i8", integerLowering("i8", -0x80, 0x7f)],
+  ["u8", integerLowering("u8", 0, 0xff)],
+  ["char", lowering(0, value => {
+    if (typeof value !== "string" || value.length !== 1) {
+      throw new NetWasmHostError("char value must be one UTF-16 code unit");
+    }
+    return value.charCodeAt(0);
+  })],
+  ["i16", integerLowering("i16", -0x8000, 0x7fff)],
+  ["u16", integerLowering("u16", 0, 0xffff)],
+  ["i32", integerLowering("i32", -0x8000_0000, 0x7fff_ffff)],
+  ["u32", value => u32Lowering(value) >>> 0],
+  ["i64", lowering(0n, value => {
+    if (typeof value !== "bigint" || value < -0x8000_0000_0000_0000n
+        || value > 0x7fff_ffff_ffff_ffffn) {
+      throw new NetWasmHostError("i64 value is outside its range");
+    }
+    return BigInt.asIntN(64, value);
+  })],
+  ["u64", lowering(0n, value => {
+    if (typeof value !== "bigint" || value < 0n || value > 0xffff_ffff_ffff_ffffn) {
+      throw new NetWasmHostError("u64 value is outside its range");
+    }
+    return BigInt.asIntN(64, value);
+  })],
+  ["f32", lowering(0, value => {
+    if (typeof value !== "number") throw new NetWasmHostError("f32 value must be a number");
+    return Math.fround(value);
+  })],
+  ["f64", lowering(0, value => {
+    if (typeof value !== "number") throw new NetWasmHostError("f64 value must be a number");
+    return value;
+  })],
+  ["date", lowering(-62_135_596_800_000, value => {
+    if (!(value instanceof Date)) throw new NetWasmHostError("date value must be a Date");
+    return value.getTime();
+  })],
+  ["i52", lowering(0n, value => {
+    if (!Number.isSafeInteger(value)) throw new NetWasmHostError("i52 value must be an integer within 2^53 - 1");
+    return BigInt(value);
+  })],
+]);
+
+export function lowerScalar(type, value) {
+  const lower = scalarLowerers.get(type);
+  if (lower === undefined) throw new NetWasmHostError(`unsupported scalar type ${type}`);
+  return lower(value);
+}
+
+/** The function that lowers a scalar of this type; for any other type, one that fails as lowerScalar does. */
+export function scalarLowerer(type) {
+  return scalarLowerers.get(type) ?? (value => lowerScalar(type, value));
 }
 
 export function writeScalarResult(memory, byteOffset, type, value) {

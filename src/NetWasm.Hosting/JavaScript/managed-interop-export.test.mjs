@@ -682,3 +682,266 @@ test("crosses nullable and handle values through a managed export", () => {
   assert.equal(none(["a", null]), null);
   assert.throws(() => none([1]), NetWasmHostError);
 });
+// A handle table that records each handle it gives and takes back, in order.
+function recordingHandles() {
+  const table = createInteropHandleTable();
+  const events = [];
+  return {
+    events,
+    table: {
+      acquire(value) { const handle = table.acquire(value); events.push(["acquire", handle]); return handle; },
+      release(handle) { events.push(["release", handle]); table.release(handle); },
+      get: handle => table.get(handle),
+      get count() { return table.count; },
+    },
+  };
+}
+
+// An export of up to four Wasm values is called with exactly them: a nullable as its presence and value, an argument
+// left out as its parameter's default. One that takes more is called the same way, through the general path.
+test("calls an export with exactly its Wasm values, for every count of them", () => {
+  for (const [parameters, arguments_, expected] of [
+    [[], [], []],
+    [["i32"], [-5], [-5]],
+    [["i32"], [], [0]],
+    [["i32", "f64"], [3, 0.5], [3, 0.5]],
+    [["i32", "i32?"], [3, 4], [3, 1, 4]],
+    [["i32", "i32?"], [3, null], [3, 0, 0]],
+    [["i32?", "bool?"], [undefined, true], [0, 0, 1, 1]],
+    [["i32?", "bool?"], [], [0, 0, 0, 0]],
+    [["u8", "i16", "char", "i64"], [255, -2, "A", 9n], [255, -2, 65, 9n]],
+    [["i32", "i32", "i32", "i32", "i32"], [1, 2, 3, 4, 5], [1, 2, 3, 4, 5]],
+    [["i32?", "i32?", "i32"], [7, undefined], [1, 7, 0, 0, 0]],
+  ]) {
+    let received;
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters }),
+      instance: { exports: { run() { received = [...arguments]; return received.length; } } },
+    }));
+    assert.equal(invoke(...arguments_), expected.length, parameters.join());
+    assert.deepEqual(received, expected, parameters.join());
+    // A frozen function that cannot be constructed, with no prototype to change.
+    assert.equal(Object.isFrozen(invoke), true);
+    assert.equal(Object.hasOwn(invoke, "prototype"), false);
+    assert.throws(() => new invoke(), TypeError);
+  }
+});
+
+test("refuses one argument too many before entering the export", () => {
+  for (const parameters of [[], ["i32"], ["i32?", "i32?"], ["i32", "i32", "i32", "i32", "i32"]]) {
+    const events = [];
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters }),
+      instance: { exports: { run() { assert.fail("must not run"); } } },
+      enterExport() { events.push("enter"); return () => events.push("leave"); },
+    }));
+    assert.throws(() => invoke(...parameters.map(() => 1), 1), error => error instanceof NetWasmHostError
+      && error.message === "managed export run received an invalid argument count");
+    assert.deepEqual(events, [], parameters.join());
+  }
+});
+
+// Strings are released when the call ends, in the order they were taken, and a JSObject's handle passes to its
+// managed wrapper once the call starts. A call that fails before then takes back every handle it gave.
+test("releases a direct export's handles on every way a call ends", () => {
+  const parameters = ["string", "object", "string", "i32"];
+  const object = {};
+  const call = (run, arguments_, result = "i32") => {
+    const { table, events } = recordingHandles();
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters, result }),
+      handles: table,
+      instance: { exports: { run, exception_get_active: () => 0 } },
+    }));
+    let outcome;
+    try { outcome = invoke(...arguments_); } catch (error) { outcome = error; }
+    return { outcome, events, table };
+  };
+
+  const succeeded = call((first, second, third, fourth) => {
+    assert.deepEqual([first, second, third, fourth], [1, 2, 3, 9]);
+    return 4;
+  }, ["a", object, "b", 9]);
+  assert.equal(succeeded.outcome, 4);
+  assert.deepEqual(succeeded.events, [
+    ["acquire", 1], ["acquire", 2], ["acquire", 3], ["release", 1], ["release", 3]]);
+  assert.equal(succeeded.table.get(2), object);
+
+  // The last argument cannot cross: nothing is called and every handle is taken back, strings first.
+  const refused = call(() => assert.fail("must not run"), ["a", object, "b", "nine"]);
+  assert.ok(refused.outcome instanceof NetWasmHostError);
+  assert.equal(refused.outcome.message, "i32 value is outside its range");
+  assert.deepEqual(refused.events, [
+    ["acquire", 1], ["acquire", 2], ["acquire", 3], ["release", 1], ["release", 3], ["release", 2]]);
+  assert.equal(refused.table.count, 0);
+
+  // An argument that fails before a handle was taken for every slot releases only those taken.
+  const early = call(() => assert.fail("must not run"), ["a", 5, "b", 9]);
+  assert.match(early.outcome.message, /JSObject value must be an object, function, or null/);
+  assert.deepEqual(early.events, [["acquire", 1], ["release", 1]]);
+
+  // Once the export is entered, the JSObject's handle is its wrapper's, whether the export or the result fails.
+  const thrown = call(() => { throw new Error("managed failure"); }, ["a", object, "b", 9]);
+  assert.ok(thrown.outcome instanceof NetWasmManagedError);
+  assert.deepEqual(thrown.events, [
+    ["acquire", 1], ["acquire", 2], ["acquire", 3], ["release", 1], ["release", 3]]);
+  const unlifted = call(() => 2 ** 60, ["a", object, "b", 9], "i52");
+  assert.match(unlifted.outcome.message, /i52 value is outside 2\^53 - 1/);
+  assert.deepEqual(unlifted.events, thrown.events);
+
+  // Null arguments take no handle, and so release none.
+  const nulls = call(() => 0, [null, undefined, null, 1]);
+  assert.equal(nulls.outcome, 0);
+  assert.deepEqual(nulls.events, []);
+});
+
+test("releases each handle once when an export of more than four Wasm values fails", () => {
+  const { table, events } = recordingHandles();
+  const invoke = createManagedInteropExport(request({
+    descriptor: descriptor({ parameters: ["string", "object", "i32?", "string"], result: "void" }),
+    handles: table,
+    instance: { exports: { run() { assert.fail("must not run"); } } },
+  }));
+  assert.throws(() => invoke("a", {}, 1, 2), /string value must be a string or null/);
+  assert.deepEqual(events, [["acquire", 1], ["acquire", 2], ["release", 1], ["release", 2]]);
+});
+
+// Everything a call keeps is its own: an export entered again while it runs neither sees nor releases the outer
+// call's handles.
+test("keeps the handles of an export re-entered during its call apart", () => {
+  for (const parameters of [["string", "object"], ["string", "object", "i32?", "i32"]]) {
+    const { table, events } = recordingHandles();
+    const seen = [];
+    let invoke;
+    invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters }),
+      handles: table,
+      instance: { exports: {
+        run(text, object) {
+          seen.push([table.get(text), table.get(object).name]);
+          if (table.get(text) === "outer") assert.equal(invoke("inner", { name: "inner" }), 3);
+          // The outer call's handles are still its own after the inner call ends.
+          seen.push([table.get(text), table.get(object).name]);
+          return seen.length;
+        },
+      } },
+    }));
+    assert.equal(invoke("outer", { name: "outer" }), 4, parameters.join());
+    assert.deepEqual(seen, [["outer", "outer"], ["inner", "inner"], ["inner", "inner"], ["outer", "outer"]]);
+    assert.deepEqual(events, [
+      ["acquire", 1], ["acquire", 2], ["acquire", 3], ["acquire", 4], ["release", 3], ["release", 1]]);
+    assert.equal(table.count, 2);
+  }
+});
+
+test("enters and leaves the export depth guard once for each call, however it ends", () => {
+  for (const parameters of [["string"], ["string", "i32", "i32", "i32", "i32"]]) {
+    const events = [];
+    let available = true;
+    const table = createInteropHandleTable();
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters }),
+      handles: table,
+      instance: { exports: {
+        run(text) { events.push("run"); if (table.get(text) === "fail") throw new Error("managed"); return 1; },
+        exception_get_active: () => 0,
+      } },
+      assertAvailable() { if (!available) throw new NetWasmHostError("closed"); },
+      enterExport() { events.push("enter"); return () => events.push("leave"); },
+    }));
+    assert.equal(invoke("a"), 1);
+    assert.throws(() => invoke(5), /string value must be a string or null/);
+    assert.throws(() => invoke("fail"), NetWasmManagedError);
+    assert.deepEqual(events, ["enter", "run", "leave", "enter", "leave", "enter", "run", "leave"]);
+    available = false;
+    assert.throws(() => invoke("a"), /closed/);
+    assert.equal(events.length, 8);
+  }
+});
+
+// A JSException holding a JavaScript error leaves the error held; the export throws it in place of its failure.
+test("throws a held error in place of a direct export's failure", () => {
+  const held = new TypeError("held");
+  for (const run of [
+    () => { throw new Error("managed"); },
+    () => { throw new NetWasmManagedError("run", { cause: new Error("inner") }); },
+    () => "not an i32 result",
+  ]) {
+    let offered = 0;
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters: ["i32"], result: "i52" }),
+      instance: { exports: { run, exception_get_active: () => 0 } },
+      takeExportFailure() { offered++; return { value: held }; },
+    }));
+    assert.throws(() => invoke(1), error => error === held);
+    assert.equal(offered, 1);
+  }
+});
+
+test("converts a managed exception from an export called through the general path", () => {
+  const tag = new WebAssembly.Tag({ parameters: [] });
+  let cleared = 0;
+  const invoke = createManagedInteropExport(request({
+    descriptor: descriptor({ parameters: ["i32", "i32", "i32", "i32", "i32"] }),
+    instance: { exports: {
+      run() { throw new WebAssembly.Exception(tag, []); },
+      exception_get_active: () => 1,
+      exception_get_active_type_id: () => 42,
+      exception_clear_active: () => { cleared++; },
+    } },
+  }));
+  assert.throws(() => invoke(1, 2, 3, 4, 5), error => error instanceof NetWasmManagedError
+    && error.managedType === 42);
+  assert.equal(cleared, 1);
+});
+
+// The descriptor is read when the export is made: one changed afterwards changes no call, and no type checked then
+// can be swapped for another.
+test("reads an export's descriptor once, when the export is made", () => {
+  for (const parameters of [["string"], ["string", "i32", "i32", "i32", "i32"]]) {
+    const handles = createInteropHandleTable();
+    const changing = descriptor({ parameters: [...parameters], result: "i32" });
+    let received;
+    const invoke = createManagedInteropExport(request({
+      descriptor: changing,
+      handles,
+      instance: { exports: { run(handle) { received = handles.get(handle); return 3; } } },
+    }));
+    changing.parameters[0] = "object";
+    changing.parameters.push("i32");
+    changing.result = "string";
+    changing.name = "other";
+    assert.equal(invoke("text"), 3);
+    assert.equal(received, "text");
+    assert.throws(() => invoke({}), /string value must be a string or null/);
+    assert.throws(() => invoke(...parameters.map(() => null), 1), /managed export run received/);
+  }
+});
+
+// A type name is looked up only among the ABI's own types: one that names an object's property crosses as no type at
+// all, and fails on each call as an unknown scalar did.
+test("fails a parameter or result of an unknown type on each call, whatever its name", () => {
+  for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf", "callback", "void"]) {
+    const parameter = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters: [type] }),
+      instance: { exports: { run() { assert.fail("must not run"); } } },
+    }));
+    for (const value of [1, null, undefined]) {
+      assert.throws(() => parameter(value), error => error instanceof NetWasmHostError
+        && error.message === `unsupported scalar type ${type}`, type);
+    }
+    if (type === "void") continue;
+    const result = createManagedInteropExport(request({
+      descriptor: descriptor({ result: type }),
+      instance: { exports: { run: () => 1 } },
+    }));
+    assert.throws(() => result(), error => error instanceof NetWasmHostError
+      && error.message === `unsupported scalar type ${type}`, type);
+  }
+  // The ABI's own types still cross after those names were seen.
+  const valid = createManagedInteropExport(request({
+    descriptor: descriptor({ parameters: ["i32", "string"] }),
+    instance: { exports: { run: (value, handle) => value + handle } },
+  }));
+  assert.equal(valid(41, null), 41);
+});

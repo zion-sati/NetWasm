@@ -18,8 +18,9 @@ import {
 import { takeHandleValue } from "./managed-interop-export.mjs";
 import { normalizeInteropHandle } from "./interop-handle-table.mjs";
 import {
-  liftScalar,
   lowerScalar,
+  scalarLifter,
+  scalarLowerer,
   writeScalarResult,
 } from "./interop-scalar-codec.mjs";
 import {
@@ -83,15 +84,28 @@ export function createInteropStatusService(
     throw new TypeError("interop status-service number-array staging is invalid");
   }
 
-  // Each parameter's value-array or memory-view type, found once rather than on every call.
-  const arrayConstructors = request.descriptor.parameters.map(
-    type => isValueArrayAbiType(type) ? valueArrayConstructor(type) : null);
-  const viewConstructors = request.descriptor.parameters.map(
-    type => isMemoryViewAbiType(type) ? memoryViewConstructor(type) : null);
-  const nullables = request.descriptor.parameters.map(nullableUnderlying);
+  // The signature is read once: a descriptor changed after this point changes nothing, and each parameter's
+  // lifting and the result's writing are chosen here rather than on every call.
+  if (request.descriptor === null || typeof request.descriptor !== "object"
+      || !Array.isArray(request.descriptor.parameters)) {
+    throw new TypeError("interop status-service descriptor is invalid");
+  }
+  const descriptor = Object.freeze({
+    ...request.descriptor, parameters: Object.freeze([...request.descriptor.parameters]),
+  });
+  const { parameters } = descriptor;
+  // A nullable argument arrives as two Wasm values, its presence and its value; any other as one.
+  const nullables = parameters.map(nullableUnderlying);
+  const lifters = parameters.map(
+    (type, index) => type === "callback" ? null : createArgumentLifter(request, type, nullables[index]));
+  const writeResult = createResultWriter(request, descriptor.result);
+  const hasCallbacks = parameters.includes("callback");
+  if (descriptor.asyncReturn == null && descriptor.result !== "promise" && !hasCallbacks) {
+    const direct = createDirectImport(request, lifters, nullables, writeResult);
+    if (direct !== null) return direct;
+  }
   // A subscription or Promise-style result owns its callbacks; any other import's callbacks belong to JavaScript.
-  const lifetime = request.descriptor.result !== "subscription" && request.descriptor.result !== "promise"
-      && request.descriptor.parameters.includes("callback")
+  const lifetime = descriptor.result !== "subscription" && descriptor.result !== "promise" && hasCallbacks
     ? createManagedCallbackLifetime(
       handle => releaseManagedInteropCallback({ getInstance: request.getInstance, handle }), request.isClosed)
     : null;
@@ -100,24 +114,26 @@ export function createInteropStatusService(
     const adopted = [];
     let owned = [];
     try {
-      const asyncHandle = request.descriptor.asyncReturn == null
+      const asyncHandle = descriptor.asyncReturn == null
         ? 0
         : normalizeInteropHandle(argumentsWithDescriptor.pop());
-      if (lifetime !== null) owned = ownedCallbackHandles(request.descriptor.parameters, nullables, argumentsWithDescriptor);
+      if (lifetime !== null) owned = ownedCallbackHandles(parameters, nullables, argumentsWithDescriptor);
       const callbackHandles = [];
-      // A nullable argument arrives as two Wasm values, its presence and its value.
       const argumentsForService = [];
-      for (let index = 0, position = 0; index < request.descriptor.parameters.length; index++) {
-        const underlying = nullables[index];
-        if (underlying !== null) {
-          const present = argumentsWithDescriptor[position] !== 0;
-          argumentsForService.push(present ? liftScalar(underlying, argumentsWithDescriptor[position + 1]) : null);
+      for (let index = 0, position = 0; index < parameters.length; index++) {
+        if (nullables[index] !== null) {
+          argumentsForService.push(
+            lifters[index](argumentsWithDescriptor[position], argumentsWithDescriptor[position + 1]));
           position += 2;
           continue;
         }
-        const argument = liftArgument(request, argumentsWithDescriptor[position++], index, callbackHandles,
-          observeAsyncCompletion, isImportActive, arrayConstructors[index], viewConstructors[index]);
-        if (lifetime !== null && argument !== null && request.descriptor.parameters[index] === "callback") {
+        if (lifters[index] !== null) {
+          argumentsForService.push(lifters[index](argumentsWithDescriptor[position++]));
+          continue;
+        }
+        const argument = liftCallback(request, descriptor, argumentsWithDescriptor[position++], index,
+          callbackHandles, observeAsyncCompletion, isImportActive);
+        if (lifetime !== null && argument !== null) {
           const callback = lifetime.adopt(callbackHandles.at(-1), argument);
           adopted.push(callback);
           argumentsForService.push(callback.function);
@@ -126,21 +142,21 @@ export function createInteropStatusService(
         argumentsForService.push(argument);
       }
       let result;
-      if (request.descriptor.asyncReturn != null) {
-        const status = startAsyncOperation(request, asyncHandle, argumentsForService, observeAsyncCompletion);
+      if (descriptor.asyncReturn != null) {
+        const status = startAsyncOperation(
+          request, descriptor, asyncHandle, argumentsForService, observeAsyncCompletion);
         for (const callback of adopted) callback.keep();
         return status;
       }
-      if (request.descriptor.result === "promise") {
-        const promiseCallbacks = argumentsForService.filter(
-          (_, index) => request.descriptor.parameters[index] === "callback");
+      if (descriptor.result === "promise") {
+        const promiseCallbacks = argumentsForService.filter((_, index) => parameters[index] === "callback");
         if (promiseCallbacks.length !== 2) {
           throw new NetWasmHostError(
             "a Promise host service requires success and failure callbacks");
         }
         let active = true;
         Promise.resolve(request.service(...argumentsForService.filter(
-          (_, index) => request.descriptor.parameters[index] !== "callback"))).then(
+          (_, index) => parameters[index] !== "callback"))).then(
           value => {
             if (active) settleAsyncCompletion(request, () => promiseCallbacks[0](value), observeAsyncCompletion);
           },
@@ -157,7 +173,7 @@ export function createInteropStatusService(
       } else {
         result = request.service(...argumentsForService);
       }
-      writeResult(request, result, descriptorAddress, callbackHandles);
+      writeResult(result, descriptorAddress, callbackHandles);
       for (const callback of adopted) callback.keep();
       return request.statusAbi.successStatus;
     } catch (cause) {
@@ -169,6 +185,60 @@ export function createInteropStatusService(
       return request.statusAbi.hostFailureStatus;
     }
   });
+}
+
+// The most parameters an import takes on the direct path; one that takes more is called as any other.
+const directParameterLimit = 4;
+const noCallbackHandles = Object.freeze([]);
+
+// An import with no callback, no asynchronous or Promise-style result and at most four parameters. Each argument is
+// lifted into a local from the call's own arguments and the service is called with them, so a call allocates nothing
+// the service does not take. Everything a call keeps is in its own frame, so an import re-entered through an export
+// it calls shares nothing with the call outside it.
+function createDirectImport(request, lifters, nullables, writeResult) {
+  const count = lifters.length;
+  if (count > directParameterLimit) return null;
+  // Where each parameter's first Wasm value is, and whether a second follows it.
+  const positions = [];
+  for (let index = 0, position = 0; index < directParameterLimit; index++) {
+    positions.push(position);
+    position += index < count && nullables[index] !== null ? 2 : 1;
+  }
+  const [p0, p1, p2, p3] = positions;
+  const [l0, l1, l2, l3] = [...lifters, null, null, null, null];
+  // A method, as the arrow functions it stands for: it cannot be constructed and has no prototype.
+  return Object.freeze({
+    interopImport() {
+    // The result descriptor's address is the last Wasm value. A value the call did not pass, before it, is undefined.
+    const values = arguments.length - 1;
+    const descriptorAddress = arguments[values];
+    try {
+      // Every argument is lifted, in order, before the service is read and called.
+      const a0 = count > 0
+        ? l0(p0 < values ? arguments[p0] : undefined, p0 + 1 < values ? arguments[p0 + 1] : undefined) : undefined;
+      const a1 = count > 1
+        ? l1(p1 < values ? arguments[p1] : undefined, p1 + 1 < values ? arguments[p1 + 1] : undefined) : undefined;
+      const a2 = count > 2
+        ? l2(p2 < values ? arguments[p2] : undefined, p2 + 1 < values ? arguments[p2 + 1] : undefined) : undefined;
+      const a3 = count > 3
+        ? l3(p3 < values ? arguments[p3] : undefined, p3 + 1 < values ? arguments[p3 + 1] : undefined) : undefined;
+      let result;
+      switch (count) {
+        case 0: result = request.service(); break;
+        case 1: result = request.service(a0); break;
+        case 2: result = request.service(a0, a1); break;
+        case 3: result = request.service(a0, a1, a2); break;
+        default: result = request.service(a0, a1, a2, a3); break;
+      }
+      writeResult(result, descriptorAddress, noCallbackHandles);
+      return request.statusAbi.successStatus;
+    } catch (cause) {
+      // The JSException managed code raises for the failure carries what the import threw.
+      request.errors.captureThrow(cause);
+      return request.statusAbi.hostFailureStatus;
+    }
+    },
+  }.interopImport);
 }
 
 // The handles of the callbacks an import passes, read before any argument can fail: a nullable argument arrives as two
@@ -185,78 +255,86 @@ function ownedCallbackHandles(parameters, nullables, values) {
   return handles;
 }
 
-function liftArgument(
-  request, value, index, callbackHandles, observeAsyncCompletion, isImportActive, arrayConstructor,
-  viewConstructor) {
-  const type = request.descriptor.parameters[index];
+// A parameter's lifting from its Wasm values, chosen once for the import: its value, or a nullable's presence and
+// value. Any type not named here is a scalar's, or fails as liftScalar does when a value is lifted as one.
+function createArgumentLifter(request, type, underlying) {
+  if (underlying !== null) {
+    const lift = scalarLifter(underlying);
+    return (present, value) => present !== 0 ? lift(value) : null;
+  }
   if (type === "string") {
-    return readString(value, request.target, request.targetLayout, request.getMemory());
+    return value => readString(value, request.target, request.targetLayout, request.getMemory());
   }
-  if (arrayConstructor !== null) {
-    return readValueArray(value, request.target, request.targetLayout, request.getMemory(), arrayConstructor);
+  if (isValueArrayAbiType(type)) {
+    const constructor = valueArrayConstructor(type);
+    return value => readValueArray(value, request.target, request.targetLayout, request.getMemory(), constructor);
   }
-  if (viewConstructor !== null) {
-    return readMemoryView(value, request.target, request.targetLayout, request.getMemory(), viewConstructor);
+  if (isMemoryViewAbiType(type)) {
+    const constructor = memoryViewConstructor(type);
+    return value => readMemoryView(value, request.target, request.targetLayout, request.getMemory(), constructor);
   }
   if (type === "object" || type === "subscription") {
-    return value === 0 ? null : request.handles.get(value);
+    return value => value === 0 ? null : request.handles.get(value);
   }
-  if (isHandleValueAbiType(type)) return takeHandleValue(request.handles, value);
-  if (type === "callback") {
-    const handle = normalizeInteropHandle(value);
-    callbackHandles.push(handle);
-    const callback = createManagedInteropCallback({
-      callbacks: request.callbacks,
-      descriptor: request.descriptor,
-      exceptionReporter: request.exceptionReporter,
-      getInstance: request.getInstance,
-      getMemory: request.getMemory,
-      handle,
-      handles: request.handles,
-      parameterIndex: index,
-      staging: request.staging,
-      target: request.target,
-      targetLayout: request.targetLayout,
-    });
-    // Promise callbacks already notify through settleAsyncCompletion. Ordinary
-    // callbacks can also complete work the program awaits, which its event loop
-    // then runs. Observe only
-    // after the callback releases its transient handles and the outer Wasm
-    // stack has returned, including synchronous guest-to-host reentrancy.
-    if (callback === null || request.descriptor.result === "promise") return callback;
-    return Object.freeze((...arguments_) => {
-      const external = !isImportActive();
-      let failure;
-      let result;
-      try {
-        if (external) request.assertAsyncDeliveryAvailable();
-        result = callback(...arguments_);
-      } catch (cause) {
-        // Reentrant failures return through the active import's status ABI.
-        // Managed code may recover; only external delivery can fail the host
-        // observation independently of the managed process status.
-        if (external) failure = cause === undefined ? Object.freeze({}) : cause;
-        throw cause;
-      } finally {
-        queueMicrotask(() => {
-          try { observeAsyncCompletion(failure); } catch { }
-        });
-      }
-      return result;
-    });
-  }
-  return liftScalar(type, value);
+  if (isHandleValueAbiType(type)) return value => takeHandleValue(request.handles, value);
+  const lift = scalarLifter(type);
+  return value => lift(value);
 }
 
-function startAsyncOperation(request, asyncHandle, argumentsForService, observeAsyncCompletion) {
+function liftCallback(
+  request, descriptor, value, index, callbackHandles, observeAsyncCompletion, isImportActive) {
+  const handle = normalizeInteropHandle(value);
+  callbackHandles.push(handle);
+  const callback = createManagedInteropCallback({
+    callbacks: request.callbacks,
+    descriptor,
+    exceptionReporter: request.exceptionReporter,
+    getInstance: request.getInstance,
+    getMemory: request.getMemory,
+    handle,
+    handles: request.handles,
+    parameterIndex: index,
+    staging: request.staging,
+    target: request.target,
+    targetLayout: request.targetLayout,
+  });
+  // Promise callbacks already notify through settleAsyncCompletion. Ordinary
+  // callbacks can also complete work the program awaits, which its event loop
+  // then runs. Observe only
+  // after the callback releases its transient handles and the outer Wasm
+  // stack has returned, including synchronous guest-to-host reentrancy.
+  if (callback === null || descriptor.result === "promise") return callback;
+  return Object.freeze((...arguments_) => {
+    const external = !isImportActive();
+    let failure;
+    let result;
+    try {
+      if (external) request.assertAsyncDeliveryAvailable();
+      result = callback(...arguments_);
+    } catch (cause) {
+      // Reentrant failures return through the active import's status ABI.
+      // Managed code may recover; only external delivery can fail the host
+      // observation independently of the managed process status.
+      if (external) failure = cause === undefined ? Object.freeze({}) : cause;
+      throw cause;
+    } finally {
+      queueMicrotask(() => {
+        try { observeAsyncCompletion(failure); } catch { }
+      });
+    }
+    return result;
+  });
+}
+
+function startAsyncOperation(request, descriptor, asyncHandle, argumentsForService, observeAsyncCompletion) {
   const instance = request.getInstance();
-  const resolve = instance?.exports?.[request.descriptor.resolveExport];
-  const reject = instance?.exports?.[request.descriptor.rejectExport];
-  const cancel = instance?.exports?.[request.descriptor.cancelExport];
+  const resolve = instance?.exports?.[descriptor.resolveExport];
+  const reject = instance?.exports?.[descriptor.rejectExport];
+  const cancel = instance?.exports?.[descriptor.cancelExport];
   if (typeof resolve !== "function" || typeof reject !== "function"
       || typeof cancel !== "function") {
     throw new NetWasmHostError(
-      `managed async completion for ${request.descriptor.module}.${request.descriptor.name} is unavailable`);
+      `managed async completion for ${descriptor.module}.${descriptor.name} is unavailable`);
   }
   const operation = {
     active: true,
@@ -283,7 +361,7 @@ function startAsyncOperation(request, asyncHandle, argumentsForService, observeA
       request.pendingAsyncOperations.delete(asyncHandle);
       let resolution;
       try {
-        resolution = prepareAsyncResolution(request, asyncHandle, resolve, value);
+        resolution = prepareAsyncResolution(request, descriptor.result, asyncHandle, resolve, value);
       } catch (cause) {
         // A value the task's result cannot take fails the task with the conversion's error.
         settleAsyncCompletion(request, () => {
@@ -307,8 +385,8 @@ function startAsyncOperation(request, asyncHandle, argumentsForService, observeA
   return request.statusAbi.successStatus;
 }
 
-function prepareAsyncResolution(request, asyncHandle, resolve, value) {
-  const { descriptor: { result }, handles } = request;
+function prepareAsyncResolution(request, result, asyncHandle, resolve, value) {
+  const { handles } = request;
   if (result === "void") return () => resolve(asyncHandle);
   if (isScalarAbiType(result)) {
     const normalized = lowerScalar(result, value);
@@ -386,64 +464,82 @@ function settleAsyncCompletion(request, action, observeAsyncCompletion) {
   }
 }
 
-function writeResult(request, result, descriptorAddress, callbackHandles) {
-  const { descriptor, handles, statusAbi, target } = request;
-  if (descriptor.result === "void") return;
-  const memory = request.getMemory();
-  const byteOffset = managedInteropMemoryOffset(descriptorAddress, target, memory) + statusAbi.scalarResultOffset;
-  if (isScalarAbiType(descriptor.result)) {
-    writeScalarResult(memory, byteOffset, descriptor.result, lowerScalar(descriptor.result, result));
-    return;
+// How a result of this type is written to the result descriptor, chosen once for the import. Every writer but void's
+// first finds the descriptor's slot in memory, so a slot outside memory fails before any handle is taken.
+function createResultWriter(request, type) {
+  if (type === "void") return () => {};
+  const resultSlot = (memory, descriptorAddress) =>
+    managedInteropMemoryOffset(descriptorAddress, request.target, memory) + request.statusAbi.scalarResultOffset;
+  if (isScalarAbiType(type)) {
+    const lower = scalarLowerer(type);
+    return (result, descriptorAddress) => {
+      const memory = request.getMemory();
+      const byteOffset = resultSlot(memory, descriptorAddress);
+      writeScalarResult(memory, byteOffset, type, lower(result));
+    };
   }
-  const underlying = nullableUnderlying(descriptor.result);
+  const underlying = nullableUnderlying(type);
   if (underlying !== null) {
-    const present = result !== null && result !== undefined;
-    new DataView(memory.buffer).setInt32(byteOffset + nullableRecord.hasValueOffset, present ? 1 : 0, true);
-    if (present) {
-      writeScalarResult(memory, byteOffset + nullableRecord.valueOffset, underlying, lowerScalar(underlying, result));
-    }
-    return;
+    const lower = scalarLowerer(underlying);
+    return (result, descriptorAddress) => {
+      const memory = request.getMemory();
+      const byteOffset = resultSlot(memory, descriptorAddress);
+      const present = result !== null && result !== undefined;
+      new DataView(memory.buffer).setInt32(byteOffset + nullableRecord.hasValueOffset, present ? 1 : 0, true);
+      if (present) writeScalarResult(memory, byteOffset + nullableRecord.valueOffset, underlying, lower(result));
+    };
   }
   // Managed code converts a handle value and releases its handle.
-  if (isHandleValueAbiType(descriptor.result)) {
-    requireHandleValue(descriptor.result, result);
-    writeHandle(handles, result === null || result === undefined ? 0 : handles.acquire(result), memory, byteOffset);
-    return;
+  if (isHandleValueAbiType(type)) {
+    return (result, descriptorAddress) => {
+      const memory = request.getMemory();
+      const byteOffset = resultSlot(memory, descriptorAddress);
+      requireHandleValue(type, result);
+      const { handles } = request;
+      writeHandle(result === null || result === undefined ? 0 : handles.acquire(result), memory, byteOffset);
+    };
   }
-  if (isValueArrayAbiType(descriptor.result)) {
+  if (isValueArrayAbiType(type)) {
     // The managed side reads the staged block's address, then the length 8 bytes after it, and frees the block.
-    const [address, length] = request.staging.stage(descriptor.result, transferResult(descriptor.result, result));
-    const view = new DataView(request.getMemory().buffer);
-    if (target === "wasm64") view.setBigUint64(byteOffset, address, true);
-    else view.setUint32(byteOffset, address, true);
-    view.setInt32(byteOffset + stagedLengthOffset, length, true);
-    return;
+    return (result, descriptorAddress) => {
+      const byteOffset = resultSlot(request.getMemory(), descriptorAddress);
+      const [address, length] = request.staging.stage(type, transferResult(type, result));
+      const view = new DataView(request.getMemory().buffer);
+      if (request.target === "wasm64") view.setBigUint64(byteOffset, address, true);
+      else view.setUint32(byteOffset, address, true);
+      view.setInt32(byteOffset + stagedLengthOffset, length, true);
+    };
   }
-  if (descriptor.result === "string" || descriptor.result === "object") {
-    const transferred = transferResult(descriptor.result, result);
-    writeHandle(handles, transferred === null ? 0 : handles.acquire(transferred), memory, byteOffset);
-    return;
+  if (type === "string" || type === "object") {
+    return (result, descriptorAddress) => {
+      const memory = request.getMemory();
+      const byteOffset = resultSlot(memory, descriptorAddress);
+      const transferred = transferResult(type, result);
+      writeHandle(transferred === null ? 0 : request.handles.acquire(transferred), memory, byteOffset);
+    };
   }
-  if (descriptor.result === "subscription" || descriptor.result === "promise") {
-    if (!isHostObject(result) || typeof result.dispose !== "function") {
-      throw new NetWasmHostError(
-        "a subscription host service must return an object with dispose()");
-    }
-    const releaseManagedCallbacks = callbackHandles.map(handle => () =>
-      releaseManagedInteropCallback({ getInstance: request.getInstance, handle }));
-    writeHandle(
-      handles,
-      handles.acquireSubscription(result, releaseManagedCallbacks),
-      memory,
-      byteOffset);
-    return;
+  if (type === "subscription" || type === "promise") {
+    return (result, descriptorAddress, callbackHandles) => {
+      const memory = request.getMemory();
+      const byteOffset = resultSlot(memory, descriptorAddress);
+      if (!isHostObject(result) || typeof result.dispose !== "function") {
+        throw new NetWasmHostError(
+          "a subscription host service must return an object with dispose()");
+      }
+      const releaseManagedCallbacks = callbackHandles.map(handle => () =>
+        releaseManagedInteropCallback({ getInstance: request.getInstance, handle }));
+      writeHandle(request.handles.acquireSubscription(result, releaseManagedCallbacks), memory, byteOffset);
+    };
   }
-  throw new NetWasmHostError(`unsupported host-service result ${descriptor.result}`);
+  return (_result, descriptorAddress) => {
+    resultSlot(request.getMemory(), descriptorAddress);
+    throw new NetWasmHostError(`unsupported host-service result ${type}`);
+  };
 }
 
 // The codec's view, one per memory buffer and replaced when memory grows: a result written on every import call
 // should not allocate a view to do it. The slot was checked to lie in memory before any handle was taken.
-function writeHandle(_handles, handle, memory, byteOffset) {
+function writeHandle(handle, memory, byteOffset) {
   memoryView(memory).setInt32(byteOffset, handle, true);
 }
 
