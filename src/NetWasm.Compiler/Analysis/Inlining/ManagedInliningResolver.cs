@@ -116,6 +116,19 @@ internal sealed class ManagedInliningResolver(
     // decoder 1.6 times as long with its pixel loop inlined into the method that reads its codes.
     internal const int ByReferenceBodyILBytes = 100;
 
+    // A value type's instance method called inside a loop on the address of one of the caller's locals, as a foreach
+    // calls a struct enumerator's MoveNext, keeps that local in memory for the whole loop while it stays a call: every
+    // iteration stores the struct's fields through the address and loads them back. Inlined, the local is split into
+    // plain locals. .NET's JIT weighs such a callee by the 128 IL bytes of a loop's call site
+    // (JitExtDefaultPolicyMaxIL) and adds to its benefit for a value type's method (CALLEE_CLASS_VALUETYPE), so it
+    // inlines List<T>.Enumerator's MoveNext, 117 bytes with its version check, which stayed a call here: a foreach over
+    // a List<T> of 1,000 ints took 2.3 µs under V8, twenty times as long as over an array, and 0.42 µs inlined. Under
+    // the speed policy such a callee inlines within those bytes when it branches only forward, within the loop body's
+    // branches, allocates nothing, and leaves only as the loop-body tier allows or through a call that never returns:
+    // the throw helper of a failed check, which stays a call on a cold path, as the JIT keeps one (see
+    // NonReturningCallRewriter).
+    internal const int ReceiverLoopBodyILBytes = 128;
+
     // What the priority tier may compose into a wrapper that still counts as small under the speed policy (see IsSmall).
     internal const int ComposedBodyInstructionLimit = LoopBodyInstructionLimit;
 
@@ -180,6 +193,7 @@ internal sealed class ManagedInliningResolver(
                                      candidate.Leaf || candidate.LoopBody)
                 : small && !(request.Nested && candidate.Allocates) ||
                   (candidate.Leaf || candidate.LoopBody) && request.InLoop ||
+                  candidate.ReceiverLoopBody && request.InLoop && request.LocalAddressArguments.Contains(0) ||
                   candidate.CallsInlineNextRound && request.InLoop && !request.Nested ||
                   (request.Nested
                       // A by-reference callee passed a local's address keeps the local in memory for the
@@ -243,15 +257,19 @@ internal sealed class ManagedInliningResolver(
         var allocates = Enumerable.Range(0, body.Instructions.Length).Any(index => Allocates(body, index));
         var always = !allocates && ilBytes <= AlwaysInlineILBytes &&
             !body.Instructions.Any(static instruction => instruction.Operation is CilOperation.Throw or CilOperation.Rethrow);
+        var receiverLoopBody = _policy == ManagedMethodInliningPolicy.Speed && !method.Definition.IsStatic &&
+            method.DeclaringType.IsValueType && ilBytes <= ReceiverLoopBodyILBytes && IsReceiverLoopBody(body);
         var forwardsTo = requested || _policy != ManagedMethodInliningPolicy.Speed ? null : ForwardTarget(method, body);
         var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
-        return priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null || callsInlineNextRound
+        return priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null ||
+            callsInlineNextRound || receiverLoopBody
             ? new(new(method, body) { InstructionEntryStacks = stacks.Value }, requested, forwardsTo, priority,
                 accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
                 TakesAnArgumentByReference(method) || !method.Definition.IsStatic && method.DeclaringType.IsValueType,
                 takesAnAddress, takesAnAddress ? LoopLoadedParameters(body) : [])
             {
                 WithinByReferenceBudget = withinByReferenceBudget,
+                ReceiverLoopBody = receiverLoopBody,
             }
             : null;
     }
@@ -296,6 +314,10 @@ internal sealed class ManagedInliningResolver(
     {
         // Within the JIT's 100 bytes, so a later round may take it where a call passes a local's address.
         public bool WithinByReferenceBudget { get; init; }
+
+        // A value type's instance method that a loop takes where it calls it on a local's address (see
+        // ReceiverLoopBodyILBytes).
+        public bool ReceiverLoopBody { get; init; }
     }
 
     // The IL bytes of a body as read whose code specialization left, as .NET's JIT measures a callee after ILLink has
@@ -366,6 +388,35 @@ internal sealed class ManagedInliningResolver(
             (instruction.Operand is not CilOperand.BranchTarget target || target.Offset > instruction.Offset) &&
             (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
                 InlinedInTheNextRound(instruction)));
+
+    // The body of a value type's instance method that a loop takes where it calls the method on one of its locals (see
+    // ReceiverLoopBodyILBytes): it branches only forward, within the loop body's branches, and allocates nothing; it
+    // throws only where a call that never returns precedes the throw, and each other call is one the next round
+    // inlines.
+    private bool IsReceiverLoopBody(CilMethodBody body) =>
+        body.Instructions.Count(static instruction => instruction.Operand is CilOperand.BranchTarget) <=
+            LoopBodyBranchLimit &&
+        Enumerable.Range(0, body.Instructions.Length).All(index =>
+            body.Instructions[index] is var instruction &&
+            !Allocates(body, index) &&
+            (instruction.Operand is not CilOperand.BranchTarget target || target.Offset > instruction.Offset) &&
+            (instruction.Operation != CilOperation.Throw || instruction.Operand is CilOperand.NeverRuns) &&
+            (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject) ||
+                InlinedInTheNextRound(instruction) || NeverReturns(body, index)));
+
+    // A call NonReturningCallRewriter found never returns: the throw it puts after the call, once the call's result is
+    // popped and a null pushed, never runs.
+    private static bool NeverReturns(CilMethodBody body, int index)
+    {
+        var next = index + 1;
+        while (next < body.Instructions.Length &&
+            body.Instructions[next].Operation is CilOperation.Pop or CilOperation.LoadNull or CilOperation.Nop)
+        {
+            next++;
+        }
+        return body.Instructions[index].Operation == CilOperation.Call && next < body.Instructions.Length &&
+            body.Instructions[next] is { Operation: CilOperation.Throw, Operand: CilOperand.NeverRuns };
+    }
 
     // Under the speed policy a call inside a loop, in the caller's own body, takes a callee within the JIT's
     // always-inline size, as the size policies take one anywhere, when every call it makes is one the compiler replaces
