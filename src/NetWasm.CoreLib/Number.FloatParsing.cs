@@ -556,26 +556,6 @@ namespace System
             }
             else
             {
-                // NetWasm: drop trailing zero digits, as TryParseNumber already does for floating-point buffers.
-                // Utf8Parser keeps them, and upstream's big-integer path takes any digit after the point as a
-                // non-zero tail, which rounds an exact tie up (desktop's Utf8Parser.TryParse returns 4.437E+21 one
-                // ulp high for "4437000000000000000000.00000"). Every parser stores the first digit non-zero; the
-                // loop keeps at least one digit regardless.
-                if (!number.HasNonZeroTail)
-                {
-                    int digitCount = number.DigitsCount;
-                    while (digitCount > 1 && number.Digits[digitCount - 1] == '0')
-                    {
-                        digitCount--;
-                    }
-
-                    if (digitCount != number.DigitsCount)
-                    {
-                        number.DigitsCount = digitCount;
-                        number.Digits[digitCount] = (byte)'\0';
-                    }
-                }
-
                 // Clinger's fast path, then Eisel-Lemire, then the exact big-integer algorithm for the rare
                 // inputs those cannot decide (more than 19 significant digits, or an Eisel-Lemire miss).
                 ulong bits = NumberToFloatingPointBits<TFloat>(ref number);

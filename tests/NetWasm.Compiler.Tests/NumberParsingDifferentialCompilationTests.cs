@@ -74,10 +74,10 @@ public sealed class NumberParsingDifferentialCompilationTests
     }
 
     // Utf8Parser keeps trailing zeros in its number buffer, and upstream's exact path counts any digit after the
-    // point as a non-zero tail, so desktop's Utf8Parser.TryParse rounds these exact ties one ulp up. NetWasm's
-    // rounds them as double.Parse does, correctly.
+    // point as a non-zero tail, so desktop's Utf8Parser.TryParse rounds these exact ties one ulp up where
+    // double.Parse rounds them to even. NetWasm's Utf8Parser answers as desktop's does.
     [Fact]
-    public void Utf8ParserRoundsExactTiesWithTrailingZerosToEven()
+    public void Utf8ParserRoundsExactTiesWithTrailingZerosAsDesktop()
     {
         List<string> inputs =
         [
@@ -90,8 +90,10 @@ public sealed class NumberParsingDifferentialCompilationTests
             "1.000000000000000111022302462515654042363166809082031250000",
         ];
         List<string> Expected() => inputs
-            .Select(input => BitConverter.DoubleToInt64Bits(double.Parse(input, CultureInfo.InvariantCulture))
-                .ToString("X16", CultureInfo.InvariantCulture) + ":" + input.Length.ToString(CultureInfo.InvariantCulture))
+            .Select(input => System.Buffers.Text.Utf8Parser.TryParse(Encoding.UTF8.GetBytes(input), out double value, out int consumed)
+                ? BitConverter.DoubleToInt64Bits(value).ToString("X16", CultureInfo.InvariantCulture) + ":" +
+                  consumed.ToString(CultureInfo.InvariantCulture)
+                : "F")
             .ToList();
         AssertFixtureMatches(
             "Utf8ParserTies",
