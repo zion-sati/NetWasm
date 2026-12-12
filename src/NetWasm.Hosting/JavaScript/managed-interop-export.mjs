@@ -7,6 +7,7 @@ import {
 } from "./managed-errors.mjs";
 import { normalizeInteropHandle } from "./interop-handle-table.mjs";
 import {
+  isAbiType,
   isHandleValueAbiType,
   isHostObject,
   isTransferAbiType,
@@ -22,9 +23,9 @@ import {
   readValueArray,
 } from "./managed-interop-memory-codec.mjs";
 import {
-  liftScalar,
-  lowerScalar,
   readScalarValue,
+  scalarLifter,
+  scalarLowerer,
 } from "./interop-scalar-codec.mjs";
 import { observeManagedAsyncExport } from "./managed-async-export-observer.mjs";
 
@@ -102,18 +103,56 @@ export function createManagedInteropExport(request) {
       || typeof handles.acquire !== "function" || typeof handles.release !== "function") {
     throw new TypeError("managed interop export memory services are invalid");
   }
-  const invoke = createLowLevelManagedExport(instance, descriptor.name);
+  // The signature is read once: a descriptor changed after this point changes nothing, and each parameter's
+  // lowering and the result's lifting are chosen here rather than on every call.
+  const signature = Object.freeze({ ...descriptor, parameters: Object.freeze([...descriptor.parameters]) });
+  const { name, parameters } = signature;
+  const lowerings = parameters.map(argumentLowering);
+  const liftReturn = signature.result === "void" ? null : resultLifting(signature.result);
+  // A JSException holding a JavaScript error leaves the export's catch having offered that error, which is
+  // thrown in place of the managed failure, as .NET's browser runtime gives the error back.
+  const offeredOr = failure => {
+    const offered = takeExportFailure();
+    return offered === null ? failure : offered.value;
+  };
+  // Throws the error a failed call raises, or returns the managed failure an asynchronous export rejects with.
+  const callFailure = cause => {
+    if (cause instanceof NetWasmHostError || cause instanceof NetWasmManagedError) {
+      throw offeredOr(cause);
+    }
+    if (cause instanceof WebAssembly.RuntimeError) {
+      const terminalEvent = exceptionReporter.consumeTerminalEvent();
+      if (terminalEvent !== null) {
+        instance.exports.exception_clear_active();
+        throw offeredOr(new NetWasmManagedError(name, {
+          cause,
+          managedType: terminalEvent.typeId,
+        }));
+      }
+      throw cause;
+    }
+    return offeredOr(new NetWasmManagedError(name, { cause }));
+  };
+  if (signature.asyncReturn == null) {
+    const direct = createDirectExport({
+      assertAvailable, callFailure, enterExport, getMemory, handles, instance, liftReturn, lowerings, name,
+      parameterCount: parameters.length, target, targetLayout,
+    });
+    if (direct !== null) return direct;
+  }
+
+  const invoke = createLowLevelManagedExport(instance, name);
   return Object.freeze((...values) => {
     assertAvailable();
     // An asynchronous export takes a trailing { signal }, as a worker call does.
-    const hasOptions = descriptor.asyncReturn != null && values.length === descriptor.parameters.length + 1;
+    const hasOptions = signature.asyncReturn != null && values.length === parameters.length + 1;
     const arguments_ = hasOptions ? values.slice(0, -1) : values;
-    if (arguments_.length > descriptor.parameters.length) {
+    if (arguments_.length > parameters.length) {
       throw new NetWasmHostError(
-        `managed export ${descriptor.name} received an invalid argument count`);
+        `managed export ${name} received an invalid argument count`);
     }
     // As on .NET's browser runtime, an argument left out is undefined, which crosses as its parameter's default.
-    while (arguments_.length < descriptor.parameters.length) arguments_.push(undefined);
+    while (arguments_.length < parameters.length) arguments_.push(undefined);
     const signal = hasOptions ? readCallSignal(values.at(-1)) : null;
     if (signal?.aborted) return Promise.reject(signal.reason);
     // A JavaScript import may call back into an export while managed frames are live.
@@ -124,49 +163,28 @@ export function createManagedInteropExport(request) {
     let invoked = false;
     let result;
     try {
-      const wasmArguments = lowerArguments(
-        descriptor.parameters, arguments_, handles, argumentHandles, objectHandles, staging, stagedBlocks);
+      const wasmArguments = lowerPlannedArguments(
+        parameters, lowerings, arguments_, handles, argumentHandles, objectHandles, staging, stagedBlocks);
       invoked = true;
       const value = invoke(...wasmArguments);
-      if (descriptor.asyncReturn != null) {
+      if (signature.asyncReturn != null) {
         const normalizedHandle = normalizeInteropHandle(value);
         result = abandonOnAbort(signal, observeAsyncExport({
-          name: descriptor.name,
-          readStatus: () => instance.exports[descriptor.statusExport](normalizedHandle),
+          name,
+          readStatus: () => instance.exports[signature.statusExport](normalizedHandle),
           // The completed task's result is read as a synchronous export's is.
-          readResult: () => descriptor.result === "void" ? undefined : liftResult(
-            descriptor.result, instance.exports[descriptor.resultExport](normalizedHandle),
-            getMemory, handles, target, targetLayout),
-          complete: () => consumeExceptionPayload(instance.exports[descriptor.completeExport](normalizedHandle)),
+          readResult: () => liftReturn === null ? undefined : liftReturn(
+            instance.exports[signature.resultExport](normalizedHandle), getMemory, handles, target, targetLayout),
+          complete: () => consumeExceptionPayload(instance.exports[signature.completeExport](normalizedHandle)),
         }));
       } else {
-        result = descriptor.result === "void"
+        result = liftReturn === null
           ? undefined
-          : liftResult(descriptor.result, value, getMemory, handles, target, targetLayout);
+          : liftReturn(value, getMemory, handles, target, targetLayout);
       }
     } catch (cause) {
-      // A JSException holding a JavaScript error leaves the export's catch having offered that error, which is
-      // thrown in place of the managed failure, as .NET's browser runtime gives the error back.
-      const offeredOr = failure => {
-        const offered = takeExportFailure();
-        return offered === null ? failure : offered.value;
-      };
-      if (cause instanceof NetWasmHostError || cause instanceof NetWasmManagedError) {
-        throw offeredOr(cause);
-      }
-      if (cause instanceof WebAssembly.RuntimeError) {
-        const terminalEvent = exceptionReporter.consumeTerminalEvent();
-        if (terminalEvent !== null) {
-          instance.exports.exception_clear_active();
-          throw offeredOr(new NetWasmManagedError(descriptor.name, {
-            cause,
-            managedType: terminalEvent.typeId,
-          }));
-        }
-        throw cause;
-      }
-      const managedFailure = offeredOr(new NetWasmManagedError(descriptor.name, { cause }));
-      if (descriptor.asyncReturn != null) result = Promise.reject(managedFailure);
+      const managedFailure = callFailure(cause);
+      if (signature.asyncReturn != null) result = Promise.reject(managedFailure);
       else throw managedFailure;
     } finally {
       for (const handle of argumentHandles) handles.release(handle);
@@ -182,50 +200,208 @@ export function createManagedInteropExport(request) {
   });
 }
 
+// How an argument crosses into managed code: as one Wasm value with no handle,
+const scalarArgument = 0;
+// as two, its presence and its value,
+const nullableArgument = 1;
+// as a handle released when the call ends (a string, or a handle value managed code converts),
+const transientArgument = 2;
+// as a handle a JSObject's managed wrapper owns once the call starts,
+const objectArgument = 3;
+// or as two, its staged elements' address and its length.
+const valueArrayArgument = 4;
+
+// Each ABI type's lowering, built once. Only ABI types are kept, so other names cannot grow the cache.
+const argumentLowerings = new Map();
+
+function argumentLowering(type) {
+  let lowering = argumentLowerings.get(type);
+  if (lowering === undefined) {
+    lowering = createArgumentLowering(type);
+    if (isAbiType(type)) argumentLowerings.set(type, lowering);
+  }
+  return lowering;
+}
+
+function createArgumentLowering(type) {
+  if (isValueArrayAbiType(type)) return Object.freeze({ kind: valueArrayArgument, lower: null });
+  const underlying = nullableUnderlying(type);
+  if (underlying !== null) return Object.freeze({ kind: nullableArgument, lower: scalarLowerer(underlying) });
+  // Managed code converts the value through its handle, which is released after the call.
+  if (isHandleValueAbiType(type)) {
+    return Object.freeze({
+      kind: transientArgument,
+      lower(value, handles) {
+        requireHandleValue(type, value);
+        return value === null || value === undefined ? 0 : handles.acquire(value);
+      },
+    });
+  }
+  if (type === "object") {
+    return Object.freeze({
+      kind: objectArgument,
+      lower(value, handles) {
+        if (value === null || value === undefined) return 0;
+        if (!isHostObject(value)) {
+          throw new NetWasmHostError("JSObject value must be an object, function, or null");
+        }
+        return handles.acquire(value);
+      },
+    });
+  }
+  // A string is all that is left to transfer through a handle: number arrays are staged.
+  if (type === "string") {
+    return Object.freeze({
+      kind: transientArgument,
+      lower(value, handles) {
+        if (value === null || value === undefined) return 0;
+        if (typeof value !== "string") {
+          throw new NetWasmHostError("string value must be a string or null");
+        }
+        return handles.acquire(value);
+      },
+    });
+  }
+  // Any other type is a scalar's, or fails as lowerScalar does when a value is lowered as one.
+  return Object.freeze({ kind: scalarArgument, lower: scalarLowerer(type) });
+}
+
 // Shared with callbacks, which take and return the same values. A nullable
 // argument crosses as two Wasm values, its presence and its value, and a number
 // array as two, its staged elements' address and its length.
 export function lowerArguments(types, values, handles, argumentHandles, objectHandles, staging, stagedBlocks) {
-  return values.flatMap((value, index) => {
-    if (isValueArrayAbiType(types[index])) {
-      const staged = staging.stage(types[index], value);
-      stagedBlocks.push(staged[0]);
-      return staged;
-    }
-    const underlying = nullableUnderlying(types[index]);
-    if (underlying === null) return [lowerArgument(types[index], value, handles, argumentHandles, objectHandles)];
-    const present = value !== null && value !== undefined;
-    return [present ? 1 : 0, lowerScalar(underlying, present ? value : null)];
-  });
+  return lowerPlannedArguments(types, null, values, handles, argumentHandles, objectHandles, staging, stagedBlocks);
 }
 
-function lowerArgument(type, value, handles, argumentHandles, objectHandles) {
-  // Managed code converts the value through its handle, which is released after the call.
-  if (isHandleValueAbiType(type)) {
-    requireHandleValue(type, value);
-    if (value === null || value === undefined) return 0;
-    const handle = handles.acquire(value);
-    argumentHandles.push(handle);
-    return handle;
-  }
-  if (type === "object") {
-    if (value === null || value === undefined) return 0;
-    if (!isHostObject(value)) {
-      throw new NetWasmHostError("JSObject value must be an object, function, or null");
+// Lowers each value by its type's lowering, taken from the plan when there is one. A value past the plan's
+// parameters is lowered by its type, as lowerArguments does: an undefined type fails as a scalar would.
+function lowerPlannedArguments(
+  types, lowerings, values, handles, argumentHandles, objectHandles, staging, stagedBlocks) {
+  const wasmArguments = [];
+  for (let index = 0; index < values.length; index++) {
+    const value = values[index];
+    const { kind, lower } = lowerings !== null && index < lowerings.length
+      ? lowerings[index]
+      : argumentLowering(types[index]);
+    switch (kind) {
+      case valueArrayArgument: {
+        const staged = staging.stage(types[index], value);
+        stagedBlocks.push(staged[0]);
+        wasmArguments.push(...staged);
+        break;
+      }
+      case nullableArgument:
+        wasmArguments.push(isPresent(value), lower(value));
+        break;
+      case transientArgument: {
+        const handle = lower(value, handles);
+        if (handle !== 0) argumentHandles.push(handle);
+        wasmArguments.push(handle);
+        break;
+      }
+      case objectArgument: {
+        const handle = lower(value, handles);
+        if (handle !== 0) objectHandles.push(handle);
+        wasmArguments.push(handle);
+        break;
+      }
+      default:
+        wasmArguments.push(lower(value));
     }
-    const handle = handles.acquire(value);
-    objectHandles.push(handle);
-    return handle;
   }
-  // A string is all that is left to transfer through a handle: lowerArguments stages number arrays.
-  if (!isTransferAbiType(type)) return lowerScalar(type, value);
-  if (value === null || value === undefined) return 0;
-  if (typeof value !== "string") {
-    throw new NetWasmHostError("string value must be a string or null");
-  }
-  const handle = handles.acquire(value);
-  argumentHandles.push(handle);
-  return handle;
+  return wasmArguments;
+}
+
+function isPresent(value) {
+  return value === null || value === undefined ? 0 : 1;
+}
+
+// The most Wasm values an export takes on the direct path; one that takes more is called as any other.
+const directSlotLimit = 4;
+
+// A synchronous export with no number array. Each Wasm value is lowered into a local and the export is called with
+// them, so a call allocates nothing of its own; a handle is found again from its slot when the call ends. Everything
+// a call keeps is in its own frame, so a call re-entered from an import shares nothing with the call outside it.
+function createDirectExport({
+  assertAvailable, callFailure, enterExport, getMemory, handles, instance, liftReturn, lowerings, name,
+  parameterCount, target, targetLayout,
+}) {
+  if (lowerings.some(lowering => lowering.kind === valueArrayArgument)) return null;
+  const slots = [];
+  lowerings.forEach(({ kind, lower }, parameter) => {
+    if (kind === nullableArgument) {
+      slots.push({ parameter, kind: scalarArgument, lower: isPresent });
+      slots.push({ parameter, kind: scalarArgument, lower });
+    } else {
+      slots.push({ parameter, kind, lower });
+    }
+  });
+  if (slots.length > directSlotLimit) return null;
+  const count = slots.length;
+  while (slots.length < directSlotLimit) slots.push({ parameter: 0, kind: scalarArgument, lower: null });
+  // Which slots hold a handle, by kind, one bit a slot.
+  let transientSlots = 0;
+  let objectSlots = 0;
+  slots.forEach((slot, index) => {
+    if (slot.kind === transientArgument) transientSlots |= 1 << index;
+    if (slot.kind === objectArgument) objectSlots |= 1 << index;
+  });
+  const [p0, p1, p2, p3] = slots.map(slot => slot.parameter);
+  const [l0, l1, l2, l3] = slots.map(slot => slot.lower);
+  // A method, as the arrow functions it stands for: it cannot be constructed and has no prototype.
+  return Object.freeze({
+    managedExport() {
+    assertAvailable();
+    if (arguments.length > parameterCount) {
+      throw new NetWasmHostError(`managed export ${name} received an invalid argument count`);
+    }
+    // A JavaScript import may call back into an export while managed frames are live.
+    const leaveExport = enterExport();
+    // As on .NET's browser runtime, an argument left out is undefined, which crosses as its parameter's default.
+    let w0 = 0;
+    let w1 = 0;
+    let w2 = 0;
+    let w3 = 0;
+    let invoked = false;
+    try {
+      if (count > 0) w0 = l0(arguments[p0], handles);
+      if (count > 1) w1 = l1(arguments[p1], handles);
+      if (count > 2) w2 = l2(arguments[p2], handles);
+      if (count > 3) w3 = l3(arguments[p3], handles);
+      invoked = true;
+      let value;
+      try {
+        const exports = instance.exports;
+        switch (count) {
+          case 0: value = exports[name](); break;
+          case 1: value = exports[name](w0); break;
+          case 2: value = exports[name](w0, w1); break;
+          case 3: value = exports[name](w0, w1, w2); break;
+          default: value = exports[name](w0, w1, w2, w3); break;
+        }
+      } catch (cause) {
+        throw managedExportFailure(instance, name, cause);
+      }
+      return liftReturn === null ? undefined : liftReturn(value, getMemory, handles, target, targetLayout);
+    } catch (cause) {
+      throw callFailure(cause);
+    } finally {
+      // Strings and handle values first, in the order their handles were taken, as lowerArguments records them.
+      if (transientSlots !== 0) releaseSlots(handles, transientSlots, w0, w1, w2, w3);
+      // A JSObject argument's handle belongs to its managed wrapper once the call starts.
+      if (!invoked && objectSlots !== 0) releaseSlots(handles, objectSlots, w0, w1, w2, w3);
+      leaveExport();
+    }
+    },
+  }.managedExport);
+}
+
+// Releases the handles in the given slots; a slot whose argument was null, or never lowered, holds 0.
+function releaseSlots(handles, slots, w0, w1, w2, w3) {
+  if ((slots & 1) !== 0 && w0 !== 0) handles.release(w0);
+  if ((slots & 2) !== 0 && w1 !== 0) handles.release(w1);
+  if ((slots & 4) !== 0 && w2 !== 0) handles.release(w2);
+  if ((slots & 8) !== 0 && w3 !== 0) handles.release(w3);
 }
 
 // The caller stops waiting when its signal aborts; the managed call runs on and
@@ -258,22 +434,47 @@ function readCallSignal(options) {
 }
 
 export function liftResult(type, value, getMemory, handles, target, targetLayout) {
+  return resultLifting(type)(value, getMemory, handles, target, targetLayout);
+}
+
+// Each ABI type's result lifting, built once; only ABI types are kept.
+const resultLiftings = new Map();
+
+function resultLifting(type) {
+  let lifting = resultLiftings.get(type);
+  if (lifting === undefined) {
+    lifting = createResultLifting(type);
+    if (isAbiType(type)) resultLiftings.set(type, lifting);
+  }
+  return lifting;
+}
+
+function createResultLifting(type) {
   // The managed JSObject keeps its handle; the caller only receives the object.
-  if (type === "object") return value === 0 ? null : handles.get(value);
-  if (isHandleValueAbiType(type)) return takeHandleValue(handles, value);
+  if (type === "object") return (value, _getMemory, handles) => value === 0 ? null : handles.get(value);
+  if (isHandleValueAbiType(type)) return (value, _getMemory, handles) => takeHandleValue(handles, value);
   // A nullable result is the address of its record, read before calling in again.
   const underlying = nullableUnderlying(type);
   if (underlying !== null) {
-    const memory = getMemory();
-    const record = managedInteropMemoryOffset(value, target, memory);
-    return new DataView(memory.buffer).getInt32(record + nullableRecord.hasValueOffset, true) === 0
-      ? null
-      : readScalarValue(memory, record + nullableRecord.valueOffset, underlying);
+    return (value, getMemory, _handles, target) => {
+      const memory = getMemory();
+      const record = managedInteropMemoryOffset(value, target, memory);
+      return new DataView(memory.buffer).getInt32(record + nullableRecord.hasValueOffset, true) === 0
+        ? null
+        : readScalarValue(memory, record + nullableRecord.valueOffset, underlying);
+    };
   }
-  if (!isTransferAbiType(type)) return liftScalar(type, value);
-  return type === "string"
-    ? readString(value, target, targetLayout, getMemory())
-    : readValueArray(value, target, targetLayout, getMemory(), valueArrayConstructor(type));
+  if (!isTransferAbiType(type)) {
+    const lift = scalarLifter(type);
+    return value => lift(value);
+  }
+  if (type === "string") {
+    return (value, getMemory, _handles, target, targetLayout) =>
+      readString(value, target, targetLayout, getMemory());
+  }
+  const constructor = valueArrayConstructor(type);
+  return (value, getMemory, _handles, target, targetLayout) =>
+    readValueArray(value, target, targetLayout, getMemory(), constructor);
 }
 
 // A handle value's receiver reads it and releases the handle.
@@ -289,19 +490,22 @@ function createLowLevelManagedExport(instance, name) {
     try {
       return instance.exports[name](...arguments_);
     } catch (cause) {
-      const exception = instance.exports.exception_get_active();
-      if (!(cause instanceof WebAssembly.Exception) || exception === 0) {
-        throw cause;
-      }
-      let managedType;
-      try {
-        managedType = instance.exports.exception_get_active_type_id();
-      } finally {
-        instance.exports.exception_clear_active();
-      }
-      throw new NetWasmManagedError(name, { cause, managedType });
+      throw managedExportFailure(instance, name, cause);
     }
   };
+}
+
+// The error a managed export's call raises: the managed exception it threw, or what the call itself threw.
+function managedExportFailure(instance, name, cause) {
+  const exception = instance.exports.exception_get_active();
+  if (!(cause instanceof WebAssembly.Exception) || exception === 0) return cause;
+  let managedType;
+  try {
+    managedType = instance.exports.exception_get_active_type_id();
+  } finally {
+    instance.exports.exception_clear_active();
+  }
+  return new NetWasmManagedError(name, { cause, managedType });
 }
 
 function assertExactDataObject(value, keys, label) {
