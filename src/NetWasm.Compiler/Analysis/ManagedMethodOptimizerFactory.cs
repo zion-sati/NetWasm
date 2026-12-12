@@ -111,7 +111,10 @@ internal sealed class ManagedMethodOptimizerFactory(
                         graphBuilder,
                         stackValidator),
                     settings.ManagedMethodInlining,
-                    new MethodInitializationTriggerClassifier(types),
+                    // With the methods, so a static method of a type that declares no initializer inlines, as
+                    // <PrivateImplementationDetails>' inline array helpers do; the accessor canonicalizer above keeps
+                    // counting every strict type.
+                    new MethodInitializationTriggerClassifier(types, methods),
                     intrinsics,
                     joinedAddresses,
                     ManagedInliningResolver.SmallBodyInstructionLimit,

@@ -36,6 +36,29 @@ public sealed class MethodInitializationTriggerClassifierTests
         Assert.Equal(name == ".cctor" ? 0 : 1, types.Reads);
     }
 
+    // Given the methods, a strict type triggers its initialization only where it declares an initializer to run: a static
+    // method of Roslyn's <PrivateImplementationDetails>, or of a static class without static fields, triggers nothing.
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    public void WithTheMethodsATypeWithoutAnInitializerTriggersNothing(bool initializer, bool beforeFieldInit, bool expected)
+    {
+        var read = new MethodDefinitionModel(new EntityKey(Type.Assembly, 0x06000001), Type, "Read", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var cctor = read with { Key = new EntityKey(Type.Assembly, 0x06000002), Name = ".cctor" };
+        var types = new Types(new(Type, "", "Owner", false, [], initializer ? [read.Key, cctor.Key] : [read.Key])
+        {
+            IsBeforeFieldInit = beforeFieldInit,
+        });
+        var methods = new Methods([read, cctor]);
+
+        Assert.Equal(expected, new MethodInitializationTriggerClassifier(types, methods).Classify(read));
+        // Without them, any strict type's static method counts as a trigger.
+        Assert.Equal(!beforeFieldInit, new MethodInitializationTriggerClassifier(types).Classify(read));
+    }
+
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
@@ -45,6 +68,11 @@ public sealed class MethodInitializationTriggerClassifierTests
             new MethodInitializationTriggerClassifier(types));
         Assert.Throws<ArgumentNullException>(() => classifier.Classify(null!));
         Assert.Equal(0, types.Reads);
+    }
+
+    private sealed class Methods(MethodDefinitionModel[] methods) : IMethodRepository
+    {
+        public MethodDefinitionModel GetMethod(EntityKey key) => methods.Single(method => method.Key == key);
     }
 
     private sealed class Types(TypeDefinitionModel definition) : ITypeRepository
