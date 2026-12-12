@@ -249,6 +249,56 @@ public sealed class EnumIntrinsicBranchTests
         Assert.Contains(store, code.ToArray());
     }
 
+    // The values are stored through the array GetValues allocates, so an allocation that fails throws
+    // OutOfMemoryException before the first store instead of writing through the null reference. The generic
+    // form allocates one array; the type-based form one for the enum and one for its underlying type.
+    [Theory]
+    [InlineData(false, WasmTarget.Wasm32)]
+    [InlineData(false, WasmTarget.Wasm64)]
+    [InlineData(true, WasmTarget.Wasm32)]
+    [InlineData(true, WasmTarget.Wasm64)]
+    public void GetValuesThrowsOutOfMemoryBeforeStoringThroughAFailedAllocation(bool typeBased, WasmTarget target)
+    {
+        var metadata = new EnumMetadataFixture(CliTypeIdentity.Primitive("i4", CliValueKind.I4), target: target);
+        var request = typeBased
+            ? Request("InternalGetValues", RuntimeIntrinsic.EnumGetValues, CliValueKind.ManagedReference,
+                [CliValueKind.ManagedReference, CliValueKind.I4], [CliValueKind.ManagedReference, CliValueKind.I4],
+                target: target)
+            : Request("InternalGetValues", RuntimeIntrinsic.EnumGetValues, CliValueKind.ManagedReference,
+                [], [], [metadata.EnumType], target: target);
+        var code = new RecordingInstructionWriter();
+
+        CreateGetValuesEmitter(metadata).EmitGetValues(request, code);
+
+        var allocate = (uint)WasmRuntimeImports.CreateCatalog().Resolve(RuntimeImportSymbol.AllocateValueArray);
+        var outOfMemory = RuntimeExceptionGetters.Tag(ManagedExceptionKind.OutOfMemory);
+        var instructions = code.ToInstructions().ToArray();
+        var allocations = Enumerable.Range(0, instructions.Length)
+            .Where(index => instructions[index].Opcode == WasmOpcodes.Call &&
+                instructions[index].Operand.UnsignedValue == allocate)
+            .ToArray();
+        Assert.Equal(typeBased ? 2 : 1, allocations.Length);
+        foreach (var call in allocations)
+        {
+            var result = instructions[call + 1];
+            Assert.Equal(WasmOpcodes.LocalTee, result.Opcode);
+            Assert.Equal(target == WasmTarget.Wasm64 ? WasmOpcodes.I64EqualZero : WasmOpcodes.I32EqualZero,
+                instructions[call + 2].Opcode);
+            Assert.Equal(WasmOpcodes.If, instructions[call + 3].Opcode);
+            var tag = instructions[call + 4];
+            Assert.Equal(outOfMemory,
+                target == WasmTarget.Wasm64 ? tag.Operand.Signed64Value : tag.Operand.SignedValue);
+            Assert.Equal(WasmOpcodes.Call, instructions[call + 5].Opcode);
+            Assert.Equal((uint)ManagedThrowFunction, instructions[call + 5].Operand.UnsignedValue);
+            Assert.Equal(WasmOpcodes.Unreachable, instructions[call + 6].Opcode);
+            Assert.Equal(WasmOpcodes.End, instructions[call + 7].Opcode);
+            // Nothing reads the array before the check: its first use after the call is the check's own tee.
+            Assert.DoesNotContain(instructions.Skip(call + 1).Take(7),
+                instruction => instruction.Opcode == WasmOpcodes.LocalGet &&
+                    instruction.Operand.UnsignedValue == result.Operand.UnsignedValue);
+        }
+    }
+
     [Fact]
     public void GetValuesAsUnderlyingTypeUsesThePrimitiveElementType()
     {
@@ -370,7 +420,9 @@ public sealed class EnumIntrinsicBranchTests
 
         emitter.EmitGetValues(request, new RecordingInstructionWriter());
 
-        Assert.Equal(ManagedExceptionKind.NotSupported, Assert.Single(exceptions.Kinds));
+        // The underlying array it can fill throws when its allocation fails; the enum's own array, which an open
+        // definition cannot have, is NotSupportedException.
+        Assert.Equal([ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.NotSupported], exceptions.Kinds);
         Assert.Contains(CliTypeIdentity.SzArray(metadata.Underlying), metadata.Layouts.RequestedObjects);
         Assert.DoesNotContain(open, metadata.Layouts.RequestedValues);
     }

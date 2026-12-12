@@ -6,10 +6,15 @@ import test from "node:test";
 
 import {
   liftInteropScalar,
+  liftScalar,
   lowerInteropScalar,
+  lowerScalar,
   readScalarValue,
+  scalarLifter,
+  scalarLowerer,
   writeInteropScalarResult,
 } from "./interop-scalar-codec.mjs";
+import { NetWasmHostError } from "./managed-errors.mjs";
 
 const lift = (type, value) => liftInteropScalar({ type, value });
 const lower = (type, value) => lowerInteropScalar({ type, value });
@@ -163,4 +168,59 @@ test("rejects malformed scalar requests", () => {
   }, Object.defineProperty({ ...valid }, "value", { enumerable: true, get: () => 1 })]) {
     assert.throws(() => writeInteropScalarResult(value), TypeError);
   }
+});
+
+// What a function gives for a value: its result, or the type and message of what it throws.
+function outcome(action) {
+  try {
+    const value = action();
+    // An invalid Date equals no other, so a Date is compared by its time.
+    return value instanceof Date ? { date: value.getTime() } : { value };
+  } catch (error) {
+    return { error: error.constructor.name, message: error.message };
+  }
+}
+
+// The lifting and lowering a call site chooses once for its type are the ones liftScalar and lowerScalar apply.
+test("chooses the same lifting and lowering for a scalar type as each value would take", () => {
+  const types = ["bool", "i8", "u8", "char", "i16", "u16", "i32", "u32", "i64", "u64", "f32", "f64", "date", "i52"];
+  const samples = [
+    null, undefined, true, false, 0, 1, -1, 0.5, 127, 128, -129, 255, 256, 65_535, 65_536, 2 ** 31, -(2 ** 31) - 1,
+    2 ** 32, 2 ** 53, Number.NaN, "A", "AB", "", 0n, -1n, 2n ** 63n, 2n ** 64n, new Date(5), {},
+  ];
+  for (const type of types) {
+    const lower = scalarLowerer(type);
+    const lift = scalarLifter(type);
+    for (const sample of samples) {
+      assert.deepEqual(outcome(() => lower(sample)), outcome(() => lowerScalar(type, sample)), `${type} lower`);
+      assert.deepEqual(outcome(() => lower(sample)), outcome(() => lowerInteropScalar({ type, value: sample })));
+      if (typeof sample === "number" || typeof sample === "bigint") {
+        assert.deepEqual(outcome(() => lift(sample)), outcome(() => liftScalar(type, sample)), `${type} lift`);
+      }
+    }
+  }
+  assert.equal(scalarLowerer("u32")(0xffff_ffff), 0xffff_ffff);
+  assert.equal(scalarLowerer("date")(null), -62_135_596_800_000);
+  assert.equal(scalarLowerer("i52")(undefined), 0n);
+});
+
+// Types are looked up only among the scalars: a name an object's prototype has is no type, and fails when a value
+// crosses, not when its function is chosen.
+test("fails an unknown scalar type when a value crosses, whatever its name", () => {
+  for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf", "void", "string",
+    "i32?", undefined, null, 1]) {
+    const lower = scalarLowerer(type);
+    const lift = scalarLifter(type);
+    for (const value of [null, undefined, 1, 1n]) {
+      for (const action of [() => lower(value), () => lift(value), () => lowerScalar(type, value),
+        () => liftScalar(type, value)]) {
+        assert.throws(action, error => error instanceof NetWasmHostError
+          && error.message === `unsupported scalar type ${type}`, String(type));
+      }
+    }
+  }
+  // A symbol has no name to report; it fails as it always did, naming no type.
+  const symbol = Symbol("type");
+  assert.throws(() => scalarLowerer(symbol)(1), TypeError);
+  assert.throws(() => lowerScalar(symbol, null), TypeError);
 });

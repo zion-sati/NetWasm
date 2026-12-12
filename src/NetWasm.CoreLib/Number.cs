@@ -25,7 +25,9 @@ namespace System
         internal static string FormatShortestFloating<TNumber>(ulong bits, NumberFormatInfo? info = null)
             where TNumber : unmanaged, IBinaryFloatParseAndFormatInfo<TNumber>
         {
-            var builder = new ValueStringBuilder(32);
+            // The longest result with the invariant symbols, "-2.2250738585072014E-308", is 24 characters; other
+            // symbols grow the builder.
+            var builder = new ValueStringBuilder(stackalloc char[32]);
             AppendShortestFloating<TNumber>(ref builder, bits, info);
             return builder.ToString();
         }
@@ -97,102 +99,6 @@ namespace System
                 info is null ? NumberFormatInfo.CurrentPositiveSignTChar<char>() : info.PositiveSignTChar<char>());
         }
 
-        internal static ulong ConvertDecimalToFloatingBits<TNumber>(
-            ReadOnlySpan<char> digits,
-            int digitCount,
-            long exponent10,
-            bool negative)
-            where TNumber : unmanaged, IBinaryFloatParseAndFormatInfo<TNumber>
-        {
-            var fractionBits = TNumber.NormalMantissaBits - 1;
-            var sign = negative ? 1UL << (fractionBits + TNumber.ExponentBits) : 0;
-            if (digitCount == 0) return sign;
-            var decimalExponent = exponent10 + digitCount - 1;
-            if (decimalExponent > TNumber.MaxDecimalExponent)
-            {
-                return sign | TNumber.InfinityBits;
-            }
-            if (decimalExponent < TNumber.MinDecimalExponent - TNumber.MaxRoundTripDigits - 2) return sign;
-
-            var numerator = new FloatingBigInteger(0U);
-            for (var index = 0; index < digitCount; index++)
-            {
-                numerator.Multiply(10);
-                numerator.Add((uint)(digits[index] - '0'));
-            }
-            var denominator = new FloatingBigInteger(1U);
-            if (exponent10 > 0) numerator.MultiplyPower10((int)exponent10);
-            if (exponent10 < 0) denominator.MultiplyPower10((int)-exponent10);
-
-            var binaryExponent = FloorBinaryExponent(numerator, denominator);
-            if (binaryExponent > TNumber.MaxBinaryExponent)
-            {
-                return sign | TNumber.InfinityBits;
-            }
-            if (binaryExponent >= TNumber.MinBinaryExponent)
-            {
-                var shift = fractionBits - binaryExponent;
-                var scaledNumerator = numerator.Clone();
-                var scaledDenominator = denominator.Clone();
-                if (shift >= 0) scaledNumerator.ShiftLeft(shift);
-                else scaledDenominator.ShiftLeft(-shift);
-                var significand = FloatingBigInteger.DivideToUInt64(
-                    scaledNumerator,
-                    scaledDenominator,
-                    out var remainder);
-                significand = RoundToEven(significand, remainder, scaledDenominator);
-                var carry = 1UL << (fractionBits + 1);
-                if (significand == carry)
-                {
-                    significand >>= 1;
-                    binaryExponent++;
-                    if (binaryExponent > TNumber.MaxBinaryExponent)
-                    {
-                        return sign | TNumber.InfinityBits;
-                    }
-                }
-                var encodedExponent = (ulong)(binaryExponent + TNumber.ExponentBias);
-                var fractionMask = (1UL << fractionBits) - 1;
-                return sign | encodedExponent << fractionBits | significand & fractionMask;
-            }
-
-            var subnormalShift = fractionBits - TNumber.MinBinaryExponent;
-            var subnormalNumerator = numerator.Clone();
-            subnormalNumerator.ShiftLeft(subnormalShift);
-            var fraction = FloatingBigInteger.DivideToUInt64(
-                subnormalNumerator,
-                denominator,
-                out var subnormalRemainder);
-            fraction = RoundToEven(fraction, subnormalRemainder, denominator);
-            return sign | fraction;
-        }
-
-        private static ulong RoundToEven(
-            ulong value,
-            FloatingBigInteger remainder,
-            FloatingBigInteger denominator)
-        {
-            var twice = remainder.Clone();
-            twice.Multiply(2);
-            var comparison = FloatingBigInteger.Compare(twice, denominator);
-            return comparison > 0 || comparison == 0 && (value & 1) != 0
-                ? checked(value + 1)
-                : value;
-        }
-
-        private static int FloorBinaryExponent(
-            FloatingBigInteger numerator,
-            FloatingBigInteger denominator)
-        {
-            var exponent = numerator.BitLength - denominator.BitLength;
-            var left = numerator.Clone();
-            var right = denominator.Clone();
-            if (exponent >= 0) right.ShiftLeft(exponent);
-            else left.ShiftLeft(-exponent);
-            if (FloatingBigInteger.Compare(left, right) < 0) exponent--;
-            return exponent;
-        }
-
         private static void AppendGeneralDigits(
             scoped ref ValueStringBuilder builder,
             scoped ReadOnlySpan<char> digits,
@@ -212,16 +118,15 @@ namespace System
                 if (decimalExponent >= 0)
                 {
                     var wholeDigits = decimalExponent + 1;
-                    var fractionDigits = digitCount > wholeDigits ? digitCount - wholeDigits : 0;
-                    for (var index = 0; index < wholeDigits; index++)
+                    if (wholeDigits >= digitCount)
                     {
-                        builder.Append(index < digitCount ? digits[index] : '0');
+                        builder.Append(digits.Slice(0, digitCount));
+                        builder.Append('0', wholeDigits - digitCount);
+                        return;
                     }
-                    if (fractionDigits != 0)
-                    {
-                        builder.Append(decimalSeparator);
-                        for (var index = wholeDigits; index < digitCount; index++) builder.Append(digits[index]);
-                    }
+                    builder.Append(digits.Slice(0, wholeDigits));
+                    builder.Append(decimalSeparator);
+                    builder.Append(digits.Slice(wholeDigits, digitCount - wholeDigits));
                     return;
                 }
                 var zeros = -decimalExponent - 1;

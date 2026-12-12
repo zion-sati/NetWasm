@@ -147,6 +147,7 @@ NetWasm.Compiler.Tests.Correctness.JsonMetadataCollectionsCompatibilityCorpusTes
 NetWasm.Compiler.Tests.Correctness.JsonPolymorphismCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.KnownConstantPathTests
 NetWasm.Compiler.Tests.Correctness.LambdaIteratorDifferentialTests
+NetWasm.Compiler.Tests.Correctness.LargeArrayAllocationCorpusTests
 NetWasm.Compiler.Tests.Correctness.LeafTypesUpstreamCompilationTests
 NetWasm.Compiler.Tests.Correctness.LinkedListCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ListCompatibilityCorpusTests
@@ -239,6 +240,7 @@ NetWasm.Compiler.Tests.Correctness.StaticProviderCatalogCompilationTests
 NetWasm.Compiler.Tests.Correctness.StaticTypeObjectTests
 NetWasm.Compiler.Tests.Correctness.StaticVirtualDefaultImplementationCorpusTests
 NetWasm.Compiler.Tests.Correctness.StaticVirtualTypeArgumentCompilationTests
+NetWasm.Compiler.Tests.Correctness.StringBuilderAppendCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.StringCompareSplitCorpusTests
 NetWasm.Compiler.Tests.Correctness.StringTerminatorCompilationTests
 NetWasm.Compiler.Tests.Correctness.StructConventionDifferentialTests

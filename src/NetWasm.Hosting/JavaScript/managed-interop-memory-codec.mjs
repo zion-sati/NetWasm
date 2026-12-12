@@ -6,6 +6,11 @@ import { NetWasmHostError } from "./managed-errors.mjs";
 const readKeys = ["memory", "reference", "target", "targetLayout"];
 const writeKeys = ["memory", "reference", "target", "targetLayout", "value"];
 const offsetKeys = ["address", "memory", "target"];
+// Strings are read and written in chunks of this many UTF-16 code units, within any engine's argument limit.
+const stringChunk = 8192;
+// Wasm memory is little-endian; a Uint16Array view uses the platform's order, which is little-endian on every
+// engine NetWasm runs on. Elsewhere, or at an odd address, the code units go through a DataView one at a time.
+const codeUnitsAreNative = new Uint8Array(Uint16Array.of(1).buffer)[0] === 1;
 
 // The request forms check an object a caller built. The runtime's own calls,
 // one per JSImport or JSExport call, pass the values directly: checking an
@@ -26,21 +31,38 @@ export function readManagedInteropString(request) {
 
 export function readString(reference, target, targetLayout, memory) {
   if (isNullReference(reference, target)) return null;
-  const address = toMemoryOffset(reference, target, memory);
-  const view = memoryView(memory);
-  const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
-  const end = address + targetLayout.stringDataOffset + length * 2;
-  if (length < 0 || !Number.isSafeInteger(end) || end > memory.buffer.byteLength) {
+  // The buffer is read once: each memory.buffer read is a call into the engine.
+  const buffer = memoryBuffer(memory);
+  const address = bufferOffset(reference, target, buffer);
+  // The length is guest memory too: a reference whose header runs past the end of memory is out of range, not a
+  // DataView RangeError.
+  if (address + targetLayout.stringLengthOffset + 4 > buffer.byteLength) {
     throw new NetWasmHostError("managed string is outside linear memory");
   }
+  const view = bufferView(buffer);
+  const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
+  const end = address + targetLayout.stringDataOffset + length * 2;
+  if (length < 0 || !Number.isSafeInteger(end) || end > buffer.byteLength) {
+    throw new NetWasmHostError("managed string is outside linear memory");
+  }
+  const data = address + targetLayout.stringDataOffset;
+  // A view over the string's UTF-16 code units, read in one call per chunk: copying them one at a time through a
+  // DataView into an array made most of a short string's read.
+  if (codeUnitsAreNative && data % 2 === 0) {
+    const codeUnits = new Uint16Array(buffer, data, length);
+    if (length <= stringChunk) return String.fromCharCode.apply(null, codeUnits);
+    const chunks = [];
+    for (let start = 0; start < length; start += stringChunk) {
+      chunks.push(String.fromCharCode.apply(null, codeUnits.subarray(start, Math.min(start + stringChunk, length))));
+    }
+    return chunks.join("");
+  }
   const chunks = [];
-  for (let start = 0; start < length; start += 8192) {
-    const limit = Math.min(start + 8192, length);
+  for (let start = 0; start < length; start += stringChunk) {
+    const limit = Math.min(start + stringChunk, length);
     const codeUnits = [];
     for (let index = start; index < limit; index++) {
-      codeUnits.push(view.getUint16(
-        address + targetLayout.stringDataOffset + index * 2,
-        true));
+      codeUnits.push(view.getUint16(data + index * 2, true));
     }
     chunks.push(String.fromCharCode(...codeUnits));
   }
@@ -49,22 +71,37 @@ export function readString(reference, target, targetLayout, memory) {
 
 export function writeManagedInteropString(request) {
   assertExactDataObject(request, writeKeys, "managed interop string write");
-  if (typeof request.value !== "string") {
+  writeString(request.value, request.reference, request.target, request.targetLayout, request.memory);
+}
+
+// The runtime's own form, one call per string a JavaScript value gives managed code: the values come straight
+// from the runtime, so there is no request object to check.
+export function writeString(value, reference, target, targetLayout, memory) {
+  if (typeof value !== "string") {
     throw new TypeError("managed interop string value is invalid");
   }
-  const address = toMemoryOffset(request.reference, request.target, request.memory);
-  const view = new DataView(request.memory.buffer);
-  const length = view.getInt32(address + request.targetLayout.stringLengthOffset, true);
-  const end = address + request.targetLayout.stringDataOffset + length * 2;
-  if (length !== request.value.length || !Number.isSafeInteger(end)
-      || end > request.memory.buffer.byteLength) {
+  // The target, then the memory, then the address: the order the request form has always checked them in.
+  validateTarget(target);
+  const buffer = memoryBuffer(memory);
+  const address = bufferOffset(reference, target, buffer);
+  if (address + targetLayout.stringLengthOffset + 4 > buffer.byteLength) {
     throw new NetWasmHostError("managed string result destination is invalid");
   }
+  const view = bufferView(buffer);
+  const length = view.getInt32(address + targetLayout.stringLengthOffset, true);
+  const data = address + targetLayout.stringDataOffset;
+  const end = data + length * 2;
+  if (length !== value.length || !Number.isSafeInteger(end)
+      || end > buffer.byteLength) {
+    throw new NetWasmHostError("managed string result destination is invalid");
+  }
+  if (codeUnitsAreNative && data % 2 === 0) {
+    const codeUnits = new Uint16Array(buffer, data, length);
+    for (let index = 0; index < length; index++) codeUnits[index] = value.charCodeAt(index);
+    return;
+  }
   for (let index = 0; index < length; index++) {
-    view.setUint16(
-      address + request.targetLayout.stringDataOffset + index * 2,
-      request.value.charCodeAt(index),
-      true);
+    view.setUint16(data + index * 2, value.charCodeAt(index), true);
   }
 }
 
@@ -125,11 +162,20 @@ function isNullReference(reference, target) {
 
 function toMemoryOffset(address, target, memory) {
   validateTarget(target);
+  return bufferOffset(address, target, memoryBuffer(memory));
+}
+
+function memoryBuffer(memory) {
   if (!(memory instanceof WebAssembly.Memory)) {
     throw new NetWasmHostError("host service ran before NetWasm memory was available");
   }
+  return memory.buffer;
+}
+
+// The target was validated first.
+function bufferOffset(address, target, buffer) {
   const value = target === "wasm32" ? address : Number(address);
-  if (!Number.isSafeInteger(value) || value < 0 || value + 4 > memory.buffer.byteLength) {
+  if (!Number.isSafeInteger(value) || value < 0 || value + 4 > buffer.byteLength) {
     throw new NetWasmHostError("host result descriptor is outside linear memory");
   }
   return value;
@@ -139,10 +185,15 @@ function toMemoryOffset(address, target, memory) {
 let viewedBuffer;
 let cachedView;
 
-function memoryView(memory) {
-  if (memory.buffer !== viewedBuffer) {
-    viewedBuffer = memory.buffer;
-    cachedView = new DataView(viewedBuffer);
+// Also the host-service result writer's view: one cache, keyed by the buffer, serves every memory in the realm.
+export function memoryView(memory) {
+  return bufferView(memory.buffer);
+}
+
+function bufferView(buffer) {
+  if (buffer !== viewedBuffer) {
+    viewedBuffer = buffer;
+    cachedView = new DataView(buffer);
   }
   return cachedView;
 }

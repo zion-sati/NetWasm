@@ -140,12 +140,14 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
                      {
                          RuntimeIntrinsic.EnumGetNames,
                          RuntimeIntrinsic.EnumGetName,
-                         RuntimeIntrinsic.EnumGetValues,
                          RuntimeIntrinsic.EnumIsDefined,
                      })
             {
                 cases.Add(intrinsic, "Run", 1, []);
             }
+
+            // The generic GetValues still allocates the array it fills.
+            cases.Add(RuntimeIntrinsic.EnumGetValues, "Run", 1, [ManagedExceptionKind.OutOfMemory]);
 
             cases.Add(
                 RuntimeIntrinsic.EnumConvert,
@@ -211,9 +213,10 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
                 [ManagedExceptionKind.DivideByZero, ManagedExceptionKind.Overflow],
             RuntimeIntrinsic.StringAllocate =>
                 [ManagedExceptionKind.Overflow, ManagedExceptionKind.OutOfMemory],
+            RuntimeIntrinsic.EnumGetValues =>
+                [ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument, ManagedExceptionKind.OutOfMemory],
             RuntimeIntrinsic.EnumGetNames or
             RuntimeIntrinsic.EnumGetName or
-            RuntimeIntrinsic.EnumGetValues or
             RuntimeIntrinsic.EnumIsDefined or
             RuntimeIntrinsic.EnumGetUnderlyingType or
             RuntimeIntrinsic.EnumFormat or

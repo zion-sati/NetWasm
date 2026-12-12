@@ -97,6 +97,29 @@ test("serves the global object and the host's bound modules", () => {
   assert.equal(builtins.host_module("toString"), null);
 });
 
+// interop_copy_string_utf16 is called once per string JavaScript gives managed code, with the destination string
+// managed code allocated at the length it read first. A destination of another length is a failure (1) and nothing
+// is written; any string, lone surrogates and strings longer than one copy chunk included, crosses unchanged.
+test("copies JavaScript strings into managed strings exactly, or not at all", () => {
+  const fixture = createFixture();
+  const builtins = createInteropBuiltinServiceModule(fixture.request);
+  const view = new DataView(fixture.memory.buffer);
+  const long = `a\uD800${"\u20AC".repeat(9000)}\uDFFFz`;
+  for (const value of ["", "x", "a\uDC00b", long]) {
+    const handle = fixture.handles.acquire(value);
+    view.setInt32(68, value.length, true);
+    assert.equal(builtins.interop_copy_string_utf16(handle, 64), 0);
+    const units = new Uint16Array(fixture.memory.buffer, 72, value.length);
+    assert.equal(String.fromCharCode.apply(null, units), value);
+    builtins.interop_release_handle(handle);
+  }
+  const handle = fixture.handles.acquire("abc");
+  new Uint8Array(fixture.memory.buffer).fill(0xAA, 72, 80);
+  view.setInt32(68, 4, true);
+  assert.equal(builtins.interop_copy_string_utf16(handle, 64), 1);
+  assert.ok(new Uint8Array(fixture.memory.buffer, 72, 8).every(byte => byte === 0xAA));
+});
+
 test("adapts built-in string, handle, and subscription services", () => {
   const fixture = createFixture();
   const builtins = createInteropBuiltinServiceModule(fixture.request);

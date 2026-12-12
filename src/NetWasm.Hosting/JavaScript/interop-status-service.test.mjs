@@ -9,6 +9,8 @@ import { createInteropStatusService } from "./interop-status-service.mjs";
 import { createJavaScriptErrorChannel } from "./javascript-error-channel.mjs";
 import { writeManagedInteropString } from "./managed-interop-memory-codec.mjs";
 import { createValueArrayStaging } from "./value-array-staging.mjs";
+import { createManagedInteropExport } from "./managed-interop-export.mjs";
+import { NetWasmHostError } from "./managed-errors.mjs";
 
 const layout = Object.freeze({
   stringLengthOffset: 4,
@@ -323,6 +325,41 @@ test("lifts typed array arguments with their element type", () => {
     },
   }));
   assert.equal(invoke(64, 0), 0);
+});
+
+// Results go through one view per memory buffer; growing memory replaces the buffer, and the next result is written
+// to the new one.
+test("writes a result to the new buffer after memory grows", () => {
+  const state = request({ descriptor: descriptor({ result: "string" }), service: () => "value" });
+  const invoke = createInteropStatusService(state);
+  assert.equal(invoke(0), 0);
+  const first = new DataView(state.getMemory().buffer).getInt32(0, true);
+  assert.equal(state.handles.get(first), "value");
+  state.getMemory().grow(1);
+  assert.equal(invoke(16), 0);
+  const second = new DataView(state.getMemory().buffer).getInt32(16, true);
+  assert.notEqual(second, 0);
+  assert.equal(state.handles.get(second), "value");
+});
+
+// Two instances, two memories: the view one result used is never used to write the other's.
+test("writes each instance's results to its own memory", () => {
+  const first = request({ descriptor: descriptor({ result: "string" }), service: () => "first" });
+  const second = request({ descriptor: descriptor({ result: "object" }), service: () => ({ second: true }) });
+  const invokeFirst = createInteropStatusService(first);
+  const invokeSecond = createInteropStatusService(second);
+  for (let round = 0; round < 3; round++) {
+    assert.equal(invokeFirst(round * 8), 0);
+    assert.equal(invokeSecond(round * 8 + 4), 0);
+  }
+  for (let round = 0; round < 3; round++) {
+    const firstView = new DataView(first.getMemory().buffer);
+    const secondView = new DataView(second.getMemory().buffer);
+    assert.equal(first.handles.get(firstView.getInt32(round * 8, true)), "first");
+    assert.equal(firstView.getInt32(round * 8 + 4, true), 0);
+    assert.deepEqual(second.handles.get(secondView.getInt32(round * 8 + 4, true)), { second: true });
+    assert.equal(secondView.getInt32(round * 8, true), 0);
+  }
 });
 
 test("writes every reference-shaped host-service result", () => {
@@ -766,6 +803,9 @@ test("notifies process observation after asynchronous guest delivery", async () 
   }
   assert.throws(() => createInteropStatusService(request(), null), /actions are invalid/);
   assert.throws(() => createInteropStatusService(request(), () => {}, null), /actions are invalid/);
+  for (const errors of [null, "errors", { captureThrow() {}, captureRejection() {} }]) {
+    assert.throws(() => createInteropStatusService(request({ errors })), /error channel is invalid/);
+  }
 });
 
 test("preserves an undefined callback binding failure and reports a nonempty wake failure", async () => {
@@ -1011,5 +1051,201 @@ test("drops a callback Promise's rejection its failure callback did not take", a
     await tick();
     assert.equal(errors.services.error_pending_message(), null);
     if (takes) assert.equal(taken[0], "TypeError: unused");
+  }
+});
+
+// An import of up to four parameters lifts each from its Wasm values, a nullable from two, and calls the service with
+// exactly them as the request's method; the result descriptor's address is the last Wasm value.
+test("lifts each argument of an import from its Wasm values, for every count of parameters", () => {
+  for (const [parameters, values, expected] of [
+    [[], [], []],
+    [["i32"], [-1], [-1]],
+    [["i32?", "u8"], [1, 7, 0x1ff], [7, 0xff]],
+    [["i32?", "u8"], [0, 7, 3], [null, 3]],
+    [["bool", "i32?", "f64", "char"], [1, 0, 9, 0.5, 65], [true, null, 0.5, "A"]],
+    [["i16?", "i16?", "i16?", "i16?"], [1, 1, 0, 2, 1, 3, 1, -1], [1, null, 3, -1]],
+    [["i32", "i32", "i32", "i32", "i32?"], [1, 2, 3, 4, 1, 5], [1, 2, 3, 4, 5]],
+  ]) {
+    let received;
+    const state = request({
+      descriptor: descriptor({ parameters, result: "i32" }),
+      service() { assert.equal(this, state); received = [...arguments]; return received.length + 40; },
+    });
+    const invoke = createInteropStatusService(state);
+    assert.equal(invoke(...values, 64), 0, parameters.join());
+    assert.deepEqual(received, expected, parameters.join());
+    assert.equal(new DataView(state.getMemory().buffer).getInt32(64, true), expected.length + 40);
+    // A frozen function that cannot be constructed, with no prototype to change.
+    assert.equal(Object.isFrozen(invoke), true);
+    assert.equal(Object.hasOwn(invoke, "prototype"), false);
+    assert.throws(() => new invoke(), TypeError);
+  }
+});
+
+// The result descriptor's address is always the last value: a value before it that the call left out is undefined,
+// never the address.
+test("reads a Wasm value the call left out as undefined", () => {
+  for (const parameters of [["f64", "f64"], ["f64", "f64", "f64", "f64", "f64"]]) {
+    let received;
+    const state = request({
+      descriptor: descriptor({ parameters, result: "i32" }),
+      service(...values) { received = values; return 1; },
+    });
+    const invoke = createInteropStatusService(state);
+    assert.equal(invoke(0.5, 64), 0, parameters.join());
+    assert.deepEqual(received, [0.5, ...parameters.slice(1).map(() => undefined)], parameters.join());
+    assert.equal(new DataView(state.getMemory().buffer).getInt32(64, true), 1);
+    // A void import called with no values at all, not even an address, lifts every argument as undefined.
+    const empty = createInteropStatusService({ ...state, descriptor: descriptor({ parameters }) });
+    assert.equal(empty(), 0);
+    assert.deepEqual(received, parameters.map(() => undefined));
+  }
+  let present;
+  const nullable = createInteropStatusService(request({
+    descriptor: descriptor({ parameters: ["f64?", "f64?"] }),
+    service(...values) { present = values; },
+  }));
+  // The second is present, but its value is the one left out.
+  assert.equal(nullable(1, 0.5, 1, 64), 0);
+  assert.deepEqual(present, [0.5, undefined]);
+});
+
+// An argument that cannot lift fails the call before the service runs, and leaves the result unwritten; a handle
+// value lifted before it has been taken and released by then.
+test("fails an import whose argument cannot lift before the service runs", () => {
+  for (const parameters of [["any", "i52"], ["any", "i32", "i32", "i32", "i52"]]) {
+    const handles = createInteropHandleTable();
+    const captured = [];
+    const state = request({
+      descriptor: descriptor({ parameters, result: "i32" }),
+      errors: { captureThrow(cause) { captured.push(cause); }, captureRejection() {}, discardPending() {} },
+      handles,
+      service() { assert.fail("must not run"); },
+    });
+    const view = new DataView(state.getMemory().buffer);
+    view.setInt32(64, -7, true);
+    const values = parameters.map(() => 0);
+    values[0] = handles.acquire({});
+    values[values.length - 1] = 2n ** 60n;
+    assert.equal(createInteropStatusService(state)(...values, 64), 1, parameters.join());
+    assert.equal(captured.length, 1);
+    assert.ok(captured[0] instanceof NetWasmHostError);
+    assert.equal(captured[0].message, "i52 value is outside 2^53 - 1");
+    assert.equal(view.getInt32(64, true), -7);
+    assert.equal(handles.count, 0);
+  }
+});
+
+// Everything a call keeps is its own: an import entered again while its service runs, directly or through an export,
+// lifts its own arguments and writes its own result.
+test("keeps the arguments and result of an import re-entered during its call apart", () => {
+  for (const parameters of [["i32", "i32?"], ["i32", "i32?", "i32", "i32", "i32"]]) {
+    const calls = [];
+    let invoke;
+    const state = request({
+      descriptor: descriptor({ parameters, result: "i32" }),
+      service(depth, tag) {
+        calls.push(["enter", depth, tag]);
+        if (depth > 0) {
+          assert.equal(invoke(depth - 1, 1, depth * 10, ...parameters.slice(2).map(() => 0), 64 + depth * 8), 0);
+        }
+        calls.push(["leave", depth, tag]);
+        return depth * 100 + tag;
+      },
+    });
+    invoke = createInteropStatusService(state);
+    assert.equal(invoke(2, 1, 7, ...parameters.slice(2).map(() => 0), 64), 0);
+    assert.deepEqual(calls, [
+      ["enter", 2, 7], ["enter", 1, 20], ["enter", 0, 10], ["leave", 0, 10], ["leave", 1, 20], ["leave", 2, 7]]);
+    const view = new DataView(state.getMemory().buffer);
+    assert.deepEqual([64, 72, 80].map(address => view.getInt32(address, true)), [207, 10, 120]);
+  }
+});
+
+test("keeps an import's string arguments apart when its service calls an export that calls it again", () => {
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const handles = createInteropHandleTable();
+  const strings = { 32: "outer", 96: "inner" };
+  for (const [reference, value] of Object.entries(strings)) {
+    new DataView(memory.buffer).setInt32(+reference + layout.stringLengthOffset, value.length, true);
+    writeManagedInteropString({ memory, reference: +reference, target: "wasm32", targetLayout: layout, value });
+  }
+  const seen = [];
+  let managedExport;
+  const invoke = createInteropStatusService(request({
+    descriptor: descriptor({ parameters: ["string", "object"], result: "string" }),
+    getMemory: () => memory,
+    handles,
+    service(text, object) {
+      seen.push([text, object.name]);
+      if (text === "outer") assert.equal(managedExport({ name: "inner" }), 0);
+      seen.push([text, object.name]);
+      return `${text}!`;
+    },
+  }));
+  managedExport = createManagedInteropExport({
+    descriptor: { name: "reenter", parameters: ["object"], result: "i32" },
+    exceptionReporter: { consumeTerminalEvent: () => null },
+    getMemory: () => memory,
+    handles,
+    // The export's managed code calls the import again, with its own string and the object it was given.
+    instance: { exports: { reenter: objectHandle => invoke(96, objectHandle, 200) } },
+    target: "wasm32",
+    targetLayout: layout,
+  });
+  const outerObject = handles.acquire({ name: "outer" });
+  assert.equal(invoke(32, outerObject, 160), 0);
+  assert.deepEqual(seen, [["outer", "outer"], ["inner", "inner"], ["inner", "inner"], ["outer", "outer"]]);
+  const view = new DataView(memory.buffer);
+  assert.deepEqual([handles.get(view.getInt32(160, true)), handles.get(view.getInt32(200, true))],
+    ["outer!", "inner!"]);
+});
+
+// The descriptor is read when the import is made: one changed afterwards changes no call, and no type checked then can
+// be swapped for another.
+test("reads an import's descriptor once, when the import is made", () => {
+  for (const parameters of [["i32", "f64"], ["i32", "f64", "f64", "f64", "f64"]]) {
+    const changing = descriptor({ parameters: [...parameters], result: "i32" });
+    let received;
+    const state = request({ descriptor: changing, service(...values) { received = values; return 5; } });
+    const invoke = createInteropStatusService(state);
+    changing.parameters[0] = "string";
+    changing.parameters.unshift("i32?");
+    changing.result = "string";
+    changing.asyncReturn = "task";
+    state.descriptor = descriptor({ parameters: ["callback"], result: "promise" });
+    assert.equal(invoke(0xffff_ffff, ...parameters.slice(1).map(() => 0.5), 64), 0);
+    assert.deepEqual(received, [-1, ...parameters.slice(1).map(() => 0.5)]);
+    assert.equal(new DataView(state.getMemory().buffer).getInt32(64, true), 5);
+  }
+});
+
+test("rejects an import descriptor with no parameter list", () => {
+  for (const value of [null, 1, {}, { parameters: "i32" }, { parameters: { length: 1, 0: "i32" } }]) {
+    assert.throws(() => createInteropStatusService(request({ descriptor: value })), TypeError);
+  }
+});
+
+// A type name is looked up only among the ABI's own types: one that names an object's property is no type at all,
+// and fails the call as an unknown scalar did.
+test("fails an import whose parameter or result has an unknown type, whatever its name", () => {
+  for (const type of ["constructor", "__proto__", "toString", "hasOwnProperty", "valueOf"]) {
+    for (const [overrides, message] of [
+      [{ parameters: [type] }, `unsupported scalar type ${type}`],
+      [{ parameters: ["i32", "i32", "i32", "i32", type] }, `unsupported scalar type ${type}`],
+      [{ result: type }, `unsupported host-service result ${type}`],
+    ]) {
+      const captured = [];
+      let ran = 0;
+      const invoke = createInteropStatusService(request({
+        descriptor: descriptor(overrides),
+        errors: { captureThrow(cause) { captured.push(cause); }, captureRejection() {}, discardPending() {} },
+        service() { ran++; },
+      }));
+      assert.equal(invoke(...(overrides.parameters ?? []).map(() => 1), 64), 1, type);
+      assert.ok(captured[0] instanceof NetWasmHostError);
+      assert.equal(captured[0].message, message);
+      assert.equal(ran, overrides.result === undefined ? 0 : 1);
+    }
   }
 });

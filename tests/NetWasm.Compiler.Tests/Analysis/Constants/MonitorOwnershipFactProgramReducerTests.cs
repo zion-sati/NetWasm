@@ -92,6 +92,22 @@ public sealed class MonitorOwnershipFactProgramReducerTests
         Assert.Throws<InvalidOperationException>(() => reducer.Reduce(Program(settled, Using(IsEntered)), ReachabilityRoots.Empty));
     }
 
+    // An analysis held to a whole program that observed ownership keeps the call though it names no observer itself;
+    // one held to a program that folded folds, and records it.
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public void AHeldAnswerDecidesAndAFoldIsRecorded(bool observed, bool folds)
+    {
+        var facts = new ProgramFactRecorder(new ProgramFactAnswers(observed, ContextsMayChange: true, []));
+
+        var changes = new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), new CountingSpecializer(), facts)
+            .Reduce(Program(Asking()), ReachabilityRoots.Empty);
+
+        Assert.Equal(folds ? 1 : 0, changes.Count);
+        Assert.Equal(!folds, facts.Answers.OwnershipObserved);
+    }
+
     [Fact]
     public void TheDependenciesAreRequired()
     {

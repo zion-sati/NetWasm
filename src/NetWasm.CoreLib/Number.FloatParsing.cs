@@ -4,9 +4,6 @@
 // System.Private.CoreLib Number.Parsing.cs (ParseFloat, TryParseFloat, TryParseHexFloatingPoint, NumberToFloat, ParseDecimal,
 // TryParseDecimal, SpanStartsWith, SpanEqualsOrdinalIgnoreCase, SpanTrim, SpanTrimStart and TryMatchSpecialValueSymbol).
 // NetWasm adaptations:
-// - NumberToFloat converts the number buffer's digits with NetWasm's exact ConvertDecimalToFloatingBits
-//   instead of upstream's Eisel-Lemire and big-number paths; a truncated buffer contributes a sticky digit,
-//   so rounding is the same.
 // - TryParseHexFloatingPoint is upstream's (.NET 11's hexadecimal floating point), unchanged.
 // - The span helpers use the public ordinal span APIs; the UTF-8 forms decode to UTF-16 first, which only
 //   happens on the special-value path.
@@ -559,22 +556,9 @@ namespace System
             }
             else
             {
-                // The buffer holds the significant digits d1..dn with the decimal point after Scale of them,
-                // so the value is d1..dn * 10^(Scale - n). Digits dropped beyond the buffer only matter as a
-                // non-zero tail, which a trailing 1 represents exactly enough for correct rounding.
-                int digitCount = number.DigitsCount;
-                int length = number.HasNonZeroTail ? digitCount + 1 : digitCount;
-                Span<char> digits = length <= 128 ? stackalloc char[length] : new char[length];
-                for (int i = 0; i < digitCount; i++)
-                {
-                    digits[i] = (char)number.Digits[i];
-                }
-                if (number.HasNonZeroTail)
-                {
-                    digits[digitCount] = '1';
-                }
-
-                ulong bits = ConvertDecimalToFloatingBits<TFloat>(digits, length, (long)number.Scale - length, negative: false);
+                // Clinger's fast path, then Eisel-Lemire, then the exact big-integer algorithm for the rare
+                // inputs those cannot decide (more than 19 significant digits, or an Eisel-Lemire miss).
+                ulong bits = NumberToFloatingPointBits<TFloat>(ref number);
                 result = TFloat.BitsToFloat(bits);
             }
 

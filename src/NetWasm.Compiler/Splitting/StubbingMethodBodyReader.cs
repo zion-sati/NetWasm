@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
 
@@ -13,7 +14,13 @@ namespace NetWasm.Compiler.Splitting;
 /// What a code-splitting partition analysis replaces: the bodies of a piece's lambdas, and CoreLib's
 /// <c>LazyModuleHost.Unknown</c>, whose value each replaced body returns.
 /// </summary>
-internal sealed record CodeSplittingStubs(IReadOnlySet<EntityKey> Bodies, MethodInstanceModel Unknown);
+internal sealed record CodeSplittingStubs(IReadOnlySet<EntityKey> Bodies, MethodInstanceModel Unknown)
+{
+    // The whole program's answers to the questions its reducers fold from every method it reaches. The analysis
+    // without a piece is held to them, so it reaches the code the shipped main module runs before the piece loads,
+    // whatever the program without the piece would answer on its own (IProgramFactRecorder).
+    public ProgramFactAnswers? HeldFacts { get; init; }
+}
 
 // Reads every body as the reader it decorates does, except the bodies of a piece's lambdas, which return a value the
 // analysis cannot know (LazyModuleHost.Unknown's, converted to the lambda's return type): the program a partition

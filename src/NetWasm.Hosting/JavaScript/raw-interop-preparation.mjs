@@ -340,11 +340,14 @@ export function prepareParsedNetWasmInterop({
       target: contract.target,
       targetLayout: contract.targetLayout,
     }, error => { if (!closed) observeAsyncCompletion(error); }, () => activity.active !== 0);
-    return Object.freeze((...arguments_) => {
-      activity.active++;
-      try { return invoke(...arguments_); }
-      finally { activity.active--; }
-    });
+    // The call's own arguments pass straight through, so an import's call allocates no array here.
+    return Object.freeze({
+      interopImport() {
+        activity.active++;
+        try { return Reflect.apply(invoke, undefined, arguments); }
+        finally { activity.active--; }
+      },
+    }.interopImport);
   }
 }
 
