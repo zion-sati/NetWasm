@@ -41,6 +41,38 @@ public sealed class PointerWalkVersionerTests
             instruction.Operand is CilOperand.MethodInstance { Value: var method } && method == NonZero));
     }
 
+    // The copy keeps each walk instruction's call site: its calls of Unsafe.Add are the walk's.
+    [Fact]
+    public void TheCopyKeepsTheWalksCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Walk(""));
+
+        var versioned = Versioner().Rewrite(body);
+
+        // The walk runs from its head, after the jump to its condition, to its branch back.
+        var head = body.Instructions.IndexOf(body.Instructions.First(static instruction => instruction.Operation == CilOperation.Branch)) + 1;
+        var back = body.Instructions.IndexOf(body.Instructions.First(static instruction =>
+            instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualSigned));
+        Assert.Equal(Enumerable.Range(0, body.Instructions.Length).Select(index => index >= head && index <= back ? 2 : 1),
+            Enumerable.Range(0, body.Instructions.Length).Select(index => CallSiteStamps.Copies(body, versioned, index)));
+    }
+
+    // The copy reports the walk's lines: each marked address reports the original address's offset, not that of the
+    // entry branch the copy is spliced in for.
+    [Fact]
+    public void TheCopyReportsTheWalksLines()
+    {
+        var body = Walk("");
+
+        var versioned = Versioner().Rewrite(body).Instructions;
+
+        var marks = Enumerable.Range(1, versioned.Length - 1).Where(index =>
+            versioned[index].Operand is CilOperand.MethodInstance { Value: var method } && method == NonZero).ToArray();
+        Assert.Equal(2, marks.Length);
+        Assert.All(marks, mark => Assert.Contains(body.Instructions, original => original.Offset == versioned[mark - 1].LineOffset &&
+            original.Operation == versioned[mark - 1].Operation && original.Operand == versioned[mark - 1].Operand));
+    }
+
     // A read of the whole element marks its address as a field read does, and nops an earlier rewrite left between an
     // address and its load do not hide the read.
     [Theory]

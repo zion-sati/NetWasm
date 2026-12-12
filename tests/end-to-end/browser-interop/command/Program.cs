@@ -4,6 +4,7 @@
 using System;
 using System.Runtime.InteropServices.JavaScript;
 using System.Threading.Tasks;
+using NetWasm.Splitting;
 
 public delegate void BytesCallback(byte[]? value);
 
@@ -27,6 +28,9 @@ public static class Program
     [JSImport("assertReleased", "app.host")]
     private static extern void AssertReleased();
 
+    [JSImport("showReports", "app.host")]
+    private static extern void ShowReports(bool split, string reports);
+
     public static async Task Main()
     {
         var received = new TaskCompletionSource<int>();
@@ -46,5 +50,8 @@ public static class Program
         // Check before Main completes so host instance teardown cannot hide a
         // missing explicit subscription release.
         AssertReleased();
+        // Code splitting through the browser command host: a split build fetches the reports piece on first use, an
+        // unsplit one runs the same code in place (run-browser.mjs counts the fetches; CI runs both).
+        ShowReports(LazyModule.IsSplit, await Slice.OpenReports(4));
     }
 }

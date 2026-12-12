@@ -129,6 +129,8 @@ internal sealed class RuntimeReachabilityExpander(
             session.State.UninitializedObjectTypes.Add(type);
         }
         session.State.StructMarshallingTypes.UnionWith(intrinsicRoots.StructMarshallingTypes);
+        // Structure marshalling makes its structures' array fields from their element's Type.
+        foreach (var type in intrinsicRoots.StructMarshallingTypes) session.State.TypeSwitches.See(type);
         session.State.StructMarshallingFieldNames |= intrinsicRoots.StructMarshallingFieldNames;
         if (intrinsicRoots.StructMarshallingConstructors)
         {

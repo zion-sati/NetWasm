@@ -211,7 +211,7 @@ public sealed class RuntimeModuleMaterializerTests
             commands,
             new Sha256ArtifactDigestCalculator());
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
+        var exception = Assert.Throws<InvalidTaskInputException>(() =>
             materializer.Materialize(Request(directory, "wasm32") with { GarbageCollector = "NetWasmGen" }));
 
         Assert.Equal(RuntimeGarbageCollectors.UnrecordedWritesMessage, exception.Message);

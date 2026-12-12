@@ -17,7 +17,7 @@ internal sealed class ObjectCloneIntrinsicEmitter(
     {
         var array = request.Local(0, CliValueKind.ManagedReference);
         var result = request.Local(0, CliValueKind.ManagedReference);
-        receivers.Validate(code, array, request.Instruction.Context.ManagedThrowFunction);
+        receivers.Validate(request, code, array);
         Get(code, array);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Call,

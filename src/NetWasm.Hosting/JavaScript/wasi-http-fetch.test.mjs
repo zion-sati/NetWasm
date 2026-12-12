@@ -237,6 +237,13 @@ test("send reports what it cannot send or receive as an error code", async () =>
   const network = failing(new TypeError("Failed to fetch"));
   const refused = await network.client.send(request(network.types).outgoing);
   assert.deepEqual(refused, { tag: "err", val: { tag: "internal-error", val: "Failed to fetch" } });
+  const node = failing(new TypeError("fetch failed", { cause: new Error("connect ECONNREFUSED 127.0.0.1:1") }));
+  assert.equal((await node.client.send(request(node.types).outgoing)).val.val,
+    "fetch failed: connect ECONNREFUSED 127.0.0.1:1");
+  const cyclic = new Error("loop");
+  cyclic.cause = cyclic;
+  const looping = failing(cyclic);
+  assert.equal((await looping.client.send(request(looping.types).outgoing)).val.val, "loop");
   const plain = failing("no message");
   assert.equal((await plain.client.send(request(plain.types).outgoing)).val.val, "no message");
 

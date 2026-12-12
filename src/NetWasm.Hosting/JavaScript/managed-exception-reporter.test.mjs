@@ -468,3 +468,13 @@ test("returns from the raw raise hook so the emitter produces the terminal trap"
   assert.equal(reporter.consumeTerminalEvent(), undefined);
   await reporter.drain();
 });
+
+// A wasm32 guest passes an address at 2 GiB or above as a negative i32; memories reach 4 GiB.
+const high = 0x8000_0100;
+const signed = address => address | 0;
+
+test("copies a message at a wasm32 guest's address at 2 GiB and above", () => {
+  const memory = new WebAssembly.Memory({ initial: 32_769 });
+  new Uint16Array(memory.buffer, high + 8, 2).set([0x68, 0x69]);
+  assert.equal(copyManagedString(memory, signed(high), 2, 8), "hi");
+});

@@ -39,7 +39,7 @@ if (!Number.isSafeInteger(staticDataEnd) || staticDataEnd < 0) {
 var initialMemoryPages = Math.max(1, Math.ceil(staticDataEnd / 65536));
 var createTargetMemory = () => new WebAssembly.Memory(memory64
   ? { initial: BigInt(initialMemoryPages), address: "i64" }
-  : { initial: initialMemoryPages });
+  : { initial: initialMemoryPages, maximum: 65535 });
 var hostConfiguration = hostConfigurationPath
   ? JSON.parse(await readFile(hostConfigurationPath, "utf8"))
   : {};
@@ -85,7 +85,8 @@ var runtimeRandomState = 0n;
 var zero = () => 0;
 var zeroAddress = () => memory64 ? 0n : 0;
 var asAddress = value => memory64 ? BigInt(value) : value;
-var asNumber = value => Number(value);
+// A wasm32 address of 2 GiB or more arrives as a negative i32; the bump heap reaches it in long programs.
+var asNumber = value => typeof value === "bigint" ? Number(value) : value >>> 0;
 var plus = (value, offset) => memory64
   ? value + BigInt(offset)
   : value + offset;
@@ -403,11 +404,15 @@ var wasiStderrBuiltIns = {
   },
   "[future-drop-readable-1]write-via-stream"(future) { componentHandles.delete(future); },
 };
+// The wall clock reads 1970-01-01T00:00:00.123Z, so runs repeat exactly, unless NETWASM_ORACLE_SYSTEM_CLOCK=host asks
+// for the host's time (a comparison with desktop .NET over behavior that depends on the current date).
+var hostSystemClock = process.env.NETWASM_ORACLE_SYSTEM_CLOCK === "host";
 var wasiSystemClock = {
   now(result) {
     var view = createRefreshableDataView(memory);
-    view.setBigUint64(asNumber(result), 0n, true);
-    view.setUint32(asNumber(plus(result, 8)), 123000000, true);
+    var milliseconds = hostSystemClock ? BigInt(Date.now()) : 123n;
+    view.setBigUint64(asNumber(result), milliseconds / 1000n, true);
+    view.setUint32(asNumber(plus(result, 8)), Number(milliseconds % 1000n) * 1000000, true);
   },
 };
 // Simulated time: a wait-for subtask starts and is due after its duration. A callback-lifted
@@ -441,16 +446,35 @@ var callbackExit = 0;
 var callbackWait = 2;
 var subtaskEvent = 1;
 var nativeSizes = new Map();
+// The runtime's native allocator is malloc: a size is unsigned (one with the top bit set arrives as a negative i32 or
+// i64), and a request the memory cannot grow to hold returns null, which the program throws OutOfMemoryException for.
+var asSize = value => typeof value === "bigint" ? Number(BigInt.asUintN(64, value)) : value >>> 0;
+var nativeRaw = count => {
+  var start = heap;
+  try {
+    var pointer = asNumber(raw(count));
+    // Node 26 truncates a memory64 grow's delta to its low 32 bits, so a grow of 2^32 pages or more can succeed
+    // without growing enough: the allocation stands only if the memory holds it.
+    if (memory.buffer.byteLength >= heap) return pointer;
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+  }
+  heap = start;
+  return null;
+};
 var nativeAlloc = size => {
-  var count = Math.max(1, Number(size));
-  var pointer = raw(count);
+  var count = Math.max(1, asSize(size));
+  var allocation = nativeRaw(count);
+  if (allocation === null) return zeroAddress();
+  var pointer = asAddress(allocation);
   nativeSizes.set(pointer, count);
   return pointer;
 };
 var nativeRealloc = (oldAddress, size) => {
   var pointer = nativeAlloc(size);
+  if (pointer === zeroAddress()) return pointer;
   if (oldAddress !== zeroAddress()) {
-    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, Number(size));
+    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, asSize(size));
     new Uint8Array(memory.buffer, asNumber(pointer), count).set(
       new Uint8Array(memory.buffer, asNumber(oldAddress), count));
     nativeSizes.delete(oldAddress);
@@ -460,8 +484,9 @@ var nativeRealloc = (oldAddress, size) => {
 var nativeAlignedAlloc = (size, alignment) => {
   var value = Number(alignment);
   if (value <= 0 || (value & (value - 1)) !== 0) return zeroAddress();
-  var count = Math.max(1, Number(size));
-  var allocation = asNumber(raw(count + value - 1));
+  var count = Math.max(1, asSize(size));
+  var allocation = nativeRaw(count + value - 1);
+  if (allocation === null) return zeroAddress();
   var aligned = (allocation + value - 1) & ~(value - 1);
   var pointer = asAddress(aligned);
   nativeSizes.set(pointer, count);
@@ -471,7 +496,7 @@ var nativeAlignedRealloc = (oldAddress, size, alignment) => {
   var pointer = nativeAlignedAlloc(size, alignment);
   if (pointer === zeroAddress()) return pointer;
   if (oldAddress !== zeroAddress()) {
-    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, Number(size));
+    var count = Math.min(nativeSizes.get(oldAddress) ?? 0, asSize(size));
     new Uint8Array(memory.buffer, asNumber(pointer), count).set(
       new Uint8Array(memory.buffer, asNumber(oldAddress), count));
     nativeSizes.delete(oldAddress);
@@ -480,20 +505,41 @@ var nativeAlignedRealloc = (oldAddress, size, alignment) => {
 };
 const cloneArrayTypes = new Set();
 const cloneStringTypes = new Set();
-var allocate = (size, type) => {
+// Zero when memory cannot grow to hold the object, as the runtime's allocators return it and compiled code turns it
+// into OutOfMemoryException. Memory.grow from JavaScript throws where the memory.grow instruction returns -1.
+var tryAllocate = (size, type) => {
   if (!typeBases.has(type)) {
     throw new Error(`allocation used unregistered type ${type}`);
   }
-  var pointer = raw(size);
+  var start = heap;
+  var pointer;
+  try {
+    pointer = raw(size);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    heap = start;
+    return zeroAddress();
+  }
   createRefreshableDataView(memory).setInt32(asNumber(pointer), type, true);
   return pointer;
 };
+// For the host's own objects, which nothing turns into OutOfMemoryException.
+var allocate = (size, type) => {
+  var pointer = tryAllocate(size, type);
+  if (pointer == 0) throw new RangeError(`no memory for a ${size}-byte object`);
+  return pointer;
+};
+// The longest one-dimensional array and string .NET allocates, as the runtime's NETWASM_ARRAY_MAX_LENGTH and
+// NETWASM_STRING_MAX_LENGTH: longer is zero, and so OutOfMemoryException, as on .NET.
+var arrayMaxLength = 0x7FFFFFC7;
+var stringMaxLength = 0x3FFFFFDF;
 var allocateString = (value, length, type) => {
   cloneStringTypes.add(type);
-  if (length < 0 || length > 0x7ffffffb) return zeroAddress();
+  if (length < 0 || length > stringMaxLength) return zeroAddress();
   var header = memory64 ? 12 : 8;
   // The characters and the NUL after them, as the runtime allocates a string.
-  var pointer = allocate(header + (length + 1) * 2, type);
+  var pointer = tryAllocate(header + (length + 1) * 2, type);
+  if (pointer == 0) return pointer;
   var view = createRefreshableDataView(memory);
   view.setInt32(asNumber(plus(pointer, memory64 ? 8 : 4)), length, true);
   for (var index = 0; index < length; index++) {
@@ -504,6 +550,7 @@ var allocateString = (value, length, type) => {
 };
 var allocateText = (text, type) => {
   var pointer = allocateString(0, text.length, type);
+  if (pointer == 0) throw new RangeError(`no memory for a ${text.length}-character string`);
   var header = memory64 ? 12 : 8;
   var view = createRefreshableDataView(memory);
   for (var index = 0; index < text.length; index++) {
@@ -540,7 +587,11 @@ var allocateArray = (
   // The elements follow the array's fields, as the runtime keeps them, so
   // compiled code finds them without reading the data pointer.
   var header = memory64 ? 32 : 16;
-  var pointer = allocate(header + Math.max(4, length * size), type);
+  var bytes = header + Math.max(4, length * size);
+  // Past the address space is zero too, as the runtime refuses a size it cannot address.
+  if (length < 0 || length > arrayMaxLength || (!memory64 && bytes > 0xFFFFFFFF)) return zeroAddress();
+  var pointer = tryAllocate(bytes, type);
+  if (pointer == 0) return pointer;
   var data = plus(pointer, header);
   var view = createRefreshableDataView(memory);
   view.setInt32(asNumber(plus(pointer, memory64 ? 8 : 4)), length, true);
@@ -776,6 +827,7 @@ var cloneArray = (source, sourceIndex, requestedLength) => {
       element,
       valueSize ?? (memory64 ? 8 : 4));
   }
+  if (clone == 0) return clone;
   return copyArray(source, sourceIndex, clone, 0, length) === 0
     ? clone
     : zeroAddress();
@@ -1064,14 +1116,14 @@ var runtimeValues = {
   type_object_cache_address: zeroAddress,
   suppress_finalize: zero,
   initialize_finalization: zero,
-  allocate_finalizable: allocate,
-  allocate_object: allocate,
+  allocate_finalizable: tryAllocate,
+  allocate_object: tryAllocate,
   // No runs: address zero holds an exhausted run (the first KiB is unused), so
   // every inline allocation takes its slow path.
   allocation_run: zeroAddress,
   allocation_slot: (size) => size,
   allocation_runs_enabled: () => 0,
-  allocate_object_fallback: allocate,
+  allocate_object_fallback: tryAllocate,
   weak_handle_new(target) {
     weakHandles.push(target);
     return weakHandles.length - 1;
@@ -1147,6 +1199,7 @@ var runtimeValues = {
     if (cloneStringTypes.has(type)) {
       const length = view.getInt32(asNumber(plus(source, memory64 ? 8 : 4)), true);
       const clone = allocateString(0, length, type);
+      if (clone == 0) return clone;
       const offset = memory64 ? 12 : 8;
       new Uint8Array(memory.buffer, asNumber(plus(clone, offset)), length * 2).set(
         new Uint8Array(memory.buffer, asNumber(plus(source, offset)), length * 2));
@@ -1196,6 +1249,9 @@ var runtimeValues = {
   },
   report_unobserved_task_exception: zero,
   report_unhandled_exception: zero,
+  // The runtime writes the stop's line (runtime_environment_contract.mjs checks its text); the oracle writes a stand-in
+  // to the host's standard error, where a test reads that the program reported the stop before its trap.
+  report_dispatch_miss() { process.stderr.write("dispatch miss report\n"); },
   is_assignable: isAssignable,
   register_shared_arrays: registerSharedArrays,
   is_assignable_shared: isAssignable,
@@ -1275,45 +1331,33 @@ var runtime = createDeclaredOracleImports("netwasm.runtime.v1", runtimeValues,
 // Code splitting (docs/code-splitting.md): the oracle links the pieces the configuration names into the application
 // before its entry runs, or, with splitPiecesLinked false, links none while still answering that each is loaded, so a
 // stand-in finds its slot empty. LazyModule's host imports answer through the interop status ABI: success, with the
-// scalar result, or a string's handle, at the descriptor's address. A piece is never fetched here. The one string the
-// oracle passes is a piece's name (split_piece_name), under the handle pieceNameHandle; the error imports that
-// JSImport brings are never called.
+// scalar result at the descriptor's address. A piece is never fetched here. split_not_loaded reports the piece the
+// build numbered, by its name from the configuration, on standard error and returns, as the browser's loader does; the
+// stand-in's trap then ends the run. The string and error imports that JSImport brings are never called.
 var splitPieces = Array.isArray(hostConfiguration.splitPieces) ? hostConfiguration.splitPieces : null;
 var splitPieceNames = Array.isArray(hostConfiguration.splitPieceNames) ? hostConfiguration.splitPieceNames : [];
-var pieceNameHandle = 1;
-var pendingPieceName = null;
-var takePieceName = handle => {
-  if (handle !== pieceNameHandle || pendingPieceName === null) throw new Error("the oracle holds no such JavaScript string");
-  return pendingPieceName;
-};
 var splitHostValues = splitPieces === null ? {} : {
   split_is_loaded(_piece, descriptor) {
     createRefreshableDataView(memory).setInt32(asNumber(descriptor), 1, true);
     return 0;
   },
   split_load() { throw new Error("the oracle links lazily loaded pieces before the entry runs"); },
-  split_piece_name(number, descriptor) {
-    pendingPieceName = splitPieceNames[number] ?? `#${String(number)}`;
-    createRefreshableDataView(memory).setInt32(asNumber(descriptor), pieceNameHandle, true);
+  split_not_loaded(number) {
+    var name = splitPieceNames[number] ?? `#${String(number)}`;
+    process.stderr.write(`Code from lazily loaded piece '${name}' ran before the piece was loaded, so the program stops.\n`);
     return 0;
   },
-  interop_string_length(handle) { return takePieceName(handle).length; },
-  // A managed string: its length at 4 (wasm32) or 8 (wasm64), then its UTF-16 code units.
-  interop_copy_string_utf16(handle, destination) {
-    var name = takePieceName(handle);
-    var view = createRefreshableDataView(memory);
-    var data = asNumber(destination) + (memory64 ? 12 : 8);
-    for (var index = 0; index < name.length; index++) view.setUint16(data + index * 2, name.charCodeAt(index), true);
-    return 0;
-  },
-  interop_release_handle(handle) {
-    takePieceName(handle);
-    pendingPieceName = null;
-  },
+  interop_string_length() { throw new Error("the oracle passes no JavaScript strings"); },
+  interop_copy_string_utf16() { throw new Error("the oracle passes no JavaScript strings"); },
+  interop_release_handle() { throw new Error("the oracle passes no JavaScript strings"); },
   value_release() { throw new Error("the oracle holds no JavaScript handles"); },
+  value_copy() { throw new Error("the oracle holds no JavaScript handles"); },
   error_pending_managed() { throw new Error("the oracle's host imports do not fail"); },
   error_pending_message() { throw new Error("the oracle's host imports do not fail"); },
   error_take() { throw new Error("the oracle's host imports do not fail"); },
+  error_same() { throw new Error("the oracle's host imports do not fail"); },
+  error_stack() { throw new Error("the oracle's host imports do not fail"); },
+  error_offer_export() { throw new Error("the oracle's host imports do not fail"); },
 };
 var compiledSplitPieces = splitPieces === null || hostConfiguration.splitPiecesLinked === false
   ? []

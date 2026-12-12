@@ -53,7 +53,7 @@ public sealed class NetWasmReadCompilerBuildMetadataTask : Microsoft.Build.Utili
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK033: {exception.Message}");
+            Log.LogError($"NWSDK033: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

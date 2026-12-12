@@ -9,7 +9,7 @@ import { validateDeploymentManifest } from "./deployment-manifest-validator.mjs"
 import { platformProviderCatalog } from "./platform-provider-catalog.generated.mjs";
 import { createWasiFilesystem } from "./wasi-filesystem.mjs";
 import { createBrowserSidecarMaterializer } from "./browser-sidecar-materializer.mjs";
-import { timeZoneContainer } from "./timezone-sidecar-zones.test.mjs";
+import { timeZoneContainer } from "./timezone-container-fixture.test.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -451,7 +451,8 @@ test("opens without a filesystem scope when the application links no filesystem"
   assert.equal(state.filesystemDisposals(), 0);
 });
 
-test("time zone data without a filesystem scope fails clearly", async () => {
+// Its local time is then UTC and it finds no zone but UTC's, as desktop .NET without time zone data.
+test("time zone data without a filesystem scope is not mounted", async () => {
   const state = fixture({
     configuration: {
       environment: [{ name: "TZ", value: "Australia/Melbourne" }],
@@ -462,9 +463,11 @@ test("time zone data without a filesystem scope fails clearly", async () => {
     mutateOptions(options) { options.platform.createFilesystemScope = null; options.platform.createSidecarMaterializer = null; },
     timeZoneBytes: timeZoneContainer([["Australia/Melbourne", 1]]),
   });
-  await assert.rejects(() => state.open({ startup: {
+  const session = await state.open({ startup: {
     buildFingerprint, manifestSha256: state.manifestSha256,
-  } }), /time zone data requires an application that links a filesystem interface/);
+  } });
+  await session.close();
+  assert.equal(state.filesystemDisposals(), 0);
 });
 
 // Every Release build writes the exception types' names beside the program; one that links no

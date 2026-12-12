@@ -115,6 +115,14 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             ["Enabled"] = ManagedByRefNullCheckElimination.Enabled,
         }.ToFrozenDictionary(StringComparer.Ordinal);
 
+    private static readonly FrozenDictionary<string, ManagedKnownArgumentSpecialization> KnownArgumentSpecializationValues =
+        new Dictionary<string, ManagedKnownArgumentSpecialization>(StringComparer.Ordinal)
+        {
+            ["Auto"] = ManagedKnownArgumentSpecialization.Auto,
+            ["Disabled"] = ManagedKnownArgumentSpecialization.Disabled,
+            ["Enabled"] = ManagedKnownArgumentSpecialization.Enabled,
+        }.ToFrozenDictionary(StringComparer.Ordinal);
+
     private static readonly FrozenDictionary<string, ManagedConditionalSelects> ConditionalSelectValues =
         new Dictionary<string, ManagedConditionalSelects>(StringComparer.Ordinal)
         {
@@ -382,7 +390,8 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
         string? rangeBranchFolding = null,
         string? unwrittenStaticFieldFolding = null,
         string? conditionalSelects = null,
-        string? byRefNullCheckElimination = null)
+        string? byRefNullCheckElimination = null,
+        string? knownArgumentSpecialization = null)
     {
         var fieldHoisting = ParseFieldHoisting(loopInvariantFieldHoisting);
         var staticDataViews = ParseStaticDataViews(staticDataViewElimination);
@@ -536,6 +545,11 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
             ? byRefNullChecksParsed
             : throw ComponentException.Invalid(
                 "Managed by-reference null check elimination must be Auto, Disabled or Enabled.");
+        var knownArgumentsValue = KnownArgumentSpecializationValues.TryGetValue(
+            knownArgumentSpecialization ?? "Auto", out var knownArgumentsParsed)
+            ? knownArgumentsParsed
+            : throw ComponentException.Invalid(
+                "Managed known-argument specialization must be Auto, Disabled or Enabled.");
         return fieldHoisting == ManagedLoopInvariantFieldHoisting.Auto &&
                staticDataViews == ManagedStaticDataViewElimination.Auto &&
                valuePromotion == ManagedAddressTakenValuePromotion.Auto &&
@@ -573,7 +587,8 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                rangeBranchesValue == ManagedRangeBranchFolding.Auto &&
                unwrittenStaticFieldsValue == ManagedUnwrittenStaticFieldFolding.Auto &&
                conditionalSelectsValue == ManagedConditionalSelects.Auto &&
-               byRefNullChecksValue == ManagedByRefNullCheckElimination.Auto
+               byRefNullChecksValue == ManagedByRefNullCheckElimination.Auto &&
+               knownArgumentsValue == ManagedKnownArgumentSpecialization.Auto
             ? null
             : new(
                 LoopInvariantFieldHoisting: fieldHoisting,
@@ -613,7 +628,8 @@ public sealed class ManagedCompilerOptimizationOverridesParser :
                 RangeBranchFolding: rangeBranchesValue,
                 UnwrittenStaticFieldFolding: unwrittenStaticFieldsValue,
                 ConditionalSelects: conditionalSelectsValue,
-                ByRefNullCheckElimination: byRefNullChecksValue);
+                ByRefNullCheckElimination: byRefNullChecksValue,
+                KnownArgumentSpecialization: knownArgumentsValue);
     }
 
     private static ManagedLoopInvariantFieldHoisting ParseFieldHoisting(string? value) =>

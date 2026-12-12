@@ -34,6 +34,35 @@ public sealed class ByRefLoopVersionerTests
         Assert.Equal(body.Locals.Length + 1, versioned.Locals.Length);
     }
 
+    // The copy keeps each loop instruction's call site: its call of Unsafe.Add is the loop's.
+    [Fact]
+    public void TheCopyKeepsTheLoopsCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Body(Loop(step: 1)));
+
+        var versioned = Versioner().Rewrite(body);
+
+        // The loop runs from its head (3) to its branch back (17).
+        Assert.Equal(Enumerable.Range(0, 20).Select(static index => index is >= 3 and <= 17 ? 2 : 1),
+            Enumerable.Range(0, 20).Select(index => CallSiteStamps.Copies(body, versioned, index)));
+    }
+
+    // The copy reports the loop's lines: its read reports the original read's offset, not that of the entry branch the
+    // copy is spliced in for, so a frame in the copy reads as O0's.
+    [Fact]
+    public void TheCopyReportsTheLoopsLines()
+    {
+        var body = Body(Loop(step: 1));
+
+        var versioned = Versioner().Rewrite(body).Instructions;
+
+        var marks = Enumerable.Range(1, versioned.Length - 1).Where(index =>
+            versioned[index].Operand is CilOperand.MethodInstance { Value: var method } && method == NonZero).ToArray();
+        Assert.Single(marks);
+        Assert.All(marks, mark => Assert.Contains(body.Instructions, original => original.Offset == versioned[mark - 1].LineOffset &&
+            original.Operation == versioned[mark - 1].Operation && original.Operand == versioned[mark - 1].Operand));
+    }
+
     // A counter rising by more than 1 must not wrap past int.MaxValue below the bound: the test compares the bound with
     // int.MaxValue - step + 1.
     [Fact]
@@ -135,6 +164,74 @@ public sealed class ByRefLoopVersionerTests
         if (marks == 0) Assert.Same(body, versioned);
     }
 
+    // A bound is constants and variables the loop leaves alone, added, subtracted and converted: one read through an
+    // address, a product, or an add short of an operand is none, and the loop keeps its checks.
+    [Theory]
+    [InlineData("an argument's address")]
+    [InlineData("a local's address")]
+    [InlineData("a product")]
+    [InlineData("the counter plus one")]
+    public void ABoundItCannotProveFixedKeepsTheLoop(string bound)
+    {
+        var code = new CilBuilder()
+            .Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, 0)
+            .Branch(CilOperation.Branch, "condition")
+            .Label("head");
+        Xor(code, 0);
+        code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0)
+            .Label("condition").Local(CilOperation.LoadLocal, 0);
+        _ = bound switch
+        {
+            "an argument's address" => code.Local(CilOperation.LoadArgumentAddress, 1).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)),
+            "a local's address" => code.Local(CilOperation.LoadLocalAddress, 2).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)),
+            "a product" => code.Local(CilOperation.LoadArgument, 1).Op(CilOperation.LoadInt32, 2).Op(CilOperation.Multiply),
+            _ => code.Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.LoadArgument, 1),
+        };
+        var body = new CilMethodBody(Owner, 4, [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4],
+            code.Branch(CilOperation.BranchIfLessThanSigned, "head").Local(CilOperation.LoadLocal, 1).Return().Build())
+        {
+            LocalSignatureTypes = [Int32, Int32, Int32],
+        };
+
+        Assert.Same(body, Versioner().Rewrite(body));
+    }
+
+    // A loop holding loops is versioned where a failed test runs the twin: each loop it holds whose counter starts at a
+    // constant and whose range and references the outer loop leaves alone is tested ahead of the nest with it, so the
+    // nest's copy marks every read and the loops held are not versioned on their own; a loop held in turn rides along
+    // too, and a counted-down loop's range loads its counter, which is that constant. Without the twin, or where a loop
+    // held cannot ride along, only the loops held that are versioned on their own mark their reads.
+    [Theory]
+    [InlineData("a nest", true, 2)]
+    [InlineData("a nest", false, 1)]
+    [InlineData("a nest three deep", true, 3)]
+    [InlineData("an inner bound set before the nest", true, 2)]
+    [InlineData("a counted-down inner loop", true, 2)]
+    [InlineData("a loop before the nest", true, 3)]
+    [InlineData("an inner loop without reads", true, 1)]
+    [InlineData("an inner bound the outer writes", true, 1)]
+    [InlineData("an inner counter the outer sets", true, 1)]
+    [InlineData("a second way into the inner loop", true, 1)]
+    [InlineData("an inner loop after the update", true, 1)]
+    public void ALoopNestIsTestedAheadWhereATwinRunsInItsPlace(string shape, bool twin, int marks)
+    {
+        var instance = new MethodInstanceModel(Owner, CliTypeIdentity.Named(Assembly, "Test", "Owner", false), [], Owner.Signature);
+        var body = new CilMethodBody(Owner, 4, [.. Enumerable.Repeat(CliValueKind.I4, 5)], Nest(shape))
+        {
+            LocalSignatureTypes = [.. Enumerable.Repeat(Int32, 5)],
+            MethodInstance = instance,
+        };
+        var fallback = twin
+            ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory().Create(),
+                new Intrinsics()))
+            : (ILoopVersionFallback)InFunctionLoopVersionFallback.Instance;
+
+        var versioned = Versioner(fallback: fallback).Rewrite(body);
+
+        Assert.Equal(marks, versioned.Instructions.Count(static instruction =>
+            instruction.Operand is CilOperand.MethodInstance { Value: var method } && method == NonZero));
+    }
+
     [Fact]
     public void ItRejectsMissingCollaboratorsAndBodies()
     {
@@ -165,6 +262,71 @@ public sealed class ByRefLoopVersionerTests
             .Branch(CilOperation.BranchIfLessThanSigned, "head")
             .Local(CilOperation.LoadLocal, 1).Return().Build();
     }
+
+    // i in local 0, sum in local 1, the inner loop's j in local 2, a bound in local 3 and the innermost loop's counter in
+    // local 4; first is argument 0 and count argument 1. Each loop xors element first[counter] into the sum.
+    private static ImmutableArray<CilInstruction> Nest(string shape)
+    {
+        var code = new CilBuilder();
+        if (shape == "a loop before the nest") Counted(code, 0, "before");
+        if (shape == "an inner bound set before the nest") code.Local(CilOperation.LoadArgument, 1).Local(CilOperation.StoreLocal, 3);
+        code.Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, 0)
+            .Branch(CilOperation.Branch, "condition")
+            .Label("head");
+        if (shape == "an inner bound the outer writes") code.Local(CilOperation.LoadLocal, 0).Local(CilOperation.StoreLocal, 3);
+        if (shape == "a second way into the inner loop") code.Local(CilOperation.LoadArgument, 1).Branch(CilOperation.BranchIfTrue, "inner condition");
+        if (shape != "an inner loop after the update") Inner(code, shape);
+        Xor(code, 0);
+        code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0);
+        if (shape == "an inner loop after the update") Inner(code, shape);
+        return code
+            .Label("condition").Local(CilOperation.LoadLocal, 0).Local(CilOperation.LoadArgument, 1)
+            .Branch(CilOperation.BranchIfLessThanSigned, "head")
+            .Local(CilOperation.LoadLocal, 1).Return().Build();
+
+        static void Inner(CilBuilder code, string shape)
+        {
+            if (shape == "a counted-down inner loop")
+            {
+                code.Op(CilOperation.LoadInt32, 3).Local(CilOperation.StoreLocal, 2)
+                    .Branch(CilOperation.Branch, "inner condition")
+                    .Label("inner head")
+                    .Local(CilOperation.LoadLocal, 2).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Subtract).Local(CilOperation.StoreLocal, 2);
+                Xor(code, 2);
+                code.Label("inner condition").Local(CilOperation.LoadLocal, 2).Op(CilOperation.LoadInt32, 1)
+                    .Branch(CilOperation.BranchIfGreaterThanOrEqualSigned, "inner head");
+                return;
+            }
+            if (shape == "an inner counter the outer sets") code.Local(CilOperation.LoadLocal, 0).Local(CilOperation.StoreLocal, 2);
+            else code.Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, 2);
+            code.Branch(CilOperation.Branch, "inner condition").Label("inner head");
+            if (shape == "an inner loop without reads") code.Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 3).Op(CilOperation.Multiply).Local(CilOperation.StoreLocal, 1);
+            else Xor(code, 2);
+            if (shape == "a nest three deep") Counted(code, 4, "innermost");
+            code.Local(CilOperation.LoadLocal, 2).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 2)
+                .Label("inner condition").Local(CilOperation.LoadLocal, 2)
+                .Local(shape is "an inner bound the outer writes" or "an inner bound set before the nest" ? CilOperation.LoadLocal : CilOperation.LoadArgument,
+                    shape is "an inner bound the outer writes" or "an inner bound set before the nest" ? 3 : 1)
+                .Branch(CilOperation.BranchIfLessThanSigned, "inner head");
+        }
+    }
+
+    // `for (counter = 0; counter < count; counter++)`, its body xoring first[counter] into the sum.
+    private static void Counted(CilBuilder code, int counter, string name)
+    {
+        code.Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, counter)
+            .Branch(CilOperation.Branch, $"{name} condition")
+            .Label($"{name} head");
+        Xor(code, counter);
+        code.Local(CilOperation.LoadLocal, counter).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, counter)
+            .Label($"{name} condition").Local(CilOperation.LoadLocal, counter).Local(CilOperation.LoadArgument, 1)
+            .Branch(CilOperation.BranchIfLessThanSigned, $"{name} head");
+    }
+
+    private static void Xor(CilBuilder code, int counter) =>
+        code.Local(CilOperation.LoadLocal, 1).Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadLocal, counter)
+            .Op(CilOperation.Call, new CilOperand.MethodInstance(Add)).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32))
+            .Op(CilOperation.BitwiseXor).Local(CilOperation.StoreLocal, 1);
 
     private static CilMethodBody Body(ImmutableArray<CilInstruction> code) =>
         new(Owner, 4, [CliValueKind.I4, CliValueKind.I4], code) { LocalSignatureTypes = [Int32, Int32] };

@@ -4,6 +4,7 @@
 import { prepareComponentExecution } from "./component-execution-preparation.mjs";
 import { executeComponent } from "./component-executor.mjs";
 import { failedExecutionResult } from "./execution-result.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const requestKeys = new Set([
   "artifacts",
@@ -85,6 +86,7 @@ function callerCancellation() {
 }
 
 function componentLoadFailure(cause) {
+  reportUnexpectedFailure("host.component-load", cause);
   return failedExecutionResult(
     "hostFailure",
     "instantiation",
@@ -94,6 +96,7 @@ function componentLoadFailure(cause) {
 }
 
 function componentExecutionFailure(cause) {
+  reportUnexpectedFailure("host.component-execution", cause);
   return failedExecutionResult(
     "hostFailure",
     "execution",

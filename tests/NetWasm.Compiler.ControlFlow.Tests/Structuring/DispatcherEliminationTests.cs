@@ -53,6 +53,60 @@ public sealed class DispatcherEliminationTests
         AssertEveryBlockOwnedOnce(method);
     }
 
+    // A flat else-if chain is a labeled block, and a dispatcher in its last arm still needed one: the method's control
+    // flow is reducible, so labels replace it.
+    [Fact]
+    public void LabelsADispatcherInsideAFlatElseIfChain()
+    {
+        var body = ElseIfChainEndingInABranchOverlapBody();
+        var kept = Descendants(StructureWith(body, DispatcherEliminationPolicy.Disabled).Body).ToArray();
+        Assert.Contains(kept, region => region is StructuredLabeledBlock labeled &&
+            Descendants(labeled.Body).Any(inner => inner is StructuredDispatcher));
+
+        var method = StructureWith(body, DispatcherEliminationPolicy.Reducible);
+
+        Assert.DoesNotContain(Descendants(method.Body), region => region is StructuredDispatcher);
+        AssertEveryBlockOwnedOnce(method);
+    }
+
+    // A dispatcher anywhere in a sequence counts: in any arm, body, continuation or exit, and inside labeled blocks,
+    // labeled loops and nested sequences too.
+    [Theory]
+    [InlineData("labeled block")]
+    [InlineData("labeled loop")]
+    [InlineData("sequence")]
+    [InlineData("if, true arm")]
+    [InlineData("if, false arm")]
+    [InlineData("loop body")]
+    [InlineData("loop continuation")]
+    [InlineData("loop exit")]
+    [InlineData("post-test loop body")]
+    [InlineData("post-test loop continuation")]
+    [InlineData("post-test loop exit")]
+    public void FindsADispatcherInsideEveryRegionThatHoldsASequence(string wrapper)
+    {
+        var block = Validate(NestedLoopsWithAnEarlyExitBody()).Graph.Entry;
+        var dispatcher = new StructuredSequenceDraft([new StructuredDispatcherDraft(null, [], [])]);
+        var empty = StructuredSequenceDraft.Empty;
+        StructuredRegionDraft Wrap(StructuredSequenceDraft inner) => wrapper switch
+        {
+            "labeled block" => new StructuredLabeledBlockDraft(0, inner),
+            "labeled loop" => new StructuredLabeledLoopDraft(0, inner),
+            "sequence" => inner,
+            "if, true arm" => new StructuredIfDraft(block, inner, empty),
+            "if, false arm" => new StructuredIfDraft(block, empty, inner),
+            "loop body" => new StructuredLoopDraft(block, true, inner, empty, empty),
+            "loop continuation" => new StructuredLoopDraft(block, true, empty, inner, empty),
+            "loop exit" => new StructuredLoopDraft(block, true, empty, empty, inner),
+            "post-test loop body" => new StructuredPostTestLoopDraft(inner, block, true, empty, empty),
+            "post-test loop continuation" => new StructuredPostTestLoopDraft(empty, block, true, inner, empty),
+            _ => new StructuredPostTestLoopDraft(empty, block, true, empty, inner),
+        };
+
+        Assert.True(StructuredDispatcherDrafts.Contains(new StructuredSequenceDraft([Wrap(dispatcher)])));
+        Assert.False(StructuredDispatcherDrafts.Contains(new StructuredSequenceDraft([Wrap(empty)])));
+    }
+
     // Two edges enter the cycle between the blocks at 2 and 6, so neither
     // dominates the other and only a dispatcher can route it.
     [Fact]
@@ -172,9 +226,12 @@ public sealed class DispatcherEliminationTests
             Descendants(StructureWith(ExtendedLoopOwnershipTests.BranchOverlapWithContainedLoopBody(), DispatcherEliminationPolicy.Disabled).Body),
             region => region is StructuredDispatcher);
 
-    private static StructuredMethod StructureWith(CilMethodBody body, DispatcherEliminationPolicy policy) =>
+    private static StructuredMethod StructureWith(
+        CilMethodBody body,
+        DispatcherEliminationPolicy policy,
+        BranchPrefixDuplicationPolicy duplication = BranchPrefixDuplicationPolicy.SizeAware) =>
         new ValidatedStructuredMethodBuilderFactory()
-            .Create(dispatcherElimination: policy)
+            .Create(duplication, policy)
             .Build(Validate(body));
 
     private static StructuredBlockId BlockAt(StructuredMethod method, int offset) =>
@@ -229,6 +286,80 @@ public sealed class DispatcherEliminationTests
             I(28, CilOperation.LoadLocal, new CilOperand.Index(1)),
             I(29, CilOperation.Multiply),
             I(30, CilOperation.Return));
+
+    // r = n == 10 ? 1 : n == 11 ? 2 : ... n == 14 ? 5 : (the branch overlap, with each return storing r instead);
+    // return r * 2 + 1;
+    private static CilMethodBody ElseIfChainEndingInABranchOverlapBody() =>
+        Body(
+            CliValueKind.I4,
+            2,
+            [CliValueKind.I4, CliValueKind.I4],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(10)),
+            I(2, CilOperation.BranchIfNotEqual, new CilOperand.BranchTarget(6)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(4, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(5, CilOperation.Branch, new CilOperand.BranchTarget(60)),
+            I(6, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(7, CilOperation.LoadInt32, new CilOperand.ConstantI4(11)),
+            I(8, CilOperation.BranchIfNotEqual, new CilOperand.BranchTarget(12)),
+            I(9, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(10, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(11, CilOperation.Branch, new CilOperand.BranchTarget(60)),
+            I(12, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(13, CilOperation.LoadInt32, new CilOperand.ConstantI4(12)),
+            I(14, CilOperation.BranchIfNotEqual, new CilOperand.BranchTarget(18)),
+            I(15, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+            I(16, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(17, CilOperation.Branch, new CilOperand.BranchTarget(60)),
+            I(18, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(19, CilOperation.LoadInt32, new CilOperand.ConstantI4(13)),
+            I(20, CilOperation.BranchIfNotEqual, new CilOperand.BranchTarget(24)),
+            I(21, CilOperation.LoadInt32, new CilOperand.ConstantI4(4)),
+            I(22, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(23, CilOperation.Branch, new CilOperand.BranchTarget(60)),
+            I(24, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(25, CilOperation.LoadInt32, new CilOperand.ConstantI4(14)),
+            I(26, CilOperation.BranchIfNotEqual, new CilOperand.BranchTarget(30)),
+            I(27, CilOperation.LoadInt32, new CilOperand.ConstantI4(5)),
+            I(28, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(29, CilOperation.Branch, new CilOperand.BranchTarget(60)),
+            I(30, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(31, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(35)),
+            I(32, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(33, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(49)),
+            I(34, CilOperation.Branch, new CilOperand.BranchTarget(55)),
+            I(35, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(36, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(37, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(38, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+            I(39, CilOperation.BranchIfGreaterThanOrEqualSigned, new CilOperand.BranchTarget(45)),
+            I(40, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(41, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(42, CilOperation.Add),
+            I(43, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(44, CilOperation.Branch, new CilOperand.BranchTarget(37)),
+            I(45, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(46, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(47, CilOperation.BranchIfEqual, new CilOperand.BranchTarget(49)),
+            I(48, CilOperation.Branch, new CilOperand.BranchTarget(55)),
+            I(49, CilOperation.Branch, new CilOperand.BranchTarget(50)),
+            I(50, CilOperation.Branch, new CilOperand.BranchTarget(51)),
+            I(51, CilOperation.Branch, new CilOperand.BranchTarget(52)),
+            I(52, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(53, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(54, CilOperation.Branch, new CilOperand.BranchTarget(60)),
+            I(55, CilOperation.Branch, new CilOperand.BranchTarget(56)),
+            I(56, CilOperation.Branch, new CilOperand.BranchTarget(57)),
+            I(57, CilOperation.Branch, new CilOperand.BranchTarget(58)),
+            I(58, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(59, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            I(60, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            I(61, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(62, CilOperation.Multiply),
+            I(63, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(64, CilOperation.Add),
+            I(65, CilOperation.Return));
 
     // i = 0; state = n & 1;
     // try {

@@ -268,6 +268,12 @@ internal sealed class CompilationEmissionBuilder(
             InlineMulticastDispatch =
                 preparation.OptimizationSettings.MulticastDispatch ==
                 MulticastDispatchPolicy.Inline,
+            FoldImplicitThrows =
+                preparation.OptimizationSettings.ImplicitThrowFolding ==
+                ImplicitThrowFoldingPolicy.SharedBlocks,
+            OutlineSuspendPaths =
+                preparation.OptimizationSettings.SuspendPathOutlining ==
+                SuspendPathOutliningPolicy.Outlined,
             ReachesFilters = analysis.Program.Methods.Values.Concat(analysis.Program.ConstructedMethods.Values)
                 .Any(body => body.Body.ExceptionRegions.Any(region => region.Kind == CilExceptionRegionKind.Filter)),
             SourceLocations = _stackTraceSourceLocations.Read(metadata, options),

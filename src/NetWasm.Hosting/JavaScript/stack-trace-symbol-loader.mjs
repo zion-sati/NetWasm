@@ -17,7 +17,7 @@ export async function loadStackTraceSymbols(url, fetchImpl = globalThis.fetch) {
     response = await fetchImpl(url);
   } catch (error) {
     throw new NetWasmHostError(
-      `failed to load stack-trace symbol sidecar '${url}': ${error.message}`);
+      `failed to load stack-trace symbol sidecar '${url}': ${error.message}`, { cause: error });
   }
   if (!response.ok) {
     throw new NetWasmHostError(

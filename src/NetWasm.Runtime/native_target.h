@@ -67,6 +67,12 @@ enum {
     NETWASM_RECTANGULAR_ARRAY_DIMENSION_STRIDE_OFFSET = sizeof(uint32_t)
 };
 
+/* The longest one-dimensional array (Array.MaxLength) and string (string's
+   MaxLength) .NET allocates. A longer request fails as one that does not fit
+   does, and compiled code throws OutOfMemoryException for both, as .NET does. */
+#define NETWASM_ARRAY_MAX_LENGTH 0x7FFFFFC7u
+#define NETWASM_STRING_MAX_LENGTH 0x3FFFFFDFu
+
 /* Compiled code addresses a one-dimensional array's elements at this offset
    without reading its data pointer: WasmTargetLayout.ArrayInlineDataOffset. */
 _Static_assert(NETWASM_ARRAY_INLINE_DATA_OFFSET == (NETWASM_OBJECT_REFERENCE_SIZE == 4 ? 16 : 32),

@@ -146,10 +146,7 @@ export function createBrowserRawExportSession(options) {
         runtimeFeatures: manifest.runtimeFeatures,
       });
       // A program that links no filesystem interface reads no file beside it: its names read as
-      // IDs without the symbols files, but time zone data it needs cannot reach it.
-      if (selection?.timeZone != null && filesystem === null) {
-        throw new TypeError("time zone data requires an application that links a filesystem interface");
-      }
+      // IDs without the symbols files, and it finds no time zone but UTC's.
       if (selection !== null && filesystem !== null) {
         const materializeSidecars = options.platform.createSidecarMaterializer({
           manifestUrl: options.manifestUrl,

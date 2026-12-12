@@ -19,6 +19,7 @@ public sealed class GCHandleRuntimeIntrinsicRegistryTests
     [InlineData("System.GCCollectionRuntime", "Collect", RuntimeIntrinsic.GcCollect)]
     [InlineData("System.ObjectIdentityRuntime", "GetHashCode", RuntimeIntrinsic.ObjectIdentityHash)]
     [InlineData("System.MarvinSeedRuntime", "Get", RuntimeIntrinsic.RandomSeed)]
+    [InlineData("System.DispatchMissRuntime", "Report", RuntimeIntrinsic.ReportDispatchMiss)]
     [InlineData("System.Buffer", "RecordReferenceWrites", RuntimeIntrinsic.RecordReferenceWrites)]
     [InlineData("System.GCGenerationRuntime", "Of", RuntimeIntrinsic.GcObjectGeneration)]
     [InlineData("System.GCCollectionRuntime", "CollectYoung", RuntimeIntrinsic.GcCollectYoung)]

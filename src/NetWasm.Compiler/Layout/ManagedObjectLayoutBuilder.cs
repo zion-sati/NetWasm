@@ -11,6 +11,23 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Layout;
 
+// Lays out each class's instances: a header of the target's ObjectHeaderSize, the base class's fields, then the class's
+// own fields in declaration order at their natural alignment (or at their explicit offsets).
+//
+// That placement is NetWasm's choice, not a contract programs may rely on, and the rest of the compiler assumes they do
+// not (docs/spec-deviations.md, "Unsafe code outside its documented contract"):
+// - ECMA-335 I.9.5: "autolayout: A class marked autolayout indicates that the loader is free to lay out the class in
+//   any way it sees fit; any layout information that might have been specified is ignored. This is the default."
+// - StructLayoutAttribute's remarks: "The common language runtime controls the physical layout of the data fields of a
+//   class or structure in managed memory", and sequential layout, "for non-blittable types", "does not control the
+//   layout in managed memory": a class or struct holding a reference has no layout a program may assume.
+// - ECMA-335 II.10.7 measures even explicit offsets from "the start of the set of members explicitly defined in type
+//   t, excluding all members defined in any types from which type t directly or indirectly inherits", and defines no
+//   object header: where a class's own fields start is the runtime's choice.
+// So the header and the field order may change, the header's size may even depend on the type, provided every field
+// stays properly aligned (ECMA-335 I.12.6.2) and the APIs that report layout follow it: one string data offset
+// (RuntimeHelpers.OffsetToStringData) for every string, and each array's own GetArrayDataReference. NetWasm's own
+// libraries read a layout only through those APIs or the compiler's descriptors, never by assuming it.
 internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
 {
     private readonly IFieldLayoutFailureBinder _failures;

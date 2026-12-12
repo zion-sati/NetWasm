@@ -19,23 +19,41 @@ namespace NetWasm.Compiler.Analysis;
 // native int in a comparison (the int32 sign-extends), a float32 with a float64 (both F;
 // the float32 widens), and a shift count of native int (it narrows to the int32 every
 // shift takes); those operands are converted the same way (arithmetic's emitters widen an
-// int32 beside a native int themselves). The conversion
+// int32 beside a native int themselves). A value stored, passed or returned where a narrow
+// integer type is declared is truncated to it (INarrowingCoercionFinder), which a narrowing
+// conversion makes explicit; for a native int it also does the kind's. The conversion
 // follows the value's producer when the consumer's block pushed it, or else precedes the
-// consumer: a call's later arguments wait in new locals of their parameters' types, an
+// consumer and its prefixes: a call's later arguments wait in new locals of their parameters' types, an
 // operation's of their stack kinds, while the value is converted.
-internal sealed class ImplicitCoercionRewriter(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks)
-    : IMethodRewriteRule
+internal sealed class ImplicitCoercionRewriter(
+    IControlFlowGraphBuilder graphs,
+    ITypedStackValidator stacks,
+    INarrowingCoercionFinder narrowings) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
+    private readonly INarrowingCoercionFinder _narrowings = narrowings ?? throw new ArgumentNullException(nameof(narrowings));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
         var validated = _stacks.Validate(_graphs.Build(body));
-        if (validated.ImplicitCoercions.IsEmpty)
+        var narrowings = _narrowings.Find(validated);
+        if (validated.ImplicitCoercions.IsEmpty && narrowings.Count == 0)
         {
             return body;
+        }
+
+        // Each coerced value's conversion; a narrowing one takes a native int to the narrow type as well.
+        var conversions = new Dictionary<(int Offset, int StackIndex), CilInstruction>();
+        foreach (var coercion in validated.ImplicitCoercions)
+        {
+            conversions[(coercion.Offset, coercion.StackIndex)] = Conversion(coercion.To);
+        }
+        foreach (var narrowing in narrowings)
+        {
+            conversions[(narrowing.Offset, narrowing.StackIndex)] =
+                Instruction(CilOperation.ConvertNumeric, narrowing.Conversion);
         }
 
         var producers = new StackSlotProducers(body, validated.InstructionEntryStacks);
@@ -47,24 +65,25 @@ internal sealed class ImplicitCoercionRewriter(IControlFlowGraphBuilder graphs, 
         var before = new List<CilInstruction>[body.Instructions.Length];
         var after = new List<CilInstruction>[body.Instructions.Length];
         var locals = new List<CliTypeIdentity>();
-        foreach (var coercions in validated.ImplicitCoercions.GroupBy(static coercion => coercion.Offset))
+        foreach (var coercions in conversions.GroupBy(static conversion => conversion.Key.Offset))
         {
             var consumer = indices[coercions.Key];
-            var unproduced = new Dictionary<int, CliValueKind>();
-            foreach (var coercion in coercions)
+            var first = CilPrefixes.FirstOf(body.Instructions, consumer);
+            var unproduced = new Dictionary<int, CilInstruction>();
+            foreach (var ((_, stackIndex), conversion) in coercions)
             {
-                if (producers.Find(consumer, coercion.StackIndex) is int producer)
+                if (producers.Find(first, stackIndex) is int producer)
                 {
-                    (after[producer] ??= []).Add(Conversion(coercion.To));
+                    (after[producer] ??= []).Add(conversion);
                 }
                 else
                 {
-                    unproduced.Add(coercion.StackIndex, coercion.To);
+                    unproduced.Add(stackIndex, conversion);
                 }
             }
             if (unproduced.Count != 0)
             {
-                before[consumer] = Convert(body, consumer, validated.InstructionEntryStacks[coercions.Key],
+                before[first] = Convert(body, consumer, validated.InstructionEntryStacks[coercions.Key],
                     unproduced, locals);
             }
         }
@@ -87,7 +106,7 @@ internal sealed class ImplicitCoercionRewriter(IControlFlowGraphBuilder graphs, 
         CilMethodBody body,
         int consumer,
         ImmutableArray<CliValueKind> stack,
-        Dictionary<int, CliValueKind> coercions,
+        Dictionary<int, CilInstruction> coercions,
         List<CliTypeIdentity> locals)
     {
         var depth = stack.Length;
@@ -96,15 +115,15 @@ internal sealed class ImplicitCoercionRewriter(IControlFlowGraphBuilder graphs, 
         var held = new int[depth - lowest - 1];
         for (var slot = depth - 1; slot > lowest; slot--)
         {
-            if (coercions.TryGetValue(slot, out var kind))
+            if (coercions.TryGetValue(slot, out var conversion))
             {
-                sequence.Add(Conversion(kind));
+                sequence.Add(conversion);
             }
             held[slot - lowest - 1] = body.Locals.Length + locals.Count;
             locals.Add(OperandType(body.Instructions[consumer], stack, slot));
             sequence.Add(Instruction(CilOperation.StoreLocal, new CilOperand.Index(held[slot - lowest - 1])));
         }
-        sequence.Add(Conversion(coercions[lowest]));
+        sequence.Add(coercions[lowest]);
         sequence.AddRange(held.Select(static local => Instruction(CilOperation.LoadLocal, new CilOperand.Index(local))));
         return sequence;
     }

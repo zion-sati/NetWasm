@@ -101,15 +101,16 @@ when that capability is absent.
 UTC `System.TimeZoneInfo` behavior is complete/supported. Local
 `System.TimeZoneInfo` and timezone-asset behavior are Conditional: the host
 must provide a deployment-selected, versioned asset through standard WASI
-environment (`TZ`) and filesystem capabilities. Absent, corrupt, incompatible,
-or incomplete assets fail loudly instead of falling back to host-local time;
-there is no custom timezone WIT import. See [timezone assets](timezone-assets.md).
+environment (`TZ`) and filesystem capabilities. As on desktop .NET, local time is
+UTC when `TZ` names no zone the deployment can read, never the host's zone, and
+lookups report a missing zone as not found and unreadable data as invalid; there
+is no custom timezone WIT import. See [timezone assets](timezone-assets.md).
 
 The retained date/time profile provides Gregorian arithmetic, invariant
-formatting and parsing, ordinary non-leap file-time conversion, and selected
-IANA-zone conversion. Named cultures, alternate calendars, `IConvertible`,
-user-created `TimeZoneInfo`, legacy timezone string serialization, and automatic
-IANA/Windows identifier mapping are outside the profile. Local `DateTime`
+formatting and parsing, ordinary non-leap file-time conversion, selected
+IANA-zone conversion, custom zones, and `TimeZoneInfo` string serialization.
+Named cultures, alternate calendars, `IConvertible`, and automatic IANA/Windows
+identifier mapping are outside the profile. Local `DateTime`
 binary serialization is rejected because its desktop payload embeds machine
 timezone assumptions. `TimeZoneInfo.ClearCachedData()` clears facade object
 caches but deliberately preserves the immutable TZ/asset snapshot selected at
@@ -124,12 +125,11 @@ and timezone assets are never implicitly available.
 
 [Code splitting](code-splitting.md) (`NetWasmCodeSplitting`) is Conditional. It
 needs NetWasm's JavaScript host, which fetches each piece on first use. A
-`JsModule` page is qualified end to end in Chromium, Firefox and WebKit. A
-raw-module Node.js command has an end-to-end test that is not yet part of CI.
-The browser command, worker and Node.js `JsModule` hosts load pieces through
-the same code but are not yet covered end to end. WASI commands, Components, WIT workers and plain core modules link one
-module, and the build rejects splitting for them (`NWSDK113`, `NW1022`). Pieces
-are cut from the one closed-world program at build time; runtime assembly
+`JsModule` page, a worker `JsModule` and a browser command are qualified end to
+end in Chromium, Firefox and WebKit, and the Node.js raw-module command and
+`JsModule` under Node.js. WASI commands, Components, WIT workers and plain core
+modules link one module, and the build rejects splitting for them (`NW1024`).
+Pieces are cut from the one closed-world program at build time; runtime assembly
 loading stays [intentionally unsupported](#intentionally-unsupported).
 
 ### WASI-backed .NET surface

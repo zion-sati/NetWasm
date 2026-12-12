@@ -50,3 +50,9 @@ runtime/SIMD/ConsoleMandel/ConsoleMandel.cs
 # NetWasm has no ReadOnlySequence<T>, SequencePosition or SequenceReader<T>.
 libraries/System.Memory/ReadOnlySequence.cs
 libraries/System.Memory/SequenceReader.cs
+
+# Return a constant, so Mono AOT's LLVM deleted their work: workloads/BenchFResults.cs times them under the same
+# names, folding every iteration's result into the value each returns.
+runtime/Benchstones/BenchF/NewtE.cs
+runtime/Benchstones/BenchF/Simpsn.cs
+runtime/Benchstones/BenchF/Trap.cs

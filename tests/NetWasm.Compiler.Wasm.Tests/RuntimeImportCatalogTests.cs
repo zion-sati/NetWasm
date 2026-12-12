@@ -128,6 +128,7 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeIsAssignableShared,
             RuntimeAbi.RuntimeArrayCopyShared,
             RuntimeAbi.RuntimeArraySetValueShared,
+            RuntimeAbi.RuntimeReportDispatchMiss,
         };
 
         Assert.Equal(expectedNames, catalog.Imports.Select(import => import.Name));
@@ -198,6 +199,28 @@ public sealed class RuntimeImportCatalogTests
             imports[catalog.Resolve(
                 RuntimeImportSymbol.AllocateFinalizable,
                 enabled)].Name);
+    }
+
+    // A program that cannot reach a dispatch miss imports no report for one.
+    [Theory]
+    [InlineData(WasmModuleProfile.CoreApplication)]
+    [InlineData(WasmModuleProfile.ComponentCoreModule)]
+    public void DispatchMissReportImportIsIncludedOnlyWhenSelected(WasmModuleProfile profile)
+    {
+        var catalog = WasmRuntimeImports.CreateCatalog();
+        var disabled = new RuntimeImportSelection(
+            profile,
+            IncludeTerminalExceptionReporter: false);
+        var enabled = disabled with { IncludeDispatchMissReport = true };
+
+        Assert.DoesNotContain(
+            catalog.Resolve(disabled),
+            import => import.Name == RuntimeAbi.RuntimeReportDispatchMiss);
+        Assert.Throws<InvalidOperationException>(() =>
+            catalog.Resolve(RuntimeImportSymbol.ReportDispatchMiss, disabled));
+        Assert.Equal(
+            RuntimeAbi.RuntimeReportDispatchMiss,
+            catalog.Resolve(enabled)[catalog.Resolve(RuntimeImportSymbol.ReportDispatchMiss, enabled)].Name);
     }
 
     [Theory]

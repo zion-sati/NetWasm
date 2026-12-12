@@ -56,6 +56,28 @@ public sealed class FinallyClonerTests
         Assert.Equal(6, result.Instructions[9].SourceOffset);
     }
 
+    // A call in the finally is copied with its site, as is the target's code; the copy's endfinally, a branch to the
+    // copy's exit, keeps the endfinally's.
+    [Fact]
+    public void ACopyKeepsTheCallSitesOfTheInstructionsItCopies()
+    {
+        var body = CallSiteStamps.Stamp(Body(
+            [Region(CilExceptionRegionKind.Finally, 0, 3, 3, 3)],
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(4, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(5, CilOperation.EndFinally),
+            I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(7, CilOperation.Return)));
+
+        var result = new FinallyCloner(64).Rewrite(body);
+
+        Assert.Equal([1, 1, 1, 2, 2, 2, 2, 2], Enumerable.Range(0, 8).Select(index => CallSiteStamps.Copies(body, result, index)));
+        Assert.Equal(body.Instructions[5].CallSite, result.Instructions[8].CallSite);
+    }
+
     // try { if (c) leave A; leave B; } finally { x = 2; }: one copy per target.
     [Fact]
     public void EachTargetHasItsOwnCopy()

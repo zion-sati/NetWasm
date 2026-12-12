@@ -37,7 +37,7 @@ public sealed class NetWasmWriteBrowserBootstrapEntryTask : Microsoft.Build.Util
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK042: {exception.Message}");
+            Log.LogError($"NWSDK042: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

@@ -7,6 +7,7 @@ import {
 } from "./execution-result.mjs";
 import { managedExceptionBrand } from "./managed-errors.mjs";
 import { isWasiExit } from "./wasi-platform.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const minSignedInt32 = -0x80000000;
 const maxSignedInt32 = 0x7fffffff;
@@ -44,6 +45,7 @@ export async function executeCommand(request = {}) {
         "managed.failure",
         "The managed command failed.");
     }
+    reportUnexpectedFailure("host.command-invoke", cause);
     return failedExecutionResult(
       "hostFailure",
       "execution",

@@ -435,6 +435,137 @@ public sealed class NullManagedAddressCompilationTests
                 return -1;
             }
 
+            public static int NestProgress;
+
+            private static int s_effects;
+
+            // Reads element 1, then element 0 in a later block: past an access only the addresses above it are known not
+            // to be 0.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Descend(ref int first, bool effect)
+            {
+                var second = Unsafe.Add(ref first, 1);
+                if (effect) s_effects++;
+                return second + first;
+            }
+
+            // Reads element 0 on one arm only, then element 1 after the arms join.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int OneArm(ref int first, bool read)
+            {
+                var total = 0;
+                if (read) total = first;
+                else s_effects++;
+                return total + Unsafe.Add(ref first, 1);
+            }
+
+            // Reads element 0, then element 1 after one arm moved the reference elsewhere.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Moved(ref int first, ref int other, bool move)
+            {
+                ref var at = ref first;
+                var total = at;
+                if (move) at = ref other;
+                else s_effects++;
+                return total + Unsafe.Add(ref at, 1);
+            }
+
+            // Reads element index, then element index + 1 after one arm moved the index.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Reindexed(ref int first, int index, int moved)
+            {
+                var total = Unsafe.Add(ref first, index);
+                if (moved != index) index = moved;
+                else s_effects++;
+                return total + Unsafe.Add(ref first, index + 1);
+            }
+
+            // Upstream's generic IndexOfAny over a value type, from an element of the first run: each element searched for
+            // among the values, with an effect between the loops. At the speed presets one test ahead of the nest covers
+            // both loops' reads.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Nested(ref int first, int from, int count, ref int values, int valueCount)
+            {
+                for (var index = from; index < count; index++)
+                {
+                    var candidate = Unsafe.Add(ref first, index);
+                    NestProgress++;
+                    for (var value = 0; value < valueCount; value++)
+                    {
+                        if (Unsafe.Add(ref values, value) == candidate) return index;
+                    }
+                }
+                return -1;
+            }
+
+            // The same, the values read from element 1.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int NestedFromOne(ref int first, int count, ref int values, int valueCount)
+            {
+                for (var index = 0; index < count; index++)
+                {
+                    var candidate = Unsafe.Add(ref first, index);
+                    NestProgress++;
+                    for (var value = 1; value < valueCount; value++)
+                    {
+                        if (Unsafe.Add(ref values, value) == candidate) return index;
+                    }
+                }
+                return -1;
+            }
+
+            // Values up to the element's index: a bound the outer loop writes, so the inner loop's test stays inside it.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int NestedGrowing(ref int first, int count, ref int values)
+            {
+                for (var index = 0; index < count; index++)
+                {
+                    var candidate = Unsafe.Add(ref first, index);
+                    NestProgress++;
+                    for (var value = 0; value < index; value++)
+                    {
+                        if (Unsafe.Add(ref values, value) == candidate) return index;
+                    }
+                }
+                return -1;
+            }
+
+            // Each element searched for among the first three values, counted down: the inner loop's range loads its counter,
+            // which starts at 3.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int NestedDown(ref int first, int count, ref int values)
+            {
+                for (var index = 0; index < count; index++)
+                {
+                    var candidate = Unsafe.Add(ref first, index);
+                    NestProgress++;
+                    var value = 3;
+                    while (value >= 1)
+                    {
+                        value -= 1;
+                        if (Unsafe.Add(ref values, value) == candidate) return index;
+                    }
+                }
+                return -1;
+            }
+
+            // A count down whose goto back to its decrement passes its condition: a loop within the loop that holds the
+            // update, so the reads can go below what the condition proves and the loop is not versioned.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int DownAgain(ref int first, int index, int limit)
+            {
+                var total = 0;
+                var steps = 0;
+                while (index >= 1)
+                {
+                Again:
+                    index -= 1;
+                    total += Unsafe.Add(ref first, index);
+                    if (++steps < limit) goto Again;
+                }
+                return total;
+            }
+
             [MethodImpl(MethodImplOptions.NoInlining)]
             public static int SumAll(ReadOnlySpan<int> values)
             {
@@ -548,11 +679,43 @@ public sealed class NullManagedAddressCompilationTests
                     case 58: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, 4);
                     case 59: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, 3);
                     case 60: return Accesses.Last(ref Unsafe.Add(ref Unsafe.NullRef<int>(), 1), -1, -2, 9);
-                    default: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, -5);
+                    case 61: return Accesses.Last(ref Unsafe.NullRef<int>(), -1, -2, -5);
+                    // The nest's first read, of the first run's element 0, is at 0.
+                    case 62: return Accesses.Nested(ref Unsafe.NullRef<int>(), 0, 4, ref s_values[0], 2);
+                    // The first value is at 0: read after the first element and its effect.
+                    case 63: return Accesses.Nested(ref s_values[0], 0, 4, ref Unsafe.NullRef<int>(), 2);
+                    // Neither loop reads: no elements, then no values.
+                    case 64: return Accesses.Nested(ref Unsafe.NullRef<int>(), 0, 0, ref Unsafe.NullRef<int>(), 2);
+                    case 65: return Accesses.Nested(ref s_values[0], 0, 3, ref Unsafe.NullRef<int>(), 0);
+                    // From element 2 of a run based two elements below 0, whose first read is at 0.
+                    case 66: return Accesses.Nested(ref Unsafe.Subtract(ref Unsafe.NullRef<int>(), 2), 2, 6, ref s_values[0], 2);
+                    // Values read from element 1, based one element below 0, after the first element and its effect.
+                    case 67: return Accesses.NestedFromOne(ref s_values[0], 4, ref Unsafe.Subtract(ref Unsafe.NullRef<int>(), 1), 3);
+                    // Null values first read by the second element, after two effects.
+                    case 68: return Accesses.NestedGrowing(ref s_values[0], 4, ref Unsafe.NullRef<int>());
+                    // Reads elements 2, 1 and 0 (addresses 12, 8 and 4), then element -1 at 0 by its goto.
+                    case 69: return Accesses.DownAgain(ref Unsafe.Add(ref Unsafe.NullRef<int>(), 1), 3, 10);
+                    // Values counted down from element 2 to element 0 at 0, after the first element and its effect; from one
+                    // past 0 they read addresses 12, 8 and 4, for one element they cannot hold.
+                    case 70: return Accesses.NestedDown(ref s_values[0], 4, ref Unsafe.NullRef<int>());
+                    case 71: return Accesses.NestedDown(ref s_odd[0], 1, ref Unsafe.Add(ref Unsafe.NullRef<int>(), 1));
+                    // Element 1 at address 4 reads, then element 0 at 0 throws in the next block.
+                    case 72: return Accesses.Descend(ref Unsafe.NullRef<int>(), input != 0);
+                    // Element 0 not read on the arm taken, element 1 at 0 after the join.
+                    case 73: return Accesses.OneArm(ref Unsafe.Subtract(ref Unsafe.NullRef<int>(), 1), false);
+                    // Element 0 read from an array, then element 1 at 0 of the reference the arm moved.
+                    case 74: return Accesses.Moved(ref s_values[0], ref Unsafe.Subtract(ref Unsafe.NullRef<int>(), 1), true);
+                    // Element 0 read from an array, then element index + 1 at 0 for the index the arm moved.
+                    case 75: return Accesses.Reindexed(ref s_values[0], 0, -1 - (int)(Unsafe.ByteOffset(ref Unsafe.NullRef<int>(), ref s_values[0]) / 4));
+                    // From one element past 0: element 0 at 4 on the arm, element 1 at 8 after the join.
+                    default: return Accesses.OneArm(ref Unsafe.Add(ref Unsafe.NullRef<int>(), 1), true);
                 }
             }
 
-            public const int Count = 62;
+            private static readonly int[] s_values = [5, 6, 7, 8];
+            private static readonly int[] s_odd = [0x5A5A5A5A];
+
+            public const int Count = 77;
 
             // Runs one group of 30 scenarios: input is the group times 1,000 plus the value they use.
             public static int Run(int input)
@@ -576,6 +739,7 @@ public sealed class NullManagedAddressCompilationTests
                         return -1 - scenario;
                     }
                 }
+                var nestProgress = Accesses.NestProgress;
                 // Addresses that are not null still read and write what they address.
                 var values = new int[] { 1, 2, 3, input };
                 if (Accesses.Sum(values, 1) != 5 + input || Accesses.Read(ref values[3]) != input ||
@@ -622,8 +786,26 @@ public sealed class NullManagedAddressCompilationTests
                 }
                 var sums = new[] { 1, 2, 3, input };
                 if (Accesses.Prefix(sums) != 6 + input || sums[2] != 6 || sums[3] != 6 + input) return -101;
-                // The cursor's reads before it threw.
+                // The cursor's reads before it threw, and the nests' effects: one element before the null values, three with
+                // no values, one before the values from element 1, two before the growing values' first read, one before the
+                // values counted down to 0, one for the values counted down from one past 0.
                 if (group == 0 && Accesses.DownProgress != 3) return -200 - Accesses.DownProgress;
+                if (group == 2 && nestProgress != 9) return -300 - nestProgress;
+                if (Accesses.Nested(ref values[0], 1, 4, ref values[2], 2) != 2 || Accesses.Nested(ref values[0], 0, 2, ref values[2], 2) != -1 ||
+                    Accesses.NestedFromOne(ref values[0], 4, ref row[1], 3) != 2 || Accesses.NestedFromOne(ref values[0], 4, ref row[0], 1) != -1 ||
+                    Accesses.NestedGrowing(ref row[0], 6, ref row[1]) != 1 || Accesses.NestedGrowing(ref row[3], 3, ref values[0]) != -1 ||
+                    Accesses.DownAgain(ref values[0], 3, 3) != 6 || Accesses.NestedDown(ref row[0], 6, ref row[2]) != 2 ||
+                    Accesses.NestedDown(ref row[0], 2, ref row[3]) != -1)
+                {
+                    return -301;
+                }
+                if (Accesses.Descend(ref values[0], true) != 3 || Accesses.OneArm(ref values[0], true) != 3 ||
+                    Accesses.OneArm(ref values[0], false) != 2 || Accesses.Moved(ref values[0], ref values[1], true) != 4 ||
+                    Accesses.Moved(ref values[0], ref values[1], false) != 3 || Accesses.Reindexed(ref values[0], 0, 2) != 1 + input ||
+                    Accesses.Reindexed(ref values[0], 1, 1) != 5)
+                {
+                    return -302;
+                }
                 return thrown;
             }
         }
@@ -648,9 +830,16 @@ public sealed class NullManagedAddressCompilationTests
     // in either loop. (A loop that reads upward from element 0 meets address 0 only at its first read: below 0, an
     // element is at the top of the address space, and reading it traps.) The search that counts its length down throws
     // from a null reference at its last read, element 0, in the unrolled loop and in the tail, but not past 0 or with a
-    // negative length.
-    private const int Count = 62;
-    private static readonly int[] Reads = [1, 2, 5, 6, 19, 23, 24, 25, 47, 51, 54, 55, 60, 61];
+    // negative length. The loop nest throws from a null first run or null values, from the first run's element at 0 when
+    // started there, from values read from element 1 based one below 0, and from null values the second element reads
+    // first, and from values counted down to element 0 at 0, but not when neither loop reads or the values counted down
+    // start one past 0. The count down whose goto passes its condition throws at element -1. Past an access only the
+    // addresses above it, in its block and in the blocks every path to which made it, are known not to be 0: element 0
+    // after element 1 of a null reference throws, as does element 1 at 0 after the arms join where only the arm not
+    // taken read element 0, or where the arm moved the reference or the index after the read; from one element past 0 the
+    // arm's read and the read after the join do not.
+    private const int Count = 77;
+    private static readonly int[] Reads = [1, 2, 5, 6, 19, 23, 24, 25, 47, 51, 54, 55, 60, 61, 64, 65, 71, 76];
 
     // Bit n of a group's result: scenario 30 * group + n threw NullReferenceException.
     private static int ExpectedThrown(int group) => Enumerable.Range(30 * group, Math.Min(30, Count - 30 * group))

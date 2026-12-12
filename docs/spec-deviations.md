@@ -10,6 +10,19 @@ Those remain work to be fixed or are reported in the
 [support-status inventory](support-status.md). The focused tests named below
 make accepted differences visible and prevent them from silently expanding.
 
+## How NetWasm reads the specifications
+
+NetWasm implements what the C# specification, ECMA-335 (with Microsoft's
+[ECMA-335 augments](https://github.com/dotnet/runtime/blob/main/docs/design/specs/Ecma-335-Augments.md)),
+and Microsoft's .NET API reference and guides specify. Where they leave a
+result unspecified, undefined, or to the runtime, NetWasm may produce a
+different result from desktop .NET, and the compiler optimizes on the
+assumption that a program stays inside those contracts. Desktop .NET is the
+reference for correctness only inside them: a program outside a documented
+contract has no required result, and matching what one desktop runtime happens
+to do there is not a goal. NetWasm's own runtime libraries are held to the
+same contracts as user code.
+
 ## Profile exclusions
 
 The following capabilities are outside the current NetWasm profile because
@@ -63,6 +76,110 @@ API contract does not require the more specific desktop result.
 | `MultiplyAddEstimate` on `float`, `double` and their vectors | Rounds the product and then the sum, as Mono does. Desktop .NET fuses them into one rounding on hardware with FMA, so the last bit can differ. | The API returns an estimate and does not promise either rounding; desktop results already vary with the processor. |
 | Directly emitted invalid open-instance delegates | NetWasm need not accept the malformed construction. | The emitted CIL violates ECMA-335 II.14.6 and III.4.21 preconditions; CoreCLR acceptance is not required behavior. |
 | CLI rank-one `T[*]` to `T[]` | Does not promise CoreCLR's zero-bound identity normalization or its derived mutable-address exception. | C# cannot express `T[*]`, and ECMA-335 does not require CoreCLR's normalization. |
+
+## Unsafe code outside its documented contract
+
+`System.Runtime.CompilerServices.Unsafe`, unmanaged pointers and
+`MemoryMarshal` let a program step outside type safety. Their documentation
+says which uses are defined. The rest have undefined behavior, and NetWasm
+gives no result for them that a program may rely on.
+
+### Object layout
+
+ECMA-335 and the API reference define the layout of:
+
+- structs without references that have sequential or explicit layout (C#
+  gives structs sequential layout by default);
+- array elements, stored contiguously, and the elements of an
+  `[InlineArray]` struct, whose "storage is sequentially replicated"
+  `Length` times;
+- explicit field offsets, which ECMA-335 II.10.7 measures "from the beginning
+  of the instance of the type", meaning "the start of the set of members
+  explicitly defined in type t, excluding all members defined in any types from
+  which type t directly or indirectly inherits"; and
+- alignment: "Built-in data types shall be properly aligned" (ECMA-335
+  I.12.6.2).
+
+They leave the rest to the runtime:
+
+- A class's layout. ECMA-335 I.9.5: "autolayout: A class marked autolayout
+  indicates that the loader is free to lay out the class in any way it sees
+  fit; any layout information that might have been specified is ignored. This
+  is the default."
+- The managed layout of a class or struct that holds a reference, even one
+  marked sequential. The `StructLayoutAttribute` remarks: "The common language
+  runtime controls the physical layout of the data fields of a class or
+  structure in managed memory." Sequential layout, "for non-blittable types,
+  ... controls the layout when the class or structure is marshaled to unmanaged
+  code, but does not control the layout in managed memory."
+- The object header. ECMA-335 defines none, and runtimes differ: a Mono object
+  begins with a vtable pointer and a synchronization pointer, a CoreCLR object
+  with one method table pointer.
+
+So two classes with the same fields need not share a layout, and the offset of
+a class's first field is not fixed. NetWasm currently places a class's fields in
+declaration order after a fixed-size header. Programs must not rely on either:
+NetWasm may change both, for example to a header whose size depends on the
+type, while keeping every field properly aligned. The APIs that report layout
+stay consistent with it: `RuntimeHelpers.OffsetToStringData` is the same for
+every string, and `MemoryMarshal.GetArrayDataReference` returns each array's
+first element. The
+[Unsafe code best practices](https://learn.microsoft.com/dotnet/standard/unsafe-code/best-practices)
+guide says the same for programs: "DON'T make assumptions about the sizes and
+offsets of anything other than primitives and structs with sequential or
+explicit layout."
+
+### Re-typing a reference
+
+The `Unsafe.As<T>(object)` remarks: "The behavior of `Unsafe.As<T>(o)` is only
+well-defined if the typical "safe" casting operation `(T)o` would have
+succeeded. Use of this API to circumvent casts that would otherwise have failed
+is unsupported and could result in runtime instability." The same remarks say
+the API suppresses the runtime's type checks: "No `InvalidCastException` will
+be thrown."
+
+The `Unsafe.As<TFrom, TTo>(ref TFrom)` remarks: "It is the caller's
+responsibility to ensure that the cast is legal. No runtime check will be
+performed."
+
+The Unsafe code best practices guide: "DON'T cast structs to classes or vice
+versa" and "DON'T use `Unsafe.As` for struct-to-struct or class-to-class
+conversions unless you're absolutely sure that the cast is legal."
+
+NetWasm performs no check either, and its whole-program analysis trusts the
+type the code declares: the result of a re-typing is taken to be what the code
+says it is. A program that re-types a reference as a class its object is not an
+instance of, a delegate as a delegate type with another signature, or a struct
+that holds references as another struct type has undefined behavior. On
+NetWasm, a call through such a reference may run the method of the type the
+code declared, or the process may stop with a diagnostic at a call whose
+analysis ruled out the object's actual type. NetWasm does not throw
+`InvalidCastException` for it.
+
+### References as data, and offsets between fields
+
+- A reference copied as bytes, as an integer or through an unmanaged pointer.
+  The Unsafe code best practices guide: "DON'T use unmanaged pointers to store
+  GC references into heap locations (omitting the Write Barrier)" and "DON'T
+  use non-atomic operations on GC references."
+- An address offset from one field of a class, or of a struct that holds
+  references, to another. That layout is the runtime's (see above), and
+  ECMA-335 III.1.1.5 leaves the garbage collector's behavior unspecified for a
+  managed pointer that "refers to any other location (an object header or a
+  gap in the allocated memory)" than a field, an array element, or the end of
+  an array.
+
+Both have undefined behavior. NetWasm's analysis does not promise to follow
+such a value to where desktop .NET would find it.
+
+### How these cases are tested
+
+Cases inside the contracts compare their results with desktop .NET. The
+aliasing matrix (`AliasingMatrixTests`) and the field-flow corpus
+(`FieldFlowSoundnessCorpusTests`) list the cases outside them in each class's
+`OutsideTheContract` set, citing the documentation each falls outside. Each of
+those compiles and validates at every optimization level, and no test asserts
+what it returns.
 
 ## External ABI observability
 

@@ -167,7 +167,7 @@ public sealed class DispatchTargetSelectionMemoTests
             VerifyRoundReuse = true,
         });
 
-        var caller = result.Program.Methods.Values.Single(static body => body.Method.Definition.Name == "Call");
+        var caller = result.Program.Methods.Values.Single(static body => body.Method.Definition.LoopTwinOf is null && body.Method.Definition.Name == "Call");
         var call = Assert.Single(result.Program.DispatchCallSites.Values,
             site => site.Caller == caller.Method.CanonicalName && site.Declaration.Definition.Name == "F");
         Assert.DoesNotContain(call.Targets, static target => target.ReceiverType.CanonicalName.EndsWith("D2a",

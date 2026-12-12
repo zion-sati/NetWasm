@@ -72,7 +72,7 @@ public sealed class PackCacheValidator : IPackCacheValidator
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, "The existing pack manifest is stale or malformed.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, "The existing pack manifest is stale or malformed.", exception);
         }
     }
 

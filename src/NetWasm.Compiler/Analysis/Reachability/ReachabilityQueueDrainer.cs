@@ -24,8 +24,14 @@ internal sealed class ReachabilityQueueDrainer(
     ICompilerDiagnosticProvenanceBinder provenance,
     IReachabilityClosureObserver closureObserver,
     IReachabilityProgressObserver progressObserver,
-    IClosureWorkOrder workOrder) : IReachabilityQueueDrainer
+    IClosureWorkOrder workOrder,
+    TypeSwitches.ITypeSwitchOpenings typeSwitchOpenings,
+    TypeSwitches.ITypeSwitchGroupApplier typeSwitchGroups) : IReachabilityQueueDrainer
 {
+    private readonly TypeSwitches.ITypeSwitchOpenings _typeSwitchOpenings = typeSwitchOpenings ??
+        throw new ArgumentNullException(nameof(typeSwitchOpenings));
+    private readonly TypeSwitches.ITypeSwitchGroupApplier _typeSwitchGroups = typeSwitchGroups ??
+        throw new ArgumentNullException(nameof(typeSwitchGroups));
     private readonly IClosureWorkOrder _workOrder = workOrder ?? throw new ArgumentNullException(nameof(workOrder));
     private readonly IReachableMethodApplier _methodApplier = methodApplier ??
         throw new ArgumentNullException(nameof(methodApplier));
@@ -45,7 +51,8 @@ internal sealed class ReachabilityQueueDrainer(
     public void Drain(ReachabilitySession session)
     {
         ArgumentNullException.ThrowIfNull(session);
-        while (session.State.Pending.Count != 0 || session.State.PendingDispatches.Count != 0 || session.IntrinsicAddressBodies.Count != 0)
+        while (session.State.Pending.Count != 0 || session.State.PendingDispatches.Count != 0 ||
+               session.IntrinsicAddressBodies.Count != 0 || session.State.TypeSwitches.HasWork(session.TypeFactReads))
         {
             var iterationStarted = Stopwatch.GetTimestamp();
             var methodPublicationTicks = 0L;
@@ -147,6 +154,18 @@ internal sealed class ReachabilityQueueDrainer(
                     {
                         session.AddCallable(target.Method);
                     }
+                }
+            }
+            // The comparisons with typeof whose type's Type object the closure can now make add what they held back, on
+            // their method's path; what that adds is taken by the next pass.
+            for (var ready = _typeSwitchOpenings.Take(session.State.TypeSwitches, session.TypeFactReads); !ready.IsEmpty;
+                 ready = _typeSwitchOpenings.Take(session.State.TypeSwitches, session.TypeFactReads))
+            {
+                foreach (var (method, group) in ready)
+                {
+                    RunOnPath(session, method.Analysis.Method, (Method: method, Group: group, Applier: _typeSwitchGroups),
+                        static (session, state) => state.Applier.Apply(session, state.Method, state.Group));
+                    _managedCallSites.Write(session.State, method.Analysis.TypeSwitchGroups[group].Instructions.CallSites);
                 }
             }
             var dispatchPublicationTicks = Stopwatch.GetTimestamp() - dispatchStarted;

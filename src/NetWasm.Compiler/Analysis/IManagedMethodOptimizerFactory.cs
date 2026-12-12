@@ -26,6 +26,10 @@ internal interface IManagedMethodOptimizerFactory
         Loops.ISpanLengthResolver spanLengths,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings,
+        // The target's native int size, 4 or 8 bytes.
+        int nativeIntegerSize,
         // Methods nothing is inlined into, since their functions came out over an engine limit.
-        ImmutableHashSet<EntityKey>? inliningExcludedCallers = null);
+        ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
+        // The calls a whole-program reduction chose to inline (FewCallSiteInliningProgramReducer), if any.
+        IMembership<(string Caller, string Callee)>? programInlining = null);
 }

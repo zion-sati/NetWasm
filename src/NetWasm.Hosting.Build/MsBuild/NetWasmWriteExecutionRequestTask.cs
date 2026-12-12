@@ -77,7 +77,7 @@ public sealed class NetWasmWriteExecutionRequestTask : Microsoft.Build.Utilities
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK046: {exception.Message}");
+            Log.LogError($"NWSDK046: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -86,20 +86,20 @@ public sealed class NetWasmWriteExecutionRequestTask : Microsoft.Build.Utilities
     {
         "denyAll" => NetWasmNetworkPolicy.DenyAll,
         "allowAll" => NetWasmNetworkPolicy.AllowAll,
-        _ => throw new ArgumentException("Network must be denyAll or allowAll."),
+        _ => throw new InvalidTaskInputException("Network must be denyAll or allowAll."),
     };
 
     private static NetWasmPreopenAccess ParseAccess(string value) => value switch
     {
         "readOnly" => NetWasmPreopenAccess.ReadOnly,
         "readWrite" => NetWasmPreopenAccess.ReadWrite,
-        _ => throw new ArgumentException("Preopen access must be readOnly or readWrite."),
+        _ => throw new InvalidTaskInputException("Preopen access must be readOnly or readWrite."),
     };
 
     private static NetWasmClock ParseClock(string value) => value switch
     {
         "monotonic" => NetWasmClock.Monotonic,
         "wall" => NetWasmClock.Wall,
-        _ => throw new ArgumentException("Clock must be monotonic or wall."),
+        _ => throw new InvalidTaskInputException("Clock must be monotonic or wall."),
     };
 }

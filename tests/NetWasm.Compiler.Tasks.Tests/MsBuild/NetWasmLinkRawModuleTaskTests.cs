@@ -44,6 +44,19 @@ public sealed class NetWasmLinkRawModuleTaskTests
             sessions.Session.Request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
     }
 
+    // The optimizer merges similar functions only where a project opts in.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesTheOptimizersMergeOfSimilarFunctionsToTheLinkSession(bool merge)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions);
+        task.OptimizerMergeSimilarFunctions = merge;
+        Assert.True(task.Execute());
+        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions ?? false);
+    }
+
     // Empty leaves the low-memory choice to the preset; true or false overrides it.
     [Theory]
     [InlineData("", null)]
@@ -216,11 +229,17 @@ public sealed class NetWasmLinkRawModuleTaskTests
     [Fact]
     public void ConstructorRejectsMissingCapabilityAndComposesDefaults()
     {
-        Assert.Throws<ArgumentNullException>(() =>
-            new NetWasmLinkRawModuleTask(null!, new ExportReader(), new ManagedInliningHintsParser()));
-        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(new RecordingSessionFactory(), null!, new ManagedInliningHintsParser()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(null!, new ExportReader(),
+            new ManagedInliningHintsParser(), new LazyPieceListReader(), new StaleLazyPieceRemover()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(new RecordingSessionFactory(), null!,
+            new ManagedInliningHintsParser(), new LazyPieceListReader(), new StaleLazyPieceRemover()));
         Assert.NotNull(new NetWasmLinkRawModuleTask());
-        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(new RecordingSessionFactory(), new ExportReader(), null!));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(new RecordingSessionFactory(), new ExportReader(),
+            null!, new LazyPieceListReader(), new StaleLazyPieceRemover()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(new RecordingSessionFactory(), new ExportReader(),
+            new ManagedInliningHintsParser(), null!, new StaleLazyPieceRemover()));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmLinkRawModuleTask(new RecordingSessionFactory(), new ExportReader(),
+            new ManagedInliningHintsParser(), new LazyPieceListReader(), null!));
     }
 
     [Fact]
@@ -235,7 +254,8 @@ public sealed class NetWasmLinkRawModuleTaskTests
     }
 
     // Code splitting: the pieces nwc listed beside the core module are linked beside the output, and pieces an
-    // earlier link wrote that the list no longer names are removed.
+    // earlier link wrote that the list no longer names are removed. Each piece's size line says how many of its
+    // functions stay in the main module, when any do.
     [Fact]
     public void LinksTheListedPiecesBesideTheOutputAndRemovesStaleOnes()
     {
@@ -245,10 +265,13 @@ public sealed class NetWasmLinkRawModuleTaskTests
             var core = Path.Combine(directory.FullName, "app.core.wasm");
             File.WriteAllText(core + ".lazy-pieces.json", """
                 {"schemaVersion":1,"pieces":[
-                  {"name":"editor","number":0,"fileName":"app.core.editor.piece.wasm","functions":3},
-                  {"name":"reports","number":1,"fileName":"app.core.reports.piece.wasm","functions":2}]}
+                  {"name":"editor","number":0,"fileName":"app.core.editor.piece.wasm","functions":3,"keptFunctions":0},
+                  {"name":"reports","number":1,"fileName":"app.core.reports.piece.wasm","functions":2,"keptFunctions":4}]}
                 """);
             var output = Path.Combine(directory.FullName, "App.wasm");
+            // What the link wrote for each piece, which the recording session does not write.
+            File.WriteAllBytes(Path.Combine(directory.FullName, "App.editor.lazy.wasm"), [0, 97, 115, 109]);
+            File.WriteAllBytes(Path.Combine(directory.FullName, "App.reports.lazy.wasm"), [0, 97, 115, 109, 1]);
             var stale = Path.Combine(directory.FullName, "App.old.lazy.wasm");
             var unrelated = Path.Combine(directory.FullName, "Other.old.lazy.wasm");
             File.WriteAllBytes(stale, [0]);
@@ -257,6 +280,9 @@ public sealed class NetWasmLinkRawModuleTaskTests
             var task = CreateTask(sessions);
             task.CoreModulePath = core;
             task.OutputPath = output;
+            task.CodeSplitting = true;
+            var build = new RecordingBuildEngine();
+            task.BuildEngine = build;
             Assert.True(task.Execute());
             Assert.Equal(
                 [
@@ -266,10 +292,40 @@ public sealed class NetWasmLinkRawModuleTaskTests
                         Path.Combine(directory.FullName, "App.reports.lazy.wasm")),
                 ],
                 sessions.Session.Request!.Pieces);
-            Assert.Equal(["editor", "reports"], task.LazyPieces.Select(item => item.GetMetadata("PieceName")));
-            Assert.Equal(["0", "1"], task.LazyPieces.Select(item => item.GetMetadata("PieceNumber")));
             Assert.False(File.Exists(stale));
             Assert.True(File.Exists(unrelated));
+            Assert.Equal(
+                [
+                    "NetWasm code splitting: piece 'editor' 4 bytes (App.editor.lazy.wasm).",
+                    "NetWasm code splitting: piece 'reports' 5 bytes (App.reports.lazy.wasm); 4 of its functions stay " +
+                        "in the main module because they cannot move (the compiler's debug log names each and why).",
+                ],
+                build.Messages.Where(message => message.StartsWith("NetWasm code splitting:", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
+    // A build that does not split reads no piece list and leaves the files beside its output alone.
+    [Fact]
+    public void WithoutSplittingNoPieceIsLinkedAndNoFileIsRemoved()
+    {
+        var directory = Directory.CreateTempSubdirectory("netwasm-pieces-");
+        try
+        {
+            var core = Path.Combine(directory.FullName, "app.core.wasm");
+            File.WriteAllText(core + ".lazy-pieces.json", "not read");
+            var leftover = Path.Combine(directory.FullName, "App.old.lazy.wasm");
+            File.WriteAllBytes(leftover, [0]);
+            var sessions = new RecordingSessionFactory();
+            var task = CreateTask(sessions);
+            task.CoreModulePath = core;
+            task.OutputPath = Path.Combine(directory.FullName, "App.wasm");
+            Assert.True(task.Execute());
+            Assert.Empty(sessions.Session.Request!.Pieces);
+            Assert.True(File.Exists(leftover));
         }
         finally
         {
@@ -282,15 +338,17 @@ public sealed class NetWasmLinkRawModuleTaskTests
     {
         var sessions = new RecordingSessionFactory();
         var task = CreateTask(sessions);
+        task.CodeSplitting = true;
         Assert.True(task.Execute());
         Assert.Empty(sessions.Session.Request!.Pieces);
-        Assert.Empty(task.LazyPieces);
     }
 
     [Theory]
     [InlineData("""{"schemaVersion":2,"pieces":[]}""")]
-    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"Upper","number":0,"fileName":"app.core.Upper.piece.wasm","functions":1}]}""")]
-    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"../app.core.x.piece.wasm","functions":1}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"Upper","number":0,"fileName":"app.core.Upper.piece.wasm","functions":1,"keptFunctions":0}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"../app.core.x.piece.wasm","functions":1,"keptFunctions":0}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"app.core.x.piece.wasm","functions":1}]}""")]
+    [InlineData("""{"schemaVersion":1,"pieces":[{"name":"x","number":0,"fileName":"app.core.x.piece.wasm","functions":1,"keptFunctions":"2"}]}""")]
     public void AnInvalidPieceListFailsTheLink(string list)
     {
         var directory = Directory.CreateTempSubdirectory("netwasm-pieces-");
@@ -301,6 +359,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
             var sessions = new RecordingSessionFactory();
             var task = CreateTask(sessions);
             task.CoreModulePath = core;
+            task.CodeSplitting = true;
             task.BuildEngine = new RecordingBuildEngine();
             Assert.False(task.Execute());
             Assert.Null(sessions.WasmToolsCommand);
@@ -312,7 +371,8 @@ public sealed class NetWasmLinkRawModuleTaskTests
     }
 
     private static NetWasmLinkRawModuleTask CreateTask(
-        IRawModuleLinkSessionFactory sessions) => new(sessions, new ExportReader(), new ManagedInliningHintsParser())
+        IRawModuleLinkSessionFactory sessions) => new(sessions, new ExportReader(), new ManagedInliningHintsParser(),
+            new LazyPieceListReader(), new StaleLazyPieceRemover())
         {
             CoreModulePath = "app.core.wasm",
             RuntimeModulePath = "runtime.wasm",
@@ -377,6 +437,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
     private sealed class RecordingBuildEngine : IBuildEngine
     {
         public List<string> Errors { get; } = [];
+        public List<string> Messages { get; } = [];
         public bool ContinueOnError => false;
         public int LineNumberOfTaskNode => 0;
         public int ColumnNumberOfTaskNode => 0;
@@ -384,7 +445,7 @@ public sealed class NetWasmLinkRawModuleTaskTests
         public void LogErrorEvent(BuildErrorEventArgs e) =>
             Errors.Add(e.Message ?? string.Empty);
         public void LogWarningEvent(BuildWarningEventArgs e) { }
-        public void LogMessageEvent(BuildMessageEventArgs e) { }
+        public void LogMessageEvent(BuildMessageEventArgs e) => Messages.Add(e.Message ?? string.Empty);
         public void LogCustomEvent(CustomBuildEventArgs e) { }
         public bool BuildProjectFile(
             string projectFileName,

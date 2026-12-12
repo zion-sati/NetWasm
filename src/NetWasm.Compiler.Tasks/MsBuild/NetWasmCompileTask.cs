@@ -84,6 +84,9 @@ public sealed class NetWasmCompileTask : ToolTask
     // NetWasmMissingApiAsError: a reached method naming a member its declaring type lacks fails the compile, rather
     // than compiling to a body that throws MissingMethodException or MissingFieldException.
     public bool MissingApiAsError { get; set; }
+    // NetWasmJavaScriptInteropAsError: a program no JavaScript host runs fails the compile if it reaches JavaScript
+    // interop, rather than compiling it to throw PlatformNotSupportedException.
+    public bool JavaScriptInteropAsError { get; set; }
     // NetWasmReceiverFlowAudit: a qualification build whose precise dispatch sites fail fast on a receiver outside
     // the receiver flow analysis's set.
     public bool ReceiverFlowAudit { get; set; }
@@ -151,6 +154,8 @@ public sealed class NetWasmCompileTask : ToolTask
     public string ManagedConditionalSelects { get; set; } = "Auto";
 
     public string ManagedByRefNullCheckElimination { get; set; } = "Auto";
+
+    public string ManagedKnownArgumentSpecialization { get; set; } = "Auto";
 
     protected override string ToolName => "nwc";
 
@@ -303,6 +308,10 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             builder.AppendSwitch("-missingapierror+");
         }
+        if (JavaScriptInteropAsError)
+        {
+            builder.AppendSwitch("-javascriptinteroperror+");
+        }
         if (ReceiverFlowAudit)
         {
             builder.AppendSwitch("-receiverflowaudit+");
@@ -390,6 +399,7 @@ public sealed class NetWasmCompileTask : ToolTask
                      ("unwrittenstaticfieldfolding", ManagedUnwrittenStaticFieldFolding),
                      ("conditionalselects", ManagedConditionalSelects),
                      ("byrefnullcheckelimination", ManagedByRefNullCheckElimination),
+                     ("knownargumentspecialization", ManagedKnownArgumentSpecialization),
                  })
         {
             if (value is not ("" or "Auto"))

@@ -272,6 +272,51 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         Assert.Equal(expectedError, Regex.Replace(error, @"type#\d+", "type#<id>"));
     }
 
+    // A call that meets a target the compiler's analysis ruled out stops the program: the report goes to standard error
+    // and the program traps, which no catch sees (docs/spec-deviations.md, "Unsafe code outside its documented
+    // contract"). A function pointer forged from a method's address to one where no method of its signature lives
+    // misses at every optimization level; desktop .NET calls whatever the address holds. The real method gives the
+    // call site its targets: a signature with none fails to compile (NW1011).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ACallThatMissesEveryTargetStopsTheProgram(bool optimize)
+    {
+        using var assets = TestAssets.Create();
+        var component = await PackageCommand(assets, optimize, """
+            namespace ManagedExecutableAsyncMainFixture;
+            internal static unsafe class Program
+            {
+                private static long Sum(long a, long b, long c) => a + b + c;
+
+                public static void Main()
+                {
+                    try
+                    {
+                        delegate*<long, long, long, long> real = &Sum;
+                        var forged = (delegate*<long, long, long, long>)((nint)real + 4099);
+                        System.Console.WriteLine(forged(1, 2, 3));
+                    }
+                    catch
+                    {
+                        System.Console.WriteLine("caught");
+                    }
+                }
+            }
+            """, new(
+            ManagedExecutableParameterShape.None,
+            ManagedExecutableReturnShape.Void,
+            ManagedExecutableCompletionShape.Synchronous));
+
+        var (exitCode, output, error) = await RunWasmtimeWithOutput(assets.Root, component);
+
+        Assert.True(exitCode != 0, $"exit code {exitCode}: {output}{error}");
+        Assert.Equal("", output);
+        Assert.StartsWith(
+            "Process terminated. A call reached an object, delegate or function pointer whose type does not match",
+            error, StringComparison.Ordinal);
+    }
+
     // Generated WASI 0.3 bindings in a command: a sent stream (stdout's write-via-stream) and
     // its future result, an element stream (a directory's entries) and a received byte stream
     // (a file's contents, opened through the async open-at method), driven by an async Main.

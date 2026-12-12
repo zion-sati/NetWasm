@@ -26,20 +26,21 @@ try {
   const utc = await zone(run, "UTC");
   check(utc.outcome.exitCode === 0 && utc.output.endsWith("2026-01-15 00:00"), `UTC output: ${utc.output}`);
 
-  // A zone the project did not select fails before managed code runs.
+  // A zone the project did not select is UTC, as on desktop .NET when TZ names a zone it cannot read.
   document.body.dataset.testCase = "unselected";
   const tokyo = await zone(run, "Asia/Tokyo");
-  check(tokyo.outcome.primaryFailure !== null && tokyo.output === "",
-    `Unselected zone did not fail: ${JSON.stringify(tokyo.outcome)}`);
+  check(tokyo.outcome.exitCode === 0 && tokyo.output === "UTC 2026-01-15 00:00",
+    `Unselected zone output: ${JSON.stringify(tokyo)}`);
 
-  // The same deployment from another path: the server alters only its sidecar.
+  // The same deployment from another path: the server alters only its sidecar, which is mounted for every TZ, so
+  // the host rejects it before managed code runs whatever the zone.
   document.body.dataset.testCase = "tampered";
   const copy = await import("./tampered/browser/BrowserTimeZone.mjs");
-  const tampered = await zone(copy.run, "Australia/Melbourne");
-  check(tampered.outcome.primaryFailure !== null && tampered.output === "",
-    `Tampered sidecar was accepted: ${JSON.stringify(tampered.outcome)}`);
-  const copiedUtc = await zone(copy.run, "UTC");
-  check(copiedUtc.outcome.exitCode === 0, `Copied deployment failed: ${JSON.stringify(copiedUtc.outcome)}`);
+  for (const timeZone of ["Australia/Melbourne", "UTC"]) {
+    const tampered = await zone(copy.run, timeZone);
+    check(tampered.outcome.primaryFailure !== null && tampered.output === "",
+      `Tampered sidecar was accepted under ${timeZone}: ${JSON.stringify(tampered.outcome)}`);
+  }
 
   result.textContent = "passed";
   document.body.dataset.state = "passed";

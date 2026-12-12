@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -30,7 +31,7 @@ public sealed class CallArgumentNonNullFlowTests
         var nonNull = new NonNullCalls(factoryReturnsNoNull ? ImmutableHashSet.Create(factory.CanonicalName) : ImmutableHashSet<string>.Empty,
             ImmutableDictionary<string, DispatchCallSiteModel>.Empty);
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow).Collect(body, nonNull),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()))).Collect(body, nonNull),
             call => call.Method == consume);
 
         Assert.Equal([factoryReturnsNoNull ? new ScalarConstant.NonNull() : null, new ScalarConstant.NonNull()], call.Arguments);
@@ -45,7 +46,7 @@ public sealed class CallArgumentNonNullFlowTests
         var body = Body(caller, [New(Owner), Call(consume), Ret()]);
         var flow = new CountingFlow();
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow).Collect(body, NonNullCalls.None),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()))).Collect(body, NonNullCalls.None),
             call => call.Method == consume);
 
         Assert.IsType<ScalarConstant.NonNull>(Assert.Single(call.Arguments));
@@ -65,11 +66,32 @@ public sealed class CallArgumentNonNullFlowTests
             locals: [Object, Object]);
         var flow = new CountingFlow();
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow).Collect(body, NonNullCalls.None),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()))).Collect(body, NonNullCalls.None),
             call => call.Method == consume);
 
         Assert.Equal([new ScalarConstant.NonNull(), new ScalarConstant.NonNull()], call.Arguments);
         Assert.Equal(1, flow.Solved);
+    }
+
+    // Reading the body again also reads the constants locals hold across blocks (ConstantValueFlow): null, an int32, an
+    // array of known length and a literal, which are not null, as an inlined callee's argument stored before a branch and
+    // passed after.
+    [Fact]
+    public void AConstantALocalHoldsAcrossBlocksIsPassedOn()
+    {
+        var consume = Method(1, returns: Void, parameters: [Object, Int32, Object, Object]);
+        var caller = Method(2, returns: Void, parameters: [Int32]);
+        var body = Body(caller,
+            [Null(), StoreLocal(0), Int(7), StoreLocal(1), Int(0), (CilOperation.NewArray, new CilOperand.TypeIdentity(Int32)), StoreLocal(2),
+                (CilOperation.LoadString, new CilOperand.UserString("lit")), StoreLocal(3),
+                Arg(0), Branch(CilOperation.BranchIfTrue, 11), LoadLocal(0), LoadLocal(1), LoadLocal(2), LoadLocal(3), Call(consume), Ret()],
+            locals: [Object, Int32, Object, Object]);
+
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), Flow(), new ConstantValueFlow(new StackEffectResolver(new Calls())))
+            .Collect(body, NonNullCalls.None), call => call.Method == consume);
+
+        Assert.Equal([new ScalarConstant.Null(), new ScalarConstant.Int32(7), new ScalarConstant.NonNull(), new ScalarConstant.NonNull()],
+            call.Arguments);
     }
 
     // A body whose calls pass entering values only to parameters that are no references, or pass known values, is read
@@ -84,7 +106,7 @@ public sealed class CallArgumentNonNullFlowTests
             locals: [Int32]);
         var flow = new CountingFlow();
 
-        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow).Collect(body, NonNullCalls.None),
+        var call = Assert.Single(new CallArgumentConstantCollector(new Calls(), flow, new ConstantValueFlow(new StackEffectResolver(new Calls()))).Collect(body, NonNullCalls.None),
             call => call.Method == consume);
 
         Assert.Equal([null, null, new ScalarConstant.NonNull()], call.Arguments);
@@ -93,8 +115,11 @@ public sealed class CallArgumentNonNullFlowTests
     }
 
     [Fact]
-    public void RejectsAMissingFlow() =>
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), null!));
+    public void RejectsAMissingFlow()
+    {
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), null!, new ConstantValueFlow(new StackEffectResolver(new Calls()))));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new Calls(), new NonNullValueFlow(new Calls(), new StackEffectResolver(new Calls())), null!));
+    }
 
     private sealed class CountingFlow : INonNullValueFlow
     {

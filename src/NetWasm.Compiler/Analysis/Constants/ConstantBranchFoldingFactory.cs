@@ -11,6 +11,7 @@ internal static class ConstantBranchFoldingFactory
         new([
             new StoredParameterLoadForwarder(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
             new ConstantBranchRewriter(graphs, new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance))),
+            new ConstantSwitchRewriter(),
             new UnreachableInstructionRewriter(graphs),
             new DeadJumpRewriter(graphs),
         ]);

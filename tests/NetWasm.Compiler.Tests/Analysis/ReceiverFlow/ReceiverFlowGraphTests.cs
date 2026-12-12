@@ -16,7 +16,7 @@ public sealed class ReceiverFlowGraphTests
     [Fact]
     public void ALateWatcherHearsDeliveredBoundsAndAnEdgeWithoutCastsCarriesThem()
     {
-        var graph = new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypeNumbering());
+        var graph = new ReceiverFlowGraph(new Compatible(), UnboundedTypeRelationshipKeys.Instance, new TypePairMemo());
         var first = new FlowNodeKey(FlowNodeKind.Parameter, "M", 0);
         var second = new FlowNodeKey(FlowNodeKind.Parameter, "M", 1);
         var node = graph.Id(first);
@@ -48,7 +48,7 @@ public sealed class ReceiverFlowGraphTests
             [parameter] = new("T", Set(), true),
         });
         var classifier = new Counting();
-        var graph = new ReceiverFlowGraph(classifier, keys, new TypeNumbering());
+        var graph = new ReceiverFlowGraph(classifier, keys, new TypePairMemo());
 
         Assert.False(graph.Passes(dog, cat));
         Assert.Empty(classifier.Asked);
@@ -59,6 +59,33 @@ public sealed class ReceiverFlowGraphTests
         Assert.Equal([(dog, animal), (parameter, cat), (cat, parameter)], classifier.Asked);
     }
 
+    // Graphs over one memo share their answers: a second graph answers the pairs the first answered, one the keys ruled
+    // out as well as one the classifier related, without asking either.
+    [Fact]
+    public void AGraphOverAnotherGraphsMemoAnswersItsPairs()
+    {
+        var (dog, cat, animal) = (Named("Dog"), Named("Cat"), Named("Animal"));
+        var keys = new KeyTable(new()
+        {
+            [dog] = new("Dog", Set("Dog", "Animal"), false),
+            [cat] = new("Cat", Set("Cat", "Animal"), false),
+            [animal] = new("Animal", Set("Animal"), false),
+        });
+        var classifier = new Counting();
+        var memo = new TypePairMemo();
+        var first = new ReceiverFlowGraph(classifier, keys, memo);
+        Assert.False(first.Passes(dog, cat));
+        Assert.True(first.Passes(dog, animal));
+        var resolved = keys.Resolved;
+
+        var second = new ReceiverFlowGraph(classifier, keys, memo);
+
+        Assert.False(second.Passes(dog, cat));
+        Assert.True(second.Within(dog, new FlowBound([animal], "test")));
+        Assert.Equal([(dog, animal)], classifier.Asked);
+        Assert.Equal(resolved, keys.Resolved);
+    }
+
     private static CliTypeIdentity Named(string name) =>
         CliTypeIdentity.Named(new AssemblyIdentity("FlowGraph"), "Fixture", name, false);
 
@@ -66,7 +93,13 @@ public sealed class ReceiverFlowGraphTests
 
     private sealed class KeyTable(Dictionary<CliTypeIdentity, TypeRelationshipKeys> keys) : ITypeRelationshipKeyResolver
     {
-        public TypeRelationshipKeys Resolve(CliTypeIdentity type) => keys[type];
+        public int Resolved { get; private set; }
+
+        public TypeRelationshipKeys Resolve(CliTypeIdentity type)
+        {
+            Resolved++;
+            return keys[type];
+        }
     }
 
     private sealed class Counting : ITypeRelationshipClassifier

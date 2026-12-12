@@ -38,9 +38,7 @@ public sealed class TimeZoneSidecarWriter : ITimeZoneSidecarWriter
 
     public TimeZoneSidecarWriter()
         : this(
-            new TimeZoneCatalogReader(
-                new IanaVersionReader(),
-                new TzifParser(new PosixFutureRuleExpander(new PosixRuleParser()))),
+            new TimeZoneCatalogReader(new IanaVersionReader()),
             new TimeZoneSelectionSelector(),
             new TimeZoneAssetEncoder())
     {

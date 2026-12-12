@@ -3,28 +3,24 @@
 
 namespace System.Runtime.InteropServices.TimeZones
 {
-    // The time zone data is the program's <program>.wasm.tz-info sidecar (assetName).
+    using System.IO;
+
+    // The local time zone, read as desktop .NET reads it on Unix with an embedded database: TZ names a zone of the
+    // time zone asset, a leading ':' aside. Unset or empty, an absolute path, or a zone that is missing or cannot be
+    // read makes local time UTC. UTC's aliases need no data, so only another zone opens the asset; lookups open it
+    // otherwise, through the snapshot.
     internal sealed class LocalTimePreflightValidator(
-        string assetName,
         IEnvironmentVariableReader environment,
-        ITimeZoneAssetFileOpener assetFiles,
-        ITimeZoneAssetParser assets,
-        ITimeZoneDefinitionResolverFactory definitions,
+        ITimeZoneAssetSource assets,
         ILocalTimeOffsetResolverFactory offsets,
         ILocalTimeOffsetResolver utcFallback,
         ILocalTimeOffsetResolverInstaller installer,
         ITimeZoneCatalogSnapshotInstaller catalogs) : ILocalTimePreflightValidator
     {
-        internal const string RequiredDataVersion = "2026c";
-        private readonly string _assetName = assetName ?? throw new ArgumentNullException();
         private readonly IEnvironmentVariableReader _environment =
             environment ?? throw new ArgumentNullException();
-        private readonly ITimeZoneAssetFileOpener _assetFiles =
-            assetFiles ?? throw new ArgumentNullException();
-        private readonly ITimeZoneAssetParser _assets =
+        private readonly ITimeZoneAssetSource _assets =
             assets ?? throw new ArgumentNullException();
-        private readonly ITimeZoneDefinitionResolverFactory _definitions =
-            definitions ?? throw new ArgumentNullException();
         private readonly ILocalTimeOffsetResolverFactory _offsets =
             offsets ?? throw new ArgumentNullException();
         private readonly ILocalTimeOffsetResolver _utcFallback =
@@ -36,83 +32,53 @@ namespace System.Runtime.InteropServices.TimeZones
 
         public void Validate()
         {
-            var timeZone = _environment.Read("TZ");
-            if (timeZone == null || timeZone is "UTC" or "Etc/UTC")
+            var id = LocalId(_environment.Read("TZ"));
+            TimeZoneDefinition? definition = null;
+            if (id != null && !TimeZoneIds.IsUtcFile(id))
             {
-                _installer.Install(_utcFallback);
-                _catalogs.Install(new TimeZoneCatalogSnapshot(timeZone, null, null));
-                return;
+                definition = TryResolve(id);
+                if (definition == null)
+                {
+                    id = null;
+                }
             }
-            if (timeZone.Length == 0)
-            {
-                throw Failure(timeZone, "unavailable", "TZ is empty");
-            }
+            _installer.Install(definition == null ? _utcFallback : _offsets.Create(definition));
+            _catalogs.Install(new TimeZoneCatalogSnapshot(id, definition, _assets));
+        }
 
-            var identity = "unavailable";
+        private TimeZoneDefinition? TryResolve(string id)
+        {
+            if (!_assets.TryOpen(out var zones, out _))
+            {
+                return null;
+            }
             try
             {
-                ITimeZoneAssetFile file;
-                try
-                {
-                    file = _assetFiles.Open(_assetName);
-                }
-                catch (PlatformNotSupportedException exception)
-                {
-                    throw new PlatformNotSupportedException(
-                        "asset could not be read: " + exception.Message);
-                }
-                TimeZoneAsset asset;
-                try
-                {
-                    asset = _assets.Parse(file);
-                }
-                catch (TimeZoneAssetValidationException exception)
-                {
-                    throw new PlatformNotSupportedException(
-                        "asset could not be validated: " + exception.Reason);
-                }
-                catch (PlatformNotSupportedException exception)
-                {
-                    throw new PlatformNotSupportedException(
-                        "asset could not be validated: " + exception.Message);
-                }
-                identity = asset.Identity;
-                if (asset.DataVersion != RequiredDataVersion)
-                {
-                    throw new PlatformNotSupportedException(
-                        "asset data version is '" + asset.DataVersion + "'");
-                }
-                var definitions = _definitions.Create(asset);
-                TimeZoneDefinition definition;
-                try
-                {
-                    definition = definitions.Resolve(timeZone);
-                }
-                catch (TimeZoneAssetValidationException exception)
-                {
-                    throw new PlatformNotSupportedException(
-                        "asset could not be validated: " + exception.Reason);
-                }
-                _installer.Install(_offsets.Create(definition));
-                _catalogs.Install(new TimeZoneCatalogSnapshot(
-                    timeZone,
-                    asset,
-                    definitions));
+                return zones.Definitions.Resolve(id);
             }
-            catch (PlatformNotSupportedException exception)
+            catch (FileNotFoundException)
             {
-                throw Failure(timeZone, identity, exception.Message);
+                return null;
+            }
+            catch (PlatformNotSupportedException)
+            {
+                return null;
             }
         }
 
-        private PlatformNotSupportedException Failure(
-            string timeZone,
-            string identity,
-            string reason) => new(
-                "Timezone preflight failed: TZ='" + timeZone +
-                "'; asset='" + _assetName +
-                "'; identity='" + identity +
-                "'; required-version='" + RequiredDataVersion +
-                "'; reason=" + reason + ".");
+        // Upstream's GetTzEnvironmentVariable and TryGetLocalTzFile with its embedded database: the id TZ names, or
+        // none for UTC.
+        private static string? LocalId(string? timeZone)
+        {
+            if (string.IsNullOrEmpty(timeZone))
+            {
+                return null;
+            }
+            if (timeZone[0] == ':')
+            {
+                timeZone = timeZone.Substring(1);
+            }
+            return timeZone.Length == 0 || timeZone[0] == '/' ? null : timeZone;
+        }
     }
 }

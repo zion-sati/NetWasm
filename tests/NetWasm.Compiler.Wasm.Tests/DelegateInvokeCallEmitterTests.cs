@@ -150,6 +150,36 @@ public sealed class DelegateInvokeCallEmitterTests
                     : instruction.Operand.SignedValue == returnOffset)));
     }
 
+    // A delegate the analysis proved non-null is called without a null test.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AProvenDelegateIsCalledWithoutANullTest(bool proven)
+    {
+        var program = new FakeProgram();
+        var layouts = new RecordingLayoutProvider();
+        var delegateType = CallbackType();
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4);
+        var instruction = CreateDelegateInstruction(program, delegateType, [CliValueKind.ManagedReference, CliValueKind.I4]);
+        var code = new RecordingInstructionWriter();
+        if (proven)
+        {
+            RegisterInstructionWriter(instruction, code);
+            instruction = WithNonNullProof(instruction, stale: false);
+        }
+
+        EmitCall(
+            new DelegateInvokeCallEmitter(layouts, new ImplicitExceptionEmitter(layouts),
+                new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(),
+                new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
+            new CallEmissionRequest(instruction, CreateDelegateMethod(delegateType, signature), 0, 2),
+            code,
+            CreateFunctionIndexResolver(program));
+
+        Assert.Equal(!proven, code.ToInstructions().Any(instruction => instruction.Opcode == WasmOpcodes.I32EqualZero));
+        Assert.Contains(WasmOpcodes.Call, code.ToArray());
+    }
+
     private static void EmitCall<TEmitter>(
         TEmitter emitter,
         CallEmissionRequest request,

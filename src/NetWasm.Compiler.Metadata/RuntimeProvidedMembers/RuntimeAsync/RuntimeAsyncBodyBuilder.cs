@@ -44,7 +44,7 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
     Func<IRuntimeAsyncFrameLayoutResolver> frames, ITypeDefinitionResolver definitions, ICilBodyLayout layout,
     ISymbolFormatter symbols, IMethodRepository methods, IFieldRepository fields, IMetadataStackTypeResolver stackTypes,
     IRuntimeAsyncSuspensionFacts suspensions, IRuntimeAsyncActivationGuardSelector guards,
-    IRuntimeAsyncDirectSiteEmitter directSites)
+    IRuntimeAsyncDirectSiteEmitter directSites, bool marksSuspendPaths = false)
     : IRuntimeAsyncBodyBuilder
 {
     private const int ResumedMode = 2;
@@ -276,15 +276,12 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
             start = bodyEntry;
         }
         var siteOffsets = SiteOffsets(sites);
-        var guarded = body.ExceptionRegions
-            .Where(region => region.Kind == CilExceptionRegionKind.Finally &&
-                HasSiteIn(siteOffsets, region.TryOffset, region.TryOffset + region.TryLength))
-            .Select(region => region.HandlerOffset)
-            .ToHashSet();
+        var skips = Skips(body, siteOffsets, labels);
+        var inLoops = InLoops(body, sites);
 
-        // The filters and handlers of each protected block that holds a direct call, where a request the callee never took
-        // (the call threw first) is dropped: they run before any other code once such a call throws, the method's own
-        // catch-all included.
+        // The filters and handlers of each protected block that holds a direct call, where what the throw interrupted is
+        // dropped (RuntimeAsync.DropInterrupted): a request the callee never took (the call threw first), or a suspension
+        // being built (the callee's suspension code threw). They run before any other code once such a call throws.
         var directOffsets = directCalls.Concat(virtualCalls).Order().ToArray();
         var clearsDirect = body.ExceptionRegions
             .Where(region => HasSiteIn(directOffsets, region.TryOffset, region.TryOffset + region.TryLength))
@@ -324,7 +321,6 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
                 handlerEnd,
                 exception,
                 mode,
-                directOffsets.Length != 0,
                 [.. RestoreContexts("RestoreContexts")],
                 null,
                 neverSuspends ? null : suspensionExit,
@@ -387,21 +383,13 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
                     bodyEntry = null;
                 }
                 elements.Add(mark);
+                // Skipped before anything else: the suspension being built is the caller's to drop.
+                if (skips.TryGetValue(offset, out var skip)) elements.AddRange(Skip(skip, suspending));
                 if (clearsDirect.Contains(offset))
                 {
-                    // A direct call in the protected block may have thrown before its callee took the request.
-                    elements.Add(Call(runtime.Resolve(Helper("ClearDirect"))));
-                }
-                if (guarded.Contains(offset))
-                {
-                    // A finally handler that a suspension leaves through runs only on the way out of a completed block.
-                    var handlerBody = new CilBodyLabel();
-                    elements.AddRange([
-                        Load(suspending),
-                        Branch(CilOperation.BranchIfFalse, handlerBody),
-                        Op(CilOperation.EndFinally),
-                        Mark(handlerBody),
-                    ]);
+                    // A direct call in the protected block may have thrown before its callee took the request, or
+                    // while a suspension was being built.
+                    elements.Add(Call(runtime.Resolve(Helper("DropInterrupted"))));
                 }
                 if (loopAt.TryGetValue(offset, out var loop))
                 {
@@ -456,8 +444,8 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
             }
             if (siteAt.TryGetValue(offset, out var site))
             {
-                elements.AddRange(Await(site, resumes, frames!, frame!, state, suspending, suspensionExit, runtime,
-                    element.Source));
+                elements.AddRange(Await(site, resumes, frames!, frame!, state, suspending,
+                    marksSuspendPaths && !inLoops.Contains(site.Offset), SuspensionReturn(), runtime, element.Source));
                 continue;
             }
             if (element is CilBodyElement.Instruction { Operation: CilOperation.Return })
@@ -487,6 +475,20 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
                 Call(runtime.Resolve(Helper(helper))), Mark(restored)];
         }
 
+        // How an await's suspension ends: it returns where it is, as desktop's suspension block does (async.cpp's
+        // CreateSuspensionBlock, BBJ_RETURN), with the suspension exit's steps copied. The return leaves the method's
+        // protected blocks and runs none of their handlers (CilInstruction.Suspends), and the method's catch, which
+        // encloses it, turns a throw from those steps into a Normal call's faulted task, as the thunk's catch does.
+        CilBodyElement[] SuspensionReturn() =>
+        [
+            Load(mode),
+            Call(Completion(runtime, overrides ? "VirtualSuspended" : "Suspended", shape, result)),
+            Store(returned),
+            .. RestoreContexts("RestoreContextsOnSuspension"),
+            Load(returned),
+            new CilBodyElement.SuspensionReturn(),
+        ];
+
         elements.AddRange([
             .. guard.Catch,
             Mark(completionExit),
@@ -500,7 +502,9 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
                 : Completion(runtime, overrides ? "VirtualComplete" : "Complete", shape, result)),
             Op(CilOperation.Return),
         ]);
-        if (!neverSuspends)
+        // The catch's resumed path, once it has recorded its fault, leaves through the suspension exit: a body its
+        // entry guards has no catch, and no other code leaves through it.
+        if (!neverSuspends && guard.Region is not null)
         {
             elements.AddRange([
                 Mark(suspensionExit),
@@ -532,7 +536,10 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
 
     // Whether a lowered method passes its result to a direct caller as the call's value (RuntimeAsync.CompleteReturning):
     // a non-virtual method that cannot suspend (so a call of it is Normal or Direct, and every direct await of it takes
-    // the Completed path) whose Task's result is a reference. Its callers ask the same of it, so the two agree.
+    // the Completed path) whose Task's result is a reference. Its callers ask the same of it, so the two agree. On the
+    // direct path the method's Task<T> return value is the T itself: a calling convention this builder alone produces
+    // and consumes, which CoreLib passes as an object (CompleteReturning returns it, TakeReturned takes it), so no C#
+    // re-types a T as a Task<T>.
     private bool ReturnsResult(MethodInstanceModel method) =>
         !method.Definition.IsVirtual && !suspensions.CanSuspend(method) &&
         Shape(method.Signature.ReturnSignatureType) is (ResultShape.TaskOfResult, { IsValueType: false });
@@ -556,12 +563,16 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
         ];
     }
 
-    // An await: if it cannot complete at once, save the frame, subscribe to what it awaits, push the frame and leave to
-    // the suspension exit; resumption continues where a completed await would.
+    // An await: if it cannot complete at once, save the frame, subscribe to what it awaits, push the frame and return
+    // (`suspensionReturn`); resumption continues where a completed await would. `suspending` is set first, so the
+    // handlers of the protected blocks around the await skip a throw from any of that, as on desktop, where it runs
+    // outside them. Where the compile moves suspension paths (RuntimeAsyncLowering.MarksSuspendPaths), a path outside a
+    // loop starts with RuntimeAsync.SuspendPath, where the compiler moves it out of the method; inside one it stays (the
+    // selector's stage 1: outlining from a loop's body costs the loop's register assignment).
     // `resumes`: what the frame's delegate calls, the method or its resumption stub.
     private static List<CilBodyElement> Await(Site site, MethodInstanceModel resumes, FrameLayout frames,
-        CilBodyLocal frame, CilBodyLocal state, CilBodyLocal suspending, CilBodyLabel suspensionExit,
-        IRuntimeAsyncMemberResolver runtime, int? source)
+        CilBodyLocal frame, CilBodyLocal state, CilBodyLocal suspending, bool outlined,
+        IEnumerable<CilBodyElement> suspensionReturn, IRuntimeAsyncMemberResolver runtime, int? source)
     {
         var done = new CilBodyLabel();
         var frameConstructor = runtime.Resolve(new RuntimeAsyncMember.Constructor(frames.Type));
@@ -595,6 +606,8 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
                 Branch(CilOperation.BranchIfTrue, done),
             ]);
         }
+        sequence.AddRange([Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Store(suspending)]);
+        if (outlined) sequence.Add(Call(runtime.Resolve(Helper("SuspendPath"))));
         // The activation's frame, made at its first suspension (with a delegate to the method, which resuming calls) and
         // reused at every later one, a resumption included: it comes back as the frame this activation resumes from.
         var reuse = new CilBodyLabel();
@@ -638,12 +651,8 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
                         site.Await.Definition.Name == "UnsafeAwaitAwaiter" ? "SuspendOnAwaiter" : "SuspendOnNotify", [site.Awaited]))
                     : runtime.Resolve(new RuntimeAsyncMember.ForAwaited(leafSuspension, task))),
         ]);
-        sequence.AddRange([
-            Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
-            Store(suspending),
-            Branch(CilOperation.Leave, suspensionExit),
-            Mark(site.Resume),
-        ]);
+        sequence.AddRange(suspensionReturn);
+        sequence.Add(Mark(site.Resume));
         // Resumed here: what this suspension kept comes back from the frame, and a slot that can hold a reference lets
         // go of it, so a suspended frame keeps only what its suspension keeps.
         for (var index = 0; index < site.Saved.Length; index++)
@@ -1003,6 +1012,77 @@ internal sealed class RuntimeAsyncBodyBuilder(Func<IRuntimeAsyncMemberResolver> 
             for (var position = 0; position < chain.Count; position++) held[chain[position]].Add((site, position));
         }
         return (chains, held);
+    }
+
+    // A handler or filter a throw from an await's suspension code skips, by where it starts: those of each protected
+    // block that holds an await. Desktop's suspension code runs outside every protected block of the method (async.cpp's
+    // CreateSuspensionBlock clears its block's try and handler indexes), so only the method's catch sees such a throw,
+    // as the Task-returning thunk's does. A catch rethrows; a filter does not match, without running its own code, at
+    // its endfilter (FilterEnd); a finally or fault handler ends.
+    private sealed record HandlerSkip(CilExceptionRegionKind Kind, CilBodyLabel? FilterEnd);
+
+    private static Dictionary<int, HandlerSkip> Skips(CilMethodBody body, int[] siteOffsets,
+        ImmutableDictionary<int, CilBodyLabel> labels)
+    {
+        var skips = new Dictionary<int, HandlerSkip>();
+        Dictionary<int, int>? lastBefore = null;
+        foreach (var region in body.ExceptionRegions)
+        {
+            if (!HasSiteIn(siteOffsets, region.TryOffset, region.TryOffset + region.TryLength)) continue;
+            if (region.FilterOffset is not { } filter)
+            {
+                skips[region.HandlerOffset] = new(region.Kind, null);
+                continue;
+            }
+            // The filter's last instruction, its endfilter, ends where the handler starts.
+            lastBefore ??= body.Instructions.ToDictionary(instruction => instruction.NextOffset, instruction => instruction.Offset);
+            skips[filter] = new(CilExceptionRegionKind.Filter, labels[lastBefore[region.HandlerOffset]]);
+        }
+        return skips;
+    }
+
+    private static CilBodyElement[] Skip(HandlerSkip skip, CilBodyLocal suspending)
+    {
+        var handler = new CilBodyLabel();
+        return
+        [
+            Load(suspending),
+            Branch(CilOperation.BranchIfFalse, handler),
+            .. skip.Kind switch
+            {
+                CilExceptionRegionKind.Catch => new[] { Op(CilOperation.Pop), Op(CilOperation.Rethrow) },
+                CilExceptionRegionKind.Filter =>
+                [
+                    Op(CilOperation.Pop),
+                    Op(CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+                    Branch(CilOperation.Branch, skip.FilterEnd!),
+                ],
+                _ => [Op(CilOperation.EndFinally)],
+            },
+            Mark(handler),
+        ];
+    }
+
+    // The awaits, by offset, that sit in a loop of the source body: between a branch back to an earlier instruction and
+    // its target. One sweep over the awaits, in offset order, and the loops by start, with the furthest end of those begun.
+    private static HashSet<int> InLoops(CilMethodBody body, ImmutableArray<Site> sites)
+    {
+        var loops = body.Instructions
+            .Where(instruction => instruction.Operand is CilOperand.BranchTarget { Offset: var target } &&
+                target <= instruction.Offset)
+            .Select(instruction => (Start: ((CilOperand.BranchTarget)instruction.Operand).Offset, End: instruction.Offset))
+            .OrderBy(loop => loop.Start)
+            .ToArray();
+        var inside = new HashSet<int>();
+        var next = 0;
+        var furthest = -1;
+        for (var site = 0; site < sites.Length; site++)
+        {
+            var offset = sites[site].Offset;
+            while (next < loops.Length && loops[next].Start <= offset) furthest = Math.Max(furthest, loops[next++].End);
+            if (furthest >= offset) inside.Add(offset);
+        }
+        return inside;
     }
 
     // The await offsets, in order: the awaits are collected in instruction order.

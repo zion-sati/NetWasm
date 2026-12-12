@@ -167,7 +167,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
                 LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: NetWasm.Compiler.ComponentModel.Optimization.ManagedArrayLoopIdioms.Disabled,
                 LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled)));
-        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Run");
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
             new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
@@ -220,7 +220,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
             OptimizationOverrides: new(LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled)));
-        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Run");
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
 
         Assert.Equal(proven, method.Body.ArrayBoundsProof?.AccessOffsets.Count ?? 0);
     }
@@ -241,7 +241,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
-        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Run");
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(

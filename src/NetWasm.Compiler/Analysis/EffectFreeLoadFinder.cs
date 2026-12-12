@@ -38,7 +38,7 @@ internal sealed class EffectFreeLoadFinder(
     {
         {
             Operation: CilOperation.LoadArgument or CilOperation.LoadLocal or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
-            CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.LoadString
+            CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or CilOperation.LoadString
         } => true,
         { Operation: CilOperation.LoadStaticField, Operand: CilOperand.Entity field } => InitializationIsOptional(field.Key),
         _ => false,

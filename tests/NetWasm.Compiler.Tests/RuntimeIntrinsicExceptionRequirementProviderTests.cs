@@ -174,7 +174,8 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             RuntimeIntrinsic.ArrayElementType or RuntimeIntrinsic.ArrayCreateInstance or
                 RuntimeIntrinsic.ArrayCreateRectangularInstance or RuntimeIntrinsic.ArrayCreateBoundedInstance or
                 RuntimeIntrinsic.ArrayCreateSharedInstance or
-                RuntimeIntrinsic.AllocateUninitializedObject => [ManagedExceptionKind.OutOfMemory],
+                RuntimeIntrinsic.AllocateUninitializedObject or
+                RuntimeIntrinsic.StringAllocate => [ManagedExceptionKind.OutOfMemory],
             // The frozen OutOfMemoryException it returns is built only when required.
             RuntimeIntrinsic.PreallocatedOutOfMemoryException => [ManagedExceptionKind.OutOfMemory],
             RuntimeIntrinsic.NullableGetUnderlyingType => [ManagedExceptionKind.ArgumentNull],
@@ -211,8 +212,6 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
                 [ManagedExceptionKind.NullReference, ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument],
             RuntimeIntrinsic.IntegerDivRem =>
                 [ManagedExceptionKind.DivideByZero, ManagedExceptionKind.Overflow],
-            RuntimeIntrinsic.StringAllocate =>
-                [ManagedExceptionKind.Overflow, ManagedExceptionKind.OutOfMemory],
             RuntimeIntrinsic.EnumGetValues =>
                 [ManagedExceptionKind.ArgumentNull, ManagedExceptionKind.Argument, ManagedExceptionKind.OutOfMemory],
             RuntimeIntrinsic.EnumGetNames or

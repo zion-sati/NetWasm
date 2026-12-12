@@ -31,6 +31,7 @@ internal sealed class ReceiverFlowDispatchGate(
     private long _filed;
     private readonly Dictionary<DispatchSlot, HashSet<CliTypeIdentity>> _admitted = [];
     private readonly Dictionary<DispatchSlot, List<FlowBound>> _bounds = [];
+    private bool _passesEverything;
 
     internal bool Gates(DispatchDeclaration declaration) =>
         Gates(policy, declaration.Operation, declaration.Declaration, declaration.ReceiverBound);
@@ -48,7 +49,7 @@ internal sealed class ReceiverFlowDispatchGate(
     // Whether the candidate waits for the flow; a candidate the flow already admits does not.
     internal bool Holds(DispatchCandidate candidate)
     {
-        if (!Gates(candidate.Declaration) || Admits(candidate.Slot, candidate.Receiver)) return false;
+        if (_passesEverything || !Gates(candidate.Declaration) || Admits(candidate.Slot, candidate.Receiver)) return false;
         // A replayed gate admits by type a slot use the flow never saw.
         if (passesUnknownSlots && !_admitted.ContainsKey(candidate.Slot)) return false;
         if (!_held.TryGetValue(candidate.Slot, out var held)) _held.Add(candidate.Slot, held = []);
@@ -77,6 +78,15 @@ internal sealed class ReceiverFlowDispatchGate(
         return released;
     }
 
+    // The gate admits every candidate from now on: those it held, in the order the closure filed them.
+    internal ImmutableArray<(DispatchCandidate Candidate, long Order)> PassEverything()
+    {
+        _passesEverything = true;
+        var released = _held.Values.SelectMany(static held => held.Values).OrderBy(static item => item.Order).ToImmutableArray();
+        _held.Clear();
+        return released;
+    }
+
     private bool Admits(DispatchSlot slot, CliTypeIdentity receiver) =>
         _admitted.TryGetValue(slot, out var admitted) && admitted.Contains(receiver) ||
         _bounds.TryGetValue(slot, out var bounds) && bounds.Any(bound => _within(receiver, bound));
@@ -91,31 +101,45 @@ internal interface IClosureReceiverFlowFactory
 
 // One per compile. The first closure build runs the flow; the builds after it (each reduction round's) replay what it
 // admitted. An optimizing reduction only simplifies bodies, so the first build's admissions still cover every
-// receiver; a slot use the first build never saw dispatches by type, a method whose calls changed takes its slot uses'
-// unions, and a bounded call expands its bounds again over each build's targets, which covers the receivers a
-// reduction that reaches new code adds (the IDynamicInterfaceCastable rewrite's helpers allocate the exceptions their
-// dispatch throws, which reach catch handlers the flow bounds).
-// summaries: told each body's summary as the first build's engine applies it.
+// receiver; a slot use the first build never saw dispatches by type, a method whose calls changed takes what the first
+// build admitted at its own calls and its copied-in methods' calls of each declaration (or its slot uses' unions where
+// those cannot cover a call), and a bounded call expands its bounds again over each build's targets, which covers the
+// receivers a reduction that reaches new code adds (the IDynamicInterfaceCastable rewrite's helpers allocate the
+// exceptions their dispatch throws, which reach catch handlers the flow bounds).
+// summaries: told each body's summary as the first build's engine applies it. renames: the calls a reduction renamed to
+// their one method, which a replay matches to the first build's calls.
 internal sealed class ClosureReceiverFlowFactory(
     ReceiverFlowServices services,
     ReceiverFlowDispatchPolicy policy,
     bool failOnUnreachedBodies,
     IReceiverFlowSummaryObserver summaries,
-    ReplayedExpansions expansions) : IClosureReceiverFlowFactory
+    ReplayedExpansions expansions,
+    RenamedCalls renames) : IClosureReceiverFlowFactory
 {
     private readonly ReceiverFlowServices _services = services ?? throw new ArgumentNullException(nameof(services));
     private readonly IReceiverFlowSummaryObserver _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
     private readonly ReplayedExpansions _expansions = expansions ?? throw new ArgumentNullException(nameof(expansions));
+    private readonly RenamedCalls _renames = renames ?? throw new ArgumentNullException(nameof(renames));
     private ClosureReceiverFlow? _first;
     private ClosureReceiverFlow.Admissions? _admissions;
     // One graph answers every replay's within checks: what a type passes depends only on the compile's type
     // relationships, so the pairs it classified stay valid from one build to the next. A graph per build classified
-    // them all again in each build whose slot uses' targets changed.
+    // them all again in each build whose slot uses' targets changed. It answers over the first build's pairs
+    // (ReceiverFlowServices.Passes).
     private Func<CliTypeIdentity, FlowBound, bool>? _replayWithin;
+    // The methods whose rewritten bodies an earlier build optimized again. Their offsets stay renumbered in every later
+    // build, also where a later rewrite of the optimized body no longer asks to be optimized again.
+    private readonly HashSet<string> _optimizedEarlier = new(StringComparer.Ordinal);
+    private ReachabilityLedger? _previous;
+    // The types whose comparisons the first build left closed (TypeSwitches.TypeSwitchLedger).
+    private IReadOnlySet<CliTypeIdentity> _closedInFirst = ImmutableHashSet<CliTypeIdentity>.Empty;
 
     public ClosureReceiverFlow Create(ReachabilityLedger ledger, MethodDefinitionModel? entryPoint,
         IEnumerable<ProgramExport> exports, ReachabilityRoots roots)
     {
+        if (_previous is not null) _optimizedEarlier.UnionWith(_previous.OptimizedAgain);
+        if (_first is not null && _previous is not null) _closedInFirst = _previous.TypeSwitches.Waiting.Keys.ToHashSet();
+        _previous = ledger;
         if (_first is null && _admissions is null)
             return _first = new ClosureReceiverFlow(_services, ledger, entryPoint, exports, roots, policy,
                 failOnUnreachedBodies, _summaries);
@@ -126,8 +150,9 @@ internal sealed class ClosureReceiverFlowFactory(
             _first = null;
         }
         _replayWithin ??= new ReceiverFlowGraph(_services.Relationships, _services.RelationshipKeys,
-            _services.TypeNumbering).Within;
-        return ClosureReceiverFlow.Replay(_admissions!, _replayWithin, ledger, policy, _expansions);
+            _services.Passes).Within;
+        return ClosureReceiverFlow.Replay(_admissions!, _replayWithin, ledger, policy, _expansions, _renames,
+            _optimizedEarlier, _closedInFirst);
     }
 }
 
@@ -147,6 +172,17 @@ internal sealed class ClosureReceiverFlow
     // A replay's test of a receiver against a bound, for the bounded calls it expands again.
     private readonly Func<CliTypeIdentity, FlowBound, bool>? _replayWithin;
     private readonly ReplayedExpansions? _replayedExpansions;
+    // The build's method instances by canonical name and definitions by key, for the methods made since the first build
+    // (StandIn); built when one is first asked for.
+    private Dictionary<string, MethodInstanceModel>? _instances;
+    private Dictionary<EntityKey, MethodDefinitionModel>? _definitions;
+    private readonly RenamedCalls? _renames;
+    private readonly IReadOnlySet<string> _optimizedEarlier = ImmutableHashSet<string>.Empty;
+    // A replay's types whose comparisons the first build left closed, the groups its closure opened that it has checked,
+    // and whether one of them was such a comparison's.
+    private readonly IReadOnlySet<CliTypeIdentity> _closedInFirst = ImmutableHashSet<CliTypeIdentity>.Empty;
+    private int _openedChecked;
+    private bool _passesEverything;
 
     private readonly bool _failOnUnreachedBodies;
 
@@ -167,14 +203,18 @@ internal sealed class ClosureReceiverFlow
     }
 
     private ClosureReceiverFlow(Admissions admissions, Func<CliTypeIdentity, FlowBound, bool> within,
-        ReachabilityLedger ledger, ReceiverFlowDispatchPolicy policy, ReplayedExpansions expansions)
+        ReachabilityLedger ledger, ReceiverFlowDispatchPolicy policy, ReplayedExpansions expansions, RenamedCalls? renames,
+        IReadOnlySet<string>? optimizedEarlier, IReadOnlySet<CliTypeIdentity>? closedInFirst)
     {
         _ledger = ledger;
+        _optimizedEarlier = optimizedEarlier ?? _optimizedEarlier;
+        _closedInFirst = closedInFirst ?? _closedInFirst;
         _gate = new ReceiverFlowDispatchGate(within, policy, passesUnknownSlots: true);
         foreach (var (slot, (receivers, bounds)) in admissions.Slots) _gate.Admit(slot, receivers, bounds);
         _replayedMethods = admissions.Methods;
         _replayWithin = within;
         _replayedExpansions = expansions;
+        _renames = renames;
         expansions.BeginBuild();
     }
 
@@ -190,11 +230,14 @@ internal sealed class ClosureReceiverFlow
         IReadOnlyDictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)> Slots,
         IReadOnlyDictionary<string, MethodCalls> Methods);
 
-    // Bounds: each bounded call's bounds, which a replay expands again over its build's targets.
+    // Bounds: each bounded call's bounds, which a replay expands again over its build's targets. Declarations: the
+    // sites of the gated calls of each declaration, for a replay of a body whose calls changed (ByDeclaration); a body
+    // whose method was recorded without them takes its slot uses' unions there.
     internal sealed record MethodCalls(
         ImmutableHashSet<(int Offset, string Declaration)> Calls,
         IReadOnlyDictionary<string, ReceiverFlowAdmission> Sites,
-        IReadOnlyDictionary<string, IReadOnlyList<FlowBound>>? Bounds = null);
+        IReadOnlyDictionary<string, IReadOnlyList<FlowBound>>? Bounds = null,
+        IReadOnlyDictionary<string, ImmutableArray<string>>? Declarations = null);
 
     internal Admissions Admitted() => _finished?.Replay ??
         throw new InvalidOperationException("the receiver flow's first build has not finished: nothing to replay");
@@ -211,7 +254,10 @@ internal sealed class ClosureReceiverFlow
                 group.Where(call => sites.ContainsKey(call.Site))
                     .ToDictionary(static call => call.Site, call => sites[call.Site], StringComparer.Ordinal),
                 group.Where(call => siteBounds.ContainsKey(call.Site))
-                    .ToDictionary(static call => call.Site, call => siteBounds[call.Site], StringComparer.Ordinal)));
+                    .ToDictionary(static call => call.Site, call => siteBounds[call.Site], StringComparer.Ordinal),
+                group.GroupBy(static call => call.Declaration.Declaration.CanonicalName, StringComparer.Ordinal)
+                    .ToDictionary(static calls => calls.Key, static calls => calls.Select(static call => call.Site)
+                        .ToImmutableArray(), StringComparer.Ordinal)));
         }
         return new(_slots, methods);
     }
@@ -219,21 +265,26 @@ internal sealed class ClosureReceiverFlow
     private IEnumerable<(string Site, DispatchDeclaration Declaration)> GatedCalls(ReachabilityLedger ledger) =>
         ledger.DispatchDeclarations.Where(pair => Gate.Gates(pair.Value)).Select(static pair => (pair.Key, pair.Value));
 
-    // A later build's flow: a finished build's admissions, without running the engine again.
+    // A later build's flow: a finished build's admissions, without running the engine again. renames: the calls a
+    // reduction renamed since the first build. optimizedEarlier: the methods whose rewritten bodies an earlier build
+    // optimized again. closedInFirst: the types whose comparisons the first build left closed.
     public static ClosureReceiverFlow Replay(Admissions admissions, Func<CliTypeIdentity, FlowBound, bool> within,
-        ReachabilityLedger ledger, ReceiverFlowDispatchPolicy policy, ReplayedExpansions expansions)
+        ReachabilityLedger ledger, ReceiverFlowDispatchPolicy policy, ReplayedExpansions expansions,
+        RenamedCalls? renames = null, IReadOnlySet<string>? optimizedEarlier = null,
+        IReadOnlySet<CliTypeIdentity>? closedInFirst = null)
     {
         ArgumentNullException.ThrowIfNull(admissions);
         ArgumentNullException.ThrowIfNull(within);
         ArgumentNullException.ThrowIfNull(ledger);
         ArgumentNullException.ThrowIfNull(expansions);
-        return new ClosureReceiverFlow(admissions, within, ledger, policy, expansions);
+        return new ClosureReceiverFlow(admissions, within, ledger, policy, expansions, renames, optimizedEarlier,
+            closedInFirst);
     }
 
     // Settles the flow over what the ledger holds and queues the candidates it admits; the count queued.
     internal int Settle()
     {
-        if (_engine is null) return 0;
+        if (_engine is null) return _replayedMethods is null ? 0 : PassEverythingOnceOpened();
         _engine.ReachRoots();
         _engine.Settle();
         var released = Release();
@@ -251,6 +302,33 @@ internal sealed class ClosureReceiverFlow
         }
         _engine.Settle();
         return Release();
+    }
+
+    // A replay whose closure opens a comparison's group the first build left closed reaches code the first build's flow
+    // never followed, whose receivers its admissions do not cover: from then on its gate admits every candidate, and
+    // each dispatched call takes its slot use's targets (SiteAdmissions). The candidates the gate held are queued; the
+    // count queued.
+    private int PassEverythingOnceOpened()
+    {
+        if (_passesEverything || !OpensClosedInFirst()) return 0;
+        _passesEverything = true;
+        var released = Gate.PassEverything();
+        foreach (var (candidate, _) in released)
+            Ledger.PendingDispatches.Enqueue((candidate.Slot, candidate.Declaration, candidate.Receiver));
+        return released.Length;
+    }
+
+    // Whether a group the closure opened since the last look is one of a type whose comparisons the first build left
+    // closed.
+    private bool OpensClosedInFirst()
+    {
+        var switches = Ledger.TypeSwitches;
+        for (; _openedChecked < switches.Opened.Count; _openedChecked++)
+        {
+            var (method, group) = switches.Opened[_openedChecked];
+            if (_closedInFirst.Contains(switches.Methods[method].Analysis.TypeSwitchGroups[group].Type)) return true;
+        }
+        return false;
     }
 
     // Queues the candidates of what the flow admitted at each gated call; the count queued.
@@ -284,38 +362,58 @@ internal sealed class ClosureReceiverFlow
     }
 
     // Each dispatched call's admission, for the program builder. A replay gives a method's calls the first
-    // build's admissions only where its gated calls are exactly the first build's: a reduction rewrites bodies, and
-    // inlining after it can move a callee's call into its caller, so a call that is not where it was takes its slot
-    // use's targets (the union the gate admitted). A bounded call admits every target of its slot use within its
-    // bounds, and a reduction that reaches new code (the IDynamicInterfaceCastable rewrite's helpers allocate the
-    // exceptions its dispatch throws) adds targets after the first build: a replayed bounded call expands its bounds
-    // again over the build's targets, as the gate admits them, rather than keep the first build's expansion.
+    // build's admissions call by call where its gated calls are exactly the first build's (a call renamed to its one
+    // method counts as the call it renamed, AsFirstBuilt), and never by offset into a rewritten body the optimizer ran
+    // over again: inlining renumbers the whole body and can put a callee's call of the same declaration at one of the
+    // first build's offsets, which would take that call's receivers, and a call whose receivers all run one method is
+    // called directly, unchecked (ReachableMethodAnalysis.OptimizedAgain; in this build or an earlier one, since a later
+    // rewrite starts from the optimized body). A body whose calls changed otherwise takes, for each call, what the first
+    // build admitted at every call of its declaration in the body and in the methods it copies in (ByDeclaration), and
+    // a loop twin or known-argument copy made since the first build takes its method's (StandIn): a finalizer whose
+    // rewrite folded its event-source checks still calls Dispose(false) on its own type only, where its slot use's
+    // targets include a Dispose(bool) specialized for the true its other callers pass. Where the first build's calls
+    // cannot cover a call, it takes its slot use's targets (the union the gate admitted). A bounded call admits
+    // every target of its slot use within its bounds, and a reduction that reaches new code (the
+    // IDynamicInterfaceCastable rewrite's helpers allocate the exceptions its dispatch throws) adds targets after the
+    // first build: a replayed bounded call expands its bounds again over the build's targets, as the gate admits them,
+    // rather than keep the first build's expansion.
     internal ImmutableDictionary<string, ReceiverFlowAdmission> SiteAdmissions()
     {
+        if (_replayedMethods is not null && !_passesEverything && OpensClosedInFirst())
+        {
+            throw new InvalidOperationException(
+                "The closure opened a comparison's group the first build left closed after its receiver flow last settled.");
+        }
+        if (_passesEverything) return ImmutableDictionary<string, ReceiverFlowAdmission>.Empty;
         if (_replayedMethods is not null)
         {
             var replayed = ImmutableDictionary.CreateBuilder<string, ReceiverFlowAdmission>(StringComparer.Ordinal);
             foreach (var group in GatedCalls(Ledger).GroupBy(static call => call.Declaration.Caller, StringComparer.Ordinal))
             {
-                if (!_replayedMethods.TryGetValue(group.Key, out var first) ||
-                    !first.Calls.SetEquals(group.Select(static call =>
-                        (call.Declaration.IlOffset, call.Declaration.Declaration.CanonicalName))))
+                (string Method, MethodCalls Calls)? first = null;
+                if (_replayedMethods.TryGetValue(group.Key, out var calls))
                 {
-                    continue;
+                    if (!Ledger.OptimizedAgain.Contains(group.Key) && !_optimizedEarlier.Contains(group.Key) &&
+                        calls.Calls.SetEquals(AsFirstBuilt(group.Key, group)))
+                    {
+                        foreach (var (site, declaration) in group)
+                        {
+                            if (calls.Sites.TryGetValue(site, out var admission))
+                                replayed.Add(site, Replayed(site, site, declaration, admission, calls));
+                        }
+                        continue;
+                    }
+                    first = (group.Key, calls);
                 }
+                if ((first ?? StandIn(group.Key)) is not { } own || Sources(group.Key, own) is not { } sources) continue;
+                // The calls of one slot use in the body take one admission.
+                var unions = new Dictionary<DispatchSlot, ReceiverFlowAdmission?>();
                 foreach (var (site, declaration) in group)
                 {
-                    if (!first.Sites.TryGetValue(site, out var admission)) continue;
-                    if (admission.Bounded && first.Bounds is { } bounded && bounded.TryGetValue(site, out var bounds))
-                    {
-                        var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
-                        admission = admission with
-                        {
-                            Receivers = _replayedExpansions!.Admitted(site, slot, bounds, admission.Receivers,
-                                Ledger.DispatchTargets.GetValueOrDefault(slot), _replayWithin!),
-                        };
-                    }
-                    replayed.Add(site, admission);
+                    var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
+                    if (!unions.TryGetValue(slot, out var admission))
+                        unions.Add(slot, admission = ByDeclaration(group.Key, declaration, sources));
+                    if (admission is not null) replayed.Add(site, admission);
                 }
             }
             return replayed.ToImmutable();
@@ -341,6 +439,140 @@ internal sealed class ClosureReceiverFlow
         _gate = null;
         _ledger = null;
         return sites;
+    }
+
+    // A first build's admission at a call as this build replays it: a bounded call's bounds are expanded again over this
+    // build's targets of the replayed call's slot use. key names the expansion's join (ReplayedExpansions): the site,
+    // or the site and the first build's call whose admission it takes.
+    private ReceiverFlowAdmission Replayed(string key, string firstSite, DispatchDeclaration declaration,
+        ReceiverFlowAdmission admission, MethodCalls first)
+    {
+        if (!admission.Bounded || first.Bounds is not { } bounded || !bounded.TryGetValue(firstSite, out var bounds))
+            return admission;
+        var slot = new DispatchSlot(declaration.Operation, declaration.Declaration.CanonicalName);
+        return admission with
+        {
+            Receivers = _replayedExpansions!.Admitted(key, slot, bounds, admission.Receivers,
+                Ledger.DispatchTargets.GetValueOrDefault(slot), _replayWithin!),
+        };
+    }
+
+    // The first build's records of where a changed body's calls can come from: the method's own, and those of each
+    // method it copies in now (CilMethodBody.InlinedMethods, which holds what the copies had copied in). A reduction
+    // removes, folds and renames calls but makes no new dispatched call, so each gated call of the body is a call of its
+    // own or of a method it copies in. Where the first build ran that call, in the method's body or in the body of a
+    // method that had copied it in, its record holds what reached the call from every caller: a method the body copies
+    // in since the first build was called there, by this method or by one it copies in. A method made since the first
+    // build takes the record of the method it stands in for (StandIn). Null where a record lacks the calls by
+    // declaration.
+    private List<(string Method, MethodCalls Calls)>? Sources(string caller, (string Method, MethodCalls Calls) own)
+    {
+        if (own.Calls.Declarations is null) return null;
+        var sources = new List<(string, MethodCalls)> { own };
+        foreach (var method in Ledger.InlinedMethods.GetValueOrDefault(caller) ?? [])
+        {
+            if ((_replayedMethods!.TryGetValue(method, out var calls) ? (method, calls) : StandIn(method)) is not { } source)
+                continue;
+            if (source.Calls.Declarations is null) return null;
+            sources.Add(source);
+        }
+        return sources;
+    }
+
+    // What the calls of one slot use in a body whose calls changed admit: the union of the first build's admissions at
+    // every call of its declaration, or of a declaration that the one-method rewrite renamed a call of the body or of a
+    // method it copies in from to name it, in the sources. Null, for the slot use's targets, where one of those calls had
+    // no admission or none of them is the declaration's.
+    private ReceiverFlowAdmission? ByDeclaration(string caller, DispatchDeclaration declaration,
+        List<(string Method, MethodCalls Calls)> sources)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal) { declaration.Declaration.CanonicalName };
+        Renamed(caller, names);
+        foreach (var (method, _) in sources) Renamed(method, names);
+        ImmutableHashSet<CliTypeIdentity>? receivers = null;
+        var bounded = false;
+        foreach (var (_, calls) in sources)
+        {
+            foreach (var name in names)
+            {
+                if (!calls.Declarations!.TryGetValue(name, out var sites)) continue;
+                foreach (var firstSite in sites)
+                {
+                    if (!calls.Sites.TryGetValue(firstSite, out var admission)) return null;
+                    // A bounded call's expansion over this slot use is joined under a key of its own, the same in every
+                    // build.
+                    if (admission.Bounded && calls.Bounds?.ContainsKey(firstSite) == true)
+                    {
+                        admission = Replayed($"{caller}<{declaration.Operation}<{declaration.Declaration.CanonicalName}<{firstSite}",
+                            firstSite, declaration, admission, calls);
+                    }
+                    receivers = receivers is null ? admission.Receivers : receivers.Union(admission.Receivers);
+                    bounded |= admission.Bounded;
+                }
+            }
+        }
+        return receivers is null ? null : new ReceiverFlowAdmission(receivers, bounded);
+    }
+
+    // Adds the declarations whose calls in the method the one-method rewrite renamed to name a method of the set.
+    private void Renamed(string method, HashSet<string> names)
+    {
+        if (_renames?.Of(method) is not { } renamed) return;
+        foreach (var call in renamed.Values)
+        {
+            if (names.Contains(call.Method)) names.Add(call.Declaration);
+        }
+    }
+
+    // The method a method made since the first build stands in for, with the first build's record of it: a loop twin is
+    // its method's own body, which only that method calls (LoopTwins), and a known-argument copy is its method compiled
+    // with arguments fixed, which only calls that passed them reach. Each call either makes is a call of that method, on
+    // receivers that reached it there. Null for any other method, and where the first build kept no record of the method.
+    private (string Method, MethodCalls Calls)? StandIn(string method)
+    {
+        if (_instances is null)
+        {
+            _instances = new(StringComparer.Ordinal);
+            _definitions = [];
+            foreach (var body in Ledger.Methods.Values.Concat(Ledger.ConstructedMethods.Values))
+            {
+                _instances.TryAdd(body.Method.CanonicalName, body.Method);
+                _definitions.TryAdd(body.Method.Definition.Key, body.Method.Definition);
+            }
+        }
+        if (!_instances.TryGetValue(method, out var instance)) return null;
+        MethodCalls? calls;
+        if (instance.Definition.LoopTwinOf is { } twinOf)
+        {
+            // The twin's method is reached, since it is what calls the twin.
+            if (!_definitions!.TryGetValue(twinOf, out var definition)) return null;
+            instance = new MethodInstanceModel(definition, instance.DeclaringType, instance.MethodArguments, instance.Signature)
+            {
+                KnownArguments = instance.KnownArguments,
+            };
+            if (_replayedMethods!.TryGetValue(instance.CanonicalName, out calls)) return (instance.CanonicalName, calls);
+        }
+        var plain = instance.WithoutKnownArguments().CanonicalName;
+        return !string.Equals(plain, method, StringComparison.Ordinal) && _replayedMethods!.TryGetValue(plain, out calls)
+            ? (plain, calls)
+            : null;
+    }
+
+    // A method's gated calls as the first build made them. A call renamed to a sealed type's override (RenamedCalls),
+    // which the gate still waits for, is the call it renamed, at its offset. A method that names a final method instead
+    // keeps no other gated call (OneMethodCallProgramReducer) and is optimized again, so it replays nothing.
+    private IEnumerable<(int Offset, string Declaration)> AsFirstBuilt(string caller,
+        IEnumerable<(string Site, DispatchDeclaration Declaration)> gated)
+    {
+        var renamed = _renames?.Of(caller);
+        foreach (var (_, call) in gated)
+        {
+            var name = call.Declaration.CanonicalName;
+            yield return renamed is not null && renamed.TryGetValue(call.IlOffset, out var rename) &&
+                string.Equals(rename.Method, name, StringComparison.Ordinal)
+                ? (call.IlOffset, rename.Declaration)
+                : (call.IlOffset, name);
+        }
     }
 
     // The receivers of a slot use's targets within any of the bounds, once per slot use and bounds (Within reads only a
@@ -421,6 +653,11 @@ internal sealed class ReachabilityLedgerFlowView(
 
     public IEnumerable<MethodInstanceModel> Callables => _ledger.CallableMethods.Values;
 
+    public IEnumerable<CliTypeIdentity> MarshalledStructures =>
+        _ledger.StructMarshallingTypes.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal);
+
+    public ReceiverFlowGuards Guards { get; } = new(ledger.TypeSwitches);
+
 
     // The ledger's bodies by canonical name, taking in those the closure applied since the last look.
     private sealed class LedgerBodies(ReachabilityLedger ledger) : IEntryLookup<string, ManagedMethodBody>
@@ -447,9 +684,11 @@ internal sealed class ReachabilityLedgerFlowView(
             Current.TryGetValue(method, out body);
     }
 
+    // A dispatched call in a group that has not opened is summarized as the dispatch it is once the group opens.
     private sealed class Sites(ReachabilityLedger ledger) : IMembership<string>
     {
-        public bool Contains(string key) => ledger.DispatchDeclarations.ContainsKey(key);
+        public bool Contains(string key) =>
+            ledger.DispatchDeclarations.ContainsKey(key) || ledger.TypeSwitches.GuardedDispatchSites.Contains(key);
     }
 
     // A call's list is its slot use: the ledger's targets for the slot grow as the closure allocates receivers.

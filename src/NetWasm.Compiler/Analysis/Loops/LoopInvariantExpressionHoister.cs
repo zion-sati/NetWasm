@@ -137,7 +137,7 @@ internal sealed class LoopInvariantExpressionHoister(
                     var operand = instruction.Operand is CilOperand.BranchTarget
                         ? RenumberedInstructions.Local(copyStart + targets[index] - first)
                         : instruction.Operand;
-                    prefix.Add(new CilInstruction(0, 1, instruction.Operation, operand));
+                    prefix.Add(new CilInstruction(0, 1, instruction.Operation, operand) { CallSite = instruction.CallSite });
                     replacements[index] = [];
                     claimed.Add(index);
                 }

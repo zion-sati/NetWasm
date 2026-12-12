@@ -8,6 +8,8 @@
     <NetWasmRawWasm>true</NetWasmRawWasm>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../browser-interop/split/Slice.cs" />
+    <Compile Include="../browser-interop/shared/Slice.cs" />
+    <!-- The Node.js module fixture is its own project. -->
+    <Compile Remove="module/**" />
   </ItemGroup>
 </Project>

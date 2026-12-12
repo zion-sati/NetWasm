@@ -117,6 +117,15 @@ calls to `NoInlining` methods that an earlier round found empty, which makes som
 micro-benchmarks up to three times faster. The published benchmarks build with
 it, as a CI release build can afford to.
 
+Set `NetWasmOptimizerMergeSimilarFunctions=true` to have Binaryen merge functions
+that differ only in constants and the functions they call, such as the copies of
+a generic method that a serializer makes for each type it handles. The module gets
+smaller uncompressed and the engine compiles it faster, but it changes little once
+compressed, and the merged functions call through typed function references
+instead of calling each other directly. The module then needs a host that supports
+typed function references, as current browsers (Baseline since September 2024),
+Wasmtime and Node.js do. It has no effect at `O0`, which runs no Binaryen passes.
+
 NetWasm places nothing in the first KiB of memory, so it can let Binaryen assume
 that memory is unused, as Emscripten's optimized builds do. Binaryen then folds a
 constant added to an address into the load or store that uses it. It is off by

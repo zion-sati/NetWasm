@@ -45,6 +45,70 @@ public sealed class StackSlotProducersTests
         Assert.Equal(1, producers.FindTop(4));
     }
 
+    // Each of these pushes one value whatever it consumes, so the search stops at it although the stack there is deeper
+    // than the slot: here it consumes the constant below it.
+    [Theory]
+    [InlineData(CilOperation.ConvertInt32)]
+    [InlineData(CilOperation.ConvertInt32Unsigned)]
+    [InlineData(CilOperation.ConvertInt64)]
+    [InlineData(CilOperation.ConvertInt64Unsigned)]
+    [InlineData(CilOperation.ConvertFloat32)]
+    [InlineData(CilOperation.ConvertFloat64)]
+    [InlineData(CilOperation.ConvertFloatUnsigned)]
+    [InlineData(CilOperation.CheckFinite)]
+    [InlineData(CilOperation.SizeOf)]
+    [InlineData(CilOperation.LocalAllocate)]
+    [InlineData(CilOperation.DefaultValue)]
+    [InlineData(CilOperation.LoadTypeToken)]
+    [InlineData(CilOperation.LoadFieldToken)]
+    [InlineData(CilOperation.LoadMethodToken)]
+    [InlineData(CilOperation.LoadFunction)]
+    [InlineData(CilOperation.LoadVirtualFunction)]
+    [InlineData(CilOperation.CompareExchange)]
+    [InlineData(CilOperation.CreateReadOnlySpanFromRva)]
+    [InlineData(CilOperation.LoadStaticDataElement)]
+    [InlineData(CilOperation.MaterializeType)]
+    [InlineData(CilOperation.MaterializeMethod)]
+    [InlineData(CilOperation.MaterializeField)]
+    [InlineData(CilOperation.GetObjectType)]
+    [InlineData(CilOperation.GetTypeFacts)]
+    [InlineData(CilOperation.NewRectangularArray)]
+    [InlineData(CilOperation.NewBoundedRectangularArray)]
+    [InlineData(CilOperation.LoadRectangularArrayElement)]
+    [InlineData(CilOperation.LoadRectangularArrayElementAddress)]
+    public void FindsAnInstructionThatPushesOneValue(CilOperation operation)
+    {
+        var producers = Producers(
+            [Constant(0), Constant(1), new(2, 3, operation, new CilOperand.None()), Store(3, 0)],
+            [], [CliValueKind.I4], [CliValueKind.I4, CliValueKind.I4], [CliValueKind.I4, CliValueKind.I4]);
+
+        Assert.Equal(2, producers.FindTop(3));
+    }
+
+    // A value the body starts with, as a handler's exception, has no producer.
+    [Fact]
+    public void AValueOnTheEntryStackHasNoProducer()
+    {
+        var producers = Producers(
+            [Constant(0), Store(1, 0), Store(2, 1)],
+            [CliValueKind.I4], [CliValueKind.I4, CliValueKind.I4], [CliValueKind.I4]);
+
+        Assert.Null(producers.FindTop(2));
+    }
+
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(false, 0)]
+    public void AnIndirectCallPushesItsResultOrNothing(bool result, int producer)
+    {
+        var site = new CilOperand.CallSite(MethodSignatureModel.Create(result ? Int32 : Void));
+        var producers = Producers(
+            [Constant(0), new(1, 2, CilOperation.CallIndirect, site), Store(2, 0)],
+            [], [CliValueKind.I4], result ? [CliValueKind.I4, CliValueKind.I4] : [CliValueKind.I4]);
+
+        Assert.Equal(producer, producers.FindTop(2));
+    }
+
     [Theory]
     [InlineData(true, 1)]
     [InlineData(false, 0)]
@@ -296,6 +360,47 @@ public sealed class StackSlotProducersTests
 
         Assert.Equal(producer, producers.FindTop(3, acrossThrowPaths: true));
         Assert.Null(producers.FindTop(3));
+    }
+
+    // Within a block, the walk back from its last instruction finds the producer of a slot, or that the value was on the
+    // stack as the block began, past an unconditional branch, which leaves the stack as it is; a dup's lower copy counts
+    // only with duplicates, and an instruction with no stack ends the walk.
+    [Theory]
+    [InlineData(1, false, 3, 2, false)]
+    [InlineData(0, false, 3, null, true)]
+    [InlineData(0, false, -1, null, true)]
+    [InlineData(1, false, 4, null, false)]
+    [InlineData(1, true, 4, 4, false)]
+    [InlineData(0, false, 5, null, false)]
+    public void FindsAProducerWithinABlockOrThatTheValueEnteredIt(
+        int slot, bool duplicates, int last, int? producer, bool entered)
+    {
+        ImmutableArray<CilInstruction> instructions =
+        [
+            Constant(0),
+            new(1, 2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(2, 3, CilOperation.Add, new CilOperand.None()),
+            new(3, 4, CilOperation.Branch, new CilOperand.BranchTarget(4)),
+            new(4, 5, CilOperation.Duplicate, new CilOperand.None()),
+            new(5, 6, CilOperation.Pop, new CilOperand.None()),
+        ];
+        var stacks = new Dictionary<int, ImmutableArray<CliValueKind>>
+        {
+            [0] = [CliValueKind.I4],
+            [1] = [CliValueKind.I4, CliValueKind.I4],
+            [2] = [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4],
+            [3] = [CliValueKind.I4, CliValueKind.I4],
+            [4] = [CliValueKind.I4, CliValueKind.I4],
+        };
+        var producers = new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary());
+        var after = last switch
+        {
+            -1 => 1,
+            4 => 3,
+            _ => 2,
+        };
+
+        Assert.Equal((producer, entered), producers.FindInBlock(last is 4 or 5 ? 4 : 0, last, after, slot, duplicates));
     }
 
     private static CilInstruction Constant(int offset) => new(offset, offset + 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(offset));

@@ -3,27 +3,29 @@
 
 namespace System.Runtime.InteropServices.TimeZones
 {
+    // What the local time preflight found: the local zone (its id and data; no id when local time is UTC, no data for
+    // UTC's aliases), and the program's time zone asset, which lookups open on first use.
     internal sealed class TimeZoneCatalogSnapshot
     {
         internal TimeZoneCatalogSnapshot(
             string? localId,
-            TimeZoneAsset? asset,
-            ITimeZoneDefinitionResolver? definitions)
+            TimeZoneDefinition? localDefinition,
+            ITimeZoneAssetSource assets)
         {
-            if ((asset == null) != (definitions == null))
+            if (localId == null && localDefinition != null)
             {
                 throw new ArgumentException();
             }
 
             LocalId = localId;
-            Asset = asset;
-            Definitions = definitions;
+            LocalDefinition = localDefinition;
+            Assets = assets ?? throw new ArgumentNullException();
         }
 
         internal string? LocalId { get; }
 
-        internal TimeZoneAsset? Asset { get; }
+        internal TimeZoneDefinition? LocalDefinition { get; }
 
-        internal ITimeZoneDefinitionResolver? Definitions { get; }
+        internal ITimeZoneAssetSource Assets { get; }
     }
 }

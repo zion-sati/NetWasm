@@ -200,8 +200,7 @@ namespace System.Runtime.InteropServices
                 data.FromNative((byte*)ptr, structure);
             }
             else
-                Buffer.MemoryCopy((void*)ptr, data.GetPayload(structure), size, size);
-            GC.KeepAlive(structure);
+                Unsafe.CopyBlockUnaligned(ref data.GetPayload(structure), ref *(byte*)ptr, (uint)size);
         }
 
         [RequiresDynamicCode("Marshalling code for the object might not be available. Use the DestroyStructure<T> overload instead.")]
@@ -257,8 +256,7 @@ namespace System.Runtime.InteropServices
             if (data.Converts)
                 data.ToNative(structure, (byte*)ptr);
             else
-                Buffer.MemoryCopy(data.GetPayload(structure), (void*)ptr, size, size);
-            GC.KeepAlive(structure);
+                Unsafe.CopyBlockUnaligned(ref *(byte*)ptr, ref data.GetPayload(structure), (uint)size);
         }
     }
 
@@ -269,7 +267,9 @@ namespace System.Runtime.InteropServices
     /// runtime marshalling lays it out on Unix: its size and field offsets are native, and its
     /// conversion steps (kind, managed offset, native offset, size, count, element) follow the
     /// field offsets. Managed offsets count from the payload: a boxed struct's value, or a class's
-    /// object. The compiler owns its storage and the referenced static strings.
+    /// object. The compiler owns its storage and the referenced static strings. The members reach a
+    /// payload through a managed reference (GetPayload), which keeps its object alive while they
+    /// allocate, and read and write its references as the references they are.
     /// </summary>
     internal readonly unsafe struct StructureMarshallingData
     {
@@ -326,37 +326,37 @@ namespace System.Runtime.InteropServices
         // any field is written or string allocated (so nothing leaks), whichever field fails.
         internal void ToNative(object structure, byte* native)
         {
-            byte* managed = GetPayload(structure);
-            if (Unwritable(managed) is { } failure)
+            ref byte managed = ref GetPayload(structure);
+            if (Unwritable(ref managed) is { } failure)
             {
                 new Span<byte>(native, NativeSize).Clear();
                 throw failure;
             }
-            ToNative(managed, native);
+            ToNative(ref managed, native);
         }
 
         // What NetWasm does not convert, a non-null delegate, anywhere in the structure.
-        internal void ThrowIfUnsupported(object structure) => ThrowIfUnsupportedFields(GetPayload(structure));
+        internal void ThrowIfUnsupported(object structure) => ThrowIfUnsupportedFields(ref GetPayload(structure));
 
-        private void ThrowIfUnsupportedFields(byte* managed)
+        private void ThrowIfUnsupportedFields(ref byte managed)
         {
             int* step = FirstStep;
             for (int index = 0; index < StepCount; index++, step += StepInts)
             {
-                byte* from = managed + step[1];
+                ref byte from = ref Unsafe.Add(ref managed, step[1]);
                 switch ((Step)step[0])
                 {
-                    case Step.Delegate when Unsafe.AsRef<object?>(from) is not null:
+                    case Step.Delegate when Unsafe.As<byte, object?>(ref from) is not null:
                         throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
-                    case Step.EmbeddedClass when Unsafe.AsRef<object?>(from) is { } embedded:
+                    case Step.EmbeddedClass when Unsafe.As<byte, object?>(ref from) is { } embedded:
                         StructureMarshallingData nested = Of(step[5]);
                         if (nested.Converts)
-                            nested.ThrowIfUnsupportedFields(nested.GetPayload(embedded));
+                            nested.ThrowIfUnsupportedFields(ref nested.GetPayload(embedded));
                         break;
-                    case Step.ArrayStructure when Unsafe.AsRef<Array?>(from) is { } array:
+                    case Step.ArrayStructure when Unsafe.As<byte, Array?>(ref from) is { } array:
                         StructureMarshallingData element = Of(step[5]);
                         for (int item = 0; element.Converts && item < Math.Min(array.Length, step[4]); item++)
-                            element.ThrowIfUnsupportedFields(element.GetPayload(array.GetValue(item)!));
+                            element.ThrowIfUnsupportedFields(ref element.GetPayload(array.GetValue(item)!));
                         break;
                 }
             }
@@ -365,25 +365,25 @@ namespace System.Runtime.InteropServices
         // The exception the first field that cannot be written throws, in field order, or null: a SafeHandle, a
         // null CriticalHandle, an inline array shorter than its size, characters that do not fit their bytes, and
         // the same in an embedded class or an array's structures.
-        private Exception? Unwritable(byte* managed)
+        private Exception? Unwritable(ref byte managed)
         {
             int* step = FirstStep;
             for (int index = 0; index < StepCount; index++, step += StepInts)
             {
-                byte* from = managed + step[1];
+                ref byte from = ref Unsafe.Add(ref managed, step[1]);
                 int count = step[4];
                 Exception? failure = (Step)step[0] switch
                 {
                     Step.SafeHandle => new InvalidOperationException(SR.InvalidOperation_SafeHandleFieldsNotAllowed),
-                    Step.CriticalHandle when Unsafe.AsRef<CriticalHandle?>(from) is null => new NullReferenceException(),
+                    Step.CriticalHandle when Unsafe.As<byte, CriticalHandle?>(ref from) is null => new NullReferenceException(),
                     Step.Delegate or Step.Copy or Step.Boolean or Step.Ansi or Step.Utf8String or Step.Utf16String or
                         Step.Utf16Inline or Step.CriticalHandle => null,
-                    Step.Utf8Inline => Unsafe.AsRef<string?>(from) is { } text ? FitsUtf8(text.AsSpan(0, Math.Min(text.Length, count - 1)), count) : null,
-                    Step.EmbeddedClass => Unsafe.AsRef<object?>(from) is { } embedded && Of(step[5]) is { Converts: true } nested
-                        ? nested.Unwritable(nested.GetPayload(embedded))
+                    Step.Utf8Inline => Unsafe.As<byte, string?>(ref from) is { } text ? FitsUtf8(text.AsSpan(0, Math.Min(text.Length, count - 1)), count) : null,
+                    Step.EmbeddedClass => Unsafe.As<byte, object?>(ref from) is { } embedded && Of(step[5]) is { Converts: true } nested
+                        ? nested.Unwritable(ref nested.GetPayload(embedded))
                         : null,
-                    Step.ArrayStructure => UnwritableStructures(Unsafe.AsRef<Array?>(from), Of(step[5]), count),
-                    _ => Unsafe.AsRef<Array?>(from) is not { } array ? null
+                    Step.ArrayStructure => UnwritableStructures(Unsafe.As<byte, Array?>(ref from), Of(step[5]), count),
+                    _ => Unsafe.As<byte, Array?>(ref from) is not { } array ? null
                         : array.Length < count ? new ArgumentException(SR.Argument_WrongSizeArrayInNativeStruct)
                         : (Step)step[0] == Step.ArrayAnsi ? FitsUtf8(((char[])array).AsSpan(0, count), count)
                         : null,
@@ -402,7 +402,7 @@ namespace System.Runtime.InteropServices
                 return new ArgumentException(SR.Argument_WrongSizeArrayInNativeStruct);
             for (int index = 0; element.Converts && index < count; index++)
             {
-                if (element.Unwritable(element.GetPayload(array.GetValue(index)!)) is { } failure)
+                if (element.Unwritable(ref element.GetPayload(array.GetValue(index)!)) is { } failure)
                     return failure;
             }
             return null;
@@ -424,68 +424,68 @@ namespace System.Runtime.InteropServices
             }
         }
 
-        // The structure's fields from its payload (a boxed value's, a class's object, or an array element), the
-        // caller keeping its holder alive.
-        private void ToNative(byte* managed, byte* native)
+        // The structure's fields from its payload (a boxed value's, a class's object, or an array element), which
+        // the reference keeps alive while a field's conversion allocates.
+        private void ToNative(ref byte managed, byte* native)
         {
             new Span<byte>(native, NativeSize).Clear();
             int* step = FirstStep;
             for (int index = 0; index < StepCount; index++, step += StepInts)
             {
-                byte* from = managed + step[1];
+                ref byte from = ref Unsafe.Add(ref managed, step[1]);
                 byte* to = native + step[2];
                 int size = step[3];
                 int count = step[4];
                 switch ((Step)step[0])
                 {
                     case Step.Copy:
-                        Buffer.MemoryCopy(from, to, size, size);
+                        Unsafe.CopyBlockUnaligned(ref *to, ref from, (uint)size);
                         break;
                     case Step.Boolean:
                         if (size == sizeof(int))
-                            *(int*)to = *from != 0 ? 1 : 0;
+                            *(int*)to = from != 0 ? 1 : 0;
                         else
-                            *to = *from != 0 ? (byte)1 : (byte)0;
+                            *to = from != 0 ? (byte)1 : (byte)0;
                         break;
                     case Step.Ansi:
-                        *to = StubHelpers.AnsiCharToNative(*(char*)from, fBestFit: true, fThrowOnUnmappableChar: false);
+                        *to = StubHelpers.AnsiCharToNative(Unsafe.As<byte, char>(ref from), fBestFit: true, fThrowOnUnmappableChar: false);
                         break;
                     case Step.Utf8String:
-                        *(nint*)to = Unsafe.AsRef<string?>(from) is { } utf8 ? Marshal.StringToCoTaskMemUTF8(utf8) : 0;
+                        *(nint*)to = Unsafe.As<byte, string?>(ref from) is { } utf8 ? Marshal.StringToCoTaskMemUTF8(utf8) : 0;
                         break;
                     case Step.Utf16String:
-                        *(nint*)to = Unsafe.AsRef<string?>(from) is { } utf16 ? Marshal.StringToCoTaskMemUni(utf16) : 0;
+                        *(nint*)to = Unsafe.As<byte, string?>(ref from) is { } utf16 ? Marshal.StringToCoTaskMemUni(utf16) : 0;
                         break;
                     case Step.Utf8Inline:
-                        Utf8ToFixed(Unsafe.AsRef<string?>(from), to, count);
+                        Utf8ToFixed(Unsafe.As<byte, string?>(ref from), to, count);
                         break;
                     case Step.Utf16Inline:
-                        if (Unsafe.AsRef<string?>(from) is { } text)
+                        if (Unsafe.As<byte, string?>(ref from) is { } text)
                             text.AsSpan(0, Math.Min(text.Length, count - 1)).CopyTo(new Span<char>(to, count));
                         break;
                     case Step.Delegate:
-                        if (Unsafe.AsRef<object?>(from) is not null)
+                        if (Unsafe.As<byte, object?>(ref from) is not null)
                             throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
                         break;
                     case Step.SafeHandle:
                         throw new InvalidOperationException(SR.InvalidOperation_SafeHandleFieldsNotAllowed);
                     case Step.CriticalHandle:
                         // A null one throws NullReferenceException, as desktop's marshalling does.
-                        *(nint*)to = Unsafe.AsRef<CriticalHandle>(from).Handle;
+                        *(nint*)to = Unsafe.As<byte, CriticalHandle>(ref from).Handle;
                         break;
                     case Step.EmbeddedClass:
                         // A null one leaves its bytes zero.
-                        if (Unsafe.AsRef<object?>(from) is { } embedded)
+                        if (Unsafe.As<byte, object?>(ref from) is { } embedded)
                             Of(step[5]).Write(embedded, to);
                         break;
                     case Step.ArrayStructure:
-                        StructuresToNative(Unsafe.AsRef<Array?>(from), Of(step[5]), to, size, count);
+                        StructuresToNative(Unsafe.As<byte, Array?>(ref from), Of(step[5]), to, size, count);
                         break;
                     case Step.ArrayEnum:
-                        ArrayToNative(Unsafe.AsRef<Array?>(from), Step.ArrayCopy, to, size, count);
+                        ArrayToNative(Unsafe.As<byte, Array?>(ref from), Step.ArrayCopy, to, size, count);
                         break;
                     default:
-                        ArrayToNative(Unsafe.AsRef<Array?>(from), (Step)step[0], to, size, count);
+                        ArrayToNative(Unsafe.As<byte, Array?>(ref from), (Step)step[0], to, size, count);
                         break;
                 }
             }
@@ -518,45 +518,46 @@ namespace System.Runtime.InteropServices
         // string the text before its terminator, and an inline array a new array of its elements.
         internal void FromNative(byte* native, object structure)
         {
+            // The payload reference keeps the structure alive while a new string or array allocates.
+            ref byte payload = ref GetPayload(structure);
             int* step = FirstStep;
             for (int index = 0; index < StepCount; index++, step += StepInts)
             {
-                // A new string or array may collect; the collectors move nothing, so the payload stays put.
                 byte* from = native + step[2];
-                byte* to = GetPayload(structure) + step[1];
+                ref byte to = ref Unsafe.Add(ref payload, step[1]);
                 int size = step[3];
                 int count = step[4];
                 switch ((Step)step[0])
                 {
                     case Step.Copy:
-                        Buffer.MemoryCopy(from, to, size, size);
+                        Unsafe.CopyBlockUnaligned(ref to, ref *from, (uint)size);
                         break;
                     case Step.Boolean:
-                        *to = (size == sizeof(int) ? *(int*)from : *from) != 0 ? (byte)1 : (byte)0;
+                        to = (size == sizeof(int) ? *(int*)from : *from) != 0 ? (byte)1 : (byte)0;
                         break;
                     case Step.Ansi:
-                        *(char*)to = StubHelpers.AnsiCharToManaged(*from);
+                        Unsafe.As<byte, char>(ref to) = StubHelpers.AnsiCharToManaged(*from);
                         break;
                     case Step.Utf8String:
-                        Unsafe.AsRef<string?>(to) = *(nint*)from is var utf8 and not 0 ? Marshal.PtrToStringUTF8(utf8) : null;
+                        Unsafe.As<byte, string?>(ref to) = *(nint*)from is var utf8 and not 0 ? Marshal.PtrToStringUTF8(utf8) : null;
                         break;
                     case Step.Utf16String:
-                        Unsafe.AsRef<string?>(to) = *(nint*)from is var utf16 and not 0 ? Marshal.PtrToStringUni(utf16) : null;
+                        Unsafe.As<byte, string?>(ref to) = *(nint*)from is var utf16 and not 0 ? Marshal.PtrToStringUni(utf16) : null;
                         break;
                     case Step.Utf8Inline:
                         var bytes = new ReadOnlySpan<byte>(from, count);
                         int end = bytes.IndexOf((byte)0);
-                        Unsafe.AsRef<string?>(to) = Text.Encoding.UTF8.GetString(end < 0 ? bytes : bytes[..end]);
+                        Unsafe.As<byte, string?>(ref to) = Text.Encoding.UTF8.GetString(end < 0 ? bytes : bytes[..end]);
                         break;
                     case Step.Utf16Inline:
                         var chars = new ReadOnlySpan<char>(from, count);
                         int length = chars.IndexOf('\0');
-                        Unsafe.AsRef<string?>(to) = new string(length < 0 ? chars : chars[..length]);
+                        Unsafe.As<byte, string?>(ref to) = new string(length < 0 ? chars : chars[..length]);
                         break;
                     case Step.Delegate:
                         if (*(nint*)from != 0)
                             throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingDelegate);
-                        Unsafe.AsRef<object?>(to) = null;
+                        Unsafe.As<byte, object?>(ref to) = null;
                         break;
                     case Step.SafeHandle:
                         throw new NotSupportedException(SR.NotSupported_SafeHandleField);
@@ -567,21 +568,21 @@ namespace System.Runtime.InteropServices
                         // fields fails.
                         StructureMarshallingData embedded = Of(step[5]);
                         object created = embedded.Create(step[5]);
-                        Unsafe.AsRef<object?>(GetPayload(structure) + step[1]) = created;
+                        Unsafe.As<byte, object?>(ref to) = created;
                         embedded.Read(from, created);
                         break;
                     case Step.ArrayStructure:
-                        Unsafe.AsRef<Array?>(GetPayload(structure) + step[1]) = StructuresFromNative(Of(step[5]), step[5], from, size, count);
+                        Unsafe.As<byte, Array?>(ref to) = StructuresFromNative(Of(step[5]), step[5], from, size, count);
                         break;
                     case Step.ArrayEnum:
                         Array values = Array.CreateInstance(Type.GetTypeFromSemanticId(step[5]), count);
                         ArrayFromNative(values, Step.ArrayCopy, from, size, count);
-                        Unsafe.AsRef<Array?>(GetPayload(structure) + step[1]) = values;
+                        Unsafe.As<byte, Array?>(ref to) = values;
                         break;
                     default:
                         Array array = NewArray(step[5], count);
                         ArrayFromNative(array, (Step)step[0], from, size, count);
-                        Unsafe.AsRef<Array?>(GetPayload(structure) + step[1]) = array;
+                        Unsafe.As<byte, Array?>(ref to) = array;
                         break;
                 }
             }
@@ -626,10 +627,10 @@ namespace System.Runtime.InteropServices
         {
             if (Converts)
             {
-                ToNative(GetPayload(structure), native);
+                ToNative(ref GetPayload(structure), native);
                 return;
             }
-            Buffer.MemoryCopy(GetPayload(structure), native, NativeSize, NativeSize);
+            Unsafe.CopyBlockUnaligned(ref *native, ref GetPayload(structure), (uint)NativeSize);
         }
 
         private void Read(byte* native, object structure)
@@ -639,7 +640,7 @@ namespace System.Runtime.InteropServices
                 FromNative(native, structure);
                 return;
             }
-            Buffer.MemoryCopy(native, GetPayload(structure), NativeSize, NativeSize);
+            Unsafe.CopyBlockUnaligned(ref GetPayload(structure), ref *native, (uint)NativeSize);
         }
 
         // A new instance as PtrToStructure creates one, by the type's ID: its parameterless constructor runs, or a
@@ -850,8 +851,8 @@ namespace System.Runtime.InteropServices
                 throw new PlatformNotSupportedException(SR.PlatformNotSupported_StructMarshallingConversion);
         }
 
-        internal byte* GetPayload(object structure) =>
-            (byte*)Unsafe.As<object, nint>(ref structure) + *(int*)(_address + 12);
+        internal ref byte GetPayload(object structure) =>
+            ref Unsafe.Add(ref StructureMarshallingRuntime.ObjectStart(structure), *(int*)(_address + 12));
 
         // RuntimeInteropData.GetStructFieldOffset over the descriptor's field tables.
         internal static int GetFieldOffset(Type type, string fieldName)
@@ -913,5 +914,10 @@ namespace System.Runtime.InteropServices
         // Runs the parameterless constructor of the type whose ID it is on the new instance.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Construct(int typeId, object instance);
+
+        // A managed reference to the object's first byte, which keeps the object alive while it is held; a
+        // descriptor's payload offset counts from it.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern ref byte ObjectStart(object structure);
     }
 }

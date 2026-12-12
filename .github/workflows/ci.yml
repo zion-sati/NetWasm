@@ -788,13 +788,20 @@ jobs:
 
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
-  # desktop .NET prints, on wasm32 and wasm64, in Debug and Release.
+  # desktop .NET prints, on wasm32 and wasm64, in Debug and Release. The
+  # other cells build every one at O1, where the managed optimizer runs, and at
+  # O3, which inlines more; the defaults (O0 in Debug, Oz in Release) would not
+  # show a break at either.
   open-source-suts:
     needs: [impact, verify-packages]
     if: needs.impact.outputs.scope == 'full'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
-    name: Open-source systems / desktop parity
+    strategy:
+      fail-fast: false
+      matrix:
+        optimization: [default, O1, O3]
+    name: Open-source systems / desktop parity (${{ matrix.optimization }})
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -815,20 +822,65 @@ jobs:
       - name: Build and run every open-source system
         shell: bash
         run: |
+          level=()
+          if [[ "${{ matrix.optimization }}" != default ]]; then
+            level=(--optimization "${{ matrix.optimization }}")
+          fi
           python3 -B eng/qualify-open-source-suts.py \
             "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
-            --work "$RUNNER_TEMP/open-source-suts"
+            --work "$RUNNER_TEMP/open-source-suts" "${level[@]}"
       # A failed build or run keeps its whole output beside its project; the report names the file.
       - name: Upload failed builds' and runs' logs
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: open-source-suts-logs
+          name: open-source-suts-logs-${{ matrix.optimization }}
           path: |
             ${{ runner.temp }}/open-source-suts/*/*/build*.log
             ${{ runner.temp }}/open-source-suts/*/*/run*.log
           if-no-files-found: ignore
           retention-days: 14
+
+  library-suites:
+    needs: [impact, verify-packages]
+    if: needs.impact.outputs.scope == 'full'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    name: Library suites / desktop parity (${{ matrix.shard }}/4)
+    steps:
+      - name: Check out source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          global-json-file: global.json
+      - name: Download candidate packages
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: runtime-pack-candidate
+          path: ${{ runner.temp }}/packages
+      - name: Download matching native host package
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: host-tools-linux-x64
+          path: ${{ runner.temp }}/packages
+      - name: Run each library suite on desktop .NET and on NetWasm
+        shell: bash
+        run: |
+          bash eng/test-netwasm-app.sh \
+            "$RUNNER_TEMP/packages" "${{ needs.verify-packages.outputs.version }}" \
+            --shard "${{ matrix.shard }}/4" \
+            --log-directory "$RUNNER_TEMP/library-suites"
+      - name: Retain suite logs
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: library-suites-${{ matrix.shard }}
+          path: ${{ runner.temp }}/library-suites
 
   browser-hosts:
     needs: [impact, verify-packages]
@@ -838,7 +890,17 @@ jobs:
       fail-fast: false
       matrix:
         host: [linux-x64, linux-arm64, macos-arm64, windows-x64, windows-arm64]
-        group: [applications, page, issue-89, code-splitting]
+        group: [applications, page, issue-89, code-splitting, code-splitting-collectors]
+        # A collector's code is the same Wasm on every host: one host runs the split fixture under each of them.
+        exclude:
+          - host: linux-arm64
+            group: code-splitting-collectors
+          - host: macos-arm64
+            group: code-splitting-collectors
+          - host: windows-x64
+            group: code-splitting-collectors
+          - host: windows-arm64
+            group: code-splitting-collectors
         include:
           - host: linux-x64
             runner: ubuntu-24.04
@@ -861,8 +923,16 @@ jobs:
             kinds: page hosts timezone
           - group: issue-89
             kinds: issue89-method-group issue89-finalization issue89-static-roots
+          # The command and worker fixtures again, split: the applications group runs them with the default,
+          # unsplit build.
           - group: code-splitting
-            kinds: split islands
+            kinds: split islands command worker
+            properties: --property NetWasmCodeSplitting=true
+          # A piece shares the main module's memory and calls its collector across the module boundary (NetWasmGen's
+          # store barrier, an allocation, a collection): the split fixture under each collector.
+          - group: code-splitting-collectors
+            kinds: split
+            properties: --property NetWasmCodeSplitting=true --collectors Compact NetWasm NetWasmGen
     runs-on: ${{ matrix.runner }}
     name: Browser / ${{ matrix.host }} / ${{ matrix.group }}
     steps:
@@ -909,7 +979,16 @@ jobs:
             --version "${{ needs.verify-packages.outputs.version }}" \
             --output "$RUNNER_TEMP/browser-hosts" \
             --kinds ${{ matrix.kinds }} \
-            --profiles Debug Release
+            --profiles Debug Release ${{ matrix.properties }}
+      # The Node.js hosts (a raw-module command and a JavaScript module), and a WASI command that must refuse to split.
+      - name: Run code splitting under Node.js
+        if: matrix.group == 'code-splitting'
+        shell: bash
+        run: |
+          python3 tests/end-to-end/code-splitting/run_code_splitting.py \
+            --packages "$RUNNER_TEMP/packages" \
+            --version "${{ needs.verify-packages.outputs.version }}" \
+            --output "$RUNNER_TEMP/code-splitting-node"
       - name: Upload browser results
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -919,12 +998,15 @@ jobs:
             ${{ runner.temp }}/browser-hosts/summary.json
             ${{ runner.temp }}/browser-hosts/*/browser-result.json
             ${{ runner.temp }}/browser-hosts/*/*.stderr
+            ${{ runner.temp }}/code-splitting-node/summary.json
+            ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stdout
+            ${{ runner.temp }}/code-splitting-node/*/code-splitting/*.stderr
           if-no-files-found: ignore
 
   ci:
     name: CI
     if: always()
-    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, browser-hosts, doomsharp, open-source-suts]
+    needs: [impact, docs, ci-infrastructure, test, compiler, javascript-contracts, timings, package, host-tools, verify-packages, runtime-pack-hosts, browser-hosts, doomsharp, open-source-suts, library-suites]
     runs-on: ubuntu-24.04
     steps:
       - name: Check out source
@@ -947,6 +1029,7 @@ jobs:
           BROWSER_HOSTS_RESULT: ${{ needs.browser-hosts.result }}
           DOOMSHARP_RESULT: ${{ needs.doomsharp.result }}
           OPEN_SOURCE_SUTS_RESULT: ${{ needs.open-source-suts.result }}
+          LIBRARY_SUITES_RESULT: ${{ needs.library-suites.result }}
         run: |
           python3 eng/verify-ci-results.py \
             --scope "$SCOPE" \
@@ -963,7 +1046,8 @@ jobs:
             --runtime-pack-hosts "$RUNTIME_PACK_HOSTS_RESULT" \
             --browser-hosts "$BROWSER_HOSTS_RESULT" \
             --doomsharp "$DOOMSHARP_RESULT" \
-            --open-source-suts "$OPEN_SOURCE_SUTS_RESULT"
+            --open-source-suts "$OPEN_SOURCE_SUTS_RESULT" \
+            --library-suites "$LIBRARY_SUITES_RESULT"
       - name: Create exact-tree qualification receipt
         if: github.event_name == 'pull_request' && needs.impact.outputs.scope == 'full'
         shell: bash

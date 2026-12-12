@@ -15,8 +15,8 @@ public sealed record WasmSplitPieceRequest(string Name, ImmutableArray<uint> Fun
 /// <summary>
 /// What to cut from a compiled application module. Functions are absolute indices of the module's function space.
 /// <see cref="NotLoadedFunction"/> is a function of type <c>(i32) -> ()</c> that a stand-in calls with its piece's
-/// number when the piece is not linked yet; it throws a managed exception, so an early call never reaches an empty
-/// table slot.
+/// number when the piece is not linked yet; the host names the piece, and the stand-in then traps, so an early call
+/// never reaches an empty table slot and nothing of the program runs after it.
 /// </summary>
 public sealed record WasmSplitRequest(byte[] Module, ImmutableArray<WasmSplitPieceRequest> Pieces, uint NotLoadedFunction);
 
@@ -34,13 +34,19 @@ public sealed record WasmSplitResult(byte[] MainModule, ImmutableArray<WasmSplit
     public ImmutableArray<(uint Function, string Reason)> Kept { get; init; } = [];
 }
 
+public interface IWasmModuleSplitter
+{
+    /// <summary>Cuts the request's pieces from its module.</summary>
+    WasmSplitResult Split(WasmSplitRequest request);
+}
+
 /// <summary>
 /// Cuts a core module into a main module and lazily loaded pieces without renumbering the main module: every function
 /// keeps its index, so a call, and a function's index held as a value (a delegate's, a function pointer's), still
 /// names the same function. A moved function's index names its stand-in, which forwards its arguments through the
 /// exported funcref table <see cref="TableExport"/> to the piece's function once the piece fills its slot.
 /// </summary>
-public static class WasmModuleSplitter
+public sealed class WasmModuleSplitter : IWasmModuleSplitter
 {
     public const string ExportPrefix = "netwasm.split.";
     public const string ImportModule = "netwasm.split.main";
@@ -48,7 +54,12 @@ public static class WasmModuleSplitter
 
     private const byte FunctionKind = 0, TableKind = 1, MemoryKind = 2, GlobalKind = 3, TagKind = 4;
 
-    public static WasmSplitResult Split(WasmSplitRequest request)
+    // The instructions and types a stand-in, the split table and the piece's element segment are written with.
+    private const byte Unreachable = 0x00, If = 0x04, End = 0x0b, Call = 0x10, CallIndirect = 0x11, LocalGet = 0x20, TableGet = 0x25,
+        I32Constant = 0x41, RefIsNull = 0xd1, EmptyBlockType = 0x40, FuncReference = 0x70;
+    private const byte LimitsMinimumOnly = 0x00, LimitsMinimumAndMaximum = 0x01;
+
+    public WasmSplitResult Split(WasmSplitRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Module);
@@ -95,11 +106,13 @@ public static class WasmModuleSplitter
         var slots = new Dictionary<uint, int>();
         var firstSlots = new int[request.Pieces.Length];
         var pieceFunctions = new List<uint>[request.Pieces.Length];
+        for (var piece = 0; piece < request.Pieces.Length; piece++) pieceFunctions[piece] = [];
+        foreach (var (function, piece) in owner) pieceFunctions[piece].Add(function);
         var slot = 0;
         for (var piece = 0; piece < request.Pieces.Length; piece++)
         {
             firstSlots[piece] = slot;
-            pieceFunctions[piece] = [.. owner.Where(pair => pair.Value == piece).Select(pair => pair.Key).Order()];
+            pieceFunctions[piece].Sort();
             foreach (var function in pieceFunctions[piece]) slots.Add(function, slot++);
         }
         var tableIndex = (uint)(module.ImportsOfKind[TableKind].Count + module.Tables.Count);
@@ -119,12 +132,15 @@ public static class WasmModuleSplitter
         }
 
         var main = WriteMain(module, bytes, slots, owner, tableIndex, slot, calledFromPieces, request.NotLoadedFunction);
+        // One function index map for every piece: each piece fills only its own entries and clears them after.
+        var map = new int[module.ImportsOfKind[FunctionKind].Count + module.Functions.Count];
+        Array.Fill(map, -1);
         var pieces = ImmutableArray.CreateBuilder<WasmSplitPiece>();
         for (var piece = 0; piece < request.Pieces.Length; piece++)
         {
             pieces.Add(new WasmSplitPiece(
                 request.Pieces[piece].Name,
-                WritePiece(module, bytes, pieceFunctions[piece], references, firstSlots[piece], slot),
+                WritePiece(module, bytes, pieceFunctions[piece], references, firstSlots[piece], slot, map),
                 [.. pieceFunctions[piece]],
                 firstSlots[piece]));
         }
@@ -166,7 +182,7 @@ public static class WasmModuleSplitter
     {
         var observer = new BodyReferences();
         var body = module.Bodies[(int)defined];
-        WasmExpressionRemapper.Body(bytes, body.Start, body.Length, WasmMergeIndices.None with { Observer = observer }, null);
+        WasmExpressionRemapper.Observe(bytes, body.Start, body.Length, observer);
         return observer;
     }
 
@@ -256,8 +272,8 @@ public static class WasmModuleSplitter
 
     private static void TableType(WasmMergeSink sink, int size)
     {
-        sink.Byte(0x70);
-        sink.Byte(0x01);
+        sink.Byte(FuncReference);
+        sink.Byte(LimitsMinimumAndMaximum);
         sink.Unsigned((uint)size);
         sink.Unsigned((uint)size);
     }
@@ -312,27 +328,29 @@ public static class WasmModuleSplitter
             var (parameters, _) = Arity(module, bytes, type);
             body.Clear();
             body.Unsigned(0);
-            // if (table[slot] == null) not_loaded(piece);
+            // if (table[slot] == null) { not_loaded(piece); unreachable }
             I32(body, slot);
-            body.Byte(0x25);
+            body.Byte(TableGet);
             body.Unsigned(tableIndex);
-            body.Byte(0xd1);
-            body.Byte(0x04);
-            body.Byte(0x40);
+            body.Byte(RefIsNull);
+            body.Byte(If);
+            body.Byte(EmptyBlockType);
             I32(body, owner[function]);
-            body.Byte(0x10);
+            body.Byte(Call);
             body.Unsigned(notLoaded);
-            body.Byte(0x0b);
+            body.Byte(Unreachable);
+            body.Byte(End);
+            // return call_indirect(table[slot], parameters...);
             for (var parameter = 0u; parameter < parameters; parameter++)
             {
-                body.Byte(0x20);
+                body.Byte(LocalGet);
                 body.Unsigned(parameter);
             }
             I32(body, slot);
-            body.Byte(0x11);
+            body.Byte(CallIndirect);
             body.Unsigned(type);
             body.Unsigned(tableIndex);
-            body.Byte(0x0b);
+            body.Byte(End);
             payload.Unsigned((uint)body.Length);
             payload.Write(body.Written);
         }
@@ -341,13 +359,13 @@ public static class WasmModuleSplitter
 
     private static void I32(WasmMergeSink sink, int value)
     {
-        sink.Byte(0x41);
+        sink.Byte(I32Constant);
         // A non-negative signed LEB128.
         sink.Signed((uint)value);
     }
 
     private static byte[] WritePiece(WasmMergeModule module, byte[] bytes, List<uint> functions,
-        Dictionary<uint, BodyReferences> references, int firstSlot, int tableSize)
+        Dictionary<uint, BodyReferences> references, int firstSlot, int tableSize, int[] map)
     {
         var local = functions.Select((function, index) => (function, index)).ToDictionary(pair => pair.function, pair => pair.index);
         var imports = new SortedSet<uint>();
@@ -360,9 +378,6 @@ public static class WasmModuleSplitter
         }
         var importedFunctionIndex = imports.Select((function, index) => (function, index))
             .ToDictionary(pair => pair.function, pair => pair.index);
-        var functionCount = (uint)(module.ImportsOfKind[FunctionKind].Count + module.Functions.Count);
-        var map = new int[functionCount];
-        Array.Fill(map, -1);
         foreach (var (function, index) in importedFunctionIndex) map[function] = index;
         foreach (var (function, index) in local) map[function] = imports.Count + index;
 
@@ -385,8 +400,8 @@ public static class WasmModuleSplitter
             importSection.Unsigned(FunctionType(module, function));
         }
         Import(importSection, "table", TableKind);
-        importSection.Byte(0x70);
-        importSection.Byte(0x00);
+        importSection.Byte(FuncReference);
+        importSection.Byte(LimitsMinimumOnly);
         importSection.Unsigned((uint)tableSize);
         Import(importSection, "memory", MemoryKind);
         importSection.Write(MemoryType(module, bytes));
@@ -418,7 +433,7 @@ public static class WasmModuleSplitter
         elements.Unsigned(1);
         elements.Unsigned(0);
         I32(elements, firstSlot);
-        elements.Byte(0x0b);
+        elements.Byte(End);
         elements.Unsigned((uint)functions.Count);
         for (var index = 0; index < functions.Count; index++) elements.Unsigned((uint)(imports.Count + index));
         output.Section(9, elements);
@@ -437,6 +452,8 @@ public static class WasmModuleSplitter
             code.Write(body.Written);
         }
         output.Section(10, code);
+        foreach (var function in importedFunctionIndex.Keys) map[function] = -1;
+        foreach (var function in local.Keys) map[function] = -1;
         return output.ToArray();
     }
 

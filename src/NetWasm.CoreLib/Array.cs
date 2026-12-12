@@ -36,10 +36,18 @@ namespace System
         {
             get => 1;
         }
-        public static int MaxLength
-        {
-            get => int.MaxValue;
-        }
+        /// <summary>Gets the maximum number of elements that may be contained in an array.</summary>
+        /// <returns>The maximum count of elements allowed in any array.</returns>
+        /// <remarks>
+        /// <para>This property represents a runtime limitation, the maximum number of elements (not bytes)
+        /// the runtime will allow in an array. There is no guarantee that an allocation under this length
+        /// will succeed, but all attempts to allocate a larger array will fail.</para>
+        /// <para>This property only applies to single-dimension, zero-bound (SZ) arrays.
+        /// <see cref="Length"/> property may return larger value than this property for multi-dimensional arrays.</para>
+        /// </remarks>
+        public static int MaxLength =>
+            // Keep in sync with NETWASM_ARRAY_MAX_LENGTH in the runtime's native_target.h and HashHelpers.MaxPrimeArrayLength.
+            0X7FFFFFC7;
         public bool IsFixedSize
         {
             get => true;
@@ -584,6 +592,80 @@ namespace System
         {
             var lowerBound = ValidateVectorIndexLength(array, index, length);
             comparer ??= DefaultArrayComparer.Instance;
+
+            // Upstream's search of a primitive array with the default comparer, on a span of the element type. NetWasm
+            // has no GetRawData to read a bool, char or enum value as the integer of its size, so the search runs on
+            // the element type itself (bool and char compare as their integers do) and an enum array searches as
+            // any other array.
+            if (comparer == DefaultArrayComparer.Instance)
+            {
+                CorElementType et = GetPrimitiveElementType(array);
+                if (et.IsPrimitiveType())
+                {
+                    if (value == null)
+                        return ~index;
+
+                    if (array.GetType().GetElementType() is { IsEnum: false } elementType && elementType == value.GetType())
+                    {
+                        int adjustedIndex = index - lowerBound;
+                        int result = -1;
+                        switch (et)
+                        {
+                            case CorElementType.ELEMENT_TYPE_I1:
+                                result = GenericBinarySearch<sbyte>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_U1:
+                                result = GenericBinarySearch<byte>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_BOOLEAN:
+                                result = GenericBinarySearch<bool>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_I2:
+                                result = GenericBinarySearch<short>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_U2:
+                                result = GenericBinarySearch<ushort>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_CHAR:
+                                result = GenericBinarySearch<char>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_I4:
+                                result = GenericBinarySearch<int>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_U4:
+                                result = GenericBinarySearch<uint>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_I8:
+                                result = GenericBinarySearch<long>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_U8:
+                                result = GenericBinarySearch<ulong>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_I:
+                                result = GenericBinarySearch<nint>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_U:
+                                result = GenericBinarySearch<nuint>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_R4:
+                                result = GenericBinarySearch<float>(array, adjustedIndex, length, value);
+                                break;
+                            case CorElementType.ELEMENT_TYPE_R8:
+                                result = GenericBinarySearch<double>(array, adjustedIndex, length, value);
+                                break;
+                            default:
+                                Debug.Fail("All primitive types should be handled above");
+                                break;
+                        }
+
+                        return (result >= 0) ? (index + result) : ~(index + ~result);
+
+                        static int GenericBinarySearch<T>(Array array, int adjustedIndex, int length, object value) where T : struct, IComparable<T>
+                            => UnsafeArrayAsSpan<T>(array, adjustedIndex, length).BinarySearch((T)value);
+                    }
+                }
+            }
+
             var low = index;
             var high = index + length - 1;
             while (low <= high)
@@ -906,6 +988,9 @@ namespace System
 
         // Sorting only permutes an array's own elements, so a covariant array (a string[] passed as an object[])
         // sorts through a span of its static element type, as upstream does; new Span<T>(T[]) rejects such arrays.
+        private static Span<T> UnsafeArrayAsSpan<T>(Array array, int adjustedIndex, int length) =>
+            new Span<T>(ref Unsafe.As<byte, T>(ref MemoryMarshal.GetArrayDataReference(array)), array.Length).Slice(adjustedIndex, length);
+
         private static Span<T> SortSpan<T>(T[] array, int index, int length) =>
             new(ref Unsafe.Add(ref System.Runtime.InteropServices.MemoryMarshal.GetArrayDataReference(array), (nint)(uint)index), length);
 
@@ -1001,6 +1086,73 @@ namespace System
                     SortSpan<object?>(itemValues, physicalIndex, length),
                     adapter);
                 return;
+            }
+
+            // Upstream's sort of primitive keys (and items of the same element type) with the default comparer, on
+            // spans of the element type.
+            if (comparer == DefaultArrayComparer.Instance)
+            {
+                CorElementType et = GetPrimitiveElementType(keys);
+                if (items == null || GetPrimitiveElementType(items) == et)
+                {
+                    int adjustedIndex = index - lowerBound;
+                    switch (et)
+                    {
+                        case CorElementType.ELEMENT_TYPE_I1:
+                            GenericSort<sbyte>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_U1:
+                        case CorElementType.ELEMENT_TYPE_BOOLEAN:
+                            GenericSort<byte>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_I2:
+                            GenericSort<short>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_U2:
+                        case CorElementType.ELEMENT_TYPE_CHAR:
+                            GenericSort<ushort>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_I4:
+                            GenericSort<int>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_U4:
+                            GenericSort<uint>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_I8:
+                            GenericSort<long>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_U8:
+                            GenericSort<ulong>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_I:
+                            if (IntPtr.Size == 4)
+                                goto case CorElementType.ELEMENT_TYPE_I4;
+                            goto case CorElementType.ELEMENT_TYPE_I8;
+                        case CorElementType.ELEMENT_TYPE_U:
+                            if (IntPtr.Size == 4)
+                                goto case CorElementType.ELEMENT_TYPE_U4;
+                            goto case CorElementType.ELEMENT_TYPE_U8;
+                        case CorElementType.ELEMENT_TYPE_R4:
+                            GenericSort<float>(keys, items, adjustedIndex, length);
+                            return;
+                        case CorElementType.ELEMENT_TYPE_R8:
+                            GenericSort<double>(keys, items, adjustedIndex, length);
+                            return;
+                    }
+
+                    static void GenericSort<T>(Array keys, Array? items, int adjustedIndex, int length) where T : struct
+                    {
+                        Span<T> keysSpan = UnsafeArrayAsSpan<T>(keys, adjustedIndex, length);
+                        if (items != null)
+                        {
+                            keysSpan.Sort<T, T>(UnsafeArrayAsSpan<T>(items, adjustedIndex, length));
+                        }
+                        else
+                        {
+                            keysSpan.Sort<T>();
+                        }
+                    }
+                }
             }
 
             var order = new int[length];
@@ -1719,6 +1871,7 @@ namespace System
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void InternalClear(Array array, int index, int length);
 
+        // LastIndexOf<T>'s start and count, checked as upstream checks them.
         // NetWasm: upstream's Array.IndexOf<T> and LastIndexOf<T> search a T whose equality is its bits with SpanHelpers'
         // vectorized search, by the element's size, as Span<T>.IndexOf does; this CoreLib compared each element through
         // EqualityComparer<T>.Default, so List<int>.Contains ran element by element. RuntimeHelpers.IsBitwiseEquatable
@@ -1761,7 +1914,6 @@ namespace System
                 : SpanHelpers.IndexOfValueType(ref wide, wideTarget, length);
         }
 
-        // LastIndexOf<T>'s start and count, checked as upstream checks them.
         private static void ValidateLastSearchRange<T>([NotNull] T[]? array, int startIndex, int count)
         {
             if (array is null)

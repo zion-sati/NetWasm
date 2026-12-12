@@ -59,6 +59,7 @@ internal sealed class CilBodyLayout : ICilBodyLayout
                 CilBodyElement.Instruction plain => (plain.Operation, plain.Operand),
                 CilBodyElement.LocalInstruction local => (local.Operation, new CilOperand.Index(locals[local.Local])),
                 CilBodyElement.Branch branch => (branch.Operation, new CilOperand.BranchTarget(Resolve(labels, branch.Target))),
+                CilBodyElement.SuspensionReturn => (CilOperation.Return, new CilOperand.None()),
                 _ => null,
             };
             if (instruction is var (operation, operand))
@@ -66,6 +67,7 @@ internal sealed class CilBodyLayout : ICilBodyLayout
                 instructions.Add(new(instructions.Count, instructions.Count + 1, operation, operand)
                 {
                     OriginalOffset = element.Source,
+                    Suspends = element is CilBodyElement.SuspensionReturn,
                 });
             }
         }

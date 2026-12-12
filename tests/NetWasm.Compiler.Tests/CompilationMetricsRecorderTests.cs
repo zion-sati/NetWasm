@@ -40,16 +40,20 @@ public sealed class CompilationMetricsRecorderTests
     }
 
     [Fact]
-    public void CompleteReportsFailedStageAndObserverFailureIsObservational()
+    public void CompleteReportsFailedStageAndPassesOnTheObserversFailure()
     {
-        var observer = new RecordingObserver { Exception = new InvalidOperationException() };
+        var failure = new InvalidOperationException("observer failure");
+        var observer = new RecordingObserver { Exception = failure };
         var metrics = new CompilationMetricsRequestFactory(
             new SequenceClock(1, 2, 4),
             new TickElapsedTimeCalculator()).Create(observer);
 
         metrics.Stages.Start(CompilerMetricStage.Analysis);
         metrics.Stages.Start(CompilerMetricStage.FailureReporting);
-        metrics.Reports.Complete(CompilerMetricsOutcome.Failed, "analysis");
+        Assert.Same(
+            failure,
+            Assert.Throws<InvalidOperationException>(() =>
+                metrics.Reports.Complete(CompilerMetricsOutcome.Failed, "analysis")));
 
         var report = Assert.Single(observer.Reports);
         Assert.Equal(CompilerMetricsOutcome.Failed, report.Outcome);

@@ -22,7 +22,7 @@ internal sealed class ManagedMethodOptimizerFactory(
     IControlFlowGraphBuilderFactory graphBuilders,
     Arrays.IArrayBoundsCheckEliminatorFactory arrayBounds,
     Arrays.IRepeatedArrayAccessEliminatorFactory repeatedAccesses,
-    NullChecks.IConstructedObjectNullCheckEliminatorFactory constructedObjects,
+    NullChecks.IObjectNullCheckEliminatorFactory constructedObjects,
     NullChecks.IByRefNullCheckEliminatorFactory byRefNullChecks,
     IIntegerCheckEliminatorFactory integerChecks) : IManagedMethodOptimizerFactory
 {
@@ -34,7 +34,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         throw new ArgumentNullException(nameof(arrayBounds));
     private readonly Arrays.IRepeatedArrayAccessEliminatorFactory _repeatedAccesses = repeatedAccesses ??
         throw new ArgumentNullException(nameof(repeatedAccesses));
-    private readonly NullChecks.IConstructedObjectNullCheckEliminatorFactory _constructedObjects = constructedObjects ??
+    private readonly NullChecks.IObjectNullCheckEliminatorFactory _constructedObjects = constructedObjects ??
         throw new ArgumentNullException(nameof(constructedObjects));
     private readonly NullChecks.IByRefNullCheckEliminatorFactory _byRefNullChecks = byRefNullChecks ??
         throw new ArgumentNullException(nameof(byRefNullChecks));
@@ -57,7 +57,9 @@ internal sealed class ManagedMethodOptimizerFactory(
         ISpanLengthResolver spanLengths,
         IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings,
-        ImmutableHashSet<EntityKey>? inliningExcludedCallers = null)
+        int nativeIntegerSize,
+        ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
+        IMembership<(string Caller, string Callee)>? programInlining = null)
     {
         ArgumentNullException.ThrowIfNull(methodBodies);
         ArgumentNullException.ThrowIfNull(types);
@@ -95,6 +97,8 @@ internal sealed class ManagedMethodOptimizerFactory(
             settings.AddressTakenValuePromotion,
             new MethodInitializationTriggerClassifier(types));
         var vectorLanes = new VectorLaneFields(fields, typeDefinitions);
+        var joinedAddresses = new JoinedLocalAddressesFactory(
+            new MethodBodyValueOriginAnalysis(graphBuilder, stackValidator, new StackValueOriginAnalysis()));
         return new ManagedMethodOptimizationPipeline(
             staticDataViews,
             constantCallFolding,
@@ -109,11 +113,14 @@ internal sealed class ManagedMethodOptimizerFactory(
                     settings.ManagedMethodInlining,
                     new MethodInitializationTriggerClassifier(types),
                     intrinsics,
+                    joinedAddresses,
                     ManagedInliningResolver.SmallBodyInstructionLimit,
                     ManagedInliningResolver.LeafBodyInstructionLimit,
                     ManagedInliningResolver.LoopBodyInstructionLimit,
-                    ManagedInliningResolver.LeafBodyILBytes), inliningExcludedCallers),
-                new TerminalContinuationInliningPlanner()),
+                    ManagedInliningResolver.LeafBodyILBytes,
+                    programInlining), inliningExcludedCallers),
+                new TerminalContinuationInliningPlanner(),
+                joinedAddresses),
             graphBuilder,
             stackValidator,
             accessors,
@@ -122,7 +129,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             new ArrayLoopUnroller(graphBuilder, stackValidator,
                 // Bound expanded CIL work, not a presumed native cache capacity.
                 new ArrayLoopUnrollingPlanner(induction, intrinsics,
-                    new IntegerRangeAnalysis(new StackEffectResolver(calledMethods)), expandedBodyBudget: 128),
+                    KindRanges(calledMethods), expandedBodyBudget: 128),
                 settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
             new Devirtualization.ExactReceiverDevirtualizer(calledMethods, dispatchTargets, calleeBodies, fields, graphBuilder, stackValidator,
@@ -133,10 +140,11 @@ internal sealed class ManagedMethodOptimizerFactory(
             new RvaSpanLocalEliminator(graphBuilder, dominance,
                 settings.StaticDataViewElimination == StaticDataViewEliminationPolicy.Conservative),
             new LaneStoringLocalAddressDereferenceFolder(
-                new ByReferenceLocalForwarder(settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
-                new VectorLocalLaneStoreRewriter(graphBuilder, stackValidator, vectorLoopMethods, vectorLanes,
+                new ByReferenceLocalForwarder(graphBuilder, stackValidator, joinedAddresses,
                     settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
-                new LocalAddressDereferenceFolder(graphBuilder, stackValidator, vectorLanes,
+                new VectorLocalLaneStoreRewriter(graphBuilder, stackValidator, vectorLoopMethods, vectorLanes,
+                    new StackValueOriginAnalysis(), settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
+                new LocalAddressDereferenceFolder(graphBuilder, stackValidator, vectorLanes, new StackValueOriginAnalysis(),
                     settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled)),
             new IdempotentLoopCollapser(graphBuilder, stackValidator, intrinsics,
                 settings.IdempotentLoopCollapse == IdempotentLoopCollapsePolicy.CountedLoops),
@@ -155,12 +163,13 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
             new QuotientReuser(graphBuilder, stackValidator, settings.QuotientReuse == QuotientReusePolicy.AvailableQuotients),
             _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings),
-            new BeforeFieldInitEntryInitializer(graphBuilder, dominance, types, methods, fields,
+            new BeforeFieldInitEntryInitializer(graphBuilder, types, methods, fields,
                 settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry),
             new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers),
             new FinallyCloner(settings.FinallyCloningBudget),
             new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
                 typeDefinitions, fields, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
+                new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
                 settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
             new Allocations.NonEscapingAllocationReplacer(graphBuilder, stackValidator, calleeBodies, calledMethods, fields,
                 finalizers, new MethodInitializationTriggerClassifier(types),
@@ -184,24 +193,78 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),
             new WholeLocalBlockCopyFolder(graphBuilder, stackValidator, calledMethods, typeDefinitions, fields,
                 settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
-            _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
-            _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
+            _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
+            _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),
             new RangeBranchRewriter(graphBuilder, stackValidator,
-                new IntegerRangeAnalysis(new StackEffectResolver(calledMethods)),
+                KindRanges(calledMethods),
+                new ThreeWayCompareTestFolder(graphBuilder, stackValidator, dominance,
+                [
+                    new SelectChainComparisonReader(),
+                    new DifferenceComparisonReader(KindRanges(calledMethods)),
+                ]),
+                new BranchValueThreader(graphBuilder, stackValidator, dominance),
                 Constants.ConstantBranchFoldingFactory.Create(graphBuilder),
                 settings.RangeBranchFolding == RangeBranchFoldingPolicy.ProvenRanges),
             // The loops whose bounds the array passes prove, and whose counters the by-reference versioners read, gain from it.
             new LoopArgumentLocalizer(settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
                 settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
-            new BlockLocalSlotSharer(graphBuilder, settings.LocalSlotSharing == LocalSlotSharingPolicy.BlockLocals));
+            new BlockLocalSlotSharer(graphBuilder, settings.LocalSlotSharing == LocalSlotSharingPolicy.BlockLocals),
+            new MethodSpecializer([
+                new ConstantVectorRewriter(calledMethods, intrinsics),
+                new ConstantShuffleRewriter(calledMethods, intrinsics, graphBuilder, stackValidator),
+                new KnownLengthMemmoveRewriter(graphBuilder, stackValidator, calledMethods, new ReachingStores(StoredSlots.Locals),
+                    settings.SmallBlockOperations == SmallBlockOperationPolicy.Inline),
+            ]),
+            // A foreach over an enumerator whose fields the struct replacer left in locals counts as a counted loop, which
+            // the same loop rules read.
+            new NextIndexLoopNormalizer(settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative ||
+                settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
+            InitializedStaticAccessProver.Create(graphBuilder, dominance, fields, settings),
+            CreateLoopInvariantSlotVersioner(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, vectorLoopMethods,
+                settings, nativeIntegerSize));
     }
 
     // Matching (the body parser, the lane selector), then rewriting (the prefixes).
     // Methods whose functions came out over an engine limit take no inlining; a compile without any keeps the
     // resolver as it is.
+    // Ranges by stack kind alone, for the rules that run without the declared narrow types.
+    private static IntegerRangeAnalysis KindRanges(ICalledMethodResolver calledMethods) =>
+        new(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance);
+
     private static IManagedInliningResolver InliningResolver(
         IManagedInliningResolver resolver, ImmutableHashSet<EntityKey>? excludedCallers) =>
         excludedCallers is null or { IsEmpty: true } ? resolver : new CallerExcludingInliningResolver(resolver, excludedCallers);
+
+    // Loops copied behind a test of the slots they never change prove what the null-check proofs then prove, so the
+    // copies are planned against the same proofs; each kind of slot is tested where its proof runs. The original runs in
+    // the method's twin where the settings place loop versions so.
+    private static LoopInvariantSlotVersioner CreateLoopInvariantSlotVersioner(
+        IControlFlowGraphBuilder graphBuilder,
+        ITypedStackValidator stackValidator,
+        IControlFlowDominanceAnalyzer dominance,
+        ICalledMethodResolver calledMethods,
+        IRuntimeIntrinsicRegistry intrinsics,
+        IVectorLoopMethodResolver vectorLoopMethods,
+        WasmOptimizationSettings settings,
+        int nativeIntegerSize)
+    {
+        var objects = settings.NewObjectNullCheckElimination != NewObjectNullCheckEliminationPolicy.Disabled;
+        var addresses = settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops;
+        return new LoopInvariantSlotVersioner(graphBuilder, stackValidator,
+            new LoopInvariantSlotPlanner(dominance, new StackValueOriginAnalysis(),
+                new NullChecks.ObjectReferenceAccesses(calledMethods, intrinsics),
+                objects ? NullChecks.ObjectNullCheckEliminatorFactory.Planner(dominance, calledMethods, intrinsics) : null,
+                addresses
+                    ? new NullChecks.ByRefNullCheckPlanner(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics,
+                        KindRanges(calledMethods), nativeIntegerSize)
+                    : null,
+                ArrayLoopVersioner.LoopInstructionBudget),
+            settings.LoopVersionPlacement == LoopVersionPlacementPolicy.MethodTwin
+                ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(graphBuilder, intrinsics))
+                : InFunctionLoopVersionFallback.Instance,
+            vectorLoopMethods,
+            objects || addresses);
+    }
 
     private static ElementwiseLoopVectorizer CreateElementwiseLoopVectorizer(
         IVectorLoopMethodResolver vectorLoopMethods,

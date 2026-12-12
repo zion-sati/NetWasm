@@ -11,6 +11,7 @@ public enum HostToolCompatibilityFailure
     VersionBelowMinimum,
     VersionAtOrAboveMaximum,
     MissingCapability,
+    VersionMismatch,
 }
 
 public sealed class HostToolCompatibilityException : InvalidOperationException

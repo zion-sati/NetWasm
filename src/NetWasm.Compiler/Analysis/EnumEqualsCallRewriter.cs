@@ -111,7 +111,8 @@ internal sealed class EnumEqualsCallRewriter(
             }
             else
             {
-                Add(instruction.Operation, RenumberedInstructions.Operand(instruction.Operand, starts), instruction.SourceOffset);
+                Add(instruction.Operation, RenumberedInstructions.Operand(instruction.Operand, starts), instruction.SourceOffset,
+                    instruction.CallSite);
             }
         }
 
@@ -123,10 +124,11 @@ internal sealed class EnumEqualsCallRewriter(
             ExceptionRegions = [.. body.ExceptionRegions.Select(region => RenumberedInstructions.Region(region, starts))],
         };
 
-        void Add(CilOperation operation, CilOperand operand, int sourceOffset) =>
+        void Add(CilOperation operation, CilOperand operand, int sourceOffset, long site = 0) =>
             rewritten.Add(new CilInstruction(rewritten.Count, rewritten.Count + 1, operation, operand)
             {
                 OriginalOffset = sourceOffset,
+                CallSite = site,
             });
     }
 }

@@ -111,6 +111,9 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
     // Repeats wasm-opt's preset until the module stops shrinking.
     public bool OptimizerConverge { get; set; }
 
+    // Has wasm-opt merge functions that differ only in constants and call targets.
+    public bool OptimizerMergeSimilarFunctions { get; set; }
+
     // A plain core module (OutputType CoreModule): the linked core module itself, without WASI,
     // and no component manifest.
     public bool PlainCoreModule { get; set; }
@@ -149,12 +152,13 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
             {
                 "wasm32" => ComponentTarget.Wasm32Wasi02,
                 "wasm64" => ComponentTarget.Wasm64Wasi02,
-                _ => throw new InvalidOperationException(
+                _ => throw new InvalidTaskInputException(
                     "The NetWasm component target must be wasm32 or wasm64."),
             };
             var optimization = ParseOptimization();
             var optimizationOverrides = OptimizerOverridesParser.Apply(
-                _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused);
+                _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused,
+                OptimizerMergeSimilarFunctions);
             var inputs = _manifestInputs.Read(new(
                 InteropManifestPath,
                 Target,
@@ -202,7 +206,7 @@ public sealed class NetWasmComponentizeTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK021: {exception.Message}");
+            Log.LogError($"NWSDK021: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

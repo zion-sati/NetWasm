@@ -203,6 +203,23 @@ public sealed class RuntimeTypeFactsClosurePlannerTests
         Assert.True(planner.Plan([derived], new RuntimeTypeFactReads()).ToHashSet().SetEquals([parent]));
     }
 
+    // IsAssignableFrom compares a Nullable<T> target's candidate with T: every closed Nullable<T> keeps its T, and an
+    // open one keeps nothing.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void NullableDemandRetainsEveryClosedNullablesUnderlyingType(bool nullable)
+    {
+        var fixture = new Fixture();
+        var definition = CliTypeIdentity.Named(new AssemblyIdentity("System.Private.CoreLib"), "System", "Nullable`1", true);
+        var closed = CliTypeIdentity.GenericInstantiation(definition, [Argument]);
+        var open = CliTypeIdentity.GenericInstantiation(definition, [CliTypeIdentity.GenericParameter(false, 0)]);
+
+        var roots = fixture.Create().Plan([closed, open, Box], new RuntimeTypeFactReads(NullableUnderlyingTypes: nullable));
+
+        Assert.Equal(nullable ? [Argument] : [], roots.ToArray());
+    }
+
     private static ImmutableArray<CliTypeIdentity> Plan<TPlanner>(TPlanner planner,
         ImmutableArray<CliTypeIdentity> seeds, bool includeGenericArguments, bool includeDeclaringTypes = false,
         bool includeGenericDefinitions = false, bool includeElementTypes = false)

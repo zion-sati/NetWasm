@@ -28,15 +28,17 @@ public sealed class ArrayLoopUnrollingCompilationTests
             OptimizationOverrides: new(
                 LoopUnrolling: enabled ? ManagedLoopUnrolling.Enabled : ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled)));
-        var floating = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == "FloatSum");
+        var floating = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "FloatSum");
         Assert.Equal(enabled ? 5 : 1,
             floating.Body.Instructions.Count(instruction => instruction.Operation == CilOperation.LoadArrayElement));
         Assert.Equal(enabled ? 5 : 1, floating.Body.ArrayBoundsProof!.AccessOffsets.Count);
-        var integer = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == "Sum");
-        Assert.Equal(enabled ? 5 : 1, integer.Body.ArrayBoundsProof!.AccessOffsets.Count);
+        // Sum's and PairSum's arrays come from calls, so each loop is also copied behind a test of its array, the copy
+        // without the array's null checks; both copies are unrolled.
+        var integer = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Sum");
+        Assert.Equal(enabled ? 10 : 2, integer.Body.ArrayBoundsProof!.AccessOffsets.Count);
         // The struct sum reads each element's fields through its address.
-        var pairs = compilation.Program.Methods.Values.Single(method => method.Method.Definition.Name == "PairSum");
-        Assert.Equal(enabled ? 5 : 1, pairs.Body.Instructions.Count(instruction =>
+        var pairs = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "PairSum");
+        Assert.Equal(enabled ? 10 : 2, pairs.Body.Instructions.Count(instruction =>
             instruction is { Operation: CilOperation.LoadArrayElementAddress } &&
             pairs.Body.Instructions.SkipWhile(candidate => candidate != instruction).Skip(1).First().Operation == CilOperation.Duplicate));
         Assert.Equal(42, ExecuteWithStandardWasiNode(compilation.ApplicationModule,

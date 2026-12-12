@@ -68,19 +68,22 @@ internal sealed class JavaScriptAsyncBindingResolver(
             .Select(_methodRepository.GetMethod)
             .ToArray();
         // The import's task runs its continuations as the event loop's queued work (Task.SetResultForJavaScriptInterop).
-        var setResult = resultMethods.Single(candidate =>
+        var setResult = resultMethods.ContractMember(candidate =>
             candidate.Name == "SetResultForJavaScriptInterop" &&
             candidate.Signature.ParameterSignatureTypes.Length ==
-                (asyncReturn.HasResult ? 1 : 0));
+                (asyncReturn.HasResult ? 1 : 0),
+            taskDefinition.FullName, "SetResultForJavaScriptInterop", $"of {(asyncReturn.HasResult ? 1 : 0)} parameter(s)");
         var commonMethods = taskBaseDefinition.Methods
             .Select(_methodRepository.GetMethod)
             .ToArray();
-        var setException = commonMethods.Single(candidate =>
+        var setException = commonMethods.ContractMember(candidate =>
             candidate.Name == "SetExceptionForJavaScriptInterop" &&
-            candidate.Signature.ParameterSignatureTypes.IsEmpty);
-        var setCanceled = commonMethods.Single(candidate =>
+            candidate.Signature.ParameterSignatureTypes.IsEmpty,
+            taskBaseDefinition.FullName, "SetExceptionForJavaScriptInterop", "of no parameters");
+        var setCanceled = commonMethods.ContractMember(candidate =>
             candidate.Name == "SetCanceledForJavaScriptInterop" &&
-            candidate.Signature.ParameterSignatureTypes.IsEmpty);
+            candidate.Signature.ParameterSignatureTypes.IsEmpty,
+            taskBaseDefinition.FullName, "SetCanceledForJavaScriptInterop", "of no parameters");
         var taskBaseType = _identities.GetTypeIdentity(taskBaseDefinition.Key);
         var statusField = ResolveField(
             taskBaseDefinition,
@@ -116,8 +119,9 @@ internal sealed class JavaScriptAsyncBindingResolver(
             : [asyncReturn.ResultType];
         var asTask = valueTaskDefinition.Methods
             .Select(_methodRepository.GetMethod)
-            .Single(candidate => candidate.Name == "AsTask" &&
-                candidate.Signature.ParameterSignatureTypes.IsEmpty);
+            .ContractMember(candidate => candidate.Name == "AsTask" &&
+                candidate.Signature.ParameterSignatureTypes.IsEmpty,
+                valueTaskDefinition.FullName, "AsTask", "of no parameters");
         return binding with
         {
             ValueTaskTaskField = ResolveField(
@@ -143,8 +147,9 @@ internal sealed class JavaScriptAsyncBindingResolver(
             .Select(_methodRepository.GetMethod)
             .ToImmutableArray();
         MethodInstanceModel Find(string name, int parameterCount) => Resolve(
-            methods.Single(candidate => candidate.Name == name &&
-                candidate.Signature.ParameterSignatureTypes.Length == parameterCount),
+            methods.ContractMember(candidate => candidate.Name == name &&
+                candidate.Signature.ParameterSignatureTypes.Length == parameterCount,
+                AsyncEntryPointType, name, $"of {parameterCount} parameter(s)"),
             ImmutableArray<CliTypeIdentity>.Empty);
         return new(Find("Start", 1), Find("Callback", 3), Find("ExitCode", 0));
     }
@@ -167,7 +172,7 @@ internal sealed class JavaScriptAsyncBindingResolver(
     {
         var field = definition.Fields
             .Select(_fields.GetField)
-            .Single(candidate => candidate.Name == name);
+            .ContractMember(candidate => candidate.Name == name, definition.FullName, name);
         return new(
             field,
             declaringType,

@@ -40,9 +40,9 @@ public sealed class HostToolsPackageResolverTests
 
         Assert.Equal(5, valid.Resolver.Resolve(request).Roles.Count);
         Assert.Equal(23, valid.Files.ReadPaths.Count);
-        Assert.Throws<InvalidDataException>(() =>
+        Assert.Throws<HostToolsPackageException>(() =>
             Fixture.Create("missing-libatomic", "linux-x64").Resolver.Resolve(request));
-        Assert.Throws<InvalidDataException>(() =>
+        Assert.Throws<HostToolsPackageException>(() =>
             Fixture.Create("changed-libatomic", "linux-x64").Resolver.Resolve(request));
     }
 
@@ -68,7 +68,7 @@ public sealed class HostToolsPackageResolverTests
     {
         var fixture = Fixture.Create(defect);
 
-        Assert.Throws<InvalidDataException>(() => fixture.Resolver.Resolve(Request()));
+        Assert.Throws<HostToolsPackageException>(() => fixture.Resolver.Resolve(Request()));
 
         Assert.Equal([Path.Combine(Root, "tools", "host-tools-manifest.json")],
             fixture.Files.ReadPaths);
@@ -83,7 +83,7 @@ public sealed class HostToolsPackageResolverTests
     {
         var fixture = Fixture.Create(defect);
 
-        var error = Assert.Throws<InvalidDataException>(() => fixture.Resolver.Resolve(Request()));
+        var error = Assert.Throws<HostToolsPackageException>(() => fixture.Resolver.Resolve(Request()));
 
         Assert.Contains("Host-tools package", error.Message, StringComparison.Ordinal);
         if (defect == "missing")
@@ -97,7 +97,7 @@ public sealed class HostToolsPackageResolverTests
     {
         var fixture = Fixture.Create();
 
-        Assert.Throws<ArgumentException>(() => fixture.Resolver.Resolve(
+        Assert.Throws<HostToolsPackageException>(() => fixture.Resolver.Resolve(
             Request() with { PackageRoot = "relative-root" }));
 
         Assert.Empty(fixture.Files.ReadPaths);
@@ -108,8 +108,8 @@ public sealed class HostToolsPackageResolverTests
     {
         var reader = new JsonHostToolsPackageManifestReader();
 
-        Assert.Throws<InvalidDataException>(() => reader.Read("{\"schemaVersion\":2}"u8.ToArray()));
-        Assert.Throws<InvalidDataException>(() => reader.Read("{\"schemaVersion\":1}"u8.ToArray()));
+        Assert.Throws<HostToolsPackageException>(() => reader.Read("{\"schemaVersion\":2}"u8.ToArray()));
+        Assert.Throws<HostToolsPackageException>(() => reader.Read("{\"schemaVersion\":1}"u8.ToArray()));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class HostToolsPackageResolverTests
             (carrying.NodeVersion, carrying.WasmLdVersion, carrying.BinaryenVersion, carrying.WasmToolsVersion));
         Assert.Equal("tools/bin/node", Assert.Single(carrying.Roles).Value);
         Assert.Equal(4, Assert.Single(carrying.Files).Size);
-        Assert.Throws<InvalidDataException>(() => reader.Read(Manifest("")));
+        Assert.Throws<HostToolsPackageException>(() => reader.Read(Manifest("")));
     }
 
     private static HostToolsPackageRequest Request(string rid = "osx-arm64") =>

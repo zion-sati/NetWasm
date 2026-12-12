@@ -270,6 +270,18 @@ public static partial class PageExports
     [JSExport("shoutLater")]
     public static async Task<string> ShoutLater(string text) => await Shout(text) + "!";
 
+    // C# may call its own exports, a Task-returning one too, as ordinary calls; at the speed presets the calls that
+    // pass null reach copies of them, which JavaScript does not see.
+    [JSExport("lengthNow")]
+    public static int LengthNow(string? text) => text?.Length ?? -1;
+
+    [JSExport("lengthLater")]
+    public static Task<int> LengthLater(string? text) => Task.FromResult(text?.Length ?? -1);
+
+    [JSExport("ownExports")]
+    public static async Task<int> OwnExports() =>
+        LengthNow(null) * 1000 + LengthNow("ab") * 100 + await LengthLater(null) * 10 + await LengthLater("abc");
+
     [JSExport("scaleLater")]
     public static async ValueTask<double[]?> ScaleLater(double[]? values)
     {

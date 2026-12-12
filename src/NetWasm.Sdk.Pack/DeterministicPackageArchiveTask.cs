@@ -50,7 +50,7 @@ public sealed class DeterministicPackageArchiveTask : MsBuildTask
         {
             var code = exception is NetWasmPackException packException ? packException.Code : NetWasmPackErrorCode.NWPK014;
             var message = exception is NetWasmPackException safeException ? safeException.SafeMessage : "The deterministic package archive operation failed.";
-            Log.LogError($"{code}: {message}");
+            Log.LogError(PackTaskErrorText.For(code, message, exception));
             return false;
         }
     }

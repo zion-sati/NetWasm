@@ -53,11 +53,15 @@ namespace System.Linq
             bool result = true;
             if (source.GetType() == typeof(TSource[]))
             {
-                span = Unsafe.As<TSource[]>(source);
+                // NetWasm: a cast where upstream has Unsafe.As (its comment above allows one). The compiler's receiver
+                // flow does not read the GetType() test, so with Unsafe.As it views every type as a TSource[], costing
+                // precision and size in every program that reaches it. The cast always passes after the test.
+                span = (TSource[])source;
             }
             else if (source.GetType() == typeof(List<TSource>))
             {
-                span = CollectionsMarshal.AsSpan(Unsafe.As<List<TSource>>(source));
+                // NetWasm: a cast where upstream has Unsafe.As, as above.
+                span = CollectionsMarshal.AsSpan((List<TSource>)source);
             }
             else
             {

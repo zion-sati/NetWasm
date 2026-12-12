@@ -216,38 +216,44 @@ public sealed class CallEmissionKindResolverTests
             resolver.Resolve(imported, importedCode));
     }
 
+    // The async bindings hold async exports too: a program's call to its own Task-returning export is an ordinary
+    // call, and only an import's is an async import call.
     [Fact]
     public void ResolvesAsyncBindingAndFallsBackToDirectCall()
     {
         var program = new FakeProgram();
         var resolver = new CallEmissionKindResolver(program, new FakeIntrinsics());
-        var asyncRequest = CreateRequest(
-            program.GetMethod(EntryKey),
-            CliTypeIdentity.Named(Assembly, "Test", "Type", isValueType: false));
-        asyncRequest = asyncRequest with
+        CallEmissionRequest Bound(MethodDefinitionModel method)
         {
-            Instruction = asyncRequest.Instruction with
+            var request = CreateRequest(method, CliTypeIdentity.Named(Assembly, "Test", "Type", isValueType: false));
+            return request with
             {
-                Target = asyncRequest.Instruction.Target with
+                Instruction = request.Instruction with
                 {
-                    JavaScriptAsyncBindings = ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty.Add(
-                        EntryKey,
-                        null!),
+                    Target = request.Instruction.Target with
+                    {
+                        JavaScriptAsyncBindings = ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding>.Empty.Add(
+                            EntryKey,
+                            null!),
+                    },
                 },
-            },
-        };
+            };
+        }
+        var asyncRequest = Bound(program.GetMethod(EntryKey) with { JSImport = new("run", "tests") });
+        var exportRequest = Bound(program.GetMethod(EntryKey));
         var directRequest = CreateRequest(
             program.GetMethod(ConstructorKey),
             CliTypeIdentity.Named(Assembly, "Test", "Type", isValueType: false));
-        var asyncCode = new RecordingInstructionWriter();
-        var directCode = new RecordingInstructionWriter();
 
         Assert.Equal(
             CallEmissionKind.AsyncJSImport,
-            resolver.Resolve(asyncRequest, asyncCode));
+            resolver.Resolve(asyncRequest, new RecordingInstructionWriter()));
         Assert.Equal(
             CallEmissionKind.Direct,
-            resolver.Resolve(directRequest, directCode));
+            resolver.Resolve(exportRequest, new RecordingInstructionWriter()));
+        Assert.Equal(
+            CallEmissionKind.Direct,
+            resolver.Resolve(directRequest, new RecordingInstructionWriter()));
     }
 
     [Fact]

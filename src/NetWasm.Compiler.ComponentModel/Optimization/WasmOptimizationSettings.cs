@@ -70,4 +70,16 @@ public sealed record WasmOptimizationSettings(
     // exits to run them in place of the handler (FinallyCloner); 0 copies none.
     int FinallyCloningBudget = 0,
     ReceiverFlowDispatchPolicy ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.GenericVirtualCalls,
-    LoopVersionPlacementPolicy LoopVersionPlacement = LoopVersionPlacementPolicy.InFunction);
+    LoopVersionPlacementPolicy LoopVersionPlacement = LoopVersionPlacementPolicy.InFunction,
+    KnownArgumentSpecializationPolicy KnownArgumentSpecialization = KnownArgumentSpecializationPolicy.Disabled,
+    // Whether wasm-opt merges functions that differ only in constants and call targets (O1 and above).
+    bool MergeSimilarFunctions = false,
+    // How the final module's loops place their conditional exits and back-edge tests, after the last wasm-opt pass.
+    LoopBranchLayoutPolicy LoopBranchLayout = LoopBranchLayoutPolicy.Disabled,
+    // Whether the final module's commutative integer operations order their operands by local, after the last wasm-opt
+    // pass.
+    CommutativeOperandOrderPolicy CommutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled,
+    // Where a function's failed checks throw from: each at its check, or one block per exception kind.
+    ImplicitThrowFoldingPolicy ImplicitThrowFolding = ImplicitThrowFoldingPolicy.Disabled,
+    // Where an await's suspension runs: in its method's function, or in a function of its own.
+    SuspendPathOutliningPolicy SuspendPathOutlining = SuspendPathOutliningPolicy.Disabled);

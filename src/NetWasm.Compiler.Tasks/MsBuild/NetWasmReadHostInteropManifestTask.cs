@@ -69,7 +69,7 @@ public sealed class NetWasmReadHostInteropManifestTask : Microsoft.Build.Utiliti
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK060: {exception.Message}");
+            Log.LogError($"NWSDK060: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

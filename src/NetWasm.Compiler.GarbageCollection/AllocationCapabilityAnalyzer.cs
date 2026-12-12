@@ -224,6 +224,7 @@ public sealed class AllocationCapabilityAnalyzer(
                     callerMethod.Method.Definition,
                     callerMethod.Method.DeclaringType,
                     callerMethod.Body.Instructions,
+                    callerMethod.Body.ArrayBoundsProof,
                     instruction))
             {
                 return false;

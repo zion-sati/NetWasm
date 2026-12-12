@@ -216,8 +216,8 @@ public sealed class NetWasmWritePageEntriesTaskTests
 
         var load = Assert.IsType<PageStartupLoad>(Assert.IsType<PageModuleRequest>(writer.Module).StartupLoad);
         Assert.Equal(["./netwasm.runtime.page.a.mjs", "./netwasm.runtime.b.mjs"], load.RuntimeModules.ToArray());
-        Assert.Equal(["App.wasm", "App.raw-adapter.mjs", "runtime-layout.json", "interop.json", "App.wasm.type-symbols",
-            "sym/App.wasm.method-symbols"], load.DeploymentFiles.ToArray());
+        Assert.Equal(["App.wasm", "tz/zones.bin", "App.raw-adapter.mjs", "runtime-layout.json", "interop.json",
+            "App.wasm.type-symbols", "sym/App.wasm.method-symbols"], load.DeploymentFiles.ToArray());
     }
 
     [Theory]

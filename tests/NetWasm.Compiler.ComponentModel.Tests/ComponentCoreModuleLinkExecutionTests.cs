@@ -30,7 +30,10 @@ public sealed class ComponentCoreModuleLinkExecutionTests
         Assert.Equal(WasmInlineAnnotationSelection.SizeAware, stages.Merge.RuntimeInlineAnnotations);
         Assert.Equal(FinalWasmOptimization.O1, stages.Optimization!.Value.Item4);
         Assert.True(stages.Converge);
+        Assert.True(stages.MergeSimilarFunctions);
         Assert.True(stages.LowMemoryUnused);
+        Assert.Equal(LoopBranchLayoutPolicy.FallThrough, stages.LoopBranchLayout);
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, stages.CommutativeOperandOrder);
     }
 
     // A Debug build keeps its names through the merge and the optimizer; a product build keeps none.
@@ -76,7 +79,10 @@ public sealed class ComponentCoreModuleLinkExecutionTests
                 WasmInlineAnnotationSelection.Preserve,
                 WasmInlineAnnotationSelection.SizeAware,
                 Converge: true,
-                LowMemoryUnused: true);
+                MergeSimilarFunctions: true,
+                LowMemoryUnused: true,
+                LoopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
+                CommutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
         }
     }
 
@@ -188,6 +194,9 @@ public sealed class ComponentCoreModuleLinkExecutionTests
         public ManagedExecutableComponentAdapterRequest? Adapter { get; private set; }
         public (string, string, ComponentTarget, FinalWasmOptimization)? Optimization { get; private set; }
         public bool? Converge { get; private set; }
+        public bool? MergeSimilarFunctions { get; private set; }
+        public LoopBranchLayoutPolicy? LoopBranchLayout { get; private set; }
+        public CommutativeOperandOrderPolicy? CommutativeOperandOrder { get; private set; }
         public bool? LowMemoryUnused { get; private set; }
         public bool? KeepNames { get; private set; }
 
@@ -223,11 +232,17 @@ public sealed class ComponentCoreModuleLinkExecutionTests
             FinalWasmOptimization optimization,
             bool converge,
             bool lowMemoryUnused,
-            bool keepNames)
+            bool keepNames,
+            bool mergeSimilarFunctions,
+            LoopBranchLayoutPolicy loopBranchLayout,
+            CommutativeOperandOrderPolicy commutativeOperandOrder)
         {
+            LoopBranchLayout = loopBranchLayout;
+            CommutativeOperandOrder = commutativeOperandOrder;
             Calls.Add("optimize");
             Optimization = (inputPath, outputPath, target, optimization);
             Converge = converge;
+            MergeSimilarFunctions = mergeSimilarFunctions;
             LowMemoryUnused = lowMemoryUnused;
             KeepNames = keepNames;
         }

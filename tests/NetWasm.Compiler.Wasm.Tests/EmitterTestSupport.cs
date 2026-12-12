@@ -136,6 +136,14 @@ internal static class EmitterTestSupport
         return proven;
     }
 
+    // The request with its instruction the call of the program as read at a site, writing to the same recorder.
+    internal static InstructionEmissionRequest WithCallSite(InstructionEmissionRequest request, long site)
+    {
+        var keyed = request with { Instruction = request.Instruction with { CallSite = site } };
+        RegisterInstructionWriter(keyed, (RecordingInstructionWriter)GetCodeWriter(request));
+        return keyed;
+    }
+
     internal static void RegisterInstructionWriter(
         InstructionEmissionRequest request,
         RecordingInstructionWriter writer)
@@ -741,6 +749,19 @@ internal static class EmitterTestSupport
                     RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
                     {
                         IncludeEphemeronHandles = true,
+                    },
+                },
+            };
+        }
+        else if (intrinsic == RuntimeIntrinsic.ReportDispatchMiss)
+        {
+            instruction = instruction with
+            {
+                Target = instruction.Target with
+                {
+                    RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
+                    {
+                        IncludeDispatchMissReport = true,
                     },
                 },
             };

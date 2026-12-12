@@ -19,7 +19,8 @@ public sealed class BrowserLinkOptimizationInspectorTests
         var operation = Operation() with
         {
             Arguments = ["input", profile, "--converge", "--enable-memory64", "--low-memory-unused",
-                "--one-caller-inline-max-function-size", "1000", "--output", "output"],
+                "--one-caller-inline-max-function-size", "1000", "--enable-gc", "--merge-similar-functions",
+                "--output", "output"],
         };
 
         var contract = Create().Inspect(operation);

@@ -767,8 +767,10 @@ test("rejects malformed status-service composition", () => {
     Object.defineProperty({ ...valid }, "service", { enumerable: true, get: () => valid.service }),
   ]) assert.throws(() => createInteropStatusService(value), TypeError);
   for (const value of [
-    { service: null }, { getMemory: null }, { getInstance: null },
+    { service: null }, { getMemory: null }, { getInstance: null }, { isClosed: null },
     { assertAsyncDeliveryAvailable: null },
+    { errors: null }, { errors: 1 }, { errors: { captureRejection() {}, discardPending() {} } },
+    { errors: { captureThrow() {}, discardPending() {} } }, { errors: { captureThrow() {}, captureRejection() {} } },
     { observeAsyncFailure: null },
     { pendingAsyncOperations: {} },
     { staging: null }, { staging: 1 }, { staging: {} }, { staging: { stage() {} } },

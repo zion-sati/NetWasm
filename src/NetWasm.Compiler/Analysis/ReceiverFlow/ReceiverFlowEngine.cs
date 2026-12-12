@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
@@ -22,7 +23,11 @@ internal sealed class ReceiverFlowServices(
     IRuntimeIntrinsicRegistry intrinsics,
     IRuntimeWrittenFields runtimeFields,
     IReflectionObjectBounds reflectionObjects,
-    TypeNumbering typeNumbering)
+    TypeNumbering typeNumbering,
+    IReceiverFlowFieldLayouts fieldLayouts,
+    IReceiverFlowInlineArrays inlineArrays,
+    IReceiverFlowBaseTypes baseTypes,
+    ITypeIdentityResolver typeIdentities)
 {
     public ICalledMethodResolver Calls { get; } = calls;
     public ITypeOperandResolver TypeOperands { get; } = typeOperands;
@@ -34,8 +39,17 @@ internal sealed class ReceiverFlowServices(
     public IRuntimeIntrinsicRegistry Intrinsics { get; } = intrinsics;
     public IRuntimeWrittenFields RuntimeFields { get; } = runtimeFields;
     public IReflectionObjectBounds ReflectionObjects { get; } = reflectionObjects;
-    // The classifier's numbering, which the graphs' type pair memos share (TypeNumbering).
-    public TypeNumbering TypeNumbering { get; } = typeNumbering;
+    public IReceiverFlowFieldLayouts FieldLayouts { get; } = fieldLayouts;
+    public IReceiverFlowInlineArrays InlineArrays { get; } = inlineArrays;
+    public IReceiverFlowBaseTypes BaseTypes { get; } = baseTypes;
+    public ITypeIdentityResolver TypeIdentities { get; } = typeIdentities;
+    // Whether an object of one type passes a cast to another, as the graphs answer it (ReceiverFlowGraph.Passes), over
+    // the classifier's numbering (TypeNumbering). An answer depends only on the compile's type relationships, so the
+    // first build's graph and the graph its replays test bounds with share it: a replay finds the pairs the first build
+    // answered. With a memo of its own, the replay graph answered each of them again in the second build, most through
+    // the key resolver (on the issue-253 three-app at O0, the second build's site admissions took 13.6 s, the first's
+    // 3.8 s).
+    public TypePairMemo Passes { get; } = new(typeNumbering);
 }
 
 // The receiver flow analysis over a program view (RECEIVER_TYPE_FLOW_DESIGN.md, 4): methods join as flow reaches them,
@@ -47,6 +61,7 @@ internal sealed class ReceiverFlowEngine
     internal const int MaximumListedSites = 200;
     internal const int MaximumListedWarnings = 50;
     internal const int MaximumListedReceivers = 16;
+    internal const int MaximumListedViews = 200;
 
     // A dispatched call's targets by receiver type, shared by the calls whose target lists are one list (the program
     // builder selects one list per slot use and bound; a closure has one per slot use), and grown as the list grows.
@@ -127,6 +142,10 @@ internal sealed class ReceiverFlowEngine
     // has yet to analyze): applied as methods without a body then, and with their bodies once those arrive.
     private readonly Dictionary<string, MethodInstanceModel> _awaitingBodies = new(StringComparer.Ordinal);
     private readonly Queue<MethodInstanceModel> _queue = new();
+    // What the code of a comparison's group that has not opened adds, by method and group, and the groups opened that the
+    // flow has taken (ReceiverFlowGuards.Opened).
+    private readonly Dictionary<(string Method, int Group), Guarded> _held = [];
+    private int _openedTaken;
     private readonly HashSet<string> _boundaries = new(StringComparer.Ordinal);
     private readonly HashSet<string> _delegateTargets = new(StringComparer.Ordinal);
     private readonly HashSet<FlowObject.Delegate> _delegateSet = [];
@@ -143,7 +162,29 @@ internal sealed class ReceiverFlowEngine
     private readonly Dictionary<string, SiteState> _sites = new(StringComparer.Ordinal);
     private readonly HashSet<(string Site, string Target)> _connected = [];
     private readonly Dictionary<object, TargetIndex> _indexes = [];
+    // Re-typings of references (Unsafe.As<T>(object), As<TFrom, TTo> of two reference types, data read as a
+    // reference), for the report's warnings: the flow trusts each one's declared type, so none views anything. The
+    // documentation defines no other use: Unsafe.As<T>(o) "is only well-defined if the typical 'safe' casting operation
+    // (T)o would have succeeded", As<TFrom, TTo> leaves "the caller's responsibility to ensure that the cast is legal",
+    // and the unsafe code guide rules out struct-to-class and class-to-class re-typings that are not legal, while the
+    // managed layout of a class, or of a struct holding references, is the runtime's (ManagedObjectLayoutBuilder). A
+    // program that reads one type's fields through another has undefined behavior, which desktop .NET's answer does not
+    // define either (docs/spec-deviations.md, "Unsafe code outside its documented contract").
     private readonly List<(CliTypeIdentity Type, FlowNodeKey Source)> _reinterpretations = [];
+    // Layouts viewed as another type, or around an address that may be offset (RECEIVER_TYPE_FLOW_DESIGN.md, 11.3):
+    // the types whose fields are top, those whose derived types' fields are too, the nodes whose addresses may be
+    // offset, the locations each by-reference variable was assigned, and the types the program constructs by base.
+    private readonly HashSet<(CliTypeIdentity, bool)> _viewed = [];
+    private readonly HashSet<CliTypeIdentity> _marshalled = [];
+    private readonly Dictionary<CliTypeIdentity, string> _viewedWithDerived = [];
+    private readonly List<string> _viewReasons = [];
+    private readonly HashSet<FlowNodeKey> _offset = [];
+    private readonly HashSet<(CliTypeIdentity Type, CliTypeIdentity Pool, bool Statics)> _pooled = [];
+    private readonly HashSet<CliTypeIdentity> _pooledWithDerived = [];
+    private readonly Dictionary<FlowNodeKey, List<(FlowNodeKey Location, FlowContainer? Container)>> _locations = [];
+    private readonly HashSet<CliTypeIdentity> _constructed = [];
+    private readonly Dictionary<CliTypeIdentity, List<CliTypeIdentity>> _constructedByBase = [];
+    private readonly DataReferenceBridges _bridges;
 
     // summaries: told each body's summary as the engine applies it.
     public ReceiverFlowEngine(ReceiverFlowServices services, IReceiverFlowProgramView view,
@@ -152,12 +193,13 @@ internal sealed class ReceiverFlowEngine
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
-        Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.TypeNumbering);
+        Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes);
         _summarizer = new ReceiverFlowSummarizer(services.Calls, services.TypeOperands, services.Fields,
-            services.Delegates, services.SiteKeys, view.DispatchSites.Contains, new ReachingLocalStores(),
-            services.RuntimeFields, services.ReflectionObjects);
+            services.Delegates, services.SiteKeys, view.DispatchSites.Contains, new ReachingStores(StoredSlots.Locals),
+            services.RuntimeFields, services.ReflectionObjects, services.TypeIdentities, services.InlineArrays);
         var escape = Graph.Id(FlowNodeKey.Escape);
         Graph.Watch(escape, Escaped);
+        _bridges = new DataReferenceBridges(Graph, services.FieldLayouts, (type, source) => _reinterpretations.Add((type, source)));
     }
 
     public ReceiverFlowGraph Graph { get; }
@@ -172,6 +214,16 @@ internal sealed class ReceiverFlowEngine
         foreach (var method in _view.Boundaries) Boundary(method);
         foreach (var method in _view.Callables) Reach(method);
         foreach (var method in _view.Entries) Reach(method);
+        foreach (var type in _view.MarshalledStructures) Marshalled(type);
+    }
+
+    // PtrToStructure fills each reference field of a structure it converts with a value of the field's type: a new
+    // string or array, or an embedded class it creates by that type (its constructor is a boundary).
+    private void Marshalled(CliTypeIdentity type)
+    {
+        if (!_marshalled.Add(type)) return;
+        foreach (var (node, fieldType) in _services.FieldLayouts.ReferenceFields(type))
+            Graph.AddTop(Graph.Id(node, fieldType), FlowBound.Of(fieldType, MarshalledCause));
     }
 
     // The methods the program compiles that the flow has not reached, each made a boundary (unknown parameters
@@ -202,6 +254,7 @@ internal sealed class ReceiverFlowEngine
     {
         RefreshTargets();
         ApplyArrivedBodies();
+        ApplyOpenedGroups();
         while (true)
         {
             while (_queue.TryDequeue(out var method)) Apply(method);
@@ -298,8 +351,13 @@ internal sealed class ReceiverFlowEngine
                 .Take(MaximumListedSites),
         ];
 
-    // Unsafe.As<T>(object) on an object that is not a T: a field access through T reads another type's fields,
-    // which the analysis does not follow yet (RECEIVER_TYPE_FLOW_DESIGN.md, 4.3).
+    // The layouts viewed as another type or around an offset address, each with why, for the report.
+    internal ImmutableArray<string> ViewedLayouts() =>
+        [.. _viewReasons.Order(StringComparer.Ordinal).Take(MaximumListedViews)];
+
+    // A re-typing whose source the flow finds holding an object that is not a T, or a value it does not follow whose
+    // bound admits none, for the report: outside Unsafe.As's documented contract unless the flow is less precise than
+    // the program. The flow trusts the declared type there (see _reinterpretations).
     internal ImmutableArray<string> Warnings()
     {
         var warnings = new SortedSet<string>(StringComparer.Ordinal);
@@ -317,6 +375,143 @@ internal sealed class ReceiverFlowEngine
             }
         }
         return [.. warnings.Take(MaximumListedWarnings)];
+    }
+
+    private const string ViewedCause = "a field another type's view, or an offset address, may reach";
+    private const string MarshalledCause = "a field PtrToStructure writes";
+
+    // Unsafe's methods that view memory as their type arguments (As<TFrom, TTo> over an address, AsPointer, AsRef
+    // of a pointer, Read, Write, Copy, BitCast) view each struct among them as the others. As<TFrom, TTo> of two
+    // reference types reads the objects its locations hold as TTo, and what is stored through it lands in locations of
+    // TFrom: like Unsafe.As<T>(object), each is trusted to be of the type it is read or stored as, and only recorded
+    // for the report. Those that offset an address, or turn it into a pointer, may reach its location's neighbors.
+    private void UnsafeAccess(MethodInstanceModel method)
+    {
+        if (method.DeclaringType.FullName != "System.Runtime.CompilerServices.Unsafe" ||
+            method.MethodArguments.IsDefaultOrEmpty)
+        {
+            return;
+        }
+        var parameters = method.Signature.ParameterSignatureTypes;
+        var name = method.Definition.Name;
+        var views = name switch
+        {
+            "As" => method.MethodArguments.Length == 2,
+            "AsRef" => parameters[0].Shape == CliTypeShape.UnmanagedPointer,
+            "AsPointer" or "Read" or "ReadUnaligned" or "Write" or "WriteUnaligned" or "Copy" or "BitCast" => true,
+            _ => false,
+        };
+        if (views && method.MethodArguments is [var from, var to] && name == "As" && IsReference(from) && IsReference(to))
+        {
+            if (!from.Equals(to))
+            {
+                _reinterpretations.Add((to, FlowNodeKey.ReferentRead(ReferentVariable.Parameter, method.CanonicalName, 0)));
+                _reinterpretations.Add((from, FlowNodeKey.ReferentWrite(ReferentVariable.Return, method.CanonicalName)));
+            }
+        }
+        // A view between a struct and data counts at the call sites that use its address (AddressCalls).
+        else if (views && !AddressCalls.ViewsPerSite(method))
+        {
+            foreach (var argument in method.MethodArguments)
+            {
+                if (argument.IsValueType) View(argument, $"{name} of {method.CanonicalName}");
+            }
+        }
+        if (name is not ("Add" or "Subtract" or "AddByteOffset" or "SubtractByteOffset" or "AsPointer") &&
+            !(name == "As" && method.MethodArguments.Length == 2))
+        {
+            return;
+        }
+        for (var argument = 0; argument < parameters.Length; argument++)
+        {
+            if (parameters[argument].Shape == CliTypeShape.ManagedByReference)
+                Offset(FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, method.CanonicalName, argument), null);
+        }
+    }
+
+    private void View(CliTypeIdentity type, string reason, bool statics = false)
+    {
+        type = FlowReferents.Exposed(type);
+        if (!_viewed.Add((type, statics))) return;
+        var fields = _services.FieldLayouts.ReferenceFields(type, statics);
+        if (!fields.IsEmpty) _viewReasons.Add((statics ? "statics of " : "") + type.CanonicalName + ": " + reason);
+        foreach (var (node, fieldType) in fields)
+            Graph.AddTop(Graph.Id(node, fieldType), FlowBound.Of(fieldType, ViewedCause));
+    }
+
+    // A type and each type derived from it the program constructs, now or later.
+    private void ViewWithDerived(CliTypeIdentity type, string reason)
+    {
+        View(type, reason);
+        if (!_viewedWithDerived.TryAdd(type, reason) || !_constructedByBase.TryGetValue(type, out var derived)) return;
+        foreach (var constructed in derived) View(constructed, $"derived from {type.CanonicalName}: {reason}");
+    }
+
+    private void Constructed(CliTypeIdentity type)
+    {
+        if (!_constructed.Add(type)) return;
+        foreach (var baseType in _services.BaseTypes.BaseTypes(type))
+        {
+            if (!_constructedByBase.TryGetValue(baseType, out var derived)) _constructedByBase.Add(baseType, derived = []);
+            derived.Add(type);
+            if (_viewedWithDerived.TryGetValue(baseType, out var reason))
+                View(type, $"derived from {baseType.CanonicalName}: {reason}");
+            if (_pooledWithDerived.Contains(baseType)) Pool(type, baseType, statics: false);
+        }
+    }
+
+    // A type's fields an offset address may reach, and each derived type's the program constructs, now or later.
+    private void PoolWithDerived(CliTypeIdentity type)
+    {
+        Pool(type, type, statics: false);
+        if (!_pooledWithDerived.Add(type) || !_constructedByBase.TryGetValue(type, out var derived)) return;
+        foreach (var constructed in derived) Pool(constructed, type, statics: false);
+    }
+
+    // An offset address stores to and reads from any of the reference fields it may reach, whatever their declared
+    // types: they share what each holds. Each field is trusted to hold its declared type, as a re-typing's result is
+    // (RECEIVER_TYPE_FLOW_DESIGN.md, 11.5, and _reinterpretations): a value of another type there is the flow's
+    // imprecision or a program outside the contract, and views nothing.
+    private void Pool(CliTypeIdentity type, CliTypeIdentity pool, bool statics)
+    {
+        if (!_pooled.Add((type, pool, statics))) return;
+        var shared = Graph.Id(new FlowNodeKey(FlowNodeKind.OffsetPool, pool.CanonicalName, 0, statics ? 1 : 0));
+        foreach (var (node, fieldType) in _services.FieldLayouts.ReferenceFields(type, statics))
+        {
+            var field = Graph.Id(node, fieldType);
+            Graph.AddEdge(field, shared, []);
+            Graph.AddEdge(shared, field, []);
+        }
+    }
+
+    // An address that may be offset: a field's container's fields are viewed and share what they hold (Pool), and so
+    // are those of each location a by-reference variable's offset may reach, through the variables it was assigned to.
+    private void Offset(FlowNodeKey node, FlowContainer? container)
+    {
+        var pending = new Stack<(FlowNodeKey Node, FlowContainer? Container)>();
+        pending.Push((node, container));
+        while (pending.TryPop(out var item))
+        {
+            if (item.Container is { Statics: true } statics)
+            {
+                View(statics.Type, $"offset of {item.Node.Owner}", statics: true);
+                Pool(statics.Type, statics.Type, statics: true);
+            }
+            else if (item.Container is { } instance)
+            {
+                ViewWithDerived(instance.Type, $"offset of {item.Node.Owner}");
+                PoolWithDerived(instance.Type);
+            }
+            if (!_offset.Add(item.Node) || !_locations.TryGetValue(item.Node, out var locations)) continue;
+            foreach (var location in locations) pending.Push(location);
+        }
+    }
+
+    private void Location(FlowNodeKey variable, FlowNodeKey location, FlowContainer? container)
+    {
+        if (!_locations.TryGetValue(variable, out var locations)) _locations.Add(variable, locations = []);
+        locations.Add((location, container));
+        if (_offset.Contains(variable)) Offset(location, container);
     }
 
     private void Reach(MethodInstanceModel method)
@@ -347,6 +542,7 @@ internal sealed class ReceiverFlowEngine
 
     private void Apply(MethodInstanceModel method)
     {
+        UnsafeAccess(method);
         if (!_view.MethodBodies.TryGetValue(method.CanonicalName, out var body))
         {
             Bodiless(method);
@@ -362,17 +558,24 @@ internal sealed class ReceiverFlowEngine
             Bodiless(method);
             Boundary(method);
         }
-        var summary = _summarizer.Summarize(body);
+        var summary = _summarizer.Summarize(body, _view.Guards.Offsets(method.CanonicalName));
         _summaries.Summarized(body, summary);
         foreach (var edge in summary.Edges)
         {
             if (edge.Source is FlowSource.Object { Value: FlowObject.Delegate created }) Created(created);
+            else if (edge.Source is FlowSource.Object { Value: FlowObject.Exact exact }) Constructed(exact.Value);
             Graph.Apply(edge);
         }
+        foreach (var allocated in summary.Allocated) Constructed(allocated);
         foreach (var site in summary.Sites) Register(site, method.CanonicalName);
         foreach (var reached in summary.Reached) Reach(reached);
         foreach (var escaped in summary.AddressEscapes) Boundary(escaped);
+        Hold(method.CanonicalName, summary);
         _reinterpretations.AddRange(summary.Reinterpretations);
+        foreach (var viewed in summary.Views) View(viewed, $"pointer in {method.CanonicalName}");
+        foreach (var retyping in summary.Retypings) _bridges.Retyped(retyping);
+        foreach (var (variable, location, container) in summary.Locations) Location(variable, location, container);
+        foreach (var (node, container) in summary.Offsets) Offset(node, container);
         if (method.Definition.IsRuntimeAsync && IsReference(method.Signature.ReturnSignatureType))
         {
             var task = method.Signature.ReturnSignatureType;
@@ -392,30 +595,66 @@ internal sealed class ReceiverFlowEngine
                 FlowBound.Of(returned, "method without an IL body"));
         }
         var definition = method.Definition;
+        RuntimeIntrinsic? intrinsic = _services.Intrinsics.TryGetIntrinsic(definition.Key, out var known) ? known : null;
         var native = definition.NativeImport is not null || definition.UnboundNativeImport is not null ||
-            definition.JSImport is not null || definition.WitImport is not null ||
-            _services.Intrinsics.TryGetIntrinsic(definition.Key, out _);
+            definition.JSImport is not null || definition.WitImport is not null || intrinsic is not null;
+        // Code outside the program may also offset a by-reference parameter's address to the location's neighbors.
+        var foreign = !definition.HasManagedBody || definition.NativeImport is not null ||
+            definition.UnboundNativeImport is not null || definition.JSImport is not null || definition.WitImport is not null;
         var escape = Graph.Id(FlowNodeKey.Escape);
         var count = ArgumentCount(method);
+        // Unsafe.NullRef's location holds nothing: a load through it throws, and nothing is stored there.
+        var returnsGiven = returned.Shape == CliTypeShape.ManagedByReference && intrinsic != RuntimeIntrinsic.UnsafeNullRef;
+        var location = returnsGiven ? FlowReferents.ReferenceElement(returned) : null;
+        var returnedWrite = FlowNodeKey.ReferentWrite(ReferentVariable.Return, method.CanonicalName);
+        // Unsafe's address computations (As, AsRef, Add, AddByteOffset) store nothing themselves: what their caller
+        // stores through a returned location of references reaches the given locations below. Through one of data (a
+        // location of references re-typed as bytes) the stores are not followed, so the given locations hold anything
+        // of their type.
+        var storesNothing = location is not null && intrinsic is RuntimeIntrinsic.UnsafeAs or
+            RuntimeIntrinsic.UnsafeAsRefManaged or RuntimeIntrinsic.UnsafeAdd or RuntimeIntrinsic.UnsafeAddByteOffset;
+        var returnedRead = FlowNodeKey.ReferentRead(ReferentVariable.Return, method.CanonicalName);
+        if (location is not null)
+        {
+            Graph.AddTop(Referent(returnedRead, location),
+                FlowBound.Of(location, "method without an IL body returns by reference"));
+        }
+        // Unsafe.Add and AddByteOffset return an address the given one is offset to: what is read through it is what the
+        // given address's locations hold, which shares what their neighbors hold (Pool watches each against its type).
+        if (location is not null && intrinsic is RuntimeIntrinsic.UnsafeAdd or RuntimeIntrinsic.UnsafeAddByteOffset &&
+            FlowReferents.ReferenceElement(ArgumentType(method, 0)) is { } given)
+        {
+            Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, method.CanonicalName, 0), given),
+                Referent(returnedRead, location), []);
+        }
         for (var argument = 0; argument < count; argument++)
         {
-            if (ArgumentType(method, argument) is { } type && IsReference(type) && (native || _services.Delegates.Recognize(type)))
+            var type = ArgumentType(method, argument);
+            if (type is not null && IsReference(type) && (native || _services.Delegates.Recognize(type)))
                 Graph.AddEdge(Parameter(method, argument, type), escape, []);
-            if (FlowReferents.ReferenceElement(ArgumentType(method, argument)) is not { } element) continue;
-            Graph.AddTop(Referent(FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, method.CanonicalName, argument), element),
-                FlowBound.Of(element, "method without an IL body stores through a by-reference parameter"));
+            if (type is not { Shape: CliTypeShape.ManagedByReference }) continue;
+            var write = FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, method.CanonicalName, argument);
+            if (foreign) Offset(write, null);
+            var element = FlowReferents.ReferenceElement(type);
+            // The reference it returns may be one it was given (Unsafe.AsRef, Add, As): what is stored through it
+            // reaches the parameter's locations, and an offset of it may reach their neighbors.
+            if (returnsGiven)
+            {
+                Location(returnedWrite, write, null);
+                if (location is not null && element is not null)
+                    Graph.AddEdge(Referent(returnedWrite, location), Referent(write, element), []);
+            }
+            if (element is null) continue;
+            if (!storesNothing)
+            {
+                Graph.AddTop(Referent(write, element),
+                    FlowBound.Of(element, "method without an IL body stores through a by-reference parameter"));
+            }
             if (native || _services.Delegates.Recognize(element))
             {
                 Graph.AddEdge(Referent(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, method.CanonicalName, argument),
                     element), escape, []);
             }
-        }
-        // Unsafe.NullRef's location holds nothing: a load through it throws, and nothing is stored there.
-        if (FlowReferents.ReferenceElement(returned) is { } location &&
-            !(_services.Intrinsics.TryGetIntrinsic(definition.Key, out var intrinsic) && intrinsic == RuntimeIntrinsic.UnsafeNullRef))
-        {
-            Graph.AddTop(Referent(FlowNodeKey.ReferentRead(ReferentVariable.Return, method.CanonicalName), location),
-                FlowBound.Of(location, "method without an IL body returns by reference"));
         }
     }
 
@@ -467,12 +706,71 @@ internal sealed class ReceiverFlowEngine
             });
             return;
         }
+        // A delegate of a type the invoke's does not admit reaches it only as another type's view (an offset address
+        // pools a container's fields, Unsafe.As re-types a reference): its target's parameters need not line up with
+        // the invoke's arguments, so it is an invoke of a delegate the analysis does not follow.
         Graph.Watch(receiver, (item, bound) =>
         {
-            if (item is FlowObject.Delegate known) Invoke(state, known.Target);
+            if (item is FlowObject.Delegate known && Graph.Passes(known.DelegateType, state.Site.Declaration.DeclaringType))
+                Invoke(state, known.Target);
+            else if (item is FlowObject.Delegate confused)
+                TopInvoke(state, FlowBound.Of(confused.DelegateType, "delegate of a type the invoke's does not admit"));
             else if (item is not null) TopInvoke(state, FlowBound.Of(item.Type, "delegate the analysis did not see made"));
             if (bound is not null) TopInvoke(state, bound);
         });
+    }
+
+    // A call, reached method or escaping address in the code a comparison guards joins the flow once the comparison's
+    // group opens: the closure adds nothing of that code before (TypeSwitches.TypeSwitchLedger), so the flow would
+    // otherwise take the call for one of a method without a body. Its edges and allocations join at once; they only widen.
+    private void Hold(string method, ReceiverFlowSummary summary)
+    {
+        if (summary.GuardedSites.IsEmpty && summary.GuardedReached.IsEmpty && summary.GuardedEscapes.IsEmpty) return;
+        var guards = _view.Guards;
+        foreach (var (group, site) in summary.GuardedSites)
+        {
+            if (guards.IsOpen(method, group)) Register(site, method);
+            else Held(method, group).Sites.Add(site);
+        }
+        foreach (var (group, reached) in summary.GuardedReached)
+        {
+            if (guards.IsOpen(method, group)) Reach(reached);
+            else Held(method, group).Reached.Add(reached);
+        }
+        foreach (var (group, escaped) in summary.GuardedEscapes)
+        {
+            if (guards.IsOpen(method, group)) Boundary(escaped);
+            else Held(method, group).Escapes.Add(escaped);
+        }
+    }
+
+    private Guarded Held(string method, int group)
+    {
+        if (!_held.TryGetValue((method, group), out var held)) _held.Add((method, group), held = new());
+        return held;
+    }
+
+    // The groups the closure opened since the last settle, in the order it opened them: what the flow held of each joins it.
+    private void ApplyOpenedGroups()
+    {
+        var opened = _view.Guards.Opened;
+        for (; _openedTaken < opened.Count; _openedTaken++)
+        {
+            var (method, group) = opened[_openedTaken];
+            if (!_held.Remove((method, group), out var held)) continue;
+            foreach (var site in held.Sites) Register(site, method);
+            foreach (var reached in held.Reached) Reach(reached);
+            foreach (var escaped in held.Escapes) Boundary(escaped);
+        }
+    }
+
+    private sealed class Guarded
+    {
+        internal List<FlowSite> Sites { get; } = [];
+
+        internal List<MethodInstanceModel> Reached { get; } = [];
+
+        internal List<MethodInstanceModel> Escapes { get; } = [];
     }
 
     // The bodies the closure analyzed since the last settle of methods the flow applied without one: each is applied
@@ -547,6 +845,7 @@ internal sealed class ReceiverFlowEngine
         bool again = false)
     {
         if (!state.Dispatched.Add(receiver) && !again) return;
+        Constructed(receiver);
         foreach (var target in targets)
         {
             var method = target.Method;

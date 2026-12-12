@@ -195,7 +195,10 @@ internal sealed class CilExceptionRegionValidator : ICilExceptionRegionValidator
                     instruction.Offset,
                     "rethrow appears outside a catch handler");
             }
-            if (instruction.Operation == CilOperation.Return && sourceZones.Length != 0)
+            // A lowered runtime-async method's suspension leaves its protected blocks by returning, running none of
+            // their handlers; it never starts in a handler.
+            if (instruction.Operation == CilOperation.Return && sourceZones.Length != 0 &&
+                !(instruction.Suspends && sourceZones.All(zone => zone.Kind == ExceptionZoneKind.Try)))
             {
                 throw Invalid(
                     body,

@@ -53,7 +53,7 @@ public sealed class WholeLocalBlockCopyFolderTests
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
-        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Probe").Body;
+        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body;
 
         Assert.Equal(!folded, body.Instructions.Any(static instruction => instruction.Operation == CilOperation.CopyBlock));
     }
@@ -87,7 +87,7 @@ public sealed class WholeLocalBlockCopyFolderTests
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
-        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Probe").Body;
+        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body;
         var bigLocals = Enumerable.Range(0, body.LocalSignatureTypes.Length)
             .Where(local => body.LocalSignatureTypes[local].FullName == "Big").ToHashSet();
 

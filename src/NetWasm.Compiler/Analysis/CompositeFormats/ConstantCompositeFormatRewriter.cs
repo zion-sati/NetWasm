@@ -42,7 +42,10 @@ namespace NetWasm.Compiler.Analysis.CompositeFormats;
 // overload writes the key, ", " and the array's elements joined by ", ", the same text for an array the call builds.
 // Join reads its arguments back from an inline array or an array of objects, which leaves no ToString() call a receiver
 // type the program can name, so every override a program instantiates would be reached by dispatch; the string path
-// calls each argument's own.
+// calls each argument's own. StringBuilder.AppendFormat with a constant format (AggregateException.ToString's inner
+// exception headers) becomes TypedCompositeFormat.AppendFormat the same way, never StringCompositeFormat: its builder
+// writes to the StringBuilder in AppendFormat's order, so what the builder holds when a hole throws or MaxCapacity is
+// reached is AppendFormat's.
 internal sealed class ConstantCompositeFormatRewriter(
     ICompositeFormatCallResolver formatCalls,
     IToStringOnlyTypeClassifier toStringOnly,
@@ -62,6 +65,7 @@ internal sealed class ConstantCompositeFormatRewriter(
     private const string ItemFormattedHole = "System.Text.ItemFormattedHole`1";
     private const string ToStringHole = "System.Text.ToStringHole`1";
     private const string HexHole = "System.Text.HexHole`1";
+    private const string UnnamedHole = "System.Text.UnnamedHole`1";
 
     // The most arguments TypedCompositeFormat.Format and StringCompositeFormat.Format take, and the most a message
     // other than one of keys passes to StringCompositeFormat.
@@ -130,6 +134,14 @@ internal sealed class ConstantCompositeFormatRewriter(
                     (instruction.Offset, formatSlot + 1 + argument, index))];
             }
             var count = sources.Length;
+            // AppendFormat called by call, not callvirt, has no null check on its builder, which a null builder would
+            // enter: C# calls it so only on a new object, which the helper's null check passes as the call does.
+            if (call.Builder && instruction.Operation == CilOperation.Call &&
+                (producers.Producer(instruction.Offset, formatSlot - (call.Provider ? 2 : 1)) is not { } receiver ||
+                    body.Instructions[receiver].Operation != CilOperation.NewObject))
+            {
+                continue;
+            }
             if (producers.Producer(instruction.Offset, formatSlot) is not { } formatProducer ||
                 body.Instructions[formatProducer] is not
                 {
@@ -185,9 +197,20 @@ internal sealed class ConstantCompositeFormatRewriter(
                     holes[argument] = Hole(formatted, Object);
                 }
             }
+            // An argument no hole names is never formatted, as string.Format never formats it (a resource key's format
+            // under System.Resources.UseSystemResourceKeys names none), so its hole type carries no formatting.
+            var occurrences = CompositeFormatParser.HoleOccurrences(encoded);
+            for (var argument = 0; argument < count; argument++)
+            {
+                if (occurrences[argument] == 0)
+                {
+                    holes[argument] = Hole(UnnamedHole, arguments[argument]);
+                }
+            }
 
-            var texts = call.Keys
-                ? KeyArguments(arguments, boxOf)
+            // AppendFormat writes each hole to the builder as it goes, which only CompositeFormatBuilder does.
+            var texts = call.Builder ? null
+                : call.Keys ? KeyArguments(arguments, boxOf)
                 : StringArguments(call, count, itemFormatted, encoded, arguments, boxOf);
             rewritten ??= body.Instructions.ToBuilder();
             rewritten[formatProducer] = body.Instructions[formatProducer] with { Operand = new CilOperand.UserString(encoded) };
@@ -213,11 +236,13 @@ internal sealed class ConstantCompositeFormatRewriter(
                     }
                 }
             }
+            // AppendFormat's callvirt becomes a call of the static helper, which checks the builder for null first.
             rewritten[index] = instruction with
             {
+                Operation = CilOperation.Call,
                 Operand = new CilOperand.MethodInstance(texts is not null
                     ? StringHelper(texts)
-                    : Helper(new CompositeFormatCall(count, call.Provider), [.. arguments, .. holes])),
+                    : Helper(new CompositeFormatCall(count, call.Provider, Builder: call.Builder), [.. arguments, .. holes])),
             };
         }
         return rewritten is null ? body : body with { Instructions = rewritten.ToImmutable(), MaxStack = maximumStack };
@@ -357,7 +382,8 @@ internal sealed class ConstantCompositeFormatRewriter(
     {
         var helper = _stringHelpers.GetOrAdd(typeArguments.Length, count => types.FindType(StringHelperType).Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "Format" && method.GenericArity == count));
+            .ContractMember(method => method.Name == "Format" && method.GenericArity == count, StringHelperType, "Format",
+                $"of {count} type parameter(s)"));
         return methodInstances.ResolveMethodInstance(
             helper.Key.Assembly, helper.Key.MetadataToken, symbols.Format(helper), 0, new CliGenericContext([], [.. typeArguments]));
     }
@@ -368,8 +394,9 @@ internal sealed class ConstantCompositeFormatRewriter(
         {
             var text = types.FindType(StringHelperType).Methods
                 .Select(methods.GetMethod)
-                .Single(method => method.Name == "Text" &&
-                    method.Signature.ParameterSignatureTypes[0].CanonicalName == integer.CanonicalName);
+                .ContractMember(method => method.Name == "Text" &&
+                    method.Signature.ParameterSignatureTypes[0].CanonicalName == integer.CanonicalName, StringHelperType, "Text",
+                    $"taking {integer.CanonicalName}");
             return methodInstances.ResolveMethodInstance(
                 text.Key.Assembly, text.Key.MetadataToken, symbols.Format(text), 0, new CliGenericContext([], []));
         });
@@ -378,10 +405,14 @@ internal sealed class ConstantCompositeFormatRewriter(
     // and then each hole type.
     private MethodInstanceModel Helper(CompositeFormatCall call, ImmutableArray<CliTypeIdentity> typeArguments)
     {
+        // AppendFormat's helper takes the builder first.
+        var name = call.Builder ? "AppendFormat" : "Format";
+        var first = call.Builder ? 1 : 0;
         var helper = _helpers.GetOrAdd(call, call => types.FindType(HelperType).Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "Format" && method.GenericArity == 2 * call.Arguments &&
-                (method.Signature.ParameterSignatureTypes[0].FullName == "System.IFormatProvider") == call.Provider));
+            .ContractMember(method => method.Name == name && method.GenericArity == 2 * call.Arguments &&
+                (method.Signature.ParameterSignatureTypes[first].FullName == "System.IFormatProvider") == call.Provider, HelperType,
+                name, $"of {2 * call.Arguments} type parameter(s){(call.Provider ? " taking a provider" : "")}"));
         return methodInstances.ResolveMethodInstance(
             helper.Key.Assembly,
             helper.Key.MetadataToken,

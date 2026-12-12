@@ -59,6 +59,84 @@ public sealed class UnitModelCodecTests
         Assert.True(reader.AtEnd);
     }
 
+    // A known-argument copy's fixed values are part of its identity: a unit that dropped them would restore the method,
+    // which computes the same, so only the round trip shows it.
+    [Fact]
+    public void ACopyRoundTripsWithItsFixedValues()
+    {
+        var (copies, methods, fields, services) = Copies();
+        using var _ = services;
+
+        Assert.Contains(copies, copy => copy.KnownArguments!.Arguments.Any(static argument => argument.Value is KnownNull));
+        Assert.Contains(copies, copy => copy.KnownArguments!.Arguments.Any(static argument => argument.Value is KnownExactObject));
+        Assert.Contains(copies, copy => copy.KnownArguments!.Arguments.Any(static argument => argument.Value is KnownDelegateObject));
+        RoundTrip(copies, methods, fields);
+    }
+
+    [Fact]
+    public void ACopyRoundTripsWithItsFixedConstants()
+    {
+        var (copies, methods, fields, services) = Copies(KnownConstantCopyCompilationTests.Recursions);
+        using var _ = services;
+
+        Assert.Contains(copies, copy => copy.KnownArguments!.Arguments is [{ Value: KnownInt32 { Value: 4 } }]);
+        RoundTrip(copies, methods, fields);
+    }
+
+    private static void RoundTrip(MethodInstanceModel[] copies, IMethodRepository methods, IFieldRepository fields)
+    {
+        var writer = new UnitModelWriter();
+        foreach (var copy in copies) writer.Method(copy);
+        var reader = new UnitModelReader(writer.ToArray(), methods, fields);
+        foreach (var copy in copies)
+        {
+            var read = reader.Method();
+            Assert.Equal(copy.CanonicalName, read.CanonicalName);
+            Assert.Equal(copy.KnownArguments, read.KnownArguments);
+        }
+        Assert.True(reader.AtEnd);
+    }
+
+    [Fact]
+    public void AKnownValueOfNoKnownKindIsRefused()
+    {
+        var (copies, methods, fields, services) = Copies();
+        using var _ = services;
+        var writer = new UnitModelWriter();
+        // The copy that fixes its one argument to null ends with that value's kind.
+        writer.Method(copies.Single(static copy => copy.KnownArguments!.Arguments is [{ Value: KnownNull }]));
+        var bytes = writer.ToArray();
+        bytes[^1] = 7;
+
+        Assert.Throws<InvalidDataException>(() => new UnitModelReader(bytes, methods, fields).Method());
+    }
+
+    private static (MethodInstanceModel[] Copies, IMethodRepository Methods, IFieldRepository Fields, IDisposable Services) Copies(
+        string source = KnownArgumentCopyCompilationTests.Source)
+    {
+        var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("ModelCodec", source);
+        var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.O1);
+        var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
+        var program = services.GetRequiredService<INetWasmCompiler>().Compile(options).Program;
+        var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);
+        var copies = program.ConstructedMethods.Values.Select(static body => body.Method)
+            .Where(static method => method.KnownArguments is not null)
+            .ToArray();
+        return (copies, services.GetRequiredService<IMethodRepositoryFactory>().Create(lease.Snapshot),
+            services.GetRequiredService<IFieldRepositoryFactory>().Create(lease.Snapshot),
+            new Disposables(lease, services, assets));
+    }
+
+    private sealed class Disposables(params IDisposable[] disposables) : IDisposable
+    {
+        public void Dispose()
+        {
+            foreach (var disposable in disposables) disposable.Dispose();
+        }
+    }
+
     private static void AssertSame(CliTypeIdentity expected, CliTypeIdentity actual)
     {
         Assert.Equal(expected.CanonicalName, actual.CanonicalName);

@@ -147,6 +147,7 @@ internal sealed class ReachableProgramBuilder(
             RequiresGenericDefinitions = state.RequiresGenericDefinitions,
             RequiresAssemblies = state.RequiresAssemblies,
             RequiresElementTypes = state.RequiresElementTypes,
+            RequiresNullableUnderlyingTypes = state.RequiresNullableUnderlyingTypes,
             RequiresTypeAttributes = state.RequiresTypeAttributes,
             RequiresInterfaces = state.RequiresInterfaces,
             RequiresManifestResources = state.RequiresManifestResources,
@@ -232,6 +233,7 @@ internal sealed class ReachableProgramBuilder(
                 SharesObjectDispatch = SharesObjectDispatch(declaration, siteTargets, state),
                 PreciseTargets = admission >= 0 && !bounded,
                 BoundedTargets = admission >= 0 && bounded,
+                SlotUnimplemented = selections[use].SlotTargets.IsDefaultOrEmpty,
             });
         }
         return models.ToImmutable();

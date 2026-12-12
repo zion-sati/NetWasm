@@ -41,7 +41,7 @@ public sealed class RuntimeLinkedImportValidatorTests
             FunctionTypes = module.FunctionTypes.Add(new(optional.Parameters, optional.Results)),
             Imports = module.Imports.Add(new(optional.Module, optional.Name, 0, 1)),
         });
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, module with
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(profile, module with
         { Imports = [new(target == "wasm64" ? "cm32p2|wasi:cli/environment@0.2" : "cm64p2|wasi:cli/environment@0.2", contract.Name, 0, 0)] }));
         Assert.Equal(3, _profiles.Requests.Count);
         Assert.All(_profiles.Requests, request => Assert.Equal((profile, target), request));
@@ -61,10 +61,10 @@ public sealed class RuntimeLinkedImportValidatorTests
         };
 
         validator.Validate(profile, module, importModules: new HashSet<string> { "host_ui" });
-        var undeclared = Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, module));
+        var undeclared = Assert.Throws<InvalidTaskInputException>(() => validator.Validate(profile, module));
         Assert.Contains("host_ui.create_node", undeclared.Message);
         Assert.Contains("<NetWasmImportModule Include=\"host_ui\" />", undeclared.Message);
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, module with
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(profile, module with
         {
             Imports = [new("host_ui", "create_node", 0, 1)],
         }, importModules: new HashSet<string> { "host_ui" }));
@@ -79,10 +79,10 @@ public sealed class RuntimeLinkedImportValidatorTests
         Assert.Throws<ArgumentNullException>(() => validator.Validate(profile, Module() with { MemoryLayout = null! }));
         Assert.Throws<ArgumentNullException>(() => new RuntimeLinkedImportValidator(null!));
         Assert.Empty(_profiles.Requests);
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, Module() with { Imports = default }));
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, Module() with { FunctionTypes = default }));
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(profile, Module() with { Imports = default }));
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(profile, Module() with { FunctionTypes = default }));
         _profiles.Failure = new InvalidOperationException("invalid profile");
-        Assert.Same(_profiles.Failure, Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, Module())));
+        Assert.Same(_profiles.Failure, Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(profile, Module())));
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class RuntimeLinkedImportValidatorTests
             module with { FunctionTypes = [new([0x7f], default)] },
             module with { FunctionTypes = [new([0x7e], [])] }, module with { FunctionTypes = [new([0x7f], [0x7f])] },
         })
-            Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, invalid));
+            Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(profile, invalid));
         validator.Validate(profile with { Imports = [Contract() with { Required = false }] }, module with { Imports = [] });
     }
 
@@ -137,11 +137,11 @@ public sealed class RuntimeLinkedImportValidatorTests
 
         validator.Validate(profile, module, support);
 
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(
             profile,
             module with { Imports = module.Imports.RemoveAt(1) },
             support));
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(
             profile,
             module with
             {
@@ -149,7 +149,7 @@ public sealed class RuntimeLinkedImportValidatorTests
                     module.Imports[1] with { Name = "unplanned" }),
             },
             support));
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(
             profile,
             module with
             {
@@ -190,11 +190,11 @@ public sealed class RuntimeLinkedImportValidatorTests
             [],
             false);
 
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(
             profile with { Imports = profile.Imports.Add(duplicate) },
             Module(),
             support));
-        Assert.Throws<InvalidOperationException>(() => validator.Validate(
+        Assert.ThrowsAny<InvalidOperationException>(() => validator.Validate(
             profile,
             Module(),
             support with

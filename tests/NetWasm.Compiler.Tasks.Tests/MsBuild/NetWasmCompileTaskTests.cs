@@ -50,6 +50,7 @@ public sealed class NetWasmCompileTaskTests
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "false";
         task.VerifyCompiledUnits = true;
+        task.CodeSplitting = true;
         task.ProjectDirectory = "/project";
         task.PathMap = "/project=/_/";
         task.NativeWasmToolsPath = "native/wasm-tools";
@@ -84,7 +85,7 @@ public sealed class NetWasmCompileTaskTests
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
                 "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
                 "-structureddiagnostics+", "-compiledunits-", "-verifycompiledunits+",
-                "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
+                "-codesplitting+", "-projectdirectory:/project", "-pathmap:/project=/_/", "-intermediatedirectory:obj/netwasm/",
                 "-wasmtoolsnode:node", "-wasmtoolscommand:run.mjs", "-wasmtoolsmodule:wasm-tools.wasm",
                 "-wasmtools:native/wasm-tools",
                 "-managedmethodinlining:Disabled", "-managedlooprotation:Enabled", "-managedloopvectorization:Disabled",
@@ -128,12 +129,14 @@ public sealed class NetWasmCompileTaskTests
         task.StructuredDiagnostics = true;
         task.CompiledUnits = "true";
         task.VerifyCompiledUnits = true;
+        task.CodeSplitting = true;
         task.ProjectDirectory = "/project";
         task.PathMap = "/project=/_/";
         task.NativeWasmToolsPath = "native/wasm-tools";
         task.ManagedMethodInlining = "Disabled";
         task.LinkedNativeOnly = true;
         task.MissingApiAsError = true;
+        task.JavaScriptInteropAsError = true;
         var archive = new TaskItem("native/libExample.a");
         archive.SetMetadata("NetWasmLibraryName", "libExample");
         task.NativeLibraries = [archive];
@@ -159,6 +162,7 @@ public sealed class NetWasmCompileTaskTests
 
         Assert.Contains("-nativearchive:libExample=native/libExample.a", Lines(task.ResponseFileCommands));
         Assert.Contains("-missingapierror+", Lines(task.ResponseFileCommands));
+        Assert.Contains("-javascriptinteroperror+", Lines(task.ResponseFileCommands));
         Assert.Empty(arguments.Errors);
     }
 

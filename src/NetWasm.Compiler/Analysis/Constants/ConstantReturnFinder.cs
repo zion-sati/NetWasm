@@ -10,8 +10,9 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 // A method whose every reachable ret returns the same null or int32: the value before each ret (past nops no branch
 // enters) is ldnull, ldc.i4 or a local load constant value flow knows on every path. A ret control reaches by a branch
-// takes its value from wherever the branch came from, so it decides nothing; a ret after a ret, throw or branch that no
-// branch enters never runs. Only a body that is what runs counts (BodiesThatRun).
+// takes its value from wherever the branch came from, so it decides nothing; a ret control does not reach never runs,
+// and neither do the branches in such code, which a fold leaves behind and which enter nothing (ControlTargets.Reached).
+// Only a body that is what runs counts (BodiesThatRun).
 internal sealed class ConstantReturnFinder(
     IControlFlowGraphBuilder graphs, IConstantValueFlow flow, IRuntimeIntrinsicRegistry intrinsics, IProgramFactQueries queries)
     : IConstantReturnFinder
@@ -27,16 +28,13 @@ internal sealed class ConstantReturnFinder(
         var kind = body.Method.Signature.ReturnType;
         if (kind is not (CliValueKind.I4 or CliValueKind.ManagedReference) || !BodiesThatRun.Runs(body.Method, _intrinsics, _queries)) return null;
         var instructions = body.Instructions;
-        var targets = ControlTargets.Of(body);
+        if (ControlTargets.Reached(body) is not var (reached, targets)) return null;
         KnownConstant? answer = null;
         ConstantValueFacts? facts = null;
-        var reachable = false;
         for (var index = 0; index < instructions.Length; index++)
         {
             var instruction = instructions[index];
-            reachable = index == 0 || targets.Contains(instruction.Offset) ||
-                (reachable && ControlTargets.FallsThrough(instructions[index - 1]));
-            if (instruction.Operation != CilOperation.Return || !reachable) continue;
+            if (instruction.Operation != CilOperation.Return || !reached[index]) continue;
             if (targets.Contains(instruction.Offset)) return null;
             var producer = index - 1;
             while (producer >= 0 && instructions[producer].Operation == CilOperation.Nop &&

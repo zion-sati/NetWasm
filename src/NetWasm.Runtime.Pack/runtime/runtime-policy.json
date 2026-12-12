@@ -58,8 +58,8 @@
   "targets": {
     "wasm32": {
       "pointerSizeBytes": 4,
-      "defaultMaximumMemorySizeBytes": 2147483648,
-      "maximumMemorySizeBytes": 2147483648,
+      "defaultMaximumMemorySizeBytes": 4294901760,
+      "maximumMemorySizeBytes": 4294901760,
       "systemLibraries": [
         "libc_optz.a",
         "libstandalonewasm-nocatch-memgrow.a",
@@ -82,8 +82,8 @@
     },
     "wasm64": {
       "pointerSizeBytes": 8,
-      "defaultMaximumMemorySizeBytes": 8589934592,
-      "maximumMemorySizeBytes": 8589934592,
+      "defaultMaximumMemorySizeBytes": 17179869184,
+      "maximumMemorySizeBytes": 17179869184,
       "systemLibraries": [
         "libc_optz.a",
         "libstandalonewasm-nocatch-memgrow.a",

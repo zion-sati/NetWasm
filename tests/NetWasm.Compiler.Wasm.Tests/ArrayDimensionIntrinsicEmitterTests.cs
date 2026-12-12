@@ -44,10 +44,27 @@ public sealed class ArrayDimensionIntrinsicEmitterTests
             RuntimeIntrinsic.ArrayRank,
             [CliValueKind.ManagedReference]);
 
-        validator.Validate(GetCodeWriter(request.Instruction), 3, OptionalFunctionIndex.At(7));
+        validator.Validate(request, GetCodeWriter(request.Instruction), 3);
 
         Assert.Equal([AddressOperation.EqualZero], addresses.Operations);
         Assert.Equal([ManagedExceptionKind.NullReference], exceptions.Kinds);
+    }
+
+    // An array the analysis proved non-null, by a null test or an earlier access, has its rank read unchecked.
+    [Fact]
+    public void RankReadsAProvenArrayUnchecked()
+    {
+        var addresses = new RecordingAddressEmitter();
+        var exceptions = new RecordingExceptionEmitter();
+        var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayRank, [CliValueKind.ManagedReference]);
+        request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
+
+        new ArrayRankIntrinsicEmitter(new ArrayReceiverValidator(exceptions, addresses), WasmRuntimeImports.CreateCatalog())
+            .Emit(request, GetCodeWriter(request.Instruction));
+
+        Assert.Empty(addresses.Operations);
+        Assert.Empty(exceptions.Kinds);
+        Assert.Contains(WasmOpcodes.Call, GetCodeBytes(request.Instruction));
     }
 
     [Fact]
@@ -97,7 +114,7 @@ public sealed class ArrayDimensionIntrinsicEmitterTests
     {
         public int? Local { get; private set; }
 
-        public void Validate(IWasmInstructionWriter code, int receiverLocal, OptionalFunctionIndex throwFunction) =>
+        public void Validate(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, int receiverLocal) =>
             Local = receiverLocal;
     }
 

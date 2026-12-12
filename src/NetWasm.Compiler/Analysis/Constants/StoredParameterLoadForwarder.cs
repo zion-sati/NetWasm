@@ -45,14 +45,14 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
             if (instructions[index] is not { Operation: CilOperation.StoreObject, Operand: CilOperand.TypeIdentity { Value: var type } } ||
                 instructions[index + 1] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } } ||
                 instructions[index + 2] is not { Operation: CilOperation.LoadObject, Operand: CilOperand.TypeIdentity { Value: var loaded } } ||
-                !loaded.Equals(type))
+                !loaded.Equals(type) && (Size(loaded) is not { } size || Size(type) != size))
             {
                 continue;
             }
             entries ??= InstructionEntries.Of(body);
             if (entries.Contains(instructions[index + 1].Offset) || entries.Contains(instructions[index + 2].Offset) ||
                 Producer(body, entries, index, depth: 1) is not { } value ||
-                !ReadsBack(instructions[value], type) ||
+                !ReadsBack(instructions[value], loaded) ||
                 Producer(body, entries, index, depth: 2) is not { } address ||
                 instructions[address] is not { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var stored } } ||
                 stored != argument || Changes(instructions, argument))
@@ -70,15 +70,25 @@ internal sealed class StoredParameterLoadForwarder(IStackEffectResolver stackEff
         return rewritten is null ? body : body with { Instructions = [.. rewritten] };
     }
 
-    // Whether the reload reads the stored constant itself: null stored as a reference, or an int32 constant stored where the
-    // location keeps it whole (a narrower integer's within its range: stobj truncates). A native int reloads as another
-    // stack kind, and an enum at a width this rule does not know, so both keep the reload.
+    // Whether the reload reads the stored constant itself: null stored as a reference, or an int32 constant within the
+    // loaded type's range (stobj keeps the constant's low bytes, which the load extends as its type does). A native int
+    // reloads as another stack kind, and an enum at a width this rule does not know, so both keep the reload.
     private static bool ReadsBack(CilInstruction value, CliTypeIdentity type) => value switch
     {
         { Operation: CilOperation.LoadNull } => !type.IsValueType,
         { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var constant } } =>
             Int32Locations.TryGetValue(type.CanonicalName, out var range) && constant >= range.Minimum && constant <= range.Maximum,
         _ => false,
+    };
+
+    // The bytes a store or load of an integer moves. CIL has no stind.u1 or stind.u2, so a byte's, bool's or char's store
+    // names i1 or i2 while its load names u1, bool or char: the same location, as long as the sizes match.
+    private static int? Size(CliTypeIdentity type) => type.CanonicalName switch
+    {
+        "primitive:i1" or "primitive:u1" or "primitive:bool" => 1,
+        "primitive:i2" or "primitive:u2" or "primitive:char" => 2,
+        "primitive:i4" or "primitive:u4" => 4,
+        _ => null,
     };
 
     // The instruction that pushed the value at `depth` from the top of the consumer's entry stack (1 is the top), walking

@@ -69,6 +69,9 @@ internal abstract record CilBodyElement
 
     // The label names the next instruction.
     public sealed record Mark(CilBodyLabel Label) : CilBodyElement;
+
+    // A return that suspends a lowered runtime-async method from inside its protected blocks (CilInstruction.Suspends).
+    public sealed record SuspensionReturn : CilBodyElement;
 }
 
 // Shorthand for the elements a runtime-provided body is written in.

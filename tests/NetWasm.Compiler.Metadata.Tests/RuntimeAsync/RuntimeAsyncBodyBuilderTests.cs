@@ -515,6 +515,186 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         Assert.Equal(direct, called.Contains("SuspendDirect"));
     }
 
+    // A throw from an await's suspension code skips the handlers of the protected blocks around the await, which desktop
+    // runs it outside of: `suspending` is set before anything on the path can throw, and each such handler tests it
+    // before anything else (a catch rethrows, a filter does not match, a finally or fault handler ends). Only then does
+    // the handler of a block that holds a direct call drop what a throw interrupted (RuntimeAsync.DropInterrupted). The
+    // method's own catch drops it first and still puts the caller's contexts back.
+    [Theory]
+    [InlineData(CilExceptionRegionKind.Catch)]
+    [InlineData(CilExceptionRegionKind.Filter)]
+    [InlineData(CilExceptionRegionKind.Finally)]
+    [InlineData(CilExceptionRegionKind.Fault)]
+    public void AHandlerAroundAnAwaitSkipsAThrowFromItsSuspension(CilExceptionRegionKind kind)
+    {
+        var (method, body) = DirectAwaitIn(kind);
+
+        var lowered = Builder().Build(method, body);
+
+        var user = lowered.ExceptionRegions[0];
+        var handler = Handler(lowered, user);
+        var suspending = Assert.IsType<CilOperand.Index>(handler[0].Operand);
+        Assert.Equal(CilOperation.LoadLocal, handler[0].Operation);
+        Assert.Equal(CilOperation.BranchIfFalse, handler[1].Operation);
+        CilOperation[] skip = kind switch
+        {
+            CilExceptionRegionKind.Catch => [CilOperation.Pop, CilOperation.Rethrow],
+            CilExceptionRegionKind.Filter => [CilOperation.Pop, CilOperation.LoadInt32, CilOperation.Branch],
+            _ => [CilOperation.EndFinally],
+        };
+        Assert.Equal(skip, handler.Skip(2).Take(skip.Length).Select(instruction => instruction.Operation));
+        if (kind == CilExceptionRegionKind.Filter)
+        {
+            // No match, at the filter's own endfilter.
+            Assert.Equal(new CilOperand.ConstantI4(0), handler[3].Operand);
+            var end = Assert.IsType<CilOperand.BranchTarget>(handler[4].Operand).Offset;
+            Assert.Equal(CilOperation.EndFilter, lowered.Instructions.Single(instruction => instruction.Offset == end).Operation);
+            Assert.Equal(user.HandlerOffset, lowered.Instructions.Single(instruction => instruction.Offset == end).NextOffset);
+        }
+        Assert.Equal("DropInterrupted", CalledNames(handler)[0]);
+        // The suspension sets the flag the handlers test before its frame is made.
+        var set = lowered.Instructions.IndexOf(lowered.Instructions.Single(instruction =>
+            instruction is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index stored } && stored == suspending &&
+            lowered.Instructions[lowered.Instructions.IndexOf(instruction) - 1].Operand is CilOperand.ConstantI4 { Value: 1 }));
+        var frame = lowered.Instructions.ToList().FindIndex(set, instruction => instruction.Operation == CilOperation.NewObject);
+        Assert.True(frame > set);
+        var guard = lowered.ExceptionRegions[^1];
+        Assert.Equal(_types.FindType("System.Exception").Key, guard.CatchType);
+        var guardCalls = CalledNames(Handler(lowered, guard));
+        Assert.Equal("DropInterrupted", guardCalls[0]);
+        Assert.Contains("RestoreContexts", guardCalls);
+    }
+
+    // A suspension returns where it is, as desktop's suspension block does: its return leaves the protected blocks around
+    // the await (CilInstruction.Suspends) and runs none of their handlers, inside the method's catch, so a throw from its
+    // steps (a Normal call's task) becomes the faulted task the catch returns. Nothing on the path branches outside it.
+    // Where the compile moves suspension paths, a path outside a loop starts with the marker; inside one, or where the
+    // compile doesn't move them, it has none.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ASuspensionReturnsInsideTheMethodsCatch(bool inLoop, bool marksSuspendPaths)
+    {
+        var (method, body) = DirectAwaitIn(CilExceptionRegionKind.Finally);
+        if (inLoop)
+        {
+            // `while (...) { try { await N(); } finally { } }`: the return branches back to the protected block.
+            body = body with
+            {
+                Instructions = body.Instructions.SetItem(body.Instructions.Length - 1,
+                    new(body.Instructions[^1].Offset, body.Instructions[^1].NextOffset, CilOperation.Branch,
+                        new CilOperand.BranchTarget(0))),
+            };
+        }
+
+        var lowered = Builder(marksSuspendPaths).Build(method, body);
+
+        var instructions = lowered.Instructions;
+        var suspension = Assert.Single(instructions, instruction => instruction.Suspends);
+        Assert.Equal(CilOperation.Return, suspension.Operation);
+        var user = lowered.ExceptionRegions[0];
+        var guard = lowered.ExceptionRegions[^1];
+        Assert.True(Inside(user, suspension.Offset));
+        Assert.True(Inside(guard, suspension.Offset));
+        Assert.Contains("Faulted", CalledNames(Handler(lowered, guard)));
+        var at = instructions.IndexOf(suspension);
+        var start = instructions.ToList().FindLastIndex(at, instruction =>
+            instruction is { Operation: CilOperation.StoreLocal } &&
+            instructions[instructions.IndexOf(instruction) - 1].Operand is CilOperand.ConstantI4 { Value: 1 });
+        var path = instructions[(start + 1)..(at + 1)];
+        Assert.Equal(["SuspendDirect", "Suspended", "RestoreContextsOnSuspension"],
+            CalledNames(path).Where(name => name is "SuspendDirect" or "Suspended" or "RestoreContextsOnSuspension"));
+        Assert.Single(path, instruction => instruction.Operation == CilOperation.Return);
+        if (inLoop || !marksSuspendPaths)
+            Assert.DoesNotContain("SuspendPath", CalledNames(instructions));
+        else
+            Assert.Equal("SuspendPath", CalledNames([path[0]]).Single());
+        // Every branch on the path lands on it.
+        foreach (var instruction in path)
+        {
+            if (instruction.Operand is CilOperand.BranchTarget { Offset: var target })
+                Assert.InRange(target, path[0].Offset, suspension.Offset);
+        }
+    }
+
+    private static bool Inside(CilExceptionRegion region, int offset) =>
+        offset >= region.TryOffset && offset < region.TryOffset + region.TryLength;
+
+    // `try { await N(); } <handler>`, N a lowered method awaited directly.
+    private (MethodInstanceModel Method, CilMethodBody Body) DirectAwaitIn(CilExceptionRegionKind kind)
+    {
+        var task = Identity("System.Threading.Tasks.Task");
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
+            new MethodSignatureModel(task, []), 1);
+        var method = new MethodInstanceModel(definition, CliTypeIdentity.Named(Assembly, "", "Shapes", false), [],
+            definition.Signature);
+        var calleeDefinition = new MethodDefinitionModel(new(Assembly, 0x06000002), new(Assembly, 0x02000002), "N", true,
+            new MethodSignatureModel(task, []), 0)
+        {
+            IsRuntimeAsync = true,
+        };
+        var callee = new CilOperand.MethodInstance(new MethodInstanceModel(calleeDefinition,
+            CliTypeIdentity.Named(Assembly, "", "Shapes", false), [], calleeDefinition.Signature));
+        var exceptionType = _types.FindType("System.Exception");
+        // 1-3: the protected block; then its handler, a filter's ahead of it; then the return.
+        List<CilInstruction> instructions =
+        [
+            new(0, 1, CilOperation.Nop, new CilOperand.None()),
+            new(1, 2, CilOperation.Call, callee),
+            new(2, 3, CilOperation.Call, new CilOperand.MethodInstance(AwaitTask())),
+        ];
+        int? filter = null;
+        void Add(CilOperation operation, CilOperand? operand = null) =>
+            instructions.Add(new(instructions.Count, instructions.Count + 1, operation, operand ?? new CilOperand.None()));
+        if (kind == CilExceptionRegionKind.Filter)
+        {
+            filter = 4;
+            Add(CilOperation.Leave, new CilOperand.BranchTarget(9));
+            Add(CilOperation.Pop);
+            Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(1));
+            Add(CilOperation.EndFilter);
+        }
+        else
+        {
+            Add(CilOperation.Leave, new CilOperand.BranchTarget(kind == CilExceptionRegionKind.Catch ? 6 : 5));
+        }
+        var handlerStart = instructions.Count;
+        if (kind is CilExceptionRegionKind.Catch or CilExceptionRegionKind.Filter)
+        {
+            Add(CilOperation.Pop);
+            Add(CilOperation.Leave, new CilOperand.BranchTarget(instructions.Count + 1));
+        }
+        else
+        {
+            Add(CilOperation.EndFinally);
+        }
+        var handlerEnd = instructions.Count;
+        Add(CilOperation.Return);
+        var caught = kind == CilExceptionRegionKind.Catch ? exceptionType.Key : (EntityKey?)null;
+        var region = new CilExceptionRegion(kind, 1, 3, handlerStart, handlerEnd - handlerStart, caught, filter)
+        {
+            CatchTypeIdentity = caught is null ? null : CliTypeIdentity.FromDefinition(exceptionType),
+        };
+        return (method, new CilMethodBody(definition, 2, [], [.. instructions])
+        {
+            ExceptionRegions = [region],
+            MethodInstance = method,
+        });
+    }
+
+    private RuntimeAsyncBodyBuilder Builder(bool marksSuspendPaths = false) => new(() => _members, () => _frames,
+        _definitions, new CilBodyLayout(), new Symbols(), new Stubs([]), _fields, new MetadataStackTypeResolver(_definitions),
+        new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites(), marksSuspendPaths);
+
+    private static CilInstruction[] Handler(CilMethodBody body, CilExceptionRegion region) => [.. body.Instructions
+        .Where(instruction => instruction.Offset >= (region.FilterOffset ?? region.HandlerOffset) &&
+            instruction.Offset < region.HandlerOffset + region.HandlerLength)];
+
+    private static string[] CalledNames(IEnumerable<CilInstruction> instructions) => [.. instructions
+        .Select(instruction => instruction.Operand is CilOperand.MethodInstance call ? call.Value.Definition.Name : null)
+        .OfType<string>()];
+
     // A direct await of a non-virtual method that cannot suspend and whose Task's result is a reference takes the result as
     // the call's value (TakeReturned), and such a method completes through CompleteReturning, so no slot is written, read
     // and cleared; a value-type result, or a virtual callee (a base call), keeps the slot (TakeResult, Complete).

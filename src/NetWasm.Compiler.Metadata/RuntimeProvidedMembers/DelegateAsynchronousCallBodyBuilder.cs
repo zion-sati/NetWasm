@@ -21,8 +21,9 @@ internal sealed class DelegateAsynchronousCallBodyBuilder(
         var exception = types.Create(snapshot).FindType("System.PlatformNotSupportedException");
         // The type declares only its three constructors; this one takes the message.
         var constructor = exception.Methods.Select(methods.GetMethod)
-            .Single(static method =>
-                method.Signature.ParameterSignatureTypes is [{ CanonicalName: "primitive:string" }]);
+            .ContractMember(static method =>
+                method.Signature.ParameterSignatureTypes is [{ CanonicalName: "primitive:string" }],
+                exception.FullName, ".ctor", "taking a message");
         return new(constructor, CliTypeIdentity.FromDefinition(exception), [], constructor.Signature);
     });
 

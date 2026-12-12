@@ -73,7 +73,8 @@ internal sealed class DelegateDynamicInvokeCallRewriter(
             .ResolveTypeIdentity(CliTypeIdentity.Named(assembly, "System.Runtime.CompilerServices", "DelegateMetadata", false))
             .Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "DynamicInvoke");
+            .ContractMember(method => method.Name == "DynamicInvoke", "System.Runtime.CompilerServices.DelegateMetadata",
+                "DynamicInvoke");
         return methodInstances.ResolveMethodInstance(
             assembly,
             invoker.Key.MetadataToken,

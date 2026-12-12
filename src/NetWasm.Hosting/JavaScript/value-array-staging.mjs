@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { guestUnsigned } from "./guest-unsigned.mjs";
 import { describeValueArray, toValueArray } from "./interop-abi-types.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
@@ -38,7 +39,7 @@ export function createValueArrayStaging(options) {
       const address = allocator("native_alloc")(wide ? BigInt(array.byteLength) : array.byteLength);
       if (address === none) throw new NetWasmHostError("the NetWasm runtime could not allocate a number array's elements");
       // The allocation may grow the memory, so the view is taken after it.
-      new Uint8Array(options.getMemory().buffer, Number(address), array.byteLength)
+      new Uint8Array(options.getMemory().buffer, guestUnsigned(address), array.byteLength)
         .set(new Uint8Array(array.buffer, array.byteOffset, array.byteLength));
       return [address, array.length];
     },

@@ -185,14 +185,9 @@ internal sealed class CompilationMetricReportCompleter(
             stageDuration,
             totalDuration - stageDuration,
             stages);
-        try
-        {
-            _observer.Report(report);
-        }
-        catch
-        {
-            // Metrics are observational and must not change compilation behavior.
-        }
+        // The observer is the caller's, so its exception is the caller's to see; the pipeline keeps a failed
+        // compilation's own exception ahead of it.
+        _observer.Report(report);
     }
 }
 

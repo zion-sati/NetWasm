@@ -43,14 +43,14 @@ internal static class UnitStoreFormat
     public const uint Magic = 0x5554574E; // "NWTU"
     // Raised whenever the queries units record change, so older units, validated against
     // other queries or numbering them otherwise, are not restored.
-    public const int Version = 25;
+    public const int Version = 27;
     public const uint SegmentKind = 1;
     public const uint ManifestKind = 2;
     public const int SegmentHeaderSize = 64;
     public const int ManifestHeaderSize = 32;
     public const int ManifestSegmentSize = 16;
     public const int SlotSize = 16;
-    public const int FixedRecordSize = 88;
+    public const int FixedRecordSize = 96;
     public const int RelocationSize = 16;
     public const int QuerySize = 40;
     // A query's flags (its byte 2): its value is a head ending in a reference to a tail the
@@ -58,6 +58,7 @@ internal static class UnitStoreFormat
     public const byte SharedTailFlag = 1;
     public const int TailReferenceSize = 8;
     public const int BlockSize = 8;
+    public const int CallSiteSize = 8;
     public const ushort EmptySlot = ushort.MaxValue;
 
     // Strings are read in the host's UTF-16; every supported host is little-endian.
@@ -262,6 +263,16 @@ internal readonly ref struct UnitRecord
     public bool HasRootMap => (_bytes[29] & 4) != 0;
     public ReadOnlySpan<byte> RootMapBytes => HasRootMap ? _segment.Blob(Ref(72)) : default;
     public int RootMapQueryCount => BinaryPrimitives.ReadInt32LittleEndian(_bytes[80..]);
+    public int CallSiteCount => BinaryPrimitives.ReadInt32LittleEndian(_bytes[88..]);
+
+    // The call of the program as read each of the body's calls makes (WasmFunctionDefinition.CallSites).
+    public ImmutableArray<long> CallSites()
+    {
+        var sites = ImmutableArray.CreateBuilder<long>(CallSiteCount);
+        for (var index = 0; index < CallSiteCount; index++)
+            sites.Add(BinaryPrimitives.ReadInt64LittleEndian(_bytes[(CallSitesStart + index * UnitStoreFormat.CallSiteSize)..]));
+        return sites.MoveToImmutable();
+    }
     public int RootMapQueryId(int index) => BinaryPrimitives.ReadInt32LittleEndian(
         _bytes[(RootMapQueriesStart + Checked(index, RootMapQueryCount) * 4)..]);
 
@@ -378,6 +389,7 @@ internal readonly ref struct UnitRecord
             ExceptionGroups = HasExceptionGroups ? ExceptionGroups() : null,
             RootMap = HasRootMap ? [.. RootMapBytes] : null,
             RootMapDependencies = RootMapDependencies(),
+            CallSites = CallSites(),
         };
     }
 
@@ -388,6 +400,7 @@ internal readonly ref struct UnitRecord
     private int BlocksStart => QueriesStart + UnitStoreFormat.Align8(QueryCount * 4);
     private int RootMapQueriesStart => BlocksStart + BlockCount * UnitStoreFormat.BlockSize +
         UnitStoreFormat.Align8(Math.Max(0, GroupWords) * 4);
+    private int CallSitesStart => RootMapQueriesStart + UnitStoreFormat.Align8(RootMapQueryCount * 4);
     private long Ref(int at) => BinaryPrimitives.ReadInt64LittleEndian(_bytes[at..]);
 
     private static int Checked(int index, int count) =>
@@ -401,11 +414,13 @@ internal readonly ref struct UnitRecord
         var blocks = (long)BinaryPrimitives.ReadInt32LittleEndian(head[64..]);
         var groupWords = (long)Math.Max(0, BinaryPrimitives.ReadInt32LittleEndian(head[68..]));
         var rootMapQueries = (long)BinaryPrimitives.ReadInt32LittleEndian(head[80..]);
-        if (relocations < 0 || queries < 0 || blocks < 0 || rootMapQueries < 0)
+        var callSites = (long)BinaryPrimitives.ReadInt32LittleEndian(head[88..]);
+        if (relocations < 0 || queries < 0 || blocks < 0 || rootMapQueries < 0 || callSites < 0)
             throw new InvalidDataException("A unit record is corrupt.");
         var size = UnitStoreFormat.FixedRecordSize + UnitStoreFormat.Align8(parameters) +
             relocations * UnitStoreFormat.RelocationSize + ((queries * 4 + 7) & ~7L) +
-            blocks * UnitStoreFormat.BlockSize + ((groupWords * 4 + 7) & ~7L) + ((rootMapQueries * 4 + 7) & ~7L);
+            blocks * UnitStoreFormat.BlockSize + ((groupWords * 4 + 7) & ~7L) + ((rootMapQueries * 4 + 7) & ~7L) +
+            callSites * UnitStoreFormat.CallSiteSize;
         return size <= int.MaxValue ? (int)size : throw new InvalidDataException("A unit record is corrupt.");
     }
 }
@@ -656,7 +671,8 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         var size = UnitStoreFormat.FixedRecordSize + UnitStoreFormat.Align8(unit.Parameters.Length + unit.MoreResults.Length) +
             (long)unit.Relocations.Length * UnitStoreFormat.RelocationSize +
             UnitStoreFormat.Align8(keys.Length * 4) + (long)unit.BlockEmissionCounts.Count * UnitStoreFormat.BlockSize +
-            UnitStoreFormat.Align8(Math.Max(0, groupWords) * 4) + UnitStoreFormat.Align8(rootMapKeys.Length * 4);
+            UnitStoreFormat.Align8(Math.Max(0, groupWords) * 4) + UnitStoreFormat.Align8(rootMapKeys.Length * 4) +
+            (long)unit.CallSites.Length * UnitStoreFormat.CallSiteSize;
         // Every section the unit grows stays within its 32-bit offsets, or the unit goes to another segment.
         if (_records.WrittenCount + size > sectionLimit ||
             _blob.WrittenCount + (long)unit.Body.Length + rootMap.Length + answerBytes + rootMapAnswerBytes > sectionLimit ||
@@ -695,6 +711,7 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         }
         BinaryPrimitives.WriteInt32LittleEndian(record[80..], rootMapKeys.Length);
         record[84] = (byte)unit.MoreResults.Length;
+        BinaryPrimitives.WriteInt32LittleEndian(record[88..], unit.CallSites.Length);
         var at = UnitStoreFormat.FixedRecordSize;
         for (var index = 0; index < unit.Parameters.Length; index++)
             record[at + index] = (byte)unit.Parameters[index];
@@ -739,7 +756,10 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
                 }
             }
         }
-        at = (int)size - UnitStoreFormat.Align8(rootMapKeys.Length * 4);
+        var callSites = (int)size - unit.CallSites.Length * UnitStoreFormat.CallSiteSize;
+        for (var index = 0; index < unit.CallSites.Length; index++)
+            BinaryPrimitives.WriteInt64LittleEndian(record[(callSites + index * UnitStoreFormat.CallSiteSize)..], unit.CallSites[index]);
+        at = callSites - UnitStoreFormat.Align8(rootMapKeys.Length * 4);
         for (var index = 0; index < rootMapKeys.Length; index++, at += 4)
         {
             BinaryPrimitives.WriteInt32LittleEndian(record[at..],

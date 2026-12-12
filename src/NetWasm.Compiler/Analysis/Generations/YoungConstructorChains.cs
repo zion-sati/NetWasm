@@ -38,9 +38,11 @@ internal static class YoungConstructorChains
                     var receiver = stack.Count - target.Signature.ParameterTypes.Length - 1;
                     if (receiver >= 0 && stack[receiver]) yield return (index, target);
                     yield break;
+                // The runtime's reflection objects are made on first use.
                 case CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or CilOperation.Box or
                     CilOperation.NewArray or CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or
-                    CilOperation.StoreStaticField:
+                    CilOperation.StoreStaticField or CilOperation.LoadStaticDataElement or CilOperation.MaterializeType or
+                    CilOperation.MaterializeMethod or CilOperation.MaterializeField or CilOperation.GetObjectType:
                     yield break;
             }
             if (CilStackEffects.Of(instruction) is not { } effect || effect.Pops > stack.Count) yield break;

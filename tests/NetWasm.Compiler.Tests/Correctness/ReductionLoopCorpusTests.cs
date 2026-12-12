@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -13,12 +14,12 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // range in bulk when every access is in bounds. Every integer element width and
 // sign, offsets, several accumulators, truncating and widening accumulators,
 // either operand order, elements copied to a local first (foreach) and every
-// tail length match desktop, and so do the loops whose range leaves the array:
+// tail length, below each fold's minimum count and from it, match desktop, and so do the loops whose range leaves the array:
 // the locals a catch sees and the exception. Floating sums, checked sums and a
 // truncated minimum stay loops.
 public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
 {
-    private const string Source = """
+    private static readonly string Source = $$"""
         using System;
         using System.Runtime.CompilerServices;
 
@@ -29,7 +30,7 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
             public static int Run(int input)
             {
                 var hash = 17;
-                for (var size = 0; size <= 40; size++)
+                foreach (var size in Sizes)
                 {
                     hash = Mix(hash, input switch
                     {
@@ -70,6 +71,8 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
                         34 => TwoSums(Ints(size + 2), Bytes(size)),
                         35 => FloatSum(size),
                         36 => CheckedSum(Ints(size)),
+                        37 => CounterAfter(Ints(size)),
+                        38 => LastSpanCopy(Shorts(size)),
                         _ => TruncatedMin(Ints(size)),
                     });
                 }
@@ -286,6 +289,16 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
                 return sum;
             }
 
+            // The counter is read after the loop, so a fold must leave it at the end.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int CounterAfter(int[] data)
+            {
+                var sum = 0;
+                var i = 0;
+                for (; i < data.Length; i++) sum += data[i];
+                return unchecked(sum * 31 + i);
+            }
+
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static long SumLongs(long[] data)
             {
@@ -364,6 +377,20 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
                 var max = 3UL;
                 for (var i = 0; i < data.Length; i++) max = Math.Max(max, data[i]);
                 return max;
+            }
+
+            // A span element's copy keeps the last element after the loop.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int LastSpanCopy(ReadOnlySpan<short> data)
+            {
+                var sum = 0;
+                short last = -7;
+                for (var i = 0; i < data.Length; i++)
+                {
+                    last = data[i];
+                    sum += last;
+                }
+                return sum * 31 + last;
             }
 
             // The copy keeps the last element after the loop.
@@ -515,21 +542,37 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
                 return data;
             }
 
+            private static readonly int[] Sizes = [{{string.Join(", ", CorpusSizes())}}];
+
             private static int Mix(int hash, int value) => unchecked(hash * 31 + value);
 
             public static int Trace() => 0;
         }
         """;
 
-    [Fact]
-    public void ReductionLoopsMatchDesktopAcrossCompilerProfilesAndTargets() =>
+    // Every length to 40, and around each minimum count a fold takes from: one below it, then 17 from it, every tail of a
+    // 16-byte vector.
+    private static IEnumerable<int> CorpusSizes()
+    {
+        string[] helpers = ["Xor32", "Xor64", "Or32", "Or64", "And32", "And64", "Min32", "Max32", "Sum32", "Sum64", "Min64", "Max64"];
+        var minimums = helpers.SelectMany(static helper => ((int[])[1, 2, 4, 8]).Select(size =>
+            ReductionLoopRewriter.MinimumCount(helper, size)));
+        return Enumerable.Range(0, 41).Concat(minimums.SelectMany(static minimum => Enumerable.Range(minimum - 1, 18)))
+            .Distinct().Order();
+    }
+
+    // O1 and O3 are the levels that fold.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void ReductionLoopsMatchDesktopAcrossCompilerProfilesAndTargets(FinalWasmOptimization optimization) =>
         runner.Run(new(
             "ReductionLoopCorpus",
             "NetWasm.Correctness.ReductionLoops",
             Source,
-            [.. Enumerable.Range(0, 38)])
+            [.. Enumerable.Range(0, 40)])
         {
-            Optimization = FinalWasmOptimization.O3,
+            Optimization = optimization,
             ExecuteWasm64 = true,
             ExecuteOptimizedWasm = true,
         });
@@ -548,7 +591,7 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
 
         string[] loops =
         [
-            "AndInts", "AndSignedShortSpan", "CoveredIndex", "LastCopy", "MaxLongSpan", "MaxSignedBytes", "MaxULongs",
+            "AndInts", "AndSignedShortSpan", "CounterAfter", "CoveredIndex", "LastCopy", "LastSpanCopy", "MaxLongSpan", "MaxSignedBytes", "MaxULongs",
             "MinInts", "MinUInts", "NullArray", "OrChars", "OrIntSpan", "PastTheEnd", "SameAccumulator", "SumBytes",
             "SumChars", "SumInts", "SumLongs", "SumPastTheEnd", "SumShortSpan", "SumSignedBytes", "TruncatingSum",
             "TwoAccumulators", "TwoSums", "ValueFirst", "WideningMin", "WideningSum", "WideningUnsignedSum", "WideningXor",
@@ -556,7 +599,7 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
         ];
         Assert.Equal(string.Join(", ", loops), string.Join(", ", Folding(bulk)));
         Assert.Empty(Folding(kept));
-        foreach (var input in (int[])[0, 7, 12, 13, 20, 26, 31, 32])
+        foreach (var input in (int[])[0, 7, 12, 13, 20, 26, 31, 32, 37, 38])
         {
             Assert.Equal(
                 CompilerTestSupport.ExecuteWithStandardWasiNode(kept.ApplicationModule, assets.Directory, input, target, kept.StaticDataEnd),
@@ -564,7 +607,8 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
         }
     }
 
-    // The EntryPoint methods that call an ArrayLoops reduction.
+    // The EntryPoint methods that call an ArrayLoops reduction, each once: a versioned span loop's method twin, which
+    // replays the method from its entry, has the fold too.
     private static string[] Folding(CompilationResult result) =>
         [.. result.Program.Methods.Values
             .Where(static method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.ReductionLoops.EntryPoint" &&
@@ -578,6 +622,7 @@ public sealed class ReductionLoopCorpusTests(CorrectnessTestRunner runner)
                     },
                 }))
             .Select(static method => method.Method.Definition.Name)
+            .Distinct()
             .Order(StringComparer.Ordinal)];
 
     private static CompilationResult Compile(TestAssets assets, string assembly, WasmTarget target,

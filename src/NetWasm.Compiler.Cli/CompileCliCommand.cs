@@ -86,7 +86,8 @@ internal sealed class CompileCliCommand(
             options.ManagedRangeBranchFolding,
             options.ManagedUnwrittenStaticFieldFolding,
             options.ManagedConditionalSelects,
-            options.ManagedByRefNullCheckElimination);
+            options.ManagedByRefNullCheckElimination,
+            options.ManagedKnownArgumentSpecialization);
         var entryPoint = options.Target == NwcTarget.Exe ? _entryPoints.Read(options.Input) : null;
         using var session = _sessions.Create(options.WasmTools);
         var compilation = session.Compile(new CompilerOptions(
@@ -120,6 +121,7 @@ internal sealed class CompileCliCommand(
             ImportModules = options.ImportModules,
             LinkedNativeLibraries = options.LinkedNativeOnly ? options.NativeLibraries : null,
             MissingApiAsError = options.MissingApiError,
+            JavaScriptInteropAsError = options.JavaScriptInteropError,
             ReceiverFlowAudit = options.ReceiverFlowAudit,
             DiagnosticLogLevel = options.DiagnosticLogLevel ?? LogLevel.Debug,
             NativeArchives = options.NativeArchives,

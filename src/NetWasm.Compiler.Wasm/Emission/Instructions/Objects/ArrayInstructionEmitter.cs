@@ -144,10 +144,12 @@ internal sealed class ArrayInstructionEmitter(
             request.Context,
             arraySlot,
             CliValueKind.ManagedReference);
-        // A length its run already read needs neither the load nor the null check the run's first access made.
+        // A length its run already read needs neither the load nor the null check the run's first access made, and one
+        // of an array an earlier access or test of the same slot found non-null needs no null check.
         var runs = request.Context.ArrayLengthRuns;
         var reused = runs.Plan.Reuses.TryGetValue(request.Instruction.Offset, out var reusedSlot);
-        if (!request.Context.ArrayMetadata.Plan.CheckedAccesses.Contains(request.Instruction.Offset) && !reused)
+        if (!request.Context.ArrayMetadata.Plan.CheckedAccesses.Contains(request.Instruction.Offset) && !reused &&
+            !ReceiverNullProof.Proves(request))
         {
             EmitNullCheck(code, arrayLocal, request.Context.ManagedThrowFunction);
         }
@@ -441,6 +443,18 @@ internal sealed class ArrayInstructionEmitter(
             arrayLocal,
             indexLocal,
             elementSize);
+        // A call's result stored whole: its lanes go straight into the element, whose address the value's stack local,
+        // which the call left unwritten, holds.
+        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        {
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)valueLocal)));
+            StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, whole, request.Context.StructResultLocals.For(whole),
+                writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)valueLocal))),
+                request.Context.VectorScratch);
+            writeBarrier.Emit(request, code, valueLocal, elementType);
+            request.Stack.RemoveRange(arraySlot, 3);
+            return;
+        }
         addressRememberer.Remember(request, code, elementType);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
         if (elementType.StackKind == CliValueKind.ValueType)

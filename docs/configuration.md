@@ -27,6 +27,8 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmWitPath` | the toolchain's own package | The WIT package that holds `NetWasmWorld`, as an absolute path. |
 | `NetWasmHttpServiceNamespace` | `$(RootNamespace)` | The namespace of the generated HTTP service entry point. See [HTTP services](http-services.md). |
 | `NetWasmPublishTarget` | `portable` | `portable` publishes for Node and other WASI hosts; `browser` publishes a page deployment with a generated `run()` module. |
+| `NetWasmMaximumMemorySizeBytes` | `4294901760` (65,535 pages) for `wasm32`, `17179869184` (16 GiB) for `wasm64` | The most linear memory the program can grow to, in bytes: a multiple of 65,536 no larger than the default. A `wasm32` memory stops one 64 KiB page short of 4 GiB. Set it lower to bound what a deployment may use. |
+| `NetWasmInitialHeapSizeBytes` | `65536` | The heap the program starts with, after the runtime's static data, rounded up to whole 64 KiB pages; memory grows from there as the program allocates. |
 
 ## Optimization
 
@@ -35,6 +37,7 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmOptimization` | `O0` in Debug, `Oz` otherwise | `None`, `O0`, `O1`, `O2`, `O3`, `Os` or `Oz`. `O1` to `O3` favor speed, `Os` and `Oz` size. Each level is a set of the switches in the [optimization reference](optimization.md), which a project can also set one by one. |
 | `NetWasmOptimizerConverge` | `false` | `true` repeats Binaryen's passes until the module stops shrinking: a slower build for a slightly smaller module. |
 | `NetWasmOptimizerLowMemoryUnused` | `false` | `true` lets Binaryen assume the first KiB of memory is unused, which NetWasm guarantees, and fold constant address offsets into loads and stores. |
+| `NetWasmOptimizerMergeSimilarFunctions` | `false` | `true` has Binaryen merge functions that differ only in constants and the functions they call, such as a generic method's copies for many types. The merged function calls through typed function references, so the module needs a host that supports them. |
 | `NetWasmManagedInliningHints` | `Auto` | How `[MethodImpl(MethodImplOptions.AggressiveInlining)]` is treated: `Auto` follows the level, `Preserve` always honors it, `IgnoreAggressive` never does. |
 | `NetWasmManaged*` | `Auto` | One switch per compiler optimization; see the [optimization reference](optimization.md). |
 | `NetWasmRuntimeGlobalBaseAlignment` | `65536` at `O0`, unset otherwise | Where the runtime's static data starts: the application's data end rounded up to this many bytes, a power of two of at most 16 MiB; `0` turns it off. At `O0` an edit that adds a string or a static keeps the runtime linked by the last build, for at most 64 KiB of unused memory, usually one more initial page. Where that page would pass `NetWasmMaximumMemorySizeBytes`, the runtime starts where it would without it. |
@@ -42,7 +45,7 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmCompiledUnits` | `true` at `O0` and `None`, `false` otherwise | `true` keeps each method's compiled code under `obj/` and recompiles only the methods an edit affects. |
 | `NetWasmVerifyCompiledUnits` | `false` | `true` also compiles every reused method and fails the build if it differs. |
 | `NetWasmCompileTimings` | `false` | `true` makes the compiler write one line with the time each of its stages took (metadata, early cutoff, analysis, layouts, emission, ...). `NETWASM_COMPILE_TIMINGS=1` in the environment does the same for every compile a build runs. |
-| `NetWasmCodeSplitting` | `false` | `true` cuts the code that only `LazyModule.LoadAsync` bodies reach into pieces the JavaScript host fetches on first use. Needs `NetWasmRawWasm` (a `JsModule`, or a raw-module command); otherwise the build stops with `NWSDK113`. Turns off compiled units. See [code splitting](code-splitting.md). |
+| `NetWasmCodeSplitting` | `false` | `true` cuts the code that only `LazyModule.LoadAsync` bodies reach into pieces the JavaScript host fetches on first use. Needs `NetWasmRawWasm` (a `JsModule`, or a raw-module command); otherwise the build stops with `NW1024`. Turns off compiled units. See [code splitting](code-splitting.md). |
 
 ## Diagnostics
 
@@ -52,6 +55,7 @@ says so; anything not listed behaves as in any other .NET project.
 | `NetWasmManagedStackTrace` | `true` in Debug, `false` otherwise | Managed stack traces with method names, and source lines where the build has them. |
 | `NetWasmStructuredDiagnostics` | `true` in Debug, `false` otherwise | Rich failure reports from the host: the exception's type, message and stack trace as structured data. See [diagnostics](diagnostics.md#managed-exceptions-and-diagnostic-profiles). |
 | `NetWasmMissingApiAsError` | `false` | A call to a member NetWasm lacks compiles to code that throws `MissingMethodException` or `MissingFieldException`, with warning `NW1016`. `true` makes `NW1016` an error. |
+| `NetWasmJavaScriptInteropAsError` | `false` | JavaScript interop that a WASI component reaches, which has no JavaScript host, compiles to code that throws `PlatformNotSupportedException`, with warning `NW1023`. `true` makes `NW1023` an error. |
 | `NetWasmValidateDeploymentManifest` | `false` in Release, `true` otherwise | Whether the JavaScript host checks the deployment manifest's schema when it loads. A Release deployment is checked by the build instead. |
 | `NetWasmMinifyJavaScript` | `true` in Release, `false` otherwise | Whether the generated JavaScript is minified. |
 

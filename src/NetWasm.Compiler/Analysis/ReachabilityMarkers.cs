@@ -5,7 +5,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis;
 
-// The calls that tell reachability the program reads generic arguments, generic definitions, declaring types, assemblies or member names, so the compiler emits their runtime facts. A call that inlining removed would hide that need, so the
+// The calls that tell reachability the program reads generic arguments, generic definitions, declaring types, element types, Nullable<T>'s T, assemblies or member names, so the compiler emits their runtime facts. A call that inlining removed would hide that need, so the
 // inliner keeps these calls.
 internal static class ReachabilityMarkers
 {
@@ -44,6 +44,10 @@ internal static class ReachabilityMarkers
     public static bool RequiresElementTypes(MethodInstanceModel method) =>
         method.DeclaringType.FullName == "System.RuntimeTypeTable" && method.Definition.Name == "ElementType";
 
+    // The table reader Type.IsAssignableFrom calls for a Nullable<T> target: each Nullable<T>'s T.
+    public static bool RequiresNullableUnderlyingTypes(MethodInstanceModel method) =>
+        method.DeclaringType.FullName == "System.RuntimeTypeTable" && method.Definition.Name == "NullableUnderlying";
+
     // The table reader Type.Attributes and the queries built on it call.
     public static bool RequiresTypeAttributes(MethodInstanceModel method) =>
         method.DeclaringType.FullName == "System.RuntimeTypeTable" && method.Definition.Name == "Attributes";
@@ -60,12 +64,26 @@ internal static class ReachabilityMarkers
     public static bool RequiresMemberNames(MethodInstanceModel method) =>
         method.DeclaringType.FullName == "System.Reflection.MemberInfo" && method.Definition.Name == "get_Name";
 
+    // The scans of the type table that can return a class, struct or generic instantiation the program never named in
+    // a typeof or allocated: Type.GetType and Assembly.GetType by name, MakeGenericType's instantiation lookup,
+    // GetNestedTypes and Assembly.GetTypes. A program that reaches one can make any registered type's Type object.
+    // Reachability reads a scan by the method reached, so the inliner keeps its calls as it keeps a [NoInlining]
+    // method's. It is not a marker: its body is its own IL, so a call with known arguments reaches a copy, which keeps
+    // the method's definition and so still reads as a scan.
+    public static bool ScansTypeTable(MethodInstanceModel method) => method.DeclaringType.FullName switch
+    {
+        "System.Type" => method.Definition.Name is "FindByName" or "FindConstructedType" or "GetNestedTypes",
+        "System.Reflection.RuntimeAssembly" => method.Definition.Name == "Types",
+        _ => false,
+    };
+
     public static bool IsMarker(MethodInstanceModel method) =>
         RequiresGenericArguments(method) ||
         RequiresDeclaringTypes(method) ||
         RequiresGenericDefinitions(method) ||
         RequiresAssemblies(method) ||
         RequiresElementTypes(method) ||
+        RequiresNullableUnderlyingTypes(method) ||
         RequiresTypeAttributes(method) ||
         RequiresInterfaces(method) ||
         MakesArrayTypes(method) ||

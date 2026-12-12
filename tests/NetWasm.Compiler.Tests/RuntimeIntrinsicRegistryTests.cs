@@ -344,6 +344,10 @@ public sealed class RuntimeIntrinsicRegistryTests
         "System.Runtime.InteropServices.StructureMarshallingRuntime",
         "Construct",
         RuntimeIntrinsic.StructMarshallingConstruct)]
+    [InlineData(
+        "System.Runtime.InteropServices.StructureMarshallingRuntime",
+        "ObjectStart",
+        RuntimeIntrinsic.StructMarshallingObjectStart)]
     [InlineData("System.DelegateRuntime", "Clone", RuntimeIntrinsic.DelegateClone)]
     public void RegistryRecognizesRuntimeSupportContracts(
         string declaringTypeName,

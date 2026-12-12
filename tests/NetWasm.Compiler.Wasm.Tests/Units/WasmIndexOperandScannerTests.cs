@@ -169,6 +169,34 @@ public sealed class WasmIndexOperandScannerTests
         Assert.Throws<InvalidDataException>(() => new WasmIndexOperandScanner().Scan(body));
     }
 
+    [Fact]
+    public void CountLeavesOutEndAndElseButNotTheirBytesAsOperands()
+    {
+        // Body: ten instructions besides its three ends; i32.const 5 holds an else byte and memory.copy's operands
+        // are not instructions. The if body: i32.const 1; if; nop; else; nop; end; end.
+        var counter = new WasmInstructionCounter();
+
+        Assert.Equal(10, counter.Count(Body));
+        Assert.Equal(4, counter.Count([0x00, 0x41, 0x01, 0x04, 0x40, 0x01, 0x05, 0x01, 0x0B, 0x0B]));
+    }
+
+    [Fact]
+    public void CountRejectsWhatScanRejects()
+    {
+        Assert.Throws<InvalidDataException>(() => new WasmInstructionCounter().Count([0x00, 0xFD]));
+    }
+
+    [Fact]
+    public void LoopCountCountsNestedLoopsButNotALoopOpcodeInAnOperand()
+    {
+        // One local group (one i32); i32.const 3; drop; loop (loop (block end) end) end; end.
+        var counter = new WasmLoopCounter();
+
+        Assert.Equal(2, counter.Count([0x01, 0x01, 0x7F, 0x41, 0x03, 0x1A, 0x03, 0x40, 0x03, 0x40, 0x02, 0x40, 0x0B, 0x0B, 0x0B, 0x0B]));
+        Assert.Equal(0, counter.Count([0x00, 0x41, 0x03, 0x1A, 0x0B]));
+        Assert.Throws<InvalidDataException>(() => counter.Count([0x00, 0xFD]));
+    }
+
     private sealed class Shift(uint by) : IWasmIndexRemapping
     {
         public uint Remap(WasmIndexSpace space, uint index) => index + by;

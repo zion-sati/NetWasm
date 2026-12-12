@@ -266,7 +266,7 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
             || module.StartsWith("wasi:", StringComparison.Ordinal)
             || module.StartsWith("netwasm:platform/", StringComparison.Ordinal))
         {
-            throw new ArgumentException("Worker JavaScript import module is reserved.");
+            throw new InvalidTaskInputException("Worker JavaScript import module is reserved.");
         }
     }
 

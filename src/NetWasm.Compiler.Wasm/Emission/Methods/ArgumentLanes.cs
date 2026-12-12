@@ -120,7 +120,7 @@ internal static class ArgumentLanes
 
     private static bool IsSinglePush(CilOperation operation) => operation is CilOperation.LoadLocal or
         CilOperation.LoadArgument or CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress or
-        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or
+        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or
         CilOperation.LoadNull;
 
     private static (List<int> Addresses, List<(int, int)> Stores, int Clear)? Plan(ImmutableArray<CilInstruction> instructions,

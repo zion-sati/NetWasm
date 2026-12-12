@@ -54,7 +54,7 @@ internal sealed class ExecutingAssemblyCallRewriter(
             .ResolveTypeIdentity(CliTypeIdentity.Named(assembly, "System.Reflection", "RuntimeAssembly", false))
             .Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "Of");
+            .ContractMember(method => method.Name == "Of", "System.Reflection.RuntimeAssembly", "Of");
         var declaringType = body.MethodInstance?.DeclaringType ?? typeIdentities.GetTypeIdentity(body.Method.DeclaringType);
         return methodInstances.ResolveMethodInstance(
             assembly,

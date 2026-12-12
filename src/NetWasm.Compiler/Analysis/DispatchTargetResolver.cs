@@ -58,8 +58,9 @@ internal sealed class DispatchTargetResolver(
                 "System.Collections.Generic.SZArrayHelper");
             var helper = helperType.Methods
                 .Select(methods.GetMethod)
-                .Single(method => method.Name == helperName &&
-                                  method.GenericArity == 1);
+                .ContractMember(method => method.Name == helperName &&
+                                  method.GenericArity == 1,
+                    helperType.FullName, helperName, "of 1 type parameter(s)");
             return ResolveInstance(
                 helper,
                 [],

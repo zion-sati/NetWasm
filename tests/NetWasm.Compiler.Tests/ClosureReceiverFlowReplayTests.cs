@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using NetWasm.Compiler.Analysis;
@@ -15,8 +16,10 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Tests;
 
 // The closure builds after the first replay its admissions. A reduction rewrites bodies, and inlining after it can
-// move a callee's call into its caller: a method keeps its calls' admissions only where its gated calls (offset and
-// declaration) are exactly the first build's; otherwise its calls take their slot use's union.
+// move a callee's call into its caller: a method keeps its calls' admissions call by call only where its gated calls
+// (offset and declaration) are exactly the first build's. Otherwise each call takes what the first build admitted at the
+// calls of its declaration in the method and the methods it copies in, and where those cannot cover it, its slot use's
+// union.
 public sealed class ClosureReceiverFlowReplayTests
 {
     private static readonly CliTypeIdentity Sequence = CliTypeIdentity.Named(new("Test"), "Test", "Seq", false);
@@ -36,7 +39,18 @@ public sealed class ClosureReceiverFlowReplayTests
                 {
                     ["Caller@20"] = new([ArraySeq], Bounded: false),
                     ["Caller@31"] = new([ListSeq], Bounded: false),
+                },
+                Declarations: new Dictionary<string, ImmutableArray<string>>
+                {
+                    [MapToString.CanonicalName] = ["Caller@20"],
+                    [MapToNumber.CanonicalName] = ["Caller@31"],
                 }),
+            // A method Caller copied in at one call in the first build, and calls at another: what reached its own call
+            // came from every caller.
+            ["Copied"] = new(
+                [(5, MapToString.CanonicalName)],
+                new Dictionary<string, ReceiverFlowAdmission> { ["Copied@5"] = new([Sequence], Bounded: false) },
+                Declarations: new Dictionary<string, ImmutableArray<string>> { [MapToString.CanonicalName] = ["Copied@5"] }),
         });
 
     [Fact]
@@ -56,34 +70,240 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.False(sites.ContainsKey("Other@20"), "a method the first build did not record took an admission");
     }
 
+    // A reduction that moved, removed or folded calls leaves each remaining call one of the first build's calls of its
+    // declaration: it takes their admissions, whatever its offset now.
     [Theory]
     [InlineData("moved")]
-    [InlineData("inlined")]
     [InlineData("removed")]
-    public void AMethodWhoseGatedCallsChangedTakesItsSlotUsesUnion(string change)
+    public void AMethodWhoseCallsChangedTakesItsDeclarationsAdmissions(string change)
     {
         var ledger = new ReachabilityLedger();
-        switch (change)
+        if (change == "moved")
         {
-            case "moved":
-                // A reduction removed code before the calls: the text call now sits where the number call was.
-                ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToNumber));
-                ledger.DispatchDeclarations.Add("Caller@9", Call("Caller", 9, MapToString));
-                break;
-            case "inlined":
-                // A callee's call inlined into the caller, beside the caller's own two.
-                ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
-                ledger.DispatchDeclarations.Add("Caller@31", Call("Caller", 31, MapToNumber));
-                ledger.DispatchDeclarations.Add("Caller@44", Call("Caller", 44, MapToString));
-                break;
-            default:
-                ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
-                break;
+            // A reduction removed code before the calls: the text call now sits where the number call was.
+            ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToNumber));
+            ledger.DispatchDeclarations.Add("Caller@9", Call("Caller", 9, MapToString));
+        }
+        else
+        {
+            ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
         }
 
         var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
 
-        Assert.Empty(sites);
+        if (change == "moved")
+        {
+            Assert.Equal([ArraySeq], sites["Caller@9"].Receivers);
+            Assert.Equal([ListSeq], sites["Caller@20"].Receivers);
+        }
+        else
+        {
+            Assert.Equal([ArraySeq], Assert.Single(sites).Value.Receivers);
+        }
+        Assert.All(sites.Values, static admission => Assert.False(admission.Bounded));
+    }
+
+    // A call of a method the body copies in, at a call that called it in the first build, reaches what that method's own
+    // call saw from every caller: the copy's calls take those receivers too, whether the first build's body had copied
+    // the method in elsewhere or not. A first-build call of the declaration that had no admission, or a method recorded
+    // without its calls by declaration, leaves the calls their slot use's union.
+    [Theory]
+    [InlineData("copied again")]
+    [InlineData("copied anew")]
+    [InlineData("unadmitted")]
+    [InlineData("unrecorded")]
+    public void ACallFromACopiedInMethodTakesWhatThatMethodsCallsSaw(string change)
+    {
+        var first = FirstBuild();
+        var methods = new Dictionary<string, ClosureReceiverFlow.MethodCalls>(first.Methods);
+        var ledger = new ReachabilityLedger();
+        ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
+        ledger.DispatchDeclarations.Add("Caller@31", Call("Caller", 31, MapToNumber));
+        ledger.DispatchDeclarations.Add("Caller@44", Call("Caller", 44, MapToString));
+        ledger.InlinedMethods["Caller"] = ["Copied"];
+        if (change == "copied anew")
+        {
+            // The first build's body called Copied at 44 rather than copying it in anywhere.
+            methods["Caller"] = methods["Caller"] with
+            {
+                Calls = [.. methods["Caller"].Calls, (44, "direct")],
+            };
+        }
+        if (change == "unadmitted")
+            methods["Copied"] = methods["Copied"] with { Sites = new Dictionary<string, ReceiverFlowAdmission>() };
+        if (change == "unrecorded") methods["Copied"] = methods["Copied"] with { Declarations = null };
+
+        var sites = ClosureReceiverFlow.Replay(first with { Methods = methods }, static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+
+        if (change is "unadmitted" or "unrecorded")
+        {
+            Assert.False(sites.ContainsKey("Caller@20"));
+            Assert.False(sites.ContainsKey("Caller@44"));
+            Assert.Equal(change == "unadmitted", sites.ContainsKey("Caller@31"));
+            return;
+        }
+        foreach (var site in new[] { "Caller@20", "Caller@44" })
+        {
+            Assert.Equal([ArraySeq, Sequence], sites[site].Receivers.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal));
+        }
+        Assert.Equal([ListSeq], sites["Caller@31"].Receivers);
+    }
+
+    // A call renamed to a sealed type's override (OneMethodCallProgramReducer) stays at its offset and is the first
+    // build's call there: the flow still gates it, and it keeps that call's admission. A rename the call no longer shows
+    // (a chain that kept another change, or a later rewrite) matches nothing, and nor does a renamed call that is gone.
+    // In a body whose calls changed otherwise, a renamed call takes the admissions of the first build's calls of the
+    // declaration it was renamed from.
+    [Theory]
+    [InlineData("renamed", true)]
+    [InlineData("not taken", true)]
+    [InlineData("renamed again", false)]
+    [InlineData("gone", false)]
+    [InlineData("renamed and moved", true)]
+    public void ACallRenamedToItsOneMethodIsTheFirstBuildsCall(string rename, bool kept)
+    {
+        var sealedMap = Map(CliTypeIdentity.Named(new("Test"), "Test", "SealedText", false));
+        var renames = new RenamedCalls();
+        var ledger = new ReachabilityLedger();
+        ledger.DispatchDeclarations.Add("Caller@31", Call("Caller", 31, MapToNumber));
+        MethodInstanceModel? now = rename switch
+        {
+            "renamed" => sealedMap,
+            "not taken" => MapToString,
+            "renamed again" => Map(CliTypeIdentity.Named(new("Test"), "Test", "Again", false)),
+            "renamed and moved" => sealedMap,
+            _ => null,
+        };
+        renames.Record("Caller", 20, new("Caller@20", MapToString.CanonicalName, sealedMap.CanonicalName));
+        renames.Record("Caller", 20, new("Caller@20", "ignored", "ignored"));
+        var offset = rename == "renamed and moved" ? 12 : 20;
+        if (now is not null) ledger.DispatchDeclarations.Add($"Caller@{offset}", Call("Caller", offset, now));
+
+        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), renames).SiteAdmissions();
+
+        Assert.Equal([ListSeq], sites["Caller@31"].Receivers);
+        if (!kept)
+        {
+            Assert.Single(sites);
+            return;
+        }
+        Assert.Equal([ArraySeq], sites[rename == "renamed and moved" ? "Caller@12" : "Caller@20"].Receivers);
+        Assert.Null(renames.Of("Other"));
+    }
+
+    // A rewritten body the optimizer ran over again, in this build or an earlier one (a later rewrite starts from the
+    // optimized body, and need not ask to be optimized again), replays nothing by offset, even where its gated calls
+    // match the first build's: optimizing renumbered it, and a copied-in method's call of the same declaration can sit at
+    // one of the first build's offsets. Its calls take their declarations' admissions.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABodyOptimizedAgainReplaysByDeclarationNeverByOffset(bool inThisBuild)
+    {
+        var ledger = new ReachabilityLedger();
+        ledger.DispatchDeclarations.Add("Caller@20", Call("Caller", 20, MapToString));
+        ledger.DispatchDeclarations.Add("Caller@31", Call("Caller", 31, MapToNumber));
+        if (inThisBuild) ledger.OptimizedAgain.Add("Caller");
+
+        var sites = ClosureReceiverFlow.Replay(FirstBuild(), static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true),
+            optimizedEarlier: inThisBuild ? null : new HashSet<string>(StringComparer.Ordinal) { "Caller" })
+            .SiteAdmissions();
+
+        Assert.Equal([ArraySeq], sites["Caller@20"].Receivers);
+        Assert.Equal([ListSeq], sites["Caller@31"].Receivers);
+    }
+
+    // A finalizer calls Dispose(false) on its own type. A reduction folds the event-source checks around the call and the
+    // optimizer runs over the body again, moving the call: it keeps its one receiver. Taking the slot use's targets,
+    // every type's Dispose(bool) override, it would let a Dispose(bool) specialized for its other callers' true be
+    // called with false (the reducer's backstop failed the compile at it).
+    [Fact]
+    public void AFinalizerOptimizedAgainWithItsCallMovedKeepsItsOneReceiver()
+    {
+        var finalizer = "OwnStream::Finalize";
+        var dispose = Map(CliTypeIdentity.Named(new("Test"), "Test", "Dispose", false));
+        var ownStream = CliTypeIdentity.Named(new("Test"), "Test", "OwnStream", false);
+        var first = new ClosureReceiverFlow.Admissions(
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<string, ClosureReceiverFlow.MethodCalls>
+            {
+                [finalizer] = new(
+                    [(17, dispose.CanonicalName)],
+                    new Dictionary<string, ReceiverFlowAdmission> { [$"{finalizer}@17"] = new([ownStream], Bounded: false) },
+                    Declarations: new Dictionary<string, ImmutableArray<string>> { [dispose.CanonicalName] = [$"{finalizer}@17"] }),
+            });
+        var ledger = new ReachabilityLedger();
+        ledger.DispatchDeclarations.Add($"{finalizer}@19", Call(finalizer, 19, dispose));
+        ledger.OptimizedAgain.Add(finalizer);
+        ledger.InlinedMethods[finalizer] = ["OwnStream::get_Log"];
+
+        var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            new ReplayedExpansions(verifies: true)).SiteAdmissions();
+
+        var admission = Assert.Single(sites);
+        Assert.Equal($"{finalizer}@19", admission.Key);
+        Assert.Equal([ownStream], admission.Value.Receivers);
+        Assert.False(admission.Value.Bounded);
+    }
+
+    // A method made since the first build from another's body stands in for it: a loop twin is its method's own body,
+    // which only the method calls, and a known-argument copy is its method with arguments fixed, which only calls that
+    // passed them reach. Its calls take the first build's admissions at the method's calls of their declarations; any
+    // other method the first build did not record takes its slot uses' unions.
+    [Theory]
+    [InlineData("twin")]
+    [InlineData("known arguments")]
+    [InlineData("twin of known arguments")]
+    [InlineData("unrelated")]
+    public void AMethodMadeSinceTheFirstBuildTakesTheAdmissionsOfTheMethodItStandsIn(string kind)
+    {
+        var definition = new MethodDefinitionModel(new EntityKey(ValidationTestData.Assembly, 0x06000005),
+            new EntityKey(ValidationTestData.Assembly, 0x02000001), "Work", true, MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var owner = CliTypeIdentity.Named(ValidationTestData.Assembly, "", "Unit", false);
+        var original = new MethodInstanceModel(definition, owner, [], definition.Signature);
+        var copy = original with { KnownArguments = KnownArgumentSet.Of([new(0, KnownNull.Instance)]) };
+        var made = kind switch
+        {
+            "twin" => LoopTwins.Of(original),
+            "known arguments" => copy,
+            "twin of known arguments" => LoopTwins.Of(copy),
+            _ => new MethodInstanceModel(definition with { Key = new(ValidationTestData.Assembly, 0x06000009) }, owner, [],
+                definition.Signature),
+        };
+        var first = new ClosureReceiverFlow.Admissions(
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<string, ClosureReceiverFlow.MethodCalls>
+            {
+                [original.CanonicalName] = new(
+                    [(7, MapToString.CanonicalName)],
+                    new Dictionary<string, ReceiverFlowAdmission> { [$"{original.CanonicalName}@7"] = new([ArraySeq], Bounded: false) },
+                    Declarations: new Dictionary<string, ImmutableArray<string>>
+                    {
+                        [MapToString.CanonicalName] = [$"{original.CanonicalName}@7"],
+                    }),
+            });
+        var ledger = new ReachabilityLedger();
+        foreach (var method in new[] { original, made })
+        {
+            var body = ValidationTestData.ManagedMethodBody(
+                [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())], method.Definition, method);
+            if (method.IsConstructed) ledger.ConstructedMethods.Add(method.CanonicalName, body);
+            else ledger.Methods.Add(method.Definition.Key, body);
+        }
+        ledger.DispatchDeclarations.Add($"{made.CanonicalName}@9", Call(made.CanonicalName, 9, MapToString));
+
+        var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            new ReplayedExpansions(verifies: true)).SiteAdmissions();
+
+        if (kind == "unrelated")
+        {
+            Assert.Empty(sites);
+            return;
+        }
+        Assert.Equal([ArraySeq], Assert.Single(sites).Value.Receivers);
     }
 
     // A bounded call admits every target of its slot use within its bounds. A reduction that reaches new code adds
@@ -146,6 +366,54 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.False(gate.Holds(new(known, Call("Caller", 20, MapToString), ArraySeq)));
         Assert.True(gate.Holds(new(known, Call("Caller", 20, MapToString), ListSeq)));
         Assert.False(gate.Holds(new(unknown, Call("Caller", 31, MapToNumber), ListSeq)));
+    }
+
+    // A replay admits what the first build's flow followed. Once its closure opens a comparison's group the first build
+    // left closed, it reaches code that flow never followed: the gate releases what it held, in filing order, and admits
+    // every candidate from then on, and each dispatched call takes its slot use's targets. A group of a type the first
+    // build opened changes nothing, and a group that opens after the last settle fails the build.
+    [Fact]
+    public void AReplayThatOpensAGroupTheFirstBuildLeftClosedPassesEveryCandidate()
+    {
+        var known = new DispatchSlot(CilOperation.CallVirtual, MapToString.CanonicalName);
+        var admissions = new ClosureReceiverFlow.Admissions(
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+            {
+                [known] = ([ArraySeq], []),
+            },
+            new Dictionary<string, ClosureReceiverFlow.MethodCalls>());
+        var closed = CliTypeIdentity.Named(new("Test"), "Test", "Closed", false);
+        var openedBefore = CliTypeIdentity.Named(new("Test"), "Test", "OpenedBefore", false);
+        var ledger = new ReachabilityLedger();
+        var flow = ClosureReceiverFlow.Replay(admissions, static (_, _) => false, ledger,
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), closedInFirst: new HashSet<CliTypeIdentity> { closed });
+        var held = new DispatchCandidate(known, Call("Caller", 20, MapToString), ListSeq);
+        Assert.True(flow.Gate.Holds(held));
+
+        var switches = ledger.TypeSwitches;
+        var analyses = new[]
+        {
+            NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.MethodAnalysis(1,
+                NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.Group(openedBefore)),
+            NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.MethodAnalysis(2,
+                NetWasm.Compiler.Tests.Analysis.TypeSwitches.TypeSwitchFoldTestSupport.Group(closed)),
+        };
+        foreach (var analysis in analyses) switches.File(analysis);
+        switches.Open(switches.Methods[analyses[0].Method.CanonicalName], 0);
+        Assert.Equal(0, flow.Settle());
+        Assert.Empty(ledger.PendingDispatches);
+
+        switches.Open(switches.Methods[analyses[1].Method.CanonicalName], 0);
+        var late = Assert.Throws<InvalidOperationException>(() => flow.SiteAdmissions());
+        Assert.Contains("the first build left closed after its receiver flow last settled", late.Message, StringComparison.Ordinal);
+
+        Assert.Equal(1, flow.Settle());
+        Assert.Equal((known, MapToString.CanonicalName, ListSeq),
+            (ledger.PendingDispatches.Peek().Slot, ledger.PendingDispatches.Peek().Declaration.Declaration.CanonicalName,
+                ledger.PendingDispatches.Peek().Receiver));
+        Assert.False(flow.Gate.Holds(new(known, Call("Caller", 31, MapToString), Sequence)));
+        Assert.Equal(0, flow.Settle());
+        Assert.Empty(flow.SiteAdmissions());
     }
 
     // Every virtual call waits for the flow under EveryVirtualCall; under GenericVirtualCalls only one with method
@@ -303,7 +571,8 @@ public sealed class ClosureReceiverFlowReplayTests
         Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
         Unused<ITypeRelationshipClassifier>(), Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(),
         Unused<IRuntimeWrittenFields>(),
-        Unused<IReflectionObjectBounds>(), new TypeNumbering());
+        Unused<IReflectionObjectBounds>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<IReceiverFlowInlineArrays>(), Unused<IReceiverFlowBaseTypes>(), Unused<ITypeIdentityResolver>());
 
     // A build that applies a body asks whether its method is an intrinsic.
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

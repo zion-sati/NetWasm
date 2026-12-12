@@ -21,16 +21,19 @@ internal interface IRuntimeAsyncEntryBuilder
 //   if (mode is DirectVirtual && !ContextsMayChange()) return body(arguments, mode)     (a virtual method's only)
 //   direct = mode & 1; contexts = CaptureContexts()
 //   try { returned = body(arguments, mode) }
-//   catch (Exception e) { ClearDirect; RestoreContexts; a direct call rethrows (passed by in the first pass); a resumed
+//   catch (Exception e) { DropInterrupted; RestoreContexts; a direct call rethrows (passed by in the first pass); a resumed
 //     one records its fault and leaves as a suspension does; a Normal call returns a faulted task; the others rethrow }
 //   returned
 // This is the catch the lowering wrapped the whole body in (RuntimeAsyncBodyBuilder), with the same semantics: only the
 // call of the body is inside it. The body captures the contexts again for its own exits; nothing runs between the two
-// captures. The handler drops a direct request whatever the body holds: it cannot tell whether the body made one.
+// captures. The handler drops what the throw interrupted whatever the body holds (a direct request, a suspension being
+// built): it cannot tell whether the body made one.
 // A direct call needs the catch only to put its caller's contexts back, which a program that changes none (the compiler
 // folds RuntimeAsync.ContextsMayChange then) never needs, so the call runs the body with no protected block at all: a
-// request the body made and its callee never took is dropped by the handler or filter of the caller's protected block
-// around the call, or by the nearest entry's catch, before any other code runs, as the method's own catch did. Only a
+// request the body made and its callee never took, or a suspension its body was building when it threw, is dropped by
+// the handler or filter of the caller's protected block around the call, or by the nearest catch of a lowered method or
+// entry, before any other code runs, as the method's own catch did. An exception that nothing catches escapes Main,
+// which aborts. Only a
 // virtual method's entry takes a direct call: every other direct call that a context cannot change calls the body itself
 // (RuntimeAsyncDirectSiteEmitter), so a direct call reaches any other entry only where ContextsMayChange holds. The body
 // of a method no direct call reaches then has the one caller, which the optimizer inlines.
@@ -128,7 +131,6 @@ internal sealed class RuntimeAsyncEntryBuilder(
                 handlerEnd,
                 exception,
                 mode,
-                true,
                 [.. RestoreContexts("RestoreContexts")],
                 direct,
                 resumedExit,

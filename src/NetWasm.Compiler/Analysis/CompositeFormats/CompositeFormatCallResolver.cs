@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -13,17 +14,20 @@ internal interface ICompositeFormatCallResolver
 {
     // The call when the instruction calls string.Format(string, object...) or string.Format(IFormatProvider, string,
     // object...) with one to three objects, directly or through a method whose body only passes its parameters on to
-    // it, as each library's SR.Format does; null for any other instruction. CoreLib's SR.Format writes its arguments
-    // after the key instead under System.Resources.UseSystemResourceKeys, so its body is read past the branch the
-    // project's switches decide: where they leave `string.Join(", ", resourceFormat, p1...)`, or for an array
-    // `resourceFormat + ", " + string.Join(", ", args)`, the call is one of keys.
+    // it, as each library's SR.Format does, or StringBuilder.AppendFormat of those parameters; null for any other
+    // instruction. CoreLib's SR.Format writes its arguments after the key instead under
+    // System.Resources.UseSystemResourceKeys, so its body is read past the branch the project's switches decide: where
+    // they leave `string.Join(", ", resourceFormat, p1...)`, or for an array `resourceFormat + ", " +
+    // string.Join(", ", args)`, the call is one of keys.
     CompositeFormatCall? Resolve(CilInstruction instruction);
 }
 
 // How many objects follow the format, and whether a provider comes before it; for the params overload, an array of
 // them, whose length the call site decides. Keys: the format is a resource key the call writes, each argument's
 // ToString() after it, all separated by ", " (nothing for null), as string.Join over the key and the objects does.
-internal readonly record struct CompositeFormatCall(int Arguments, bool Provider, bool Params = false, bool Keys = false);
+// Builder: StringBuilder.AppendFormat, which appends the text to the builder below the provider and returns the builder.
+internal readonly record struct CompositeFormatCall(int Arguments, bool Provider, bool Params = false, bool Keys = false,
+    bool Builder = false);
 
 internal sealed class CompositeFormatCallResolver(
     ICalledMethodResolver calledMethods,
@@ -42,31 +46,42 @@ internal sealed class CompositeFormatCallResolver(
     public CompositeFormatCall? Resolve(CilInstruction instruction)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        if (instruction.Operation != CilOperation.Call || calledMethods.Resolve(instruction) is not { } method)
+        if (instruction.Operation is not (CilOperation.Call or CilOperation.CallVirtual) ||
+            calledMethods.Resolve(instruction) is not { } method)
         {
             return null;
         }
         return _methods.GetOrAdd(method.Definition.Key, _ => Call(method, 0));
     }
 
-    // The call a method makes when it is string.Format or forwards to it, through at most MaximumForwarders others.
+    // The call a method makes when it is string.Format or StringBuilder.AppendFormat or forwards to string.Format,
+    // through at most MaximumForwarders others.
     private CompositeFormatCall? Call(MethodInstanceModel method, int forwarders) =>
         Shape(method) is not { } shape ? null
-        : IsFormat(method) ? shape
+        : shape.Builder || IsFormat(method) ? shape
         : forwarders < MaximumForwarders ? Forwards(method, shape, forwarders)
         : null;
 
-    // A static, non-virtual, non-generic method returning a string of an optional IFormatProvider, a string and one to
-    // three objects or an array of objects. A static virtual one answers by the type its constrained. prefix names.
+    // A static, non-virtual, non-generic method returning a string, or StringBuilder's instance AppendFormat, of an
+    // optional IFormatProvider, a string and one to three objects or an array of objects. A static virtual one answers
+    // by the type its constrained. prefix names.
     private static CompositeFormatCall? Shape(MethodInstanceModel method)
     {
         var definition = method.Definition;
         var parameters = definition.Signature.ParameterSignatureTypes;
-        if (!definition.IsStatic || definition.IsVirtual || definition.GenericArity != 0 ||
-            !method.DeclaringType.TypeArguments.IsEmpty || parameters.Length < 2 || !IsString(definition.Signature.ReturnSignatureType))
+        var builder = !definition.IsStatic && definition.Name == "AppendFormat" && IsBuilder(method.DeclaringType) &&
+            IsBuilder(definition.Signature.ReturnSignatureType);
+        if (!(definition.IsStatic || builder) || definition.IsVirtual || definition.GenericArity != 0 ||
+            !method.DeclaringType.TypeArguments.IsEmpty || parameters.Length < 2 ||
+            !(builder || IsString(definition.Signature.ReturnSignatureType)))
         {
             return null;
         }
+        return Parameters(parameters) is { } call ? call with { Builder = builder } : null;
+    }
+
+    private static CompositeFormatCall? Parameters(ImmutableArray<CliTypeIdentity> parameters)
+    {
         var provider = parameters[0].FullName == "System.IFormatProvider";
         var first = provider ? 2 : 1;
         if (parameters.Length - first is < 1 or > MaximumArguments || !IsString(parameters[first - 1]))
@@ -198,6 +213,8 @@ internal sealed class CompositeFormatCallResolver(
         : method.Definition.Name;
 
     private static bool IsString(CliTypeIdentity type) => type.CanonicalName == "primitive:string";
+
+    private static bool IsBuilder(CliTypeIdentity type) => type.FullName == "System.Text.StringBuilder";
 
     private static bool Loads(CilInstruction instruction, int parameter) =>
         instruction is { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } } &&

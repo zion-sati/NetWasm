@@ -139,6 +139,13 @@ public enum CilOperation
     // value-if-true, value-if-false, condition (int32) -> the first when the condition is not zero, as Wasm's
     // select: the compiler's form of a branch whose arms only compute numbers, which it runs without branching.
     Select,
+    // vector (v128) -> the vector's bytes picked by the operand's bytes as lane indices (VectorBytes), as Wasm's
+    // i8x16.shuffle of the vector and zero: the compiler's form of a vector shuffle whose indices are constants
+    // (ConstantShuffleRewriter).
+    ShuffleConstant,
+    // -> the operand's 16 bytes (VectorBytes) as a vector (v128), as Wasm's v128.const: the compiler's form of a
+    // Vector128.Create of constants (ConstantVectorRewriter).
+    LoadVector128,
 }
 
 public abstract record CilOperand
@@ -180,6 +187,12 @@ public abstract record CilOperand
     {
         public ImmutableArray<byte> Value => Field.Definition.InitialData;
     }
+    // Sixteen bytes, lowest first: a constant vector's value (LoadVector128), or a constant shuffle's byte lanes
+    // (ShuffleConstant), where an index below 16 picks that byte of the vector and 16 a zero byte.
+    public sealed record VectorBytes(long Low, long High) : CilOperand
+    {
+        public byte this[int index] => (byte)((index < 8 ? Low : High) >> (index % 8 * 8));
+    }
     public sealed record ReadOnlySpanData(
         FieldInstanceModel Field,
         CliTypeIdentity SpanType,
@@ -205,6 +218,17 @@ public sealed record CilInstruction(
     public int? SequencePointOffset { get; init; }
 
     public int LineOffset => SequencePointOffset ?? SourceOffset;
+
+    // Which call of the program as read a call is (CallSites), or 0 for a call made since: every copy of a call keeps
+    // it, so the module encoder sees the calls the optimizer's copies of one call make as that one call. Only a call's
+    // is read.
+    public long CallSite { get; init; }
+
+    // A return that suspends a lowered runtime-async method (RuntimeAsyncBodyBuilder). It may leave the method's
+    // protected blocks, and runs none of their handlers: desktop's suspension code runs outside every protected block
+    // of the method (dotnet/runtime src/coreclr/jit/async.cpp, CreateSuspensionBlock). Only the lowering makes one; a
+    // return inside a protected block of any other body is invalid IL, which the validator names.
+    public bool Suspends { get; init; }
 }
 
 public sealed record CilMethodBody(
@@ -232,6 +256,18 @@ public sealed record CilMethodBody(
     // object allocated since the last collection. Its stores into this before its first safepoint need not be
     // recorded for a collector with generations. It depends on the rest of the program, as a proof does.
     public bool YoungThisAtEntry { get; init; }
+
+    // The arguments no caller passes null (a reference none passes null, a managed address every caller passes that of a
+    // local, argument, static, array element or field), which the program's constant argument reducer found, deciding
+    // their tests against null: the null-check proofs take them as non-null. It depends on the rest of the program, as
+    // YoungThisAtEntry does.
+    public ImmutableHashSet<int> NonNullArguments { get; init; } = [];
+
+    // The methods (by canonical name) whose bodies the inliner copied into this one, each where a call to it stood. A
+    // reduction that specializes a method on what every call passes it (ConstantArgumentProgramReducer) takes these as
+    // calls it cannot see: a later round may optimize this body again and leave the call in place, or inline a method
+    // whose IL makes it, and the call then reaches the method's body with what this one passes.
+    public ImmutableHashSet<string> InlinedMethods { get; init; } = [];
 
     public ImmutableArray<CliTypeIdentity> LocalSignatureTypes { get; init; } =
         [.. Locals.Select(CliTypeIdentity.FromStackKind)];

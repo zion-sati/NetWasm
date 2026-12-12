@@ -15,6 +15,11 @@ public sealed class ModuleEncoder : IModuleEncoder
     private static readonly byte[] Header =
         [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00];
 
+    // A wasm32 memory stops one page short of 4 GiB: the byref null-check planner proves an address up to 64 KiB above
+    // one an access reached non-null (AddressWitnesses), which holds while the memory ends 64 KiB or more below 2^32. A
+    // wasm64 memory ends far below 2^64.
+    private const uint Wasm32MaximumPages = 65_535;
+
     private readonly IUnsignedLeb128Encoder _unsigned;
     private readonly IUnsignedLeb12864Encoder _unsigned64;
     private readonly ISignedLeb128Encoder _signed;
@@ -197,7 +202,9 @@ public sealed class ModuleEncoder : IModuleEncoder
         }
         _utf8.Encode(payload, memoryModule);
         _utf8.Encode(payload, memoryName);
-        payload.Write([0x02, target.UsesMemory64 ? (byte)0x04 : (byte)0x00]);
+        // A wasm32 memory has a maximum, declared here so no host can give the module a larger one (flags 0x01); a
+        // wasm64 memory has none (0x04).
+        payload.Write([0x02, target.UsesMemory64 ? (byte)0x04 : (byte)0x01]);
         if (target.UsesMemory64)
         {
             _unsigned64.Encode(payload, 1);
@@ -205,6 +212,7 @@ public sealed class ModuleEncoder : IModuleEncoder
         else
         {
             _unsigned.Encode(payload, 1);
+            _unsigned.Encode(payload, Wasm32MaximumPages);
         }
         _sections.Write(module, 2, _snapshotReaderFactory(payloadBuffer).Read());
     }

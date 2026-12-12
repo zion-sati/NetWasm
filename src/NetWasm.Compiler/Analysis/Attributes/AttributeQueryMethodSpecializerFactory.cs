@@ -31,7 +31,11 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         ITypeOperandResolver types,
         ISymbolFormatter symbols)
     {
-        if (!metadata.Types.Any(type => type.FullName == "System.Attribute")) return new(specializer, EmptyProgramReducer.Instance, NoUnplannedAttributeQueries.Instance);
+        if (!metadata.Types.Any(type => type.FullName == "System.Attribute"))
+        {
+            return new(specializer, NoAttributeQueries.Instance, EmptyProgramReducer.Instance,
+                NoUnplannedAttributeQueries.Instance);
+        }
 
         var attributeType = typeFinder.FindType("System.Attribute");
         var typeType = typeFinder.FindType("System.Type");
@@ -72,7 +76,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             .Select(method => method.Key).ToImmutableHashSet();
         var ambiguity = typeFinder.FindType("System.Reflection.AmbiguousMatchException").Methods
             .Select(methodRepository.GetMethod)
-            .Single(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.IsEmpty);
+            .ContractMember(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.IsEmpty,
+                "System.Reflection.AmbiguousMatchException", ".ctor", "of no parameters");
         var objectIdentity = typeIdentities.GetTypeIdentity(typeFinder.FindType("System.Object").Key);
         var attributeIdentity = typeIdentities.GetTypeIdentity(attributeType.Key);
         // The attributes desktop adds to a type's own from its flags, each built by its parameterless constructor.
@@ -97,9 +102,11 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 typeIdentities.GetTypeIdentity(typeFinder.FindType("System.AttributeUsageAttribute").Key)),
             attributeTypes, baseTypes);
         var setterDelegate = typeFinder.FindType("System.Action`1").Methods
-            .Select(methodRepository.GetMethod).Single(method => method.Name == ".ctor");
+            .Select(methodRepository.GetMethod).ContractMember(method => method.Name == ".ctor", "System.Action`1", ".ctor");
         var setterInvoke = typeFinder.FindType("System.Runtime.CompilerServices.RuntimeCustomAttributes").Methods
-            .Select(methodRepository.GetMethod).Single(method => method.Name == "ApplySetter");
+            .Select(methodRepository.GetMethod)
+            .ContractMember(method => method.Name == "ApplySetter", "System.Runtime.CompilerServices.RuntimeCustomAttributes",
+                "ApplySetter");
         var typeIdentity = typeIdentities.GetTypeIdentity(typeType.Key);
         var classifier = new AttributeQueryClassifier(queryOwners, typeIdentities.GetTypeIdentity(memberType.Key),
             typeIdentity, assemblies is null ? null : typeIdentities.GetTypeIdentity(assemblyType!.Key),
@@ -131,9 +138,10 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             new RuntimeTypeAttributeQueryResolver(resolver, objectIdentity, typeDefinitions, objectIdentity, attributeIdentity),
             new RuntimeTypeAttributeCandidateSelector(planner));
         var answers = new AttributeQueryCompileTimeAnswerer(resolver, planner, fragments, ambiguityConstructor);
+        var lowerer = new AttributeQueryLowerer(calls, classifier, graphs, stacks, provenance, answers, bodies, symbols);
         return new(
-            new AttributeQueryMethodSpecializer(specializer, new AttributeQueryLowerer(calls, classifier, graphs, stacks,
-                provenance, answers, bodies, symbols)),
+            new AttributeQueryMethodSpecializer(specializer, lowerer),
+            lowerer,
             new RuntimeTypeAttributeQueryReducer(calls, classifier, graphs, stacks, provenance, runtimeTypeQueries, answers,
                 new RuntimeTypeAttributeDispatchBuilder(fragments), bodies, ambiguityConstructor, nullReference, argumentNull,
                 Constants.ConstantBranchFoldingFactory.Create(graphs)),
@@ -153,7 +161,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         MethodInstanceModel Constructor(string type, int parameters)
         {
             var constructor = typeFinder.FindType(type).Methods.Select(methodRepository.GetMethod)
-                .Single(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.Length == parameters);
+                .ContractMember(method => method.Name == ".ctor" && !method.IsStatic &&
+                    method.Signature.ParameterTypes.Length == parameters, type, ".ctor", $"of {parameters} parameter(s)");
             return methodInstances.ResolveMethodInstance(constructor.Key.Assembly, constructor.Key.MetadataToken,
                 constructor.Name, 0);
         }

@@ -49,6 +49,20 @@ public sealed class NetWasmComponentizeTaskTests
             sessions.Session.Request.OptimizationOverrides?.ManagedInliningHints ?? ManagedInliningHints.Auto);
     }
 
+    // The optimizer merges similar functions only where a project opts in.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PassesTheOptimizersMergeOfSimilarFunctionsToTheLinkSession(bool merge)
+    {
+        var sessions = new RecordingSessionFactory();
+        var task = CreateTask(sessions, new RecordingManifestInputsReader(),
+            new RecordingManifestWriter(), new RecordingEntryPointReader());
+        task.OptimizerMergeSimilarFunctions = merge;
+        Assert.True(task.Execute());
+        Assert.Equal(merge, sessions.Session.Request!.OptimizationOverrides?.MergeSimilarFunctions ?? false);
+    }
+
     // Empty leaves the low-memory choice to the preset; true or false overrides it.
     [Theory]
     [InlineData("", null)]

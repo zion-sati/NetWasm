@@ -16,7 +16,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
     IControlFlowGraphBuilderFactory graphBuilders,
     Arrays.IArrayBoundsCheckEliminatorFactory arrayBounds,
     Arrays.IRepeatedArrayAccessEliminatorFactory repeatedAccesses,
-    NullChecks.IConstructedObjectNullCheckEliminatorFactory constructedObjects,
+    NullChecks.IObjectNullCheckEliminatorFactory constructedObjects,
     NullChecks.IByRefNullCheckEliminatorFactory byRefNullChecks,
     IIntegerCheckEliminatorFactory integerChecks,
     ILogger<DiagnosticReachableMethodAnalyzer> logger) : IReachableMethodAnalyzerFactory
@@ -26,7 +26,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
         IControlFlowGraphBuilderFactory graphBuilders,
         Arrays.IArrayBoundsCheckEliminatorFactory arrayBounds,
         Arrays.IRepeatedArrayAccessEliminatorFactory repeatedAccesses,
-        NullChecks.IConstructedObjectNullCheckEliminatorFactory constructedObjects,
+        NullChecks.IObjectNullCheckEliminatorFactory constructedObjects,
         NullChecks.IByRefNullCheckEliminatorFactory byRefNullChecks,
         IIntegerCheckEliminatorFactory integerChecks) : this(
             stackValidators,
@@ -48,7 +48,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
         throw new ArgumentNullException(nameof(arrayBounds));
     private readonly Arrays.IRepeatedArrayAccessEliminatorFactory _repeatedAccesses = repeatedAccesses ??
         throw new ArgumentNullException(nameof(repeatedAccesses));
-    private readonly NullChecks.IConstructedObjectNullCheckEliminatorFactory _constructedObjects = constructedObjects ??
+    private readonly NullChecks.IObjectNullCheckEliminatorFactory _constructedObjects = constructedObjects ??
         throw new ArgumentNullException(nameof(constructedObjects));
     private readonly NullChecks.IByRefNullCheckEliminatorFactory _byRefNullChecks = byRefNullChecks ??
         throw new ArgumentNullException(nameof(byRefNullChecks));
@@ -68,6 +68,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
         WasmOptimizationSettings settings,
+        int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
         IReachabilityInstructionAnalyzer instructionAnalyzer) =>
         new DiagnosticReachableMethodAnalyzer(
@@ -79,12 +80,17 @@ internal sealed class ReachableMethodAnalyzerFactory(
             specializer,
             optimizer,
             // A body a whole-program reduction rewrote finds its proofs again.
-            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, settings),
+            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, settings, nativeIntegerSize),
             ArrayStoreProverFactory.Create(typeDefinitions, fields, settings),
             exceptionDiscovery,
             _stackValidators,
             _graphBuilders.Create(),
-            instructionAnalyzer),
+            instructionAnalyzer,
+            new TypeSwitches.TypeSwitchPartitioner(
+                new TypeSwitches.TypeComparisonSiteFinder(calledMethods,
+                    new Constants.PureReferenceComparisonClassifier(new CalleeMethodBodyReader(methodBodies),
+                        calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics)),
+                new DominatorTreeBuilder())),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
     // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a
@@ -97,7 +103,8 @@ internal sealed class ReachableMethodAnalyzerFactory(
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
-        WasmOptimizationSettings settings)
+        WasmOptimizationSettings settings,
+        int nativeIntegerSize)
     {
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
@@ -106,8 +113,9 @@ internal sealed class ReachableMethodAnalyzerFactory(
             _arrayBounds.Create(graphBuilder, stackValidator, dominance, settings,
                 new Arrays.ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
             _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
-            _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
-            _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
-            _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings));
+            _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
+            _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),
+            _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings),
+            InitializedStaticAccessProver.Create(graphBuilder, dominance, fields, settings));
     }
 }

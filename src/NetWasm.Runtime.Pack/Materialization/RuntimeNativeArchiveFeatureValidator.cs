@@ -50,7 +50,7 @@ internal sealed class RuntimeNativeArchiveFeatureValidator(
         }
         catch (InvalidOperationException exception)
         {
-            throw new InvalidOperationException(
+            throw new InvalidTaskInputException(
                 $"Native library '{request.LibraryName}' uses WebAssembly beyond NetWasm's static native profile " +
                 $"({string.Join(", ", request.Module.Profile.Features)}): {Reason(request.Module.LogPath)}. " +
                 "Build it without that feature.", exception);

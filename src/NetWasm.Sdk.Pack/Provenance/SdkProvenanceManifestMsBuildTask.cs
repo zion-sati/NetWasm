@@ -58,7 +58,7 @@ public sealed class SdkProvenanceManifestMsBuildTask : MsBuildTask
         {
             var code = exception is NetWasmPackException packException ? packException.Code : NetWasmPackErrorCode.NWPK014;
             var message = exception is NetWasmPackException safeException ? safeException.SafeMessage : "The SDK provenance manifest could not be written.";
-            Log.LogError($"{code}: {message}");
+            Log.LogError(PackTaskErrorText.For(code, message, exception));
             return false;
         }
     }

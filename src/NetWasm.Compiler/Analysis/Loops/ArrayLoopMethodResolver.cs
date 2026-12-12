@@ -28,7 +28,8 @@ internal sealed class ArrayLoopMethodResolver(
     public MethodInstanceModel Resolve(string name, CliTypeIdentity element) =>
         _instances.GetOrAdd((name, element.CanonicalName), _ =>
         {
-            var method = _type.Value.Methods.Select(methods.GetMethod).Single(method => method.Name == name);
+            var method = _type.Value.Methods.Select(methods.GetMethod)
+                .ContractMember(method => method.Name == name, _type.Value.FullName, name);
             return instances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, symbols.Format(method), 0,
                 new CliGenericContext([], [element]));
         });

@@ -40,7 +40,7 @@ public sealed class NetWasmMaterializeWitWorkerPackageTask : Microsoft.Build.Uti
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK071: {exception.Message}");
+            Log.LogError($"NWSDK071: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

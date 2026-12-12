@@ -80,7 +80,7 @@ internal sealed class VirtualFunctionLoadEmitter(
                 }
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)functionLocal)));
             },
-            () => exceptions.Emit(code, ManagedExceptionKind.InvalidCast, request.Context.ManagedThrowFunction)));
+            () => exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, request.Context.ManagedThrowFunction)));
         request.Stack[receiver] = CliValueKind.NativeInt;
     }
 

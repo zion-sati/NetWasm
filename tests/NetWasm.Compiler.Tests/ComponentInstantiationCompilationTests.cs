@@ -82,13 +82,11 @@ public sealed class ComponentInstantiationCompilationTests
 
         Assert.True(exitCode == 0, $"exit code {exitCode}: {error}");
         Assert.Equal("102", output.Trim());
-        // Without TZ, local time is UTC; with a zone and no time zone data, the export that reads
-        // local time fails in its own code, after instantiation.
+        // Local time is UTC without TZ, and with a zone but no time zone data, as on desktop .NET.
         var (localExitCode, localOutput, localError) = await RunWasmtimeWithOutput(
             assets.Root, [.. environment, "--invoke", "local-offset()", component]);
-        Assert.Equal(timeZone is null, localExitCode == 0);
-        Assert.Equal(timeZone is null ? "0" : "", localOutput.Trim());
-        Assert.Equal(timeZone is not null, localError.Contains("thrown Wasm exception", StringComparison.Ordinal));
+        Assert.True(localExitCode == 0, $"exit code {localExitCode}: {localError}");
+        Assert.Equal("0", localOutput.Trim());
     }
 
     private const string LibraryWorld = """

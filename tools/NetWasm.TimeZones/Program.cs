@@ -13,10 +13,7 @@ internal static class Program
     internal static ITimeZoneToolApplication Create() => new TimeZoneToolApplication(
         new TimeZoneCommandLineParser(),
         new TimeZoneGenerationCommand(
-            new TimeZoneCatalogReader(
-                new IanaVersionReader(),
-                new TzifParser(
-                    new PosixFutureRuleExpander(new PosixRuleParser()))),
+            new TimeZoneCatalogReader(new IanaVersionReader()),
             new TimeZoneSelectionSelector(),
             new TimeZoneAssetEncoder(),
             new BrotliAssetCompressor(),

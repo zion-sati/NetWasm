@@ -304,7 +304,7 @@ public sealed class RuntimeNativeModuleMaterializerTests
             SourceLayout = request.SourceLayout with { ImportModules = ["webgl"] },
         };
 
-        var error = Assert.Throws<InvalidOperationException>(() => fixture.Create().Materialize(request));
+        var error = Assert.Throws<InvalidTaskInputException>(() => fixture.Create().Materialize(request));
 
         Assert.Contains("A component has no JavaScript", error.Message, StringComparison.Ordinal);
         Assert.Empty(fixture.Commands);

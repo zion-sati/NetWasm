@@ -17,8 +17,8 @@ const u32 = Object.freeze({
   size: 4,
 });
 
-function instance() {
-  const memory = new WebAssembly.Memory({ initial: 1 });
+function instance(pages = 1) {
+  const memory = new WebAssembly.Memory({ initial: pages });
   const model = createRawComponentModel({ memory: () => memory });
   const view = () => new DataView(memory.buffer);
   const write = (address, values) => new Uint8Array(memory.buffer, address, values.length).set(values);
@@ -443,6 +443,31 @@ test("a host turn is setImmediate, else an unclamped MessageChannel message, nev
   for (const channel of channels) channel.port1.close();
 });
 
+test("a host turn without setImmediate or MessageChannel is a zero-delay timer", async () => {
+  const delays = [];
+  const turn = createHostTurn({
+    setTimeout: (action, delay) => { delays.push(delay); return setTimeout(action, delay); },
+  });
+  await turn();
+  await turn();
+  assert.deepEqual(delays, [0, 0]);
+});
+
+test("a MessageChannel host turn without its own clock reads performance.now()", async () => {
+  const channels = [];
+  class TrackedChannel extends MessageChannel {
+    constructor() { super(); channels.push(this); }
+  }
+  let timers = 0;
+  const turn = createHostTurn({
+    MessageChannel: TrackedChannel,
+    setTimeout: (action, delay) => { timers++; return setTimeout(action, delay); },
+  });
+  await turn();
+  assert.equal(timers, 0);
+  for (const channel of channels) channel.port1.close();
+});
+
 test("a wake gives a waiting callback a turn without an event", async () => {
   const { model } = instance();
   const set = model.root["[waitable-set-new]"]();
@@ -513,4 +538,51 @@ test("rejects invalid options, codecs and handles", () => {
   assert.throws(() => model.stream.write(bytes, 5, 0, 1), /invalid Component Model handle/);
   const [, writable] = [0, Number(model.stream.new(bytes) >> 32n)];
   assert.throws(() => model.stream.cancelWrite(writable), /no stream write/);
+});
+
+// A wasm32 guest passes an address at 2 GiB or above as a negative i32; memories reach 4 GiB.
+const high = 0x8000_0100;
+const signed = address => address | 0;
+
+test("the built-ins take a wasm32 guest's addresses at 2 GiB and above", async () => {
+  const { model, view, write, read, event, split } = instance(32_769);
+  const [readable, writable] = split(model.stream.new(bytes));
+  const reader = model.liftStream(readable);
+  write(high, [1, 2, 3]);
+  assert.equal(model.stream.write(bytes, writable, signed(high), 3), (3 << 4) | 0);
+  assert.deepEqual([...(await reader.read({ count: 64 })).value], [1, 2, 3]);
+
+  const lowered = model.lowerStream([33, 44], u32);
+  assert.equal(model.stream.read(u32, lowered, signed(high + 16), 2), (2 << 4) | 0);
+  assert.deepEqual([view().getUint32(high + 16, true), view().getUint32(high + 20, true)], [33, 44]);
+
+  const set = model.root["[waitable-set-new]"]();
+  async function* chunks() { yield Uint8Array.of(7, 8); }
+  const asynchronous = model.lowerStream(chunks(), bytes);
+  model.root["[waitable-join]"](asynchronous, set);
+  assert.equal(model.stream.read(bytes, asynchronous, signed(high + 32), 4), 0xffffffff);
+  await settle();
+  assert.equal(model.root["[waitable-set-wait]"](set, signed(high + 48)), 2);
+  assert.deepEqual(event(high + 48), [asynchronous, (2 << 4) | 0]);
+  assert.deepEqual(read(high + 32, 2), [7, 8]);
+
+  const [future, futureWritable] = split(model.future.new(u32));
+  const value = model.liftFuture(future);
+  view().setUint32(high + 64, 9, true);
+  assert.equal(model.future.write(u32, futureWritable, signed(high + 64)), 0);
+  model.future.dropWritable(futureWritable);
+  assert.equal(await value, 9);
+  let resolve;
+  const later = model.lowerFuture(new Promise(done => { resolve = done; }), u32);
+  model.root["[waitable-join]"](later, set);
+  assert.equal(model.future.read(u32, later, signed(high + 80)), 0xffffffff);
+  resolve(77);
+  await settle();
+  assert.equal(model.root["[waitable-set-poll]"](set, signed(high + 48)), 4);
+  assert.deepEqual(event(high + 48), [later, 0]);
+  assert.equal(view().getUint32(high + 80, true), 77);
+  const ready = model.lowerFuture(Promise.resolve(5), u32);
+  await settle();
+  assert.equal(model.future.read(u32, ready, signed(high + 96)), 0);
+  assert.equal(view().getUint32(high + 96, true), 5);
 });

@@ -30,8 +30,10 @@ internal sealed class SpanLengthResolver(
         var span = indexer.DeclaringType;
         return _instances.GetOrAdd(span.CanonicalName, _ =>
         {
-            var getter = types.FindType(span.ElementType!.FullName!).Methods.Select(methods.GetMethod)
-                .Single(method => method is { Name: "get_Length", IsStatic: false });
+            var type = span.ElementType!.FullName!;
+            var getter = types.FindType(type).Methods.Select(methods.GetMethod)
+                .ContractMember(method => method is { Name: "get_Length", IsStatic: false }, type, "get_Length",
+                    "as an instance method");
             return instances.ResolveMethodInstance(getter.Key.Assembly, getter.Key.MetadataToken, symbols.Format(getter), 0,
                 new CliGenericContext(span.TypeArguments, []));
         });

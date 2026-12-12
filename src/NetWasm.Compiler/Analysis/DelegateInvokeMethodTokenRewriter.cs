@@ -67,9 +67,10 @@ internal sealed class DelegateInvokeMethodTokenRewriter(
 
     private MethodInstanceModel Thrower(MethodInstanceModel handle)
     {
-        var thrower = typeDefinitions.ResolveTypeIdentity(handle.DeclaringType).Methods
+        var handleType = typeDefinitions.ResolveTypeIdentity(handle.DeclaringType);
+        var thrower = handleType.Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "ThrowNotDelegate");
+            .ContractMember(method => method.Name == "ThrowNotDelegate", handleType.FullName, "ThrowNotDelegate");
         return methodInstances.ResolveMethodInstance(
             thrower.Key.Assembly, thrower.Key.MetadataToken, symbols.Format(thrower), 0);
     }

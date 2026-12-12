@@ -163,7 +163,48 @@ test("a registered module's instances serve split_is_loaded and split_load", asy
   assert.equal(await services.split_load("charts"), 0);
   assert.equal(services.split_is_loaded("charts"), true);
   assert.equal(lazyPieceLoaderFor(instance).isLoaded("charts"), true);
-  assert.equal(services.split_piece_name(0), "charts");
+});
+
+// Settles to "pending" when the promise has not settled after the queued work of the current turn has run.
+const settled = promise => Promise.race([
+  promise.then(() => "fulfilled", () => "rejected"),
+  new Promise(resolve => setTimeout(() => resolve("pending"), 20)),
+]);
+
+test("a piece's code that runs before the piece loads stops the program: it is named, and no load settles after",
+  async () => {
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const module = new WebAssembly.Module(mainBytes);
+    registerLazyPieceSource(module, {
+      pieces: selectLazyPieceArtifacts([application, pieceArtifact("charts"), pieceArtifact("maps")], application),
+      readArtifact: async () => { await gate; return pieceBytes; },
+      hashBytes,
+      compileModule: bytes => WebAssembly.compile(bytes),
+    });
+    const instance = await WebAssembly.instantiate(module);
+    bindLazyPieceInstance(instance, module);
+    const reports = [];
+    const services = createLazyPieceServices(() => instance, message => reports.push(message));
+    const inFlight = services.split_load("charts");
+
+    assert.equal(services.split_not_loaded(1), undefined);
+    assert.deepEqual(reports, [
+      "Code from lazily loaded piece 'maps' ran before the piece was loaded, so the program stops. " +
+      "Call it through NetWasm.Splitting.LazyModule.LoadAsync.",
+    ]);
+    release();
+    assert.equal(await settled(inFlight), "pending");
+    assert.equal(await settled(services.split_load("maps")), "pending");
+  });
+
+test("the not-loaded report never throws: without a loader it names the piece by number, and a failing report is "
+  + "dropped", () => {
+  const reports = [];
+  assert.equal(createLazyPieceServices(undefined, message => reports.push(message)).split_not_loaded(3), undefined);
+  assert.match(reports[0], /piece '#3' ran before/u);
+  assert.equal(createLazyPieceServices(undefined, () => { throw new Error("no console"); }).split_not_loaded(3),
+    undefined);
 });
 
 test("a piece's number gives its name, and a number the deployment lacks gives the number", () => {
