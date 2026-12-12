@@ -870,7 +870,6 @@
     <Compile Include="Version.cs" />
     <Compile Include="AppContext.cs" />
     <Compile Include="AppContext.Events.cs" />
-    <Compile Include="FloatingBigInteger.cs" />
     <Compile Include="Number.cs" />
     <Compile Include="Number.BigInteger.cs" />
     <Compile Include="Number.DiyFp.cs" />
