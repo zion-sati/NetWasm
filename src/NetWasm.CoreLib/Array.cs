@@ -826,11 +826,16 @@ namespace System
             }
         }
 
-        public static void Sort<T>(T[] array) => Sort(array, 0, array?.Length ?? 0, null);
+        public static void Sort<T>(T[] array) => Sort(array, 0, array?.Length ?? 0);
         public static void Sort<T>(T[] array, IComparer<T>? comparer) =>
             Sort(array, 0, array?.Length ?? 0, comparer);
-        public static void Sort<T>(T[] array, int index, int length) =>
-            Sort(array, index, length, null);
+        // NetWasm: with no comparer to choose, a primitive T sorts directly, and the comparer sort stays out of the
+        // program unless something else asks for it (see ArraySortHelper<T>.SortWithDefaultComparer).
+        public static void Sort<T>(T[] array, int index, int length)
+        {
+            ValidateIndexLength(array, index, length);
+            ArraySortHelper<T>.SortWithDefaultComparer(SortSpan(array, index, length));
+        }
         public static void Sort<T>(T[] array, Comparison<T> comparison)
         {
             if (array is null)
@@ -850,17 +855,49 @@ namespace System
         }
 
         public static void Sort<TKey, TValue>(TKey[] keys, TValue[]? items) =>
-            Sort(keys, items, 0, keys?.Length ?? 0, null);
+            Sort(keys, items, 0, keys?.Length ?? 0);
         public static void Sort<TKey, TValue>(TKey[] keys, TValue[]? items, IComparer<TKey>? comparer) =>
             Sort(keys, items, 0, keys?.Length ?? 0, comparer);
-        public static void Sort<TKey, TValue>(TKey[] keys, TValue[]? items, int index, int length) =>
-            Sort(keys, items, index, length, null);
+        // NetWasm: with no comparer to choose, primitive keys sort directly, and the comparer sort stays out of the
+        // program unless something else asks for it (see ArraySortHelper<T>.SortWithDefaultComparer).
+        public static void Sort<TKey, TValue>(TKey[] keys, TValue[]? items, int index, int length)
+        {
+            ValidateKeysAndItems(keys, items, index, length);
+            if (items is null)
+            {
+                ArraySortHelper<TKey>.SortWithDefaultComparer(SortSpan(keys, index, length));
+                return;
+            }
+            ArraySortHelper<TKey, TValue>.SortWithDefaultComparer(
+                SortSpan(keys, index, length),
+                SortSpan(items, index, length));
+        }
         public static void Sort<TKey, TValue>(
             TKey[] keys,
             TValue[]? items,
             int index,
             int length,
             IComparer<TKey>? comparer)
+        {
+            ValidateKeysAndItems(keys, items, index, length);
+            if (items is null)
+            {
+                ArraySortHelper<TKey>.Default.Sort(
+                    SortSpan(keys, index, length),
+                    comparer);
+                return;
+            }
+            ArraySortHelper<TKey, TValue>.Default.Sort(
+                SortSpan(keys, index, length),
+                SortSpan(items, index, length),
+                comparer);
+        }
+
+        private static void ValidateKeysAndItems<TKey, TValue>(
+            [NotNull] TKey[]? keys,
+            TValue[]? items,
+            int index,
+            int length)
         {
             if (keys is null)
             {
@@ -878,17 +915,6 @@ namespace System
             {
                 ThrowArgument(SR.Argument_InvalidOffLen, null);
             }
-            if (items is null)
-            {
-                ArraySortHelper<TKey>.Default.Sort(
-                    SortSpan(keys, index, length),
-                    comparer);
-                return;
-            }
-            ArraySortHelper<TKey, TValue>.Default.Sort(
-                SortSpan(keys, index, length),
-                SortSpan(items, index, length),
-                comparer);
         }
 
         // Sorting only permutes an array's own elements, so a covariant array (a string[] passed as an object[])

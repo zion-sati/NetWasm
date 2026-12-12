@@ -4324,8 +4324,15 @@ namespace System
         /// <exception cref="InvalidOperationException">
         /// One or more elements in <paramref name="span"/> do not implement the <see cref="IComparable{T}" /> interface.
         /// </exception>
-        public static void Sort<T>(this Span<T> span) =>
-            Sort(span, (IComparer<T>?)null);
+        public static void Sort<T>(this Span<T> span)
+        {
+            // NetWasm: with no comparer to choose, a primitive T sorts directly, and the comparer sort stays out of
+            // the program unless something else asks for it (see ArraySortHelper<T>.SortWithDefaultComparer).
+            if (span.Length > 1)
+            {
+                ArraySortHelper<T>.SortWithDefaultComparer(span);
+            }
+        }
 
         /// <summary>
         /// Sorts the elements in the entire <see cref="Span{T}" /> using the <typeparamref name="TComparer" />.
@@ -4394,8 +4401,18 @@ namespace System
         /// <exception cref="InvalidOperationException">
         /// One or more elements in <paramref name="keys"/> do not implement the <see cref="IComparable{T}" /> interface.
         /// </exception>
-        public static void Sort<TKey, TValue>(this Span<TKey> keys, Span<TValue> items) =>
-            Sort(keys, items, (IComparer<TKey>?)null);
+        public static void Sort<TKey, TValue>(this Span<TKey> keys, Span<TValue> items)
+        {
+            if (keys.Length != items.Length)
+                ThrowHelper.ThrowArgumentException(ExceptionResource.Argument_SpansMustHaveSameLength);
+
+            // NetWasm: with no comparer to choose, primitive keys sort directly (see
+            // ArraySortHelper<T>.SortWithDefaultComparer).
+            if (keys.Length > 1)
+            {
+                ArraySortHelper<TKey, TValue>.SortWithDefaultComparer(keys, items);
+            }
+        }
 
         /// <summary>
         /// Sorts a pair of spans (one containing the keys and the other containing the corresponding items)

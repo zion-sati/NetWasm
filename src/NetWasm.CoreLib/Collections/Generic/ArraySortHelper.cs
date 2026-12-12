@@ -20,6 +20,11 @@ namespace System.Collections.Generic
 
         public void Sort(Span<T> keys, IComparer<T>? comparer)
         {
+            if ((comparer is null || comparer == Comparer<T>.Default) && TrySortPrimitive(keys))
+            {
+                return;
+            }
+
             // Add a try block here to detect IComparers (or their
             // underlying IComparables, etc) that are bogus.
             try
@@ -288,25 +293,7 @@ namespace System.Collections.Generic
             {
                 if (comparer == null || comparer == Comparer<T>.Default)
                 {
-                    if (keys.Length > 1)
-                    {
-                        // For floating-point, do a pre-pass to move all NaNs to the beginning
-                        // so that we can do an optimized comparison as part of the actual sort
-                        // on the remainder of the values.
-                        if (typeof(T) == typeof(double) ||
-                            typeof(T) == typeof(float) ||
-                            typeof(T) == typeof(Half))
-                        {
-                            int nanLeft = SortUtils.MoveNansToFront(keys, default(Span<byte>));
-                            if (nanLeft == keys.Length)
-                            {
-                                return;
-                            }
-                            keys = keys.Slice(nanLeft);
-                        }
-
-                        IntroSort(keys, 2 * (BitOperations.Log2((uint)keys.Length) + 1));
-                    }
+                    SortWithDefaultComparer(keys);
                 }
                 else
                 {
@@ -347,6 +334,30 @@ namespace System.Collections.Generic
         }
 
         #endregion
+
+        // NetWasm: the default-comparer sort, which ArraySortHelper<T> calls for a primitive T (see TrySortPrimitive).
+        internal static void SortWithDefaultComparer(Span<T> keys)
+        {
+            if (keys.Length > 1)
+            {
+                // For floating-point, do a pre-pass to move all NaNs to the beginning
+                // so that we can do an optimized comparison as part of the actual sort
+                // on the remainder of the values.
+                if (typeof(T) == typeof(double) ||
+                    typeof(T) == typeof(float) ||
+                    typeof(T) == typeof(Half))
+                {
+                    int nanLeft = SortUtils.MoveNansToFront(keys, default(Span<byte>));
+                    if (nanLeft == keys.Length)
+                    {
+                        return;
+                    }
+                    keys = keys.Slice(nanLeft);
+                }
+
+                IntroSort(keys, 2 * (BitOperations.Log2((uint)keys.Length) + 1));
+            }
+        }
 
         // This function is called when the user doesn't specify any comparer.
         // Since T is constrained here, we can call IComparable<T>.CompareTo here.
@@ -616,6 +627,11 @@ namespace System.Collections.Generic
     {
         public void Sort(Span<TKey> keys, Span<TValue> values, IComparer<TKey>? comparer)
         {
+            if ((comparer is null || comparer == Comparer<TKey>.Default) && TrySortPrimitive(keys, values))
+            {
+                return;
+            }
+
             // Add a try block here to detect IComparers (or their
             // underlying IComparables, etc) that are bogus.
             try
@@ -839,26 +855,7 @@ namespace System.Collections.Generic
             {
                 if (comparer == null || comparer == Comparer<TKey>.Default)
                 {
-                    if (keys.Length > 1)
-                    {
-                        // For floating-point, do a pre-pass to move all NaNs to the beginning
-                        // so that we can do an optimized comparison as part of the actual sort
-                        // on the remainder of the values.
-                        if (typeof(TKey) == typeof(double) ||
-                            typeof(TKey) == typeof(float) ||
-                            typeof(TKey) == typeof(Half))
-                        {
-                            int nanLeft = SortUtils.MoveNansToFront(keys, values);
-                            if (nanLeft == keys.Length)
-                            {
-                                return;
-                            }
-                            keys = keys.Slice(nanLeft);
-                            values = values.Slice(nanLeft);
-                        }
-
-                        IntroSort(keys, values, 2 * (BitOperations.Log2((uint)keys.Length) + 1));
-                    }
+                    SortWithDefaultComparer(keys, values);
                 }
                 else
                 {
@@ -872,6 +869,32 @@ namespace System.Collections.Generic
             catch (Exception e)
             {
                 ThrowHelper.ThrowInvalidOperationException(ExceptionResource.InvalidOperation_IComparerFailed, e);
+            }
+        }
+
+        // NetWasm: the default-comparer sort, which ArraySortHelper<TKey, TValue> calls for a primitive TKey (see
+        // TrySortPrimitive).
+        internal static void SortWithDefaultComparer(Span<TKey> keys, Span<TValue> values)
+        {
+            if (keys.Length > 1)
+            {
+                // For floating-point, do a pre-pass to move all NaNs to the beginning
+                // so that we can do an optimized comparison as part of the actual sort
+                // on the remainder of the values.
+                if (typeof(TKey) == typeof(double) ||
+                    typeof(TKey) == typeof(float) ||
+                    typeof(TKey) == typeof(Half))
+                {
+                    int nanLeft = SortUtils.MoveNansToFront(keys, values);
+                    if (nanLeft == keys.Length)
+                    {
+                        return;
+                    }
+                    keys = keys.Slice(nanLeft);
+                    values = values.Slice(nanLeft);
+                }
+
+                IntroSort(keys, values, 2 * (BitOperations.Log2((uint)keys.Length) + 1));
             }
         }
 
@@ -1576,6 +1599,150 @@ namespace System.Collections.Generic
         private static readonly ArraySortHelper<T> s_defaultArraySortHelper = new();
 
         public static ArraySortHelper<T> Default => s_defaultArraySortHelper;
+
+        // A sort with no comparer. The type tests are the caller's own, not TrySortPrimitive's result, so they fold here:
+        // for a primitive T the comparer sort is unreachable, and a program that sorts primitives only this way keeps
+        // no delegate sort for them. The types are TrySortPrimitive's, which sorts each of them: the primitive corpus of
+        // ArraySortCompatibilityCorpusTests sorts every one through this method and checks the order against desktop .NET.
+        internal static void SortWithDefaultComparer(Span<T> keys)
+        {
+            if (typeof(T) == typeof(byte) || typeof(T) == typeof(sbyte) ||
+                typeof(T) == typeof(ushort) || typeof(T) == typeof(short) ||
+                typeof(T) == typeof(uint) || typeof(T) == typeof(int) ||
+                typeof(T) == typeof(ulong) || typeof(T) == typeof(long) ||
+                typeof(T) == typeof(nuint) || typeof(T) == typeof(nint) ||
+                typeof(T) == typeof(float) || typeof(T) == typeof(double) ||
+                typeof(T) == typeof(Half) || typeof(T) == typeof(char))
+            {
+                TrySortPrimitive(keys);
+                return;
+            }
+
+            Default.Sort(keys, null);
+        }
+
+        // CoreCLR sorts a T that implements IComparable<T> with GenericArraySortHelper<T> when the comparer is the
+        // default one: it compares directly, where this helper calls the comparer's Compare through a delegate for
+        // every comparison. The compiler knows T, so for a primitive T, whose CompareTo the default comparer calls,
+        // every test below but T's own folds away, and the sort is CoreCLR's, with its order of NaNs and equal keys.
+        // Any other T takes the delegate path and keeps no code of this method. Each branch reinterprets the span only
+        // as its own element type, so the span keeps its length and its bounds.
+        private static bool TrySortPrimitive(Span<T> keys)
+        {
+            if (typeof(T) == typeof(byte))
+            {
+                GenericArraySortHelper<byte>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, byte>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(sbyte))
+            {
+                GenericArraySortHelper<sbyte>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, sbyte>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(ushort))
+            {
+                GenericArraySortHelper<ushort>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, ushort>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(short))
+            {
+                GenericArraySortHelper<short>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, short>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(uint))
+            {
+                GenericArraySortHelper<uint>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, uint>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(int))
+            {
+                GenericArraySortHelper<int>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, int>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(ulong))
+            {
+                GenericArraySortHelper<ulong>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, ulong>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(long))
+            {
+                GenericArraySortHelper<long>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, long>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(nuint))
+            {
+                GenericArraySortHelper<nuint>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, nuint>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(nint))
+            {
+                GenericArraySortHelper<nint>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, nint>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(float))
+            {
+                GenericArraySortHelper<float>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, float>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(double))
+            {
+                GenericArraySortHelper<double>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, double>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(Half))
+            {
+                GenericArraySortHelper<Half>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, Half>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            if (typeof(T) == typeof(char))
+            {
+                GenericArraySortHelper<char>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<T, char>(ref MemoryMarshal.GetReference(keys)), keys.Length));
+                return true;
+            }
+
+            return false;
+        }
     }
 
     internal sealed partial class ArraySortHelper<TKey, TValue>
@@ -1583,5 +1750,167 @@ namespace System.Collections.Generic
         private static readonly ArraySortHelper<TKey, TValue> s_defaultArraySortHelper = new();
 
         public static ArraySortHelper<TKey, TValue> Default => s_defaultArraySortHelper;
+
+        // As ArraySortHelper<T>.SortWithDefaultComparer, for keys and the values that move with them. Its callers pass
+        // values as long as keys, so TrySortPrimitive sorts every primitive key; should values ever be shorter, the
+        // sort is refused rather than left undone.
+        internal static void SortWithDefaultComparer(Span<TKey> keys, Span<TValue> values)
+        {
+            if (typeof(TKey) == typeof(byte) || typeof(TKey) == typeof(sbyte) ||
+                typeof(TKey) == typeof(ushort) || typeof(TKey) == typeof(short) ||
+                typeof(TKey) == typeof(uint) || typeof(TKey) == typeof(int) ||
+                typeof(TKey) == typeof(ulong) || typeof(TKey) == typeof(long) ||
+                typeof(TKey) == typeof(nuint) || typeof(TKey) == typeof(nint) ||
+                typeof(TKey) == typeof(float) || typeof(TKey) == typeof(double) ||
+                typeof(TKey) == typeof(Half) || typeof(TKey) == typeof(char))
+            {
+                if (!TrySortPrimitive(keys, values))
+                {
+                    ThrowHelper.ThrowArgumentException(ExceptionResource.Argument_InvalidOffLen);
+                }
+                return;
+            }
+
+            Default.Sort(keys, values, null);
+        }
+
+        // As ArraySortHelper<T>.TrySortPrimitive, for keys and the values that move with them. Array.Sort and
+        // MemoryExtensions.Sort pass values as long as keys; values that were shorter would leave the direct sort to the
+        // delegate one, whose bounds checks report them as before.
+        private static bool TrySortPrimitive(Span<TKey> keys, Span<TValue> values)
+        {
+            if (values.Length < keys.Length)
+            {
+                return false;
+            }
+
+            if (typeof(TKey) == typeof(byte))
+            {
+                GenericArraySortHelper<byte, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, byte>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(sbyte))
+            {
+                GenericArraySortHelper<sbyte, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, sbyte>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(ushort))
+            {
+                GenericArraySortHelper<ushort, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, ushort>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(short))
+            {
+                GenericArraySortHelper<short, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, short>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(uint))
+            {
+                GenericArraySortHelper<uint, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, uint>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(int))
+            {
+                GenericArraySortHelper<int, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, int>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(ulong))
+            {
+                GenericArraySortHelper<ulong, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, ulong>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(long))
+            {
+                GenericArraySortHelper<long, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, long>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(nuint))
+            {
+                GenericArraySortHelper<nuint, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, nuint>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(nint))
+            {
+                GenericArraySortHelper<nint, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, nint>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(float))
+            {
+                GenericArraySortHelper<float, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, float>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(double))
+            {
+                GenericArraySortHelper<double, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, double>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(Half))
+            {
+                GenericArraySortHelper<Half, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, Half>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            if (typeof(TKey) == typeof(char))
+            {
+                GenericArraySortHelper<char, TValue>.SortWithDefaultComparer(
+                    MemoryMarshal.CreateSpan(
+                        ref Unsafe.As<TKey, char>(ref MemoryMarshal.GetReference(keys)), keys.Length),
+                    values);
+                return true;
+            }
+
+            return false;
+        }
     }
 }
