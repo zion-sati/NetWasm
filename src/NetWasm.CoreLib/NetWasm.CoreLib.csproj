@@ -1573,6 +1573,7 @@
     <Compile Include="Threading/Timeout.cs" />
     <Compile Include="Threading/ThreadLocal.cs" />
     <Compile Include="Threading/Tasks/TaskScheduler.cs" />
+    <Compile Include="Threading/Tasks/RingQueue.cs" />
     <Compile Include="Threading/Tasks/TaskFactory.cs" />
     <Compile Include="Threading/Tasks/TaskFactory.FromAsync.cs" />
     <Compile Include="Threading/Tasks/Task.FactoryContinuations.cs" />

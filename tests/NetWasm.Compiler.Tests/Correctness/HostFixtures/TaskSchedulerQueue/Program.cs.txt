@@ -1,0 +1,167 @@
+using System;
+using System.Runtime.CompilerServices;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace TaskSchedulerQueueContracts;
+
+public static class EntryPoint
+{
+    private const int Count = 1000;
+    private static int _stage;
+
+    // The last step reached: 1 growing the queue, 2 waiting in queue order, 3 waiting on a middle task, 4 done.
+    public static int Trace() => _stage;
+
+    public static int Main()
+    {
+        Console.WriteLine(RunReactor(42));
+        return 0;
+    }
+
+    public static int Run(int input) => RunReactor(input);
+
+    // Waits only: nothing here yields to the host's event loop, whose turns the asynchronous Main of
+    // ManagedExecutableAsyncMainCompilationTests.TaskSemanticsMatchDesktopInWasmtime covers.
+    public static int RunReactor(int input)
+    {
+        // First, while the default scheduler's queue is still new.
+        _stage = 1;
+        if (QueuePastFourAroundTheHead() is var grown && grown != 0)
+        {
+            return 10 + grown;
+        }
+
+        _stage = 2;
+        var tasks = new WeakReference[Count];
+        if (QueueThenWaitInOrder(tasks) != (long)Count * (Count - 1) / 2)
+        {
+            return 21;
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+        }
+
+        var alive = 0;
+        foreach (var task in tasks)
+        {
+            if (task.IsAlive)
+            {
+                alive++;
+            }
+        }
+
+        // Desktop's thread pool may still hold a few for a moment; the reactor must hold none.
+        if (alive > Count / 100)
+        {
+            return 22;
+        }
+
+        // Last: the middle task stays queued until the loop turns, so the queue's head is no longer one a wait finds.
+        _stage = 3;
+        if (WaitOnAMiddleTaskFirst() is var middle && middle != 0)
+        {
+            return 30 + middle;
+        }
+
+        _stage = 4;
+        return input;
+    }
+
+    // Waiting on the first two of three queued tasks moves the head of the queue's first four slots two places on, so
+    // six more wrap around it and then grow the queue. Every task runs once and returns its own index.
+    private static int QueuePastFourAroundTheHead()
+    {
+        var runs = new int[9];
+        var tasks = new Task<int>[runs.Length];
+        for (var i = 0; i < 3; i++)
+        {
+            tasks[i] = Start(runs, i);
+        }
+
+        if (tasks[0].Result != 0 || tasks[1].Result != 1)
+        {
+            return 1;
+        }
+
+        for (var i = 3; i < tasks.Length; i++)
+        {
+            tasks[i] = Start(runs, i);
+        }
+
+        for (var i = 0; i < tasks.Length; i++)
+        {
+            if (tasks[i].Result != i || Volatile.Read(ref runs[i]) != 1)
+            {
+                return 2;
+            }
+        }
+
+        return 0;
+    }
+
+    // Waiting on queued tasks in the order they were queued takes each off the front of the queue, so the finished
+    // tasks are not kept alive until the loop next turns.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static long QueueThenWaitInOrder(WeakReference[] references)
+    {
+        var tasks = new Task<int>[references.Length];
+        for (var i = 0; i < tasks.Length; i++)
+        {
+            var value = i;
+            tasks[i] = Task.Run(() => value);
+            references[i] = new WeakReference(tasks[i]);
+        }
+
+        long sum = 0;
+        foreach (var task in tasks)
+        {
+            sum += task.Result;
+        }
+
+        return sum;
+    }
+
+    // A wait on a task queued between two others runs it at once; waits on the other two then run each of them, and
+    // every task runs once.
+    private static int WaitOnAMiddleTaskFirst()
+    {
+        var runs = new int[3];
+        var first = Start(runs, 0);
+        var middle = Start(runs, 1);
+        var last = Start(runs, 2);
+        if (middle.Result != 1 || Volatile.Read(ref runs[1]) != 1)
+        {
+            return 1;
+        }
+
+        if (first.Result != 0 || last.Result != 2)
+        {
+            return 2;
+        }
+
+        return CountsAreOne(runs) ? 0 : 3;
+    }
+
+    private static Task<int> Start(int[] runs, int index) => Task.Run(() =>
+    {
+        Interlocked.Increment(ref runs[index]);
+        return index;
+    });
+
+    private static bool CountsAreOne(int[] runs)
+    {
+        for (var i = 0; i < runs.Length; i++)
+        {
+            if (Volatile.Read(ref runs[i]) != 1)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}
