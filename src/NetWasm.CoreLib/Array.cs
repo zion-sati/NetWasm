@@ -369,6 +369,12 @@ namespace System
             {
                 ThrowArgumentOutOfRange("count", SR.ArgumentOutOfRange_Count);
             }
+            if (RuntimeHelpers.IsBitwiseEquatable<T>())
+            {
+                var found = IndexOfBitwise(
+                    ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(array), startIndex), value, count, last: false);
+                return found < 0 ? found : found + startIndex;
+            }
             var comparer = EqualityComparer<T>.Default;
             var end = startIndex + count;
             for (var index = startIndex; index < end; index++)
@@ -450,6 +456,13 @@ namespace System
             if (array.Length == 0)
             {
                 return -1;
+            }
+            if (RuntimeHelpers.IsBitwiseEquatable<T>())
+            {
+                var first = startIndex - count + 1;
+                var found = IndexOfBitwise(
+                    ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(array), first), value, count, last: true);
+                return found < 0 ? found : found + first;
             }
             var comparer = EqualityComparer<T>.Default;
             var end = startIndex - count;
@@ -1705,6 +1718,48 @@ namespace System
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern void InternalClear(Array array, int index, int length);
+
+        // NetWasm: upstream's Array.IndexOf<T> and LastIndexOf<T> search a T whose equality is its bits with SpanHelpers'
+        // vectorized search, by the element's size, as Span<T>.IndexOf does; this CoreLib compared each element through
+        // EqualityComparer<T>.Default, so List<int>.Contains ran element by element. RuntimeHelpers.IsBitwiseEquatable
+        // holds only for the integer primitives, char and bool, so float and double, whose NaN and signed zeros compare
+        // otherwise, keep the comparer. The caller has validated the range, which begins at searchSpace and holds
+        // length elements. The result is an offset within it, or -1.
+        private static unsafe int IndexOfBitwise<T>(ref T searchSpace, T value, int length, bool last)
+        {
+            Debug.Assert(RuntimeHelpers.IsBitwiseEquatable<T>());
+            Debug.Assert(length >= 0);
+            if (sizeof(T) == sizeof(byte))
+            {
+                ref var start = ref Unsafe.As<T, byte>(ref searchSpace);
+                var target = Unsafe.BitCast<T, byte>(value);
+                return last
+                    ? SpanHelpers.LastIndexOfValueType(ref start, target, length)
+                    : SpanHelpers.IndexOfValueType(ref start, target, length);
+            }
+            if (sizeof(T) == sizeof(short))
+            {
+                ref var start = ref Unsafe.As<T, short>(ref searchSpace);
+                var target = Unsafe.BitCast<T, short>(value);
+                return last
+                    ? SpanHelpers.LastIndexOfValueType(ref start, target, length)
+                    : SpanHelpers.IndexOfValueType(ref start, target, length);
+            }
+            if (sizeof(T) == sizeof(int))
+            {
+                ref var start = ref Unsafe.As<T, int>(ref searchSpace);
+                var target = Unsafe.BitCast<T, int>(value);
+                return last
+                    ? SpanHelpers.LastIndexOfValueType(ref start, target, length)
+                    : SpanHelpers.IndexOfValueType(ref start, target, length);
+            }
+            Debug.Assert(sizeof(T) == sizeof(long));
+            ref var wide = ref Unsafe.As<T, long>(ref searchSpace);
+            var wideTarget = Unsafe.BitCast<T, long>(value);
+            return last
+                ? SpanHelpers.LastIndexOfValueType(ref wide, wideTarget, length)
+                : SpanHelpers.IndexOfValueType(ref wide, wideTarget, length);
+        }
 
         // LastIndexOf<T>'s start and count, checked as upstream checks them.
         private static void ValidateLastSearchRange<T>([NotNull] T[]? array, int startIndex, int count)

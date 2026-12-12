@@ -19,6 +19,7 @@ NetWasm.Compiler.Tests.Correctness.ArrayCloneCompatibilityTests
 NetWasm.Compiler.Tests.Correctness.ArrayCopyBoxingCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayElementAccessCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayEmptyAndStringTrimCompatibilityTests
+NetWasm.Compiler.Tests.Correctness.ArrayIndexOfCompatibilityCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayInitializerCorpusTests
 NetWasm.Compiler.Tests.Correctness.ArrayLengthRunCompilationTests
 NetWasm.Compiler.Tests.Correctness.ArrayLoopFoldCorpusTests
