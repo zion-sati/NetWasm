@@ -28,6 +28,7 @@ import {
 } from "./managed-interop-callback.mjs";
 import {
   managedInteropMemoryOffset,
+  memoryView,
   readMemoryView,
   readString,
   readValueArray,
@@ -440,8 +441,10 @@ function writeResult(request, result, descriptorAddress, callbackHandles) {
   throw new NetWasmHostError(`unsupported host-service result ${descriptor.result}`);
 }
 
+// The codec's view, one per memory buffer and replaced when memory grows: a result written on every import call
+// should not allocate a view to do it. The slot was checked to lie in memory before any handle was taken.
 function writeHandle(_handles, handle, memory, byteOffset) {
-  new DataView(memory.buffer).setInt32(byteOffset, handle, true);
+  memoryView(memory).setInt32(byteOffset, handle, true);
 }
 
 

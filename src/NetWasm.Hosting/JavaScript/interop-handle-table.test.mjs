@@ -25,6 +25,37 @@ test("owns, reuses, and deterministically closes ordinary handles", () => {
   table.releaseSubscription(second);
 });
 
+test("holds null and undefined like any value, and never issued handles are stale", () => {
+  const table = createInteropHandleTable();
+  const empty = table.acquire(undefined);
+  const nothing = table.acquire(null);
+  assert.deepEqual([table.get(empty), table.get(nothing), table.count], [undefined, null, 2]);
+  for (const handle of [0, 3, 0xffff_ffff]) {
+    assert.throws(() => table.get(handle), /stale/);
+    assert.throws(() => table.release(handle), /stale/);
+  }
+  table.release(empty);
+  assert.throws(() => table.release(empty), /stale/);
+  assert.equal(table.count, 1);
+  assert.equal(table.get(nothing), null);
+});
+
+test("a handle reused after a subscription keeps none of the subscription's callbacks", () => {
+  const calls = [];
+  const table = createInteropHandleTable();
+  const subscription = table.acquireSubscription(
+    { dispose() { calls.push("dispose"); } }, [() => calls.push("callback")]);
+  // Released as an ordinary handle, as an import failure does: nothing is disposed.
+  table.release(subscription);
+  const reused = table.acquire({ dispose() { calls.push("plain dispose"); } });
+  assert.equal(reused, subscription);
+  table.releaseSubscription(reused);
+  assert.throws(() => table.get(reused), /stale/);
+  table.acquire("again");
+  table.dispose();
+  assert.deepEqual(calls, ["plain dispose"]);
+});
+
 test("counts the errors exceptions hold apart from the handles values own", () => {
   const table = createInteropHandleTable();
   const value = table.acquire("value");
@@ -90,4 +121,46 @@ test("rejects malformed handle-table options", () => {
   ]) {
     assert.throws(() => createInteropHandleTable(value), TypeError);
   }
+});
+
+// Released handles are reused before a new one is issued, so the table never grows past the most handles live at
+// once, and a reused handle carries none of its former kind.
+test("reuses released handles before issuing new ones and keeps no former kind", () => {
+  const table = createInteropHandleTable({ maximumHandle: 1000 });
+  const handles = [];
+  for (let index = 0; index < 1000; index++) handles.push(table.acquireHeldError(new Error(`${index}`)));
+  assert.throws(() => table.acquire("overflow"), /exhausted/);
+  for (const handle of handles) table.release(handle);
+  assert.deepEqual([table.count, table.heldErrorCount], [0, 0]);
+  const reused = new Set();
+  for (let index = 0; index < 1000; index++) reused.add(table.acquire(index));
+  assert.deepEqual([reused.size, Math.min(...reused), Math.max(...reused)], [1000, 1, 1000]);
+  assert.deepEqual([table.count, table.heldErrorCount], [1000, 0]);
+  assert.throws(() => table.acquire("overflow"), /exhausted/);
+});
+
+// A subscription's dispose may release other handles, or take new ones, while the table closes; each subscription is
+// still disposed and its callbacks released exactly once.
+test("closes every subscription once when one releases others while the table is disposed", () => {
+  const calls = [];
+  const table = createInteropHandleTable();
+  let second;
+  let third;
+  table.acquireSubscription({
+    dispose() {
+      calls.push("first");
+      table.releaseSubscription(third);
+      table.release(second);
+      table.acquire("taken while closing");
+    },
+  }, [() => calls.push("first callback")]);
+  second = table.acquireSubscription({ dispose() { calls.push("second"); } }, [() => calls.push("second callback")]);
+  third = table.acquireSubscription({ dispose() { calls.push("third"); } }, [() => calls.push("third callback")]);
+  table.dispose();
+  assert.deepEqual(calls, ["first", "third", "third callback", "first callback"]);
+  assert.equal(table.count, 0);
+  assert.throws(() => table.get(third), /stale/);
+  table.releaseSubscription(third);
+  table.dispose();
+  assert.deepEqual(calls, ["first", "third", "third callback", "first callback"]);
 });

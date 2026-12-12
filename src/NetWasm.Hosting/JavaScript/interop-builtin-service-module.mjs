@@ -4,9 +4,7 @@
 import { resolveGlobalJavaScriptImport } from "./javascript-import-resolver.mjs";
 import { createLazyPieceServices } from "./lazy-piece-loader.mjs";
 import { ManagedMemoryView } from "./managed-memory-view.mjs";
-import {
-  writeManagedInteropString,
-} from "./managed-interop-memory-codec.mjs";
+import { writeString } from "./managed-interop-memory-codec.mjs";
 
 const builtinModule = "netwasm.host.v1";
 const requestKeys = [
@@ -44,13 +42,7 @@ export function createInteropBuiltinServiceModule(request) {
       try {
         const value = request.handles.get(handle);
         if (typeof value !== "string") return 1;
-        writeManagedInteropString({
-          value,
-          reference: destination,
-          target: request.contract.target,
-          targetLayout: request.contract.targetLayout,
-          memory: request.readMemory(),
-        });
+        writeString(value, destination, request.contract.target, request.contract.targetLayout, request.readMemory());
         return 0;
       } catch {
         return 1;
