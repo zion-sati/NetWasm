@@ -39,4 +39,37 @@ public interface IWholeProgramAnalyzerFactory
         bool verifiesRoundReuse = false,
         // Shuffle each batch of the closure's work by this seed (tests: what depends on arrival order).
         int? closureOrderSeed = null);
+
+    // The same analyzer, its fact reducers recording their answers in `facts` and held to the answers it holds
+    // (IProgramFactRecorder: code splitting's analyses of the program without a piece). An implementation that takes none
+    // records none and holds none: a piece analysis then answers for itself, and the whole program's answers say every
+    // query stays true.
+    internal IWholeProgramAnalyzer Create(
+        MetadataCompilationSnapshot metadata,
+        ITypeRepository typeRepository,
+        IFieldRepository fieldRepository,
+        IMethodRepository methodRepository,
+        ITypeFinder typeFinder,
+        ITypeDefinitionResolver typeDefinitions,
+        ITypeIdentityResolver typeIdentities,
+        IBaseTypeIdentityResolver baseTypeIdentities,
+        IImplementedInterfaceResolver implementedInterfaces,
+        IMethodBodyReader methodBodies,
+        IMethodInstanceResolver methodInstances,
+        IMethodImplementationResolver methodImplementations,
+        ISymbolFormatter symbols,
+        Func<MethodDefinitionModel, JavaScriptAsyncMethodBinding?> javaScriptAsyncBindings,
+        IRuntimeIntrinsicRegistry intrinsics,
+        WasmOptimizationSettings optimizationSettings,
+        PlatformWorldCapabilities world,
+        ImmutableHashSet<EntityKey>? inliningExcludedCallers,
+        bool reportsReceiverFlow,
+        EntityKey? receiverFlowAuditFailure,
+        bool verifiesRoundReuse,
+        int? closureOrderSeed,
+        IProgramFactRecorder? facts) =>
+        Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
+            baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
+            javaScriptAsyncBindings, intrinsics, optimizationSettings, world, inliningExcludedCallers, reportsReceiverFlow,
+            receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed);
 }

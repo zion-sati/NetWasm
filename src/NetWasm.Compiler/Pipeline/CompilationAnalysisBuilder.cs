@@ -44,7 +44,8 @@ internal sealed class CompilationAnalysisBuilder(
     ICompilerReceiverFlowReportWriter receiverFlowReports,
     IJsonEnumMemberNameValidator jsonEnumMemberNames,
     IFieldAttributeDescriptorReaderFactory fieldAttributes,
-    Splitting.IStubbingMethodBodyReaderFactory stubbingBodies) : ICompilationAnalysisBuilder
+    Splitting.IStubbingMethodBodyReaderFactory stubbingBodies,
+    IProgramFactRecorderFactory programFacts) : ICompilationAnalysisBuilder
 {
     private readonly ICompilerReceiverFlowReportWriter _receiverFlowReports =
         receiverFlowReports ?? throw new ArgumentNullException(nameof(receiverFlowReports));
@@ -106,6 +107,8 @@ internal sealed class CompilationAnalysisBuilder(
         throw new ArgumentNullException(nameof(missingMemberBodies));
     private readonly Splitting.IStubbingMethodBodyReaderFactory _stubbingBodies = stubbingBodies ??
         throw new ArgumentNullException(nameof(stubbingBodies));
+    private readonly IProgramFactRecorderFactory _programFacts = programFacts ??
+        throw new ArgumentNullException(nameof(programFacts));
 
     public CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
@@ -144,6 +147,8 @@ internal sealed class CompilationAnalysisBuilder(
             symbols);
 
         var runtimeIntrinsics = _intrinsics.Create(symbols, metadata.Methods);
+        // The answers the fact reducers give, which a partition analysis is held to (IProgramFactRecorder).
+        var facts = _programFacts.Create(stubs?.HeldFacts);
         var program = _analyzers.Create(
             metadata,
             types,
@@ -166,10 +171,12 @@ internal sealed class CompilationAnalysisBuilder(
             preparation.ReportsReceiverFlow,
             preparation.ReceiverFlowAuditFailure,
             preparation.VerifiesRoundReuse,
-            preparation.ClosureOrderSeed).Analyze(
+            preparation.ClosureOrderSeed,
+            facts).Analyze(
             preparation.Entry.EntryPoint,
             preparation.Exports,
             preparation.ReachabilityRoots);
+        program = program with { Facts = facts.Answers };
         // A partition analysis only says what is reached; the compile's own analysis reports and validates the program.
         if (stubs is not null)
             return new CompilationAnalysis(program);

@@ -182,7 +182,8 @@ internal sealed class CodeSplittingPartitioner(
         var unknownInstance = methodInstances.Create(metadata).ResolveMethodInstance(
             unknown.Assembly, unknown.MetadataToken, formatter.Format(methods[unknown]), 0);
         // What runs before each piece loads: the compile's own analysis of the same program with that piece's bodies
-        // stubbed out, so a failure only it meets is the compiler's, not the program's.
+        // stubbed out, so a failure only it meets is the compiler's, not the program's. It is held to the whole
+        // program's fact answers: the main module is compiled with those, so code they keep runs before the piece loads.
         var before = new Dictionary<string, (HashSet<EntityKey> Methods, HashSet<string> Constructed)>(StringComparer.Ordinal);
         foreach (var (piece, lambdas) in roots)
         {
@@ -190,7 +191,7 @@ internal sealed class CodeSplittingPartitioner(
             try
             {
                 without = analysis.Analyze(metadata, preparation,
-                    new CodeSplittingStubs(lambdas.ToHashSet(), unknownInstance)).Program;
+                    new CodeSplittingStubs(lambdas.ToHashSet(), unknownInstance) { HeldFacts = program.Facts }).Program;
             }
             catch (CompilerException exception)
             {

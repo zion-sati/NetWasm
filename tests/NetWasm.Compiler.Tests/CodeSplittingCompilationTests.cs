@@ -183,6 +183,149 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // An await of an interface call whose only lowered async target is a type the piece alone constructs. The whole
+    // program keeps the site's direct-call request (RuntimeAsync.CallDirectVirtual, and DeclineDirect in the target
+    // that is not lowered); the program without the piece drops it. The main module renders the home view before the
+    // piece loads.
+    private const string DirectRequestSource = """
+        using System;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public interface IView { Task<int> RenderAsync(int input); }
+
+        public sealed class HomeView : IView
+        {
+            public Task<int> RenderAsync(int input) => Task.FromResult(input + 1);
+        }
+
+        public sealed class ReportsView : IView
+        {
+            public async Task<int> RenderAsync(int input)
+            {
+                await Task.CompletedTask;
+                return input * 100;
+            }
+        }
+
+        public static class Reports
+        {
+            public static IView Make() => new ReportsView();
+        }
+
+        public static class EntryPoint
+        {
+            private static async Task<int> Show(IView view, int input) => await view.RenderAsync(input);
+
+            private static async Task<int> Open(int input)
+            {
+                var total = await Show(new HomeView(), input);
+                if (input > 100)
+                {
+                    var reports = await LazyModule.LoadAsync("reports", () => Reports.Make());
+                    total += await Show(reports, input);
+                }
+                return total;
+            }
+
+            public static int Run(int input) => Open(input).GetAwaiter().GetResult();
+        }
+        """;
+
+    // Only the piece changes an ambient context (an AsyncLocal), so over the whole program RuntimeAsync.ContextsMayChange
+    // is true: the main module's direct await of Work.StepAsync goes through the method's entry. The program without the
+    // piece answers false, where the await calls the separate body instead. What the true answer keeps either checks
+    // AmbientContextChanges.Made as it runs, which only the piece sets, or is runtime-async support the program without
+    // the piece reaches anyway, so this ran before the planner held the whole program's answers too.
+    private const string ContextChangeSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Work
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static async Task<int> StepAsync(int input)
+            {
+                await Task.CompletedTask;
+                return input + 1;
+            }
+        }
+
+        public static class Ambient
+        {
+            public static readonly AsyncLocal<int> Local = new();
+        }
+
+        public static class Reports
+        {
+            public static int Make()
+            {
+                Ambient.Local.Value = 9;
+                return Ambient.Local.Value * 1000;
+            }
+        }
+
+        public static class EntryPoint
+        {
+            private static async Task<int> Open(int input)
+            {
+                var total = await Work.StepAsync(input);
+                if (input > 100) total += await LazyModule.LoadAsync("reports", () => Reports.Make());
+                return total;
+            }
+
+            public static int Run(int input) => Open(input).GetAwaiter().GetResult();
+        }
+        """;
+
+    // Only the piece names Monitor.Exit and Monitor.IsEntered, so over the whole program Monitor.OwnershipObserved is
+    // true and the main module's lock records the object it enters. The program without the piece answers false, where
+    // entering a monitor records nothing: before the planner held the whole program's answers, the recording moved to
+    // the piece and the lock ran the piece's code before it loaded.
+    private const string MonitorOwnershipSource = """
+        using System;
+        using System.Threading;
+        using NetWasm.Splitting;
+
+        public static class Shared
+        {
+            public static readonly object Gate = new();
+            public static int Count;
+        }
+
+        public static class Reports
+        {
+            public static int Make()
+            {
+                Monitor.Enter(Shared.Gate);
+                try
+                {
+                    return Monitor.IsEntered(Shared.Gate) ? 7 : 0;
+                }
+                finally
+                {
+                    Monitor.Exit(Shared.Gate);
+                }
+            }
+        }
+
+        public static class EntryPoint
+        {
+            public static int Run(int input)
+            {
+                lock (Shared.Gate)
+                {
+                    Shared.Count += input;
+                }
+                if (input > 100) Shared.Count += LazyModule.LoadAsync("reports", () => Reports.Make()).GetAwaiter().GetResult();
+                return Shared.Count;
+            }
+        }
+        """;
+
     // NW1022: a body that is not a lambda written at the call, and a piece name that is not a constant.
     private const string UnsplittableSource = """
         using System;
@@ -506,6 +649,39 @@ public sealed class CodeSplittingCompilationTests
             foreach (var (_, name) in linkage)
                 Assert.Contains(("export", "netwasm.split." + name["netwasm.split.main/".Length..]), main);
         }
+    }
+
+    // A program-fact answer the whole program gives only because of the piece's code. The main module is compiled with
+    // that answer and runs before the piece loads, so the code the answer keeps stays in the main module: the await's
+    // direct-call request (RuntimeAsync.CallDirectVirtual and DeclineDirect), a lock's ownership record, and the entry
+    // that catches for an ambient context.
+    [Theory]
+    [InlineData("SplitDirectRequest", FinalWasmOptimization.O0, 5, 6, 500, 501 + 50000)]
+    [InlineData("SplitDirectRequest", FinalWasmOptimization.O2, 5, 6, 500, 501 + 50000)]
+    [InlineData("SplitContextChange", FinalWasmOptimization.O0, 5, 6, 500, 501 + 9000)]
+    [InlineData("SplitContextChange", FinalWasmOptimization.O2, 5, 6, 500, 501 + 9000)]
+    [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O0, 5, 5, 500, 507)]
+    [InlineData("SplitMonitorOwnership", FinalWasmOptimization.O2, 5, 5, 500, 507)]
+    public void CodeAWholeProgramFactKeepsBecauseOfAPieceStaysInTheMainModule(
+        string name, FinalWasmOptimization optimization, int early, int earlyResult, int late, int lateResult)
+    {
+        using var assets = TestAssets.Create();
+        var source = name switch
+        {
+            "SplitDirectRequest" => DirectRequestSource,
+            "SplitContextChange" => ContextChangeSource,
+            _ => MonitorOwnershipSource,
+        };
+        var split = Compile(assets, name, source, split: true, optimization: optimization);
+        var reports = Assert.Single(split.Pieces);
+        Assert.Contains(reports.Methods, method => method.Contains("Reports::Make", StringComparison.Ordinal));
+        var modules = split.Pieces.Select(piece => piece.Module).ToArray();
+        Assert.Equal(lateResult, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, modules, assets.Directory, late, WasmTarget.Wasm32, split.StaticDataEnd));
+        // With no piece linked, the code that runs first must all be in the main module.
+        Assert.Equal(earlyResult, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, modules, assets.Directory, early, WasmTarget.Wasm32, split.StaticDataEnd,
+            piecesLinked: false));
     }
 
     [Fact]
