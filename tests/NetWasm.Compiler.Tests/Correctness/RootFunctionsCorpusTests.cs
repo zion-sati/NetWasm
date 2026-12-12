@@ -11,7 +11,10 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // platform, so each result matches desktop bit for bit: +Infinity when either
 // input is infinite, a NaN beside it included, and no overflow or underflow
 // for large and tiny inputs. RootN's results keep their sign, NaN, infinities
-// and signed zeros exactly and the pow it rounds through to nine digits.
+// and signed zeros exactly and the pow it rounds through to nine digits for
+// double and five for float: desktop's float cube root is the C library's
+// cbrtf, and the Windows one returns 2.5's one ULP below the correctly rounded
+// 0x3FADB905 that musl and glibc give, which nine digits would still tell apart.
 public sealed class RootFunctionsCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -62,8 +65,8 @@ public sealed class RootFunctionsCorpusTests(CorrectnessTestRunner runner)
                 {
                     0 => Hypot(Doubles),
                     1 => Hypot(Floats),
-                    2 => RootN<double>(),
-                    3 => RootN<float>(),
+                    2 => RootN<double>(9),
+                    3 => RootN<float>(5),
                     _ => throw new ArgumentOutOfRangeException(nameof(input)),
                 };
 
@@ -82,7 +85,7 @@ public sealed class RootFunctionsCorpusTests(CorrectnessTestRunner runner)
                     return hash;
                 }
 
-                private static int RootN<T>() where T : IRootFunctions<T>, IFloatingPointIeee754<T>
+                private static int RootN<T>(int digits) where T : IRootFunctions<T>, IFloatingPointIeee754<T>
                 {
                     var hash = 17;
                     foreach (var radicand in Radicands)
@@ -90,7 +93,7 @@ public sealed class RootFunctionsCorpusTests(CorrectnessTestRunner runner)
                         foreach (var degree in Degrees)
                         {
                             var root = double.CreateTruncating(T.RootN(T.CreateTruncating(radicand), degree));
-                            hash = Add(hash, Bits(double.IsFinite(root) && root != 0 ? Math.Round(root, 9) : root));
+                            hash = Add(hash, Bits(double.IsFinite(root) && root != 0 ? Math.Round(root, digits) : root));
                         }
                     }
                     return hash;
