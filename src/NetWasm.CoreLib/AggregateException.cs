@@ -353,7 +353,7 @@ namespace System
         }
 
         /// <summary>Gets a message that describes the exception.</summary>
-        public override unsafe string Message
+        public override string Message
         {
             get
             {
@@ -362,7 +362,9 @@ namespace System
                     return base.Message;
                 }
 
-                var sb = new ValueStringBuilder(stackalloc char[256]);
+                // NETWASM: StringBuilder, not ValueStringBuilder. Message is reachable from every Exception.ToString,
+                // and ValueStringBuilder grows through ArrayPool<char>, which also registers a collector trim callback.
+                var sb = new StringBuilder(256);
                 sb.Append(base.Message);
                 sb.Append(' ');
                 for (int i = 0; i < _innerExceptions.Length; i++)
@@ -391,7 +393,12 @@ namespace System
                     continue; // Already logged in base.ToString()
 
                 text.Append(Environment.NewLineConst + InnerExceptionPrefix);
-                text.AppendFormat(CultureInfo.InvariantCulture, SR.AggregateException_InnerException, i);
+                // NETWASM: no composite formatting. object.ToString() reaches this override, so AppendFormat (and
+                // the number formatter behind it) would be in every program that calls ToString on an object.
+                if (SR.UsingResourceKeys())
+                    text.Append(SR.AggregateException_InnerException);
+                else
+                    text.Append("(Inner Exception #").Append(((uint)i).ToString()).Append(") ");
                 text.Append(_innerExceptions[i].ToString());
                 text.Append("<---");
                 text.AppendLine();
