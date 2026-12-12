@@ -73,6 +73,26 @@ public sealed class PayForPlayFormattingCompilationTests
             Assert.DoesNotContain(reached, method => CultureMachinery.Any(name => method.StartsWith(name, StringComparison.Ordinal)));
     }
 
+    // object.ToString() dispatches to the override of every type a program creates, and Task creates
+    // AggregateException. Its ToString, and the Message that Exception.ToString reads, write the inner exceptions
+    // and their indexes with appends, so a program that calls ToString on an object carries no composite or
+    // format-string number formatting and no ArrayPool for them (issue #299).
+    [Fact]
+    public void AggregateExceptionToStringCarriesNoCompositeFormatting()
+    {
+        var reached = ReachedMethodsOf(
+            "public static int Run(int input) => (input > 0 ? new AggregateException(new Exception(\"a\"), new Exception(\"b\")) : new object()).ToString().Length;",
+            platformWorld: false);
+
+        Assert.Contains(reached, method => method == "System.AggregateException::ToString");
+        Assert.Contains(reached, method => method == "System.AggregateException::get_Message");
+        Assert.DoesNotContain(reached, method => method.StartsWith("System.Text.StringBuilder::AppendFormat", StringComparison.Ordinal));
+        Assert.DoesNotContain(reached, method => method.EndsWith("::AppendFormatHelper", StringComparison.Ordinal));
+        Assert.DoesNotContain(reached, method => method.StartsWith("System.Int32::TryFormat", StringComparison.Ordinal));
+        Assert.DoesNotContain(reached, method => FormatStringMachinery.Any(name => method.Contains(name, StringComparison.Ordinal)));
+        Assert.DoesNotContain(reached, method => method.Contains("SharedArrayPool", StringComparison.Ordinal));
+    }
+
     // The console writes integers as their ToString() does: its provider is the current culture,
     // whose number format is always the invariant one here, so the text is the same and writing an
     // integer builds no culture state. The negative sign is read through NumberFormatInfo's static
