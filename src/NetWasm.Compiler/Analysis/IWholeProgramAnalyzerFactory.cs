@@ -41,7 +41,7 @@ public interface IWholeProgramAnalyzerFactory
         int? closureOrderSeed = null);
 
     // The same analyzer, its fact reducers recording their answers in `facts` and held to the answers it holds
-    // (ProgramFacts: code splitting's analyses of the program without a piece). An implementation that takes none
+    // (IProgramFactRecorder: code splitting's analyses of the program without a piece). An implementation that takes none
     // records none and holds none: a piece analysis then answers for itself, and the whole program's answers say every
     // query stays true.
     internal IWholeProgramAnalyzer Create(
@@ -67,7 +67,7 @@ public interface IWholeProgramAnalyzerFactory
         EntityKey? receiverFlowAuditFailure,
         bool verifiesRoundReuse,
         int? closureOrderSeed,
-        ProgramFacts facts) =>
+        IProgramFactRecorder? facts) =>
         Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             javaScriptAsyncBindings, intrinsics, optimizationSettings, world, inliningExcludedCallers, reportsReceiverFlow,

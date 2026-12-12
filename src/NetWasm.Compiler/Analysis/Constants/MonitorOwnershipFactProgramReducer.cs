@@ -18,14 +18,14 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // arguments, and the list of entered objects goes. A program that names either keeps the call, which returns true. The
 // fact needs the program to have stopped growing, as any fact about all of it does, so it runs with the optimizations.
 // Once folded it cannot be taken back, so a later round that finds either named fails the compile. An analysis held to
-// a whole program's answers (ProgramFacts) folds only where that program did.
+// a whole program's answers (IProgramFactRecorder.Held) folds only where that program did.
 internal sealed class MonitorOwnershipFactProgramReducer(
     ITypeFinder types,
     IMethodRepository methods,
     IMethodSpecializer rewrites,
-    ProgramFacts? facts = null) : IReachableProgramReducer
+    IProgramFactRecorder? facts = null) : IReachableProgramReducer
 {
-    private readonly ProgramFacts _facts = facts ?? new ProgramFacts(null);
+    private readonly IProgramFactRecorder? _facts = facts;
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
@@ -42,7 +42,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         // A program asks only through Monitor, so one that asks has the core library's members.
         var asking = bodies.Where(body => Asking(body.Body.Instructions).Any()).ToArray();
         if (asking.Length == 0 && !_folded) return ImmutableDictionary<string, CilMethodBody>.Empty;
-        var observed = _facts.Held?.OwnershipObserved == true || bodies.Any(body => body.Body.Instructions.Any(Names));
+        var observed = _facts?.Held?.OwnershipObserved == true || bodies.Any(body => body.Body.Instructions.Any(Names));
         if (observed && _folded)
         {
             throw new InvalidOperationException(
@@ -50,7 +50,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         }
         if (observed || asking.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
         _folded = true;
-        _facts.FoldOwnership();
+        _facts?.Record(new MonitorOwnershipFolded());
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var body in asking)
         {

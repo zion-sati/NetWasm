@@ -173,7 +173,7 @@ public sealed record ReachableProgram(
     // canonical name: their arguments come from code no method body shows.
     public ImmutableHashSet<string> GeneratedCallees { get; init; } = [];
 
-    // What the analysis answered to the questions its fact reducers fold (ProgramFacts).
+    // What the analysis answered to the questions its fact reducers fold (IProgramFactRecorder).
     internal ProgramFactAnswers? Facts { get; init; }
 
     public ImmutableDictionary<string, MethodInstanceModel> NativeCallbacks { get; init; } =

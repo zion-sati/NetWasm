@@ -78,7 +78,7 @@ public sealed class VirtualDirectCallProgramReducerTests
         var ordinary = Method(11, "Ordinary");
         var declaration = Method(13, "Declared");
         var caller = Caller(20, declaration, Await("SuspendVirtual"));
-        var facts = new ProgramFacts(held
+        var facts = new ProgramFactRecorder(held
             ? new ProgramFactAnswers(OwnershipObserved: true, ContextsMayChange: true, [caller.Method.CanonicalName])
             : null);
 
@@ -86,7 +86,7 @@ public sealed class VirtualDirectCallProgramReducerTests
             .Reduce(Program([caller, Managed(ordinary)], Site(caller, declaration, ordinary)), ReachabilityRoots.Empty);
 
         Assert.Equal(held ? ordinary.CanonicalName : caller.Method.CanonicalName, Assert.Single(result).Key);
-        Assert.Equal(held ? [caller.Method.CanonicalName] : [], facts.Answers().DirectVirtualCallers);
+        Assert.Equal(held ? [caller.Method.CanonicalName] : [], facts.Answers.DirectVirtualCallers);
     }
 
     // A call to a lowered method that binds no dispatch site needs nothing.

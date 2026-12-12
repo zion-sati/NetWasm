@@ -20,16 +20,16 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 // body here, an intrinsic, an import, or a delegate's Invoke, which emission calls through to the delegate's target),
 // or with no lowered target to take it, keeps a Normal call, its request replaced by a nop. Correctness, not an optimization: it runs in every preset. One
 // scan of the program's instructions per round; a declined target or a dropped request is not rewritten again. An
-// analysis held to a whole program's answers (ProgramFacts) keeps the requests of a method that kept one there, though
+// analysis held to a whole program's answers (IProgramFactRecorder.Held) keeps the requests of a method that kept one there, though
 // no lowered override it reaches would take them, as long as each of its targets can decline.
 internal sealed class VirtualDirectCallProgramReducer(
     ITypeFinder types,
     IMethodRepository methods,
     IDelegateTypeRecognizer delegates,
     IRuntimeIntrinsicRegistry intrinsics,
-    ProgramFacts? facts = null) : IReachableProgramReducer
+    IProgramFactRecorder? facts = null) : IReachableProgramReducer
 {
-    private readonly ProgramFacts _facts = facts ?? new ProgramFacts(null);
+    private readonly IProgramFactRecorder? _facts = facts;
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
@@ -46,7 +46,7 @@ internal sealed class VirtualDirectCallProgramReducer(
         var dropped = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         foreach (var body in bodies.Values)
         {
-            var held = _facts.Held?.DirectVirtualCallers.Contains(body.Method.CanonicalName) == true;
+            var held = _facts?.Held?.DirectVirtualCallers.Contains(body.Method.CanonicalName) == true;
             var instructions = body.Body.Instructions;
             for (var index = 0; index < instructions.Length; index++)
             {
@@ -68,7 +68,7 @@ internal sealed class VirtualDirectCallProgramReducer(
                 }
                 if (!undeclinable)
                 {
-                    _facts.KeepDirectRequest(body.Method.CanonicalName);
+                    _facts?.Record(new DirectRequestKept(body.Method.CanonicalName));
                     foreach (var targetBody in needed) declining.TryAdd(targetBody.Method.CanonicalName, targetBody);
                     continue;
                 }

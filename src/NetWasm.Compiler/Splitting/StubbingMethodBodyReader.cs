@@ -18,7 +18,7 @@ internal sealed record CodeSplittingStubs(IReadOnlySet<EntityKey> Bodies, Method
 {
     // The whole program's answers to the questions its reducers fold from every method it reaches. The analysis
     // without a piece is held to them, so it reaches the code the shipped main module runs before the piece loads,
-    // whatever the program without the piece would answer on its own (ProgramFacts).
+    // whatever the program without the piece would answer on its own (IProgramFactRecorder).
     public ProgramFactAnswers? HeldFacts { get; init; }
 }
 

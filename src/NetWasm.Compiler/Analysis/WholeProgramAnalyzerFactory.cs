@@ -84,7 +84,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         ((IWholeProgramAnalyzerFactory)this).Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             javaScriptAsyncBindings, intrinsics, optimizationSettings, world, inliningExcludedCallers, reportsReceiverFlow,
-            receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed, new ProgramFacts(null));
+            receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed, null);
 
     IWholeProgramAnalyzer IWholeProgramAnalyzerFactory.Create(
         MetadataCompilationSnapshot metadata,
@@ -109,9 +109,8 @@ internal sealed class WholeProgramAnalyzerFactory(
         EntityKey? receiverFlowAuditFailure,
         bool verifiesRoundReuse,
         int? closureOrderSeed,
-        ProgramFacts programFacts)
+        IProgramFactRecorder? programFacts)
     {
-        ArgumentNullException.ThrowIfNull(programFacts);
         ArgumentNullException.ThrowIfNull(metadata);
         ArgumentNullException.ThrowIfNull(typeRepository);
         ArgumentNullException.ThrowIfNull(fieldRepository);

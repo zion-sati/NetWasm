@@ -17,16 +17,16 @@ namespace NetWasm.Compiler.Analysis.RuntimeAsync;
 // runs a direct call's body with no catch (RuntimeAsyncDirectSiteEmitter, RuntimeAsyncEntryBuilder); with true those
 // paths go and the request and the catch stay. It needs the program to have stopped growing, as any fact about every
 // write does, so it runs with the optimizations, after the reductions that reach new code. An analysis held to a whole
-// program's answers (ProgramFacts) loads that program's answer instead.
+// program's answers (IProgramFactRecorder.Held) loads that program's answer instead.
 internal sealed class ContextChangeFactProgramReducer(
     IFieldWriteCollector writes,
     ITypeFinder types,
     IFieldRepository fields,
     IMethodRepository methods,
     IMethodSpecializer rewrites,
-    ProgramFacts? facts = null) : IReachableProgramReducer
+    IProgramFactRecorder? facts = null) : IReachableProgramReducer
 {
-    private readonly ProgramFacts _facts = facts ?? new ProgramFacts(null);
+    private readonly IProgramFactRecorder? _facts = facts;
     private readonly IFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
@@ -44,10 +44,10 @@ internal sealed class ContextChangeFactProgramReducer(
         // A program asks only through the lowering's code, so one that asks has the core library's members.
         var asking = bodies.Where(body => body.Body.Instructions.Any(Asks)).ToArray();
         if (asking.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
-        var answer = _facts.Held is { } held
+        var answer = _facts?.Held is { } held
             ? held.ContextsMayChange ? 1 : 0
             : _writes.Collect(program, roots).Contains(Made()) ? 1 : 0;
-        _facts.AnswerContexts(answer == 1);
+        _facts?.Record(new ContextChangeAnswered(answer == 1));
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var body in asking)
         {
