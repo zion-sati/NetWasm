@@ -8,6 +8,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Dispatch;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -57,9 +58,7 @@ internal sealed class EnumGetValuesEmitter(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
                 RuntimeImportSymbol.AllocateValueArray))));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)result)));
+        EmitStoreAllocation(code, result, request.Instruction.Context.ManagedThrowFunction);
 
         for (var index = 0; index < entry.Members.Length; index++)
         {
@@ -125,7 +124,8 @@ internal sealed class EnumGetValuesEmitter(
                     elementLayout,
                     typeLayouts.GetObjectLayout(CliTypeIdentity.SzArray(element)).TypeId,
                     typeLayouts.GetObjectLayout(element).TypeId,
-                    request.Instruction.Context.InlineArrayData);
+                    request.Instruction.Context.InlineArrayData,
+                    request.Instruction.Context.ManagedThrowFunction);
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
                 if (entry.IsOpenDefinition)
                 {
@@ -144,7 +144,8 @@ internal sealed class EnumGetValuesEmitter(
                         enumLayout,
                         typeLayouts.GetObjectLayout(CliTypeIdentity.SzArray(enumType)).TypeId,
                         entry.TypeId,
-                        request.Instruction.Context.InlineArrayData);
+                        request.Instruction.Context.InlineArrayData,
+                        request.Instruction.Context.ManagedThrowFunction);
                 }
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             }
@@ -162,7 +163,8 @@ internal sealed class EnumGetValuesEmitter(
         ValueLayout elementLayout,
         int arrayTypeId,
         int elementTypeId,
-        bool inlineData)
+        bool inlineData,
+        OptionalFunctionIndex throwFunction)
     {
         WriteI32(code, entry.Members.Length);
         WriteI32(code, arrayTypeId);
@@ -172,9 +174,7 @@ internal sealed class EnumGetValuesEmitter(
             WasmOpcodes.Call,
             WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
                 RuntimeImportSymbol.AllocateValueArray))));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)result)));
+        EmitStoreAllocation(code, result, throwFunction);
         for (var index = 0; index < entry.Members.Length; index++)
         {
             WriteI32(code, index);
@@ -198,6 +198,21 @@ internal sealed class EnumGetValuesEmitter(
                 ManagedMemoryEmitter.EmitStoreBySize(code, layouts.Target, 0, elementLayout.Size);
             }
         }
+    }
+
+    // The elements are stored through the array, so a failed allocation throws before the
+    // first store instead of writing through the null reference.
+    private void EmitStoreAllocation(IWasmInstructionWriter code, int result, OptionalFunctionIndex throwFunction)
+    {
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.LocalTee,
+            WasmInstructionOperand.Unsigned((uint)result)));
+        addresses.Emit(code, AddressOperation.EqualZero);
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.If,
+            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
+        exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, throwFunction);
+        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private static void WriteI32(IWasmInstructionWriter code, int value) => code.Write(
