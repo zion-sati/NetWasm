@@ -47,7 +47,7 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         {
             var owner = _types.Value.FindType("System.Threading.AmbientContextChanges");
             // AmbientContextChanges.Made, its one field of that name, a static.
-            var field = owner.Fields.Select(_fields.GetField).Single(field => field.Name == "Made");
+            var field = owner.Fields.Select(_fields.GetField).ContractMember(field => field.Name == "Made", owner.FullName, "Made");
             return new FieldInstanceModel(field, CliTypeIdentity.FromDefinition(owner), field.SignatureType);
         });
     }
@@ -83,8 +83,8 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         Func<MethodDefinitionModel, bool> filter)
     {
         var method = owner.Methods.Select(_methods.GetMethod)
-            .Single(candidate => candidate.Name == name && candidate.GenericArity == methodArguments.Length &&
-                filter(candidate));
+            .ContractMember(candidate => candidate.Name == name && candidate.GenericArity == methodArguments.Length &&
+                filter(candidate), owner.FullName, name);
         methodArguments = [.. methodArguments.Select(_stackTypes.Resolve)];
         return new(method, CliTypeIdentity.FromDefinition(owner), methodArguments,
             _stackTypes.Resolve(method.Signature.Substitute([], methodArguments)));
@@ -94,8 +94,8 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
         Func<MethodDefinitionModel, bool> filter)
     {
         var method = _runtime.Value.Methods.Select(_methods.GetMethod)
-            .Single(candidate => candidate.Name == name && candidate.GenericArity == methodArguments.Length &&
-                filter(candidate));
+            .ContractMember(candidate => candidate.Name == name && candidate.GenericArity == methodArguments.Length &&
+                filter(candidate), _runtime.Value.FullName, name);
         methodArguments = [.. methodArguments.Select(_stackTypes.Resolve)];
         return new(method, CliTypeIdentity.FromDefinition(_runtime.Value), methodArguments,
             _stackTypes.Resolve(method.Signature.Substitute([], methodArguments)));
@@ -105,15 +105,17 @@ internal sealed class RuntimeAsyncMemberResolver : IRuntimeAsyncMemberResolver
     {
         var definition = _definitions.ResolveTypeIdentity(awaitable);
         // The instance ConfigureAwait(bool), not ConfigureAwait(ConfigureAwaitOptions); each takes one argument.
-        var method = definition.Methods.Select(_methods.GetMethod).Single(method => method.Name == "ConfigureAwait" &&
-            method.Signature.ParameterSignatureTypes[0].Shape == CliTypeShape.Primitive);
+        var method = definition.Methods.Select(_methods.GetMethod).ContractMember(method => method.Name == "ConfigureAwait" &&
+            method.Signature.ParameterSignatureTypes[0].Shape == CliTypeShape.Primitive, definition.FullName, "ConfigureAwait",
+            "taking a bool");
         return new(method, awaitable, [], _stackTypes.Resolve(method.Signature.Substitute(awaitable.TypeArguments)));
     }
 
     private MethodInstanceModel Constructor(CliTypeIdentity constructed)
     {
         var definition = _definitions.ResolveTypeIdentity(constructed);
-        var constructor = definition.Methods.Select(_methods.GetMethod).Single(method => method.Name == ".ctor");
+        var constructor = definition.Methods.Select(_methods.GetMethod)
+            .ContractMember(method => method.Name == ".ctor", definition.FullName, ".ctor");
         return new(constructor, constructed, [], _stackTypes.Resolve(constructor.Signature.Substitute(constructed.TypeArguments)));
     }
 

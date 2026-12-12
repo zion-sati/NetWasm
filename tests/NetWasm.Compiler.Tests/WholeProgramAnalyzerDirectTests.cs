@@ -472,6 +472,26 @@ public sealed class WholeProgramAnalyzerDirectTests
                        request.IsOutwardBoundary);
     }
 
+    // A known-argument copy shares its method's key, but only the direct calls that pass its values reach it: a copy of an
+    // export or of the entry point is neither, while the method itself still is.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AKnownArgumentCopyOfABoundaryIsNoBoundary(bool entry)
+    {
+        var fixture = new ClosureFixture { CopyOfEntry = entry, CopyOfMethod = !entry };
+        var key = entry ? fixture.Entry.Key : fixture.Method.Key;
+
+        _ = fixture.CreateBuilder().Build(fixture.Entry, [new ProgramExport("call", fixture.Method.Key)]);
+
+        var copy = Assert.Single(fixture.Imports.Requests, request =>
+            request.Method.Definition.Key == key && request.Method.KnownArguments is not null);
+        Assert.False(copy.IsOutwardBoundary);
+        Assert.False(copy.IsProcessEntryPoint);
+        Assert.Contains(fixture.Imports.Requests, request => request.Method.Definition.Key == key &&
+            request.Method.KnownArguments is null && request.IsOutwardBoundary && request.IsProcessEntryPoint == entry);
+    }
+
     [Fact]
     public void ClosureBuilderWrapsRuntimeTypeResolutionFailures()
     {
@@ -558,14 +578,16 @@ public sealed class WholeProgramAnalyzerDirectTests
         var fixture = new ClosureFixture();
         fixture.CreateBuilder();
 
-        Assert.Equal(10, fixture.Constructions.Count);
+        Assert.Equal(13, fixture.Constructions.Count);
         foreach (var (type, arguments) in fixture.Constructions)
         {
             var constructor = Assert.Single(type.GetConstructors());
             for (var index = 0; index < arguments.Length; index++)
             {
-                // A flag, such as whether round reuse is verified, is not a capability.
-                if (constructor.GetParameters()[index].ParameterType.IsValueType)
+                // A flag, such as whether round reuse is verified, is not a capability, and neither is a check that
+                // only a verifying build passes (it defaults to none).
+                var parameter = constructor.GetParameters()[index];
+                if (parameter.ParameterType.IsValueType || parameter.IsOptional)
                 {
                     continue;
                 }
@@ -625,6 +647,53 @@ public sealed class WholeProgramAnalyzerDirectTests
         Assert.Contains("differs from the closure planned afresh", error.Message, StringComparison.Ordinal);
     }
 
+    // A verifying build checks the fold against the finished program: a folded type the program can make, or any folded
+    // type when it can make every registered type's Type object, fails the compile; one it cannot make passes.
+    [Theory]
+    [InlineData("none", false)]
+    [InlineData("other", false)]
+    [InlineData("folded", true)]
+    [InlineData("any", true)]
+    public void AFoldedTypeTheFinishedProgramCanMakeFailsTheCheck(string producible, bool fails)
+    {
+        var folded = CliTypeIdentity.Primitive("Fixture.Folded", CliValueKind.ManagedReference, false);
+        var check = new FixedProducibleTypes(producible switch
+        {
+            "none" => [],
+            "other" => ["Fixture.Other"],
+            "folded" => ["Fixture.Other", folded.CanonicalName],
+            _ => null,
+        });
+        var fixture = new ClosureFixture { EmptyInstructions = true, FoldedTypes = [folded], TypeSwitchCheck = check };
+
+        var build = () => fixture.CreateBuilder().Build(fixture.Entry, []);
+
+        if (fails)
+        {
+            var error = Assert.Throws<InvalidOperationException>(build);
+            Assert.Equal(
+                "The type switch fold folded comparisons with primitive:Fixture.Folded, which the finished program can make.",
+                error.Message);
+        }
+        else
+        {
+            build();
+        }
+        Assert.Equal(1, check.Calls);
+    }
+
+    // A build that folded nothing has nothing to check.
+    [Fact]
+    public void ABuildThatFoldedNothingSkipsTheCheck()
+    {
+        var check = new FixedProducibleTypes(null);
+        var fixture = new ClosureFixture { EmptyInstructions = true, FoldedTypes = [], TypeSwitchCheck = check };
+
+        fixture.CreateBuilder().Build(fixture.Entry, []);
+
+        Assert.Equal(0, check.Calls);
+    }
+
     // The derived roots read the methods reached in the order reached; a method the ledger holds outside that order
     // would go unread, so the expansion fails instead.
     [Fact]
@@ -679,6 +748,8 @@ public sealed class WholeProgramAnalyzerDirectTests
         internal int InvalidGenericKind { get; init; } = -1;
         internal bool OnlyStaticCall { get; init; }
         internal bool ConstructedStaticCall { get; init; }
+        internal bool CopyOfEntry { get; init; }
+        internal bool CopyOfMethod { get; init; }
         internal bool BeforeFieldInit { get; init; }
         internal bool IncludeStaticField { get; init; }
         internal bool EmptyInstructions { get; init; }
@@ -696,6 +767,12 @@ public sealed class WholeProgramAnalyzerDirectTests
         internal IRuntimeIntrinsicTypeRootPlanner? IntrinsicRootsPlanner { get; init; }
         internal IObjectArrayDelegateAdapterPlanner? AdapterPlanner { get; init; }
         internal IRuntimeTypeFactsClosurePlanner? TypeFactsPlanner { get; init; }
+
+        // The types the type switch fold reports it folded; by default it folds nothing and fails if a fixture files a
+        // comparison.
+        internal ImmutableArray<CliTypeIdentity>? FoldedTypes { get; init; }
+
+        internal NetWasm.Compiler.Analysis.TypeSwitches.ITypeObjectProducibilityAnalyzer? TypeSwitchCheck { get; init; }
         internal IReachabilityLedgerFactory? Ledgers { get; init; }
         internal RuntimeIntrinsicTypeRootPlan IntrinsicRootPlan { get; set; } = RuntimeIntrinsicTypeRootPlan.Empty;
         internal FixedRuntimeIntrinsicTypeRootPlanner? FixedIntrinsicRoots { get; private set; }
@@ -856,6 +933,14 @@ public sealed class WholeProgramAnalyzerDirectTests
                 {
                     DeclaringType = CliTypeIdentity.GenericInstantiation(TargetType,
                     [CliTypeIdentity.FromStackKind(CliValueKind.I4)])
+                };
+            }
+            if (CopyOfEntry || CopyOfMethod)
+            {
+                var copied = CopyOfEntry ? Entry : Method;
+                target = new MethodInstanceModel(copied, TargetType, [], copied.Signature)
+                {
+                    KnownArguments = KnownArgumentSet.Of([new(0, KnownNull.Instance)]),
                 };
             }
             var instructions = CreateInstructions(target, field);
@@ -1064,15 +1149,20 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeIdentities,
                 typeRepository,
                 new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)));
+            var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
+                typeIdentities, new NoImplementedInterfaces());
+            var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities);
             var queues = Make<ReachabilityQueueDrainer>(
-                Make<ReachableMethodApplier>(typeIdentities, new NoExportFailureRoots()),
+                Make<ReachableMethodApplier>(bodyReach, new NoExportFailureRoots(), new NoLazyPieceStops()),
                 Make<ReachabilityImportApplier>(typeIdentities, new NoExportFailureRoots()),
                 _dispatchTargets,
                 new ManagedCallSiteLedgerWriter(),
                 new CompilerDiagnosticProvenanceBinder(),
                 new RecordingReachabilityClosureObserver(),
                 new IgnoredReachabilityProgress(),
-                QueuedClosureWorkOrder.Instance);
+                QueuedClosureWorkOrder.Instance,
+                Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts),
+                Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach));
             var derivedRoots = Make<ReachabilityDerivedRootExpander>(
                 Make<RuntimeReachabilityExpander>(new NoSharedObjectDispatch(),
                     new ObjectDispatchSharing(NetWasm.Compiler.ComponentModel.Optimization.ObjectDispatchPolicy.Shared),
@@ -1082,9 +1172,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
                     new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
                     new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
-                Make<TypeFactsReachabilityExpander>(
-                    TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions, typeIdentities,
-                        new NoImplementedInterfaces()), typeIdentities, VerifiesRoundReuse),
+                Make<TypeFactsReachabilityExpander>(typeFacts, typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
             return Make<ReachabilityClosureBuilder>(
                 sessions,
@@ -1101,7 +1189,9 @@ public sealed class WholeProgramAnalyzerDirectTests
                     growth: 0,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
                 new TypeDispatchReceiverFlows(),
-                new NetWasm.Compiler.Analysis.ReceiverFlow.NoMethodFlowContributions());
+                new NetWasm.Compiler.Analysis.ReceiverFlow.NoMethodFlowContributions(),
+                FoldedTypes is { } folded ? new FixedTypeSwitchFolds(folded) : new NoTypeSwitchFolds(),
+                TypeSwitchCheck ?? new NetWasm.Compiler.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzer(typeFacts));
 
             MethodInstanceModel Descriptor(
                 int token,
@@ -1467,6 +1557,34 @@ public sealed class WholeProgramAnalyzerDirectTests
             IEnumerable<CliTypeIdentity> allocatedTypes) => [];
     }
 
+    // These fixtures have no comparison with typeof: a closure that files one fails here rather than going unfolded.
+    private sealed class NoTypeSwitchFolds : NetWasm.Compiler.Analysis.TypeSwitches.ITypeSwitchFolder
+    {
+        public ImmutableArray<CliTypeIdentity> Fold(NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchFoldRequest request)
+        {
+            Assert.Empty(request.Switches.Methods);
+            return [];
+        }
+    }
+
+    private sealed class FixedTypeSwitchFolds(ImmutableArray<CliTypeIdentity> folded) :
+        NetWasm.Compiler.Analysis.TypeSwitches.ITypeSwitchFolder
+    {
+        public ImmutableArray<CliTypeIdentity> Fold(NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchFoldRequest request) => folded;
+    }
+
+    private sealed class FixedProducibleTypes(ImmutableHashSet<string>? producible) :
+        NetWasm.Compiler.Analysis.TypeSwitches.ITypeObjectProducibilityAnalyzer
+    {
+        internal int Calls { get; private set; }
+
+        public ImmutableHashSet<string>? Producible(ReachableProgram program)
+        {
+            Calls++;
+            return producible;
+        }
+    }
+
     private sealed class NoImplementedInterfaces : IImplementedInterfaceResolver
     {
         public ImmutableArray<CliTypeIdentity> GetInterfaces(CliTypeIdentity type) => [];
@@ -1736,6 +1854,14 @@ file sealed class NoExportFailureRoots : IJavaScriptExportBoundaryRecorder, IJav
     {
     }
 
+    public void Record(ReachabilitySession session, MethodInstanceModel method)
+    {
+    }
+}
+
+// These programs split nothing, so no reached method roots a stand-in's stop.
+file sealed class NoLazyPieceStops : ILazyPieceStopRecorder
+{
     public void Record(ReachabilitySession session, MethodInstanceModel method)
     {
     }

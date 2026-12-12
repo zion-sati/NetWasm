@@ -1841,7 +1841,8 @@ public sealed class HostInteropCompilationTests
             """);
 
         var exception = Assert.Throws<CompilerException>(() => NetWasmCompiler.Compile(
-            CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Run")));
+            CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Run") with
+            { UseJavaScriptExportBoundary = true }));
 
         Assert.Contains("must name a global function", exception.Message);
     }

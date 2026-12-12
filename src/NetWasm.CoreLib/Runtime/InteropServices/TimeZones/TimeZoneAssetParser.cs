@@ -5,12 +5,14 @@ namespace System.Runtime.InteropServices.TimeZones
 {
     using System.Collections.Generic;
 
-    // Reads the zone index only. Hosts verify the asset digest before mounting it, and each
-    // zone's transition table is read when that zone is first used.
+    // Reads the entry index of asset format 2 (an embedded zoneinfo directory): the magic, the IANA version, then
+    // name-ordered entries, each a name and its file (a zone's TZif file, or zone.tab), and a SHA-256 of everything
+    // before it. Hosts verify the digest before mounting the asset; a zone's file is read when that zone is first used.
     internal sealed class TimeZoneAssetParser : ITimeZoneAssetParser
     {
         private const int DigestLength = 32;
-        private static readonly byte[] Magic = { 0x4e, 0x57, 0x54, 0x5a, 1, 0, 0, 0 };
+        private const string ZoneTableName = "zone.tab";
+        private static readonly byte[] Magic = { 0x4e, 0x57, 0x54, 0x5a, 2, 0, 0, 0 };
 
         public TimeZoneAsset Parse(ITimeZoneAssetFile file)
         {
@@ -31,34 +33,37 @@ namespace System.Runtime.InteropServices.TimeZones
             {
                 throw TimeZoneAssetCursor.Invalid("IANA version is empty");
             }
-            var zoneCount = cursor.ReadCount("zone count");
-            if (zoneCount == 0)
-            {
-                throw TimeZoneAssetCursor.Invalid("asset contains no zones");
-            }
+            var entryCount = cursor.ReadCount("entry count");
             var zones = new List<TimeZoneAssetEntry>();
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            for (var zoneIndex = 0; zoneIndex < zoneCount; zoneIndex++)
+            TimeZoneAssetEntry? zoneTable = null;
+            string? previous = null;
+            for (var entryIndex = 0; entryIndex < entryCount; entryIndex++)
             {
-                var name = cursor.ReadText(cursor.ReadUInt16(), "zone name");
+                var name = cursor.ReadText(cursor.ReadUInt16(), "entry name");
                 if (name.Length == 0 || name[0] == '/' || name.Contains(".."))
                 {
-                    throw TimeZoneAssetCursor.Invalid("zone name is not normalized");
+                    throw TimeZoneAssetCursor.Invalid("entry name is not normalized");
                 }
-                if (!names.Add(name))
+                if (previous != null && string.CompareOrdinal(previous, name) >= 0)
                 {
-                    throw TimeZoneAssetCursor.Invalid("asset contains a duplicate zone");
+                    throw TimeZoneAssetCursor.Invalid("entries are not uniquely ordered by name");
                 }
-                var initialOffset = cursor.ReadOffset();
-                var initialDaylight = cursor.ReadBoolean();
-                var transitionCount = cursor.ReadCount("transition count");
-                zones.Add(new TimeZoneAssetEntry(
-                    name,
-                    initialOffset,
-                    initialDaylight,
-                    transitionCount,
-                    cursor.Position));
-                cursor.Skip((long)transitionCount * TimeZoneAssetCursor.TransitionLength);
+                previous = name;
+                var length = cursor.ReadCount("entry length");
+                var entry = new TimeZoneAssetEntry(name, cursor.Position, length);
+                cursor.Skip(length);
+                if (name == ZoneTableName)
+                {
+                    zoneTable = entry;
+                }
+                else
+                {
+                    zones.Add(entry);
+                }
+            }
+            if (zones.Count == 0)
+            {
+                throw TimeZoneAssetCursor.Invalid("asset contains no zones");
             }
             var digest = file.Read(cursor.Position, DigestLength + 1);
             if (digest.Length < DigestLength)
@@ -69,7 +74,7 @@ namespace System.Runtime.InteropServices.TimeZones
             {
                 throw TimeZoneAssetCursor.Invalid("asset contains trailing payload data");
             }
-            return new TimeZoneAsset(dataVersion, ToHex(digest), zones.ToArray(), file);
+            return new TimeZoneAsset(dataVersion, ToHex(digest), zones.ToArray(), zoneTable, file);
         }
 
         private static string ToHex(byte[] bytes)

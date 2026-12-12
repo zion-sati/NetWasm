@@ -24,6 +24,7 @@ GATES = (
     "browser-hosts",
     "doomsharp",
     "open-source-suts",
+    "library-suites",
 )
 
 
@@ -45,6 +46,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "library-suites": "skipped",
         }
     elif scope == "ci":
         expected = {
@@ -61,6 +63,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "library-suites": "skipped",
         }
     elif scope == "full":
         expected = {
@@ -77,6 +80,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts": "success",
             "doomsharp": "success",
             "open-source-suts": "success",
+            "library-suites": "success",
         }
     elif scope == "reuse":
         expected = {
@@ -93,6 +97,7 @@ def verify(scope: str, results: dict[str, str]) -> None:
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "library-suites": "skipped",
         }
     else:
         raise ValueError(f"unsupported CI impact scope: {scope!r}")

@@ -22,6 +22,7 @@ internal sealed class VirtualDispatchCallEmitter(
     IValueLayoutProvider values,
     IVirtualDispatchEmissionPlanBuilder plans,
     IVirtualDispatchCasePlanner cases,
+    IVirtualDispatchCaseSharing caseSharing,
     IKeyedDispatchEmitter keyedDispatch,
     IRuntimeIntrinsicRegistry intrinsics,
     IImplicitExceptionEmitter exceptions,
@@ -72,15 +73,25 @@ internal sealed class VirtualDispatchCallEmitter(
             ? instruction.Context.ValueLayout.TemporaryOffsets[
                 instruction.Instruction.Offset]
             : 0;
-        EmitDispatch(
-            request,
-            code,
-            dispatchCases,
-            plan.FallbackTarget,
-            receiverLocal,
-            returnsValue,
-            returnOffset,
-            functionIndices);
+        // Receivers the flow found all run one method (RunsOneMethod), or the method is final and every receiver runs
+        // it: with one code, the call runs it, the receiver checked for null only (and, in an audit build, against
+        // the flow's receivers above).
+        if ((dispatch.RunsOneMethod || request.Method.Definition.IsFinal) && caseSharing.SharesOneCase(dispatch.Targets))
+        {
+            EmitTarget(request, code, dispatch.Targets[0], receiverLocal, returnsValue, returnOffset, functionIndices);
+        }
+        else
+        {
+            EmitDispatch(
+                request,
+                code,
+                dispatchCases,
+                plan.FallbackTarget,
+                receiverLocal,
+                returnsValue,
+                returnOffset,
+                functionIndices);
+        }
         instruction.Stack.RemoveRange(request.ArgumentBase, request.Consumed);
         if (returnsValue && lanes)
         {
@@ -166,7 +177,7 @@ internal sealed class VirtualDispatchCallEmitter(
     {
         if (fallback is null)
         {
-            exceptions.Emit(code, ManagedExceptionKind.InvalidCast, request.Instruction.Context.ManagedThrowFunction);
+            exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, request.Instruction.Context.ManagedThrowFunction);
             return;
         }
 
@@ -350,7 +361,10 @@ internal sealed class VirtualDispatchCallEmitter(
                     .Emit(code, writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local))),
                         new(instruction.Context, instruction.Instruction.Offset, index, instruction.Context.VectorScratch));
             }
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(target.Method)))));
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(target.Method)))) with
+            {
+                CallSite = instruction.Instruction.CallSite,
+            });
         }
         // The target's own signature decides how it returns a value type, as its function type does.
         if (returnsValue)

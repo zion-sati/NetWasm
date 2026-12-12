@@ -253,7 +253,9 @@ public sealed class RuntimeMaterializationTaskTests
 
         Assert.False(task.Execute());
         Assert.Empty(task.RuntimeModules);
-        Assert.Equal("NWPACK001: materialization failed", Assert.Single(build.Errors).Message);
+        var error = Assert.Single(build.Errors).Message;
+        Assert.StartsWith("NWPACK001: System.InvalidOperationException: materialization failed", error, StringComparison.Ordinal);
+        Assert.Contains("   at ", error, StringComparison.Ordinal);
     }
 
     [Fact]

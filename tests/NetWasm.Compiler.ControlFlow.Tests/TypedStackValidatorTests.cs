@@ -1327,6 +1327,49 @@ public sealed class TypedStackValidatorTests
         Assert.Equal([kind], Validate(body).InstructionEntryStacks[4]);
     }
 
+    // A constant shuffle takes a vector and leaves one.
+    [Fact]
+    public void ValidatorTypesAConstantShuffleAsAVector()
+    {
+        var body = Body(
+            CliValueKind.Void,
+            1,
+            [CliValueKind.V128],
+            I(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(1, CilOperation.ShuffleConstant, new CilOperand.VectorBytes(0x0706050403020100, 0x0F0E0D0C0B0A0908)),
+            I(2, CilOperation.Pop),
+            I(3, CilOperation.Return));
+
+        Assert.Equal([CliValueKind.V128], Validate(body).InstructionEntryStacks[2]);
+    }
+
+    [Fact]
+    public void ValidatorTypesAConstantVectorAsAVector()
+    {
+        var body = Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.LoadVector128, new CilOperand.VectorBytes(1, 2)),
+            I(1, CilOperation.Pop),
+            I(2, CilOperation.Return));
+
+        Assert.Equal([CliValueKind.V128], Validate(body).InstructionEntryStacks[1]);
+    }
+
+    [Fact]
+    public void ValidatorRejectsAConstantShuffleOfANumber() =>
+        AssertDiagnostic(
+            () => Validate(Body(
+                CliValueKind.Void,
+                1,
+                [CliValueKind.I4],
+                I(0, CilOperation.LoadLocal, new CilOperand.Index(0)),
+                I(1, CilOperation.ShuffleConstant, new CilOperand.VectorBytes(0, 0)),
+                I(2, CilOperation.Pop),
+                I(3, CilOperation.Return))),
+            "a constant shuffle takes a vector");
+
     [Theory]
     [InlineData(CliValueKind.I4, CliValueKind.I8, CliValueKind.I4)]
     [InlineData(CliValueKind.F4, CliValueKind.F8, CliValueKind.I4)]

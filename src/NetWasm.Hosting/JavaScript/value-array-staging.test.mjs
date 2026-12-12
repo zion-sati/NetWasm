@@ -22,7 +22,8 @@ function runtimeOver(memory, target, { start = 64, grow = false } = {}) {
         if (grow) memory.grow(1);
         const address = next;
         next += Number(size);
-        return wide ? BigInt(address) : address;
+        // A wasm32 runtime returns an i32, which JavaScript reads as signed.
+        return wide ? BigInt(address) : address | 0;
       },
       native_free(address) { calls.push(["free", address]); },
     },
@@ -30,7 +31,7 @@ function runtimeOver(memory, target, { start = 64, grow = false } = {}) {
 }
 
 function staging(target, options = {}) {
-  const memory = new WebAssembly.Memory({ initial: 1 });
+  const memory = new WebAssembly.Memory({ initial: options.pages ?? 1 });
   const runtime = runtimeOver(memory, target, options);
   const stager = createValueArrayStaging({
     getInstance: () => ({ exports: runtime.exports }),
@@ -101,4 +102,12 @@ test("rejects malformed staging options", () => {
   for (const value of [{ getInstance: null }, { getMemory: 1 }, { target: "component" }]) {
     assert.throws(() => createValueArrayStaging({ ...valid, ...value }), TypeError);
   }
+});
+
+test("stages a block at a wasm32 runtime's address at 2 GiB and above", () => {
+  const high = 0x8000_0100;
+  const { memory, stager } = staging("wasm32", { start: high, pages: 32_769 });
+  const [address, length] = stager.stage("i32[]", Int32Array.of(5, 6));
+  assert.equal(address, high | 0);
+  assert.deepEqual([...new Int32Array(memory.buffer, high, length)], [5, 6]);
 });

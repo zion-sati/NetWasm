@@ -51,6 +51,18 @@ def load_shard_module(source: Path):
         source, "create-compiler-test-shard-filter.py", "compiler_test_shards")
 
 
+def unrun_planned_tests(source: Path, items: list[object], results_file: Path) -> list[str]:
+    """The planned methods and cases a shard's results lack, as CI's check-compiler-test-shard.py finds them: a filter
+    that selects less than its plan (a case VSTest cannot match by its display name) would otherwise drop those tests
+    from a passing run. Results that cannot be read name themselves."""
+    check = load_engineering_module(source, "check-compiler-test-shard.py", "check_compiler_test_shard")
+    plan = [(item.method_name, item.display_name) for item in items]
+    try:
+        return check.missing_items(plan, check.load_results([results_file]))
+    except ValueError as error:
+        return [str(error)]
+
+
 # The memory one shard process needs at its peak, with the compiler, Node.js and wasm-opt it starts: eight shards of
 # the whole project peaked at 43 GiB together on Linux x64.
 MEMORY_PER_SHARD = 8 * 1024 ** 3
@@ -215,6 +227,15 @@ def run_shard(
         exit_code = 1
     else:
         exit_code = completed.returncode
+    if exit_code == 0:
+        unrun = unrun_planned_tests(source, items, test_results / f"compiler-{index + 1:02d}.trx")
+        if unrun:
+            with log_path.open("a", encoding="utf-8") as log:
+                log.write(f"\nThe shard did not run {len(unrun)} of the tests its filter selects:\n")
+                log.writelines(f"  {name}\n" for name in unrun[:20])
+                if len(unrun) > 20:
+                    log.write(f"  and {len(unrun) - 20} more\n")
+            exit_code = 1
     outcome: dict[str, object] = {
         "index": index,
         "total": total,

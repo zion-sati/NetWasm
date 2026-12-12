@@ -122,7 +122,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
     {
         CilOperation.Nop, CilOperation.Duplicate, CilOperation.Pop, CilOperation.LoadLocal, CilOperation.StoreLocal,
         CilOperation.LoadArgument, CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32,
-        CilOperation.LoadFloat64, CilOperation.Add, CilOperation.Subtract, CilOperation.Multiply, CilOperation.BitwiseAnd,
+        CilOperation.LoadFloat64, CilOperation.LoadVector128, CilOperation.Add, CilOperation.Subtract, CilOperation.Multiply, CilOperation.BitwiseAnd,
         CilOperation.BitwiseOr, CilOperation.BitwiseXor, CilOperation.ShiftLeft, CilOperation.ShiftRightSigned,
         CilOperation.ShiftRightUnsigned, CilOperation.Negate, CilOperation.OnesComplement, CilOperation.ConvertInt32,
         CilOperation.ConvertInt32Unsigned, CilOperation.ConvertInt64, CilOperation.ConvertInt64Unsigned,
@@ -138,6 +138,8 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
         var prefix = new List<CilInstruction> { entry };
         void Add(CilOperation operation, CilOperand? operand = null) =>
             prefix.Add(new CilInstruction(0, 1, operation, operand ?? new CilOperand.None()));
+        void Copy(CilInstruction instruction) =>
+            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite });
         void Count() => Add(CilOperation.LoadLocal, new CilOperand.Index(walk.Count));
         void Reference(int elements)
         {
@@ -198,7 +200,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
                     Local(instruction.Operation, accumulated.Partials[lane - 1]);
                     continue;
                 }
-                Add(instruction.Operation, instruction.Operand);
+                Copy(instruction);
             }
         }
         Reference(Factor);

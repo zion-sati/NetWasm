@@ -61,6 +61,31 @@ public sealed class BoxedReceiverCallRewriterTests
         Assert.Equal([(Value, Shape)], fixture.Relationships.Calls);
     }
 
+    // The call keeps its site, as the instructions copied as they are keep theirs; the copy that replaces the box and
+    // the constrained prefix name no call.
+    [Fact]
+    public void TheRewrittenCallKeepsItsCallSite()
+    {
+        var body = CallSiteStamps.Stamp(Body(
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.Box, new CilOperand.TypeIdentity(Value)),
+            I(2, CilOperation.CastClass, new CilOperand.TypeIdentity(Shape)),
+            I(3, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(5, CilOperation.Add),
+            I(6, CilOperation.CallVirtual, Area),
+            I(7, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(9)),
+            I(8, CilOperation.Return),
+            I(9, CilOperation.Return)));
+
+        var result = new Fixture().Rule().Rewrite(body);
+
+        Assert.Equal(CilOperation.CallVirtual, Assert.Single(result.Instructions, instruction => instruction.CallSite == body.Instructions[6].CallSite)
+            .Operation);
+        Assert.Equal(0, Assert.Single(result.Instructions, static instruction => instruction.Operation == CilOperation.Constrained).CallSite);
+        Assert.Equal([1, 0, 0, 1, 1, 1, 1, 1, 1, 1], Enumerable.Range(0, 10).Select(index => CallSiteStamps.Copies(body, result, index)));
+    }
+
     // A box of an enum, whose methods System.Enum implements, and of a value type
     // whose method is inherited or a default interface method, takes the
     // constrained call too: ConstrainedCallRewriter binds it to that one method,
@@ -125,7 +150,7 @@ public sealed class BoxedReceiverCallRewriterTests
             2 => [I(3, CilOperation.Duplicate), I(4, CilOperation.Pop)],
             3 => [I(3, CilOperation.StoreLocal, new CilOperand.Index(0)), I(4, CilOperation.LoadLocal, new CilOperand.Index(0))],
             4 => [I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), I(4, CilOperation.Branch, new CilOperand.BranchTarget(5))],
-            10 => [I(3, CilOperation.LoadFunction, Area), I(4, CilOperation.Pop)],
+            10 => [I(3, CilOperation.LoadFunction, Area), I(4, CilOperation.CallIndirect, new CilOperand.CallSite(MethodSignatureModel.Create(CliValueKind.Void)))],
             _ => [I(3, CilOperation.Nop), I(4, CilOperation.Nop)],
         };
         var nonVirtual = new CilOperand.MethodInstance(new(Declaration with { IsVirtual = false, IsAbstract = false }, Shape, [], AreaSignature));

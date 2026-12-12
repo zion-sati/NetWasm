@@ -8,12 +8,15 @@ using System.Linq;
 using NetWasm.Compiler.Analysis.Attributes;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
 internal interface IReceiverFlowSummarizer
 {
-    ReceiverFlowSummary Summarize(ManagedMethodBody body);
+    // guarded: the group of each instruction a comparison with typeof guards, by offset (TypeSwitches.TypeSwitchGroup);
+    // the calls, reached methods and escaping addresses there go to the summary's guarded parts.
+    ReceiverFlowSummary Summarize(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded = null);
 }
 
 // What a method body contributes to the receiver flow graph (RECEIVER_TYPE_FLOW_DESIGN.md, 4.2 and 4.3): where its
@@ -27,9 +30,11 @@ internal sealed class ReceiverFlowSummarizer(
     IDelegateTypeRecognizer delegates,
     IDispatchSiteKeyBuilder siteKeys,
     Func<string, bool> isDispatchSite,
-    IReachingLocalStores reachingStores,
+    IReachingStores reachingStores,
     IRuntimeWrittenFields runtimeFields,
-    IReflectionObjectBounds reflectionObjects) : IReceiverFlowSummarizer
+    IReflectionObjectBounds reflectionObjects,
+    ITypeIdentityResolver typeIdentities,
+    IReceiverFlowInlineArrays inlineArrays) : IReceiverFlowSummarizer
 {
     // A string literal is a System.String, whether or not the closure has allocated one yet.
     private static readonly CliTypeIdentity String =
@@ -41,16 +46,19 @@ internal sealed class ReceiverFlowSummarizer(
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
     private readonly IDispatchSiteKeyBuilder _siteKeys = siteKeys ?? throw new ArgumentNullException(nameof(siteKeys));
     private readonly Func<string, bool> _isDispatchSite = isDispatchSite ?? throw new ArgumentNullException(nameof(isDispatchSite));
-    private readonly IReachingLocalStores _reachingStores =
+    private readonly IReachingStores _reachingStores =
         reachingStores ?? throw new ArgumentNullException(nameof(reachingStores));
     private readonly IRuntimeWrittenFields _runtimeFields = runtimeFields ?? throw new ArgumentNullException(nameof(runtimeFields));
     private readonly IReflectionObjectBounds _reflectionObjects =
         reflectionObjects ?? throw new ArgumentNullException(nameof(reflectionObjects));
+    private readonly ITypeIdentityResolver _typeIdentities =
+        typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
+    private readonly IReceiverFlowInlineArrays _inlineArrays = inlineArrays ?? throw new ArgumentNullException(nameof(inlineArrays));
 
-    public ReceiverFlowSummary Summarize(ManagedMethodBody body)
+    public ReceiverFlowSummary Summarize(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded = null)
     {
         ArgumentNullException.ThrowIfNull(body);
-        return new Run(this, body).Summarize();
+        return new Run(this, body, guarded).Summarize();
     }
 
     // A value on the symbolic stack: the sources of a reference, the node an address points at, or the methods a
@@ -79,18 +87,49 @@ internal sealed class ReceiverFlowSummarizer(
         // node's declared type as its bound the same way.
         public CliTypeIdentity? Declared { get; init; }
 
+        // A field's address: the fields an offset from it may reach.
+        public FlowContainer? Container { get; init; }
+
+        // The value type an address of a local, argument or field names.
+        public CliTypeIdentity? Location { get; init; }
+
+        // A pointer or native integer, which may hold an address of anything: a value type read or written through it
+        // is viewed there as that type.
+        public bool Raw { get; init; }
+
+        // The element type an address's static type names (a by-reference parameter's, local's or call result's): a
+        // value type read or written through an address that names another (one Unsafe.As re-typed, then kept in a
+        // by-reference variable or passed to an inlined Unsafe.ReadUnaligned) is viewed there, as is the one it names.
+        public CliTypeIdentity? Pointee { get; init; }
+
+        // A by-reference variable whose element the flow does not follow (a ref int, a ref struct): an offset of what
+        // it is given may reach the neighbors of the locations assigned to it.
+        public FlowNodeKey? LocationVariable { get; init; }
+
+        // Where an address, pointer or native integer points (AddressUses): none for memory the body does not name.
+        public ImmutableArray<AddressOrigin> Origins { get; init; } = [];
+
         public static Slot Of(FlowSource source) => new([source]);
 
         public static Slot Top(CliTypeIdentity? bound, string cause) => Of(new FlowSource.Top(FlowBound.Of(bound, cause)));
     }
 
-    private sealed class Run(ReceiverFlowSummarizer owner, ManagedMethodBody body)
+    private sealed class Run(ReceiverFlowSummarizer owner, ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded)
     {
         private readonly List<FlowEdge> _edges = [];
         private readonly List<FlowSite> _sites = [];
         private readonly List<MethodInstanceModel> _reached = [];
         private readonly List<MethodInstanceModel> _addressEscapes = [];
+        private readonly List<(int, FlowSite)> _guardedSites = [];
+        private readonly List<(int, MethodInstanceModel)> _guardedReached = [];
+        private readonly List<(int, MethodInstanceModel)> _guardedEscapes = [];
+        // The group of the instruction being run, or -1 outside every guarded region.
+        private int _group = -1;
         private readonly List<(CliTypeIdentity, FlowNodeKey)> _reinterpretations = [];
+        private readonly List<CliTypeIdentity> _views = [];
+        private readonly List<CliTypeIdentity> _allocated = [];
+        private readonly List<(FlowNodeKey, FlowContainer?)> _offsets = [];
+        private readonly List<(FlowNodeKey, FlowNodeKey, FlowContainer?)> _locations = [];
         private readonly List<Slot> _stack = [];
         private readonly string _caller = body.Method.CanonicalName;
         private CliTypeIdentity? _constrained;
@@ -100,11 +139,18 @@ internal sealed class ReceiverFlowSummarizer(
         // (and every local of a method too large) are followed by slot.
         private IReadOnlyDictionary<int, ImmutableArray<int>>? _reaching;
         private HashSet<int> _followed = [];
+        private readonly AddressUses _addresses = new();
+        private readonly HashSet<int> _droppedLoads = DroppedLoads.Of(body.Body.Instructions);
+        // Locals and parameters that hold addresses, pointers or native integers and whose own address the method
+        // does not take: what each holds is what is stored into it (a parameter's first store is its declared type's).
+        private readonly HashSet<int> _addressLocals = [];
+        private readonly HashSet<int> _addressParameters = [];
 
         internal ReceiverFlowSummary Summarize()
         {
             var graph = body.ControlFlow.Graph;
             var addressed = new HashSet<int>();
+            var addressedParameters = new HashSet<int>();
             foreach (var instruction in body.Body.Instructions)
             {
                 if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } })
@@ -115,21 +161,32 @@ internal sealed class ReceiverFlowSummarizer(
                     if (FlowReferents.ReferenceElement(LocalType(local)) is { } element)
                         Seed(FlowNodeKey.ReferentRead(ReferentVariable.Local, _caller, local), element, "address of a ref local taken");
                 }
-                else if (instruction is { Operation: CilOperation.LoadArgumentAddress, Operand: CilOperand.Index { Value: var argument } } &&
-                    FlowReferents.ReferenceElement(ParameterType(argument)) is { } element)
+                else if (instruction is { Operation: CilOperation.LoadArgumentAddress, Operand: CilOperand.Index { Value: var argument } })
                 {
-                    Seed(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, _caller, argument), element,
-                        "address of a by-reference parameter taken");
+                    addressedParameters.Add(argument);
+                    if (FlowReferents.ReferenceElement(ParameterType(argument)) is { } element)
+                    {
+                        Seed(FlowNodeKey.ReferentRead(ReferentVariable.Parameter, _caller, argument), element,
+                            "address of a by-reference parameter taken");
+                    }
                 }
             }
             for (var local = 0; local < body.Body.LocalSignatureTypes.Length; local++)
             {
                 if (!addressed.Contains(local) && IsReference(body.Body.LocalSignatureTypes[local])) _followed.Add(local);
+                if (!addressed.Contains(local) && HoldsAddress(LocalType(local))) _addressLocals.Add(local);
+            }
+            for (var argument = 0; argument < ParameterCount(); argument++)
+            {
+                if (addressedParameters.Contains(argument) || !HoldsAddress(AddressType(argument))) continue;
+                _addressParameters.Add(argument);
+                _addresses.Store(new(AddressVariableKind.Parameter, argument), Declared(AddressType(argument)));
             }
             _reaching = _followed.Count == 0 ? null : owner._reachingStores.Resolve(graph, _followed);
             if (_reaching is null) _followed = [];
             var entries = body.ControlFlow.InstructionEntryStacks;
             var joined = new HashSet<int>();
+            var linked = new HashSet<int>();
             foreach (var block in graph.Blocks)
             {
                 // A block no path from the entry or a handler reaches has no entry stack: it never runs, and the
@@ -155,17 +212,24 @@ internal sealed class ReceiverFlowSummarizer(
                     {
                         // An address a predecessor leaves (an out parameter loaded before a branch and stored after
                         // it) is a by-reference variable each predecessor assigns.
-                        _stack.Add(Variable(ReferentVariable.StackEntry, JoinOwner(slot), block.Index, null));
+                        _stack.Add(Variable(ReferentVariable.StackEntry, JoinOwner(slot), block.Index, null) with
+                        {
+                            Origins = _addresses.Load(Join(block.Index, slot)),
+                        });
                     }
                     else
                     {
-                        _stack.Add(Slot.Empty);
+                        // A native integer at a join is a pointer, or a number, as a conversion's result is.
+                        _stack.Add(entry[slot] == CliValueKind.NativeInt
+                            ? Slot.Empty with { Raw = true, Origins = _addresses.Load(Join(block.Index, slot)) }
+                            : Slot.Empty);
                     }
                 }
                 foreach (var instruction in block.Instructions)
                 {
                     if (!entries.TryGetValue(instruction.Offset, out var expected)) continue;
                     Resynchronize(expected);
+                    _group = guarded is not null && guarded.TryGetValue(instruction.Offset, out var group) ? group : -1;
                     Execute(instruction);
                 }
                 var carried = 0;
@@ -184,16 +248,25 @@ internal sealed class ReceiverFlowSummarizer(
                         {
                             if (!_unknownEffect && _stack.Count == successorEntry.Length)
                             {
-                                Assign(_stack[slot], ReferentVariable.StackEntry, JoinOwner(slot), successor,
-                                    PointeeOf(_stack[slot]));
+                                _addresses.Store(Join(successor, slot), _stack[slot].Origins);
+                                Assign(_stack[slot] with { Origins = [] }, ReferentVariable.StackEntry, JoinOwner(slot),
+                                    successor, PointeeOf(_stack[slot]));
                                 joined.Add(slot);
                             }
                             else
                             {
+                                _addresses.Store(Join(successor, slot), []);
                                 Seed(FlowNodeKey.ReferentRead(ReferentVariable.StackEntry, JoinOwner(slot), successor), null,
                                     "address at a join of unknown origin");
                             }
                             continue;
+                        }
+                        // A pointer or native integer a successor's entry carries holds what each predecessor leaves.
+                        if (successorEntry[slot] == CliValueKind.NativeInt)
+                        {
+                            var known = !_unknownEffect && _stack.Count == successorEntry.Length;
+                            _addresses.Store(Join(successor, slot), known ? _stack[slot].Origins : []);
+                            if (known) linked.Add(slot);
                         }
                         if (successorEntry[slot] != CliValueKind.ManagedReference) continue;
                         var key = new FlowNodeKey(FlowNodeKind.StackEntry, _caller, successor, slot);
@@ -207,12 +280,25 @@ internal sealed class ReceiverFlowSummarizer(
                 // carries (a throw, ret, leave or endfinally empties the stack) goes nowhere.
                 for (var slot = 0; slot < Math.Min(_stack.Count, carried); slot++)
                 {
-                    if (!joined.Contains(slot)) Escape(_stack[slot]);
+                    if (!joined.Contains(slot)) Escape(linked.Contains(slot) ? _stack[slot] with { Origins = [] } : _stack[slot]);
                 }
                 joined.Clear();
+                linked.Clear();
             }
+            var (views, retypings) = _addresses.Resolve();
+            _views.AddRange(views);
             return new ReceiverFlowSummary(Collapsed(), [.. _sites], [.. _reached], [.. _addressEscapes],
-                [.. _reinterpretations]);
+                [.. _reinterpretations])
+            {
+                GuardedSites = [.. _guardedSites],
+                GuardedReached = [.. _guardedReached],
+                GuardedEscapes = [.. _guardedEscapes],
+                Views = [.. _views.Distinct()],
+                Offsets = [.. _offsets.Distinct()],
+                Locations = [.. _locations.Distinct()],
+                Allocated = [.. _allocated.Distinct()],
+                Retypings = retypings,
+            };
         }
 
         // A local's store or a block's entry slot fed by one node without a cast is that node: its edge and node go,
@@ -284,7 +370,10 @@ internal sealed class ReceiverFlowSummarizer(
                 case CilOperation.Constrained:
                     _constrained = TypeOf(instruction);
                     return;
-                case CilOperation.LoadNull or CilOperation.DefaultValue:
+                case CilOperation.LoadNull:
+                    Push(Slot.Empty with { Origins = Constant });
+                    return;
+                case CilOperation.DefaultValue:
                     Push(Slot.Empty);
                     return;
                 case CilOperation.LoadString:
@@ -293,7 +382,13 @@ internal sealed class ReceiverFlowSummarizer(
                 case CilOperation.LoadArgument when instruction.Operand is CilOperand.Index { Value: var argument }:
                     Push(FlowReferents.ReferenceElement(ParameterType(argument)) is { } parameterElement
                         ? Variable(ReferentVariable.Parameter, _caller, argument, parameterElement)
-                        : Load(Parameter(argument), ParameterType(argument)));
+                        : Pointing(Located(RawIf(Load(Parameter(argument), ParameterType(argument)), ParameterType(argument)),
+                            ParameterType(argument), ReferentVariable.Parameter, _caller, argument), ParameterType(argument)) with
+                        {
+                            Origins = _addressParameters.Contains(argument)
+                                ? _addresses.Load(new(AddressVariableKind.Parameter, argument))
+                                : Declared(AddressType(argument)),
+                        });
                     return;
                 case CilOperation.LoadArgumentAddress when instruction.Operand is CilOperand.Index { Value: var argument }:
                     // A by-reference parameter's own address (seeded in the pre-pass) is not followed.
@@ -304,7 +399,9 @@ internal sealed class ReceiverFlowSummarizer(
                     if (FlowReferents.ReferenceElement(ParameterType(argument)) is { } assigned)
                         Assign(Pop(), ReferentVariable.Parameter, _caller, argument, assigned);
                     else
-                        Flow(Pop(), Parameter(argument), ParameterType(argument));
+                        Flow(Locate(Stored(_addressParameters.Contains(argument), new(AddressVariableKind.Parameter, argument),
+                            ParameterType(argument)), ParameterType(argument), ReferentVariable.Parameter, _caller, argument),
+                            Parameter(argument), ParameterType(argument));
                     return;
                 case CilOperation.LoadLocal when instruction.Operand is CilOperand.Index { Value: var local } &&
                     FlowReferents.ReferenceElement(LocalType(local)) is { } localElement:
@@ -329,24 +426,33 @@ internal sealed class ReceiverFlowSummarizer(
                         });
                         return;
                     }
-                    Push(Load(Local(local), LocalType(local)));
+                    Push(Pointing(Located(RawIf(Load(Local(local), LocalType(local)), LocalType(local)), LocalType(local),
+                        ReferentVariable.Local, _caller, local), LocalType(local)) with
+                    {
+                        Origins = _addressLocals.Contains(local)
+                            ? _addresses.Load(new(AddressVariableKind.Local, local))
+                            : Declared(LocalType(local)),
+                    });
                     return;
                 case CilOperation.LoadLocalAddress when instruction.Operand is CilOperand.Index { Value: var local }:
                     Push(AddressOf(Local(local), LocalType(local)));
                     return;
                 case CilOperation.StoreLocal when instruction.Operand is CilOperand.Index { Value: var local }:
-                    Flow(Pop(), _followed.Contains(local)
+                    Flow(Locate(Stored(_addressLocals.Contains(local), new(AddressVariableKind.Local, local), LocalType(local)),
+                        LocalType(local), ReferentVariable.Local, _caller, local),
+                        _followed.Contains(local)
                         ? new FlowNodeKey(FlowNodeKind.LocalStore, _caller, instruction.Offset, local)
                         : Local(local), LocalType(local));
                     return;
                 case CilOperation.Duplicate:
                     Push(_stack[^1]);
                     return;
+                // A value dropped is no use of what it points at.
                 case CilOperation.Pop:
-                    Pop();
+                    Take();
                     return;
                 case CilOperation.LoadField:
-                    Pop();
+                    FieldAccess(Pop(), instruction.Operand, read: true, write: false);
                     Push(LoadField(instruction.Operand));
                     return;
                 case CilOperation.LoadStaticField:
@@ -355,15 +461,16 @@ internal sealed class ReceiverFlowSummarizer(
                 case CilOperation.StoreField:
                     {
                         var value = Pop();
-                        Pop();
+                        FieldAccess(Pop(), instruction.Operand, read: false, write: true);
                         StoreField(instruction.Operand, value);
                         return;
                     }
                 case CilOperation.StoreStaticField:
                     StoreField(instruction.Operand, Pop());
                     return;
+                // The field's address may be read and written through.
                 case CilOperation.LoadFieldAddress:
-                    Pop();
+                    FieldAccess(Pop(), instruction.Operand, read: true, write: true);
                     Push(FieldAddress(instruction.Operand));
                     return;
                 case CilOperation.LoadStaticFieldAddress:
@@ -373,11 +480,17 @@ internal sealed class ReceiverFlowSummarizer(
                     {
                         var address = Pop();
                         var type = TypeOf(instruction);
-                        Push(type is not null && !IsReference(type) ? Slot.Empty
-                            : address.Address is not null ? ReadThrough(address)
-                            : Bounded(type, PointeeOf(address), "load through an address of unknown origin"));
+                        View(address, type);
+                        Push(type is not null && !IsReference(type) ? RawIf(Slot.Empty, type) : LoadThrough(address, type));
+                        if (!_droppedLoads.Contains(instruction.Offset)) Accessed(address, type, write: false);
                         return;
                     }
+                // A constrained GetType (Guard.MustBeValueType's value.GetType() on a T) takes the value's address
+                // and reads the value there as the constrained type: the address goes nowhere else.
+                case CilOperation.GetObjectType when instruction.Operand is CilOperand.TypeIdentity { Value: var constrained }:
+                    Accessed(Take(), constrained, write: false);
+                    Push(Slot.Top(owner._reflectionObjects.Of(instruction.Operation), $"unmodeled {instruction.Operation}"));
+                    return;
                 // Array elements have no nodes: an element, or a load through an element's address, is what the
                 // array's declared type holds.
                 case CilOperation.LoadArrayElementReference:
@@ -391,36 +504,51 @@ internal sealed class ReceiverFlowSummarizer(
                 case CilOperation.LoadArrayElementAddress when TypeOf(instruction) is { } element:
                     Escape(Pop());
                     Escape(Pop());
-                    Push(Slot.Empty with { Declared = Declaring(CliTypeIdentity.ManagedByReference(element)) });
+                    Push(Slot.Empty with
+                    {
+                        Declared = Declaring(CliTypeIdentity.ManagedByReference(element)),
+                        Origins = Declared(CliTypeIdentity.ManagedByReference(element)),
+                    });
                     return;
                 case CilOperation.StoreObject:
                     {
                         var value = Pop();
                         var address = Pop();
-                        if (address.Address is { } node) Flow(value, node, PointeeOf(address));
-                        else Escape(value);
+                        var type = TypeOf(instruction);
+                        View(address, type);
+                        StoreThrough(address, value, type);
+                        Accessed(address, type, write: true);
                         return;
                     }
                 case CilOperation.CopyObject:
                     {
-                        var source = Pop();
-                        var destination = Pop();
+                        var source = Take();
+                        var destination = Take();
                         var type = TypeOf(instruction);
-                        if (type is not null && IsReference(type) && destination.Address is { } node)
-                        {
-                            if (source.Address is not null)
-                            {
-                                foreach (var from in ReadsOf(source)) _edges.Add(new(new FlowSource.Node(from, []), node, type));
-                            }
-                            else
-                            {
-                                Seed(node, type, "copy from an address of unknown origin");
-                            }
-                        }
+                        View(source, type);
+                        View(destination, type);
+                        _addresses.Moved(destination.Origins, source.Origins);
+                        if (type is not null && IsReference(type)) CopyReference(destination, source, type);
                         return;
                     }
+                // Clearing memory moves no reference into it.
                 case CilOperation.InitializeObject:
-                    Pop();
+                    Take();
+                    return;
+                case CilOperation.CopyBlock:
+                    {
+                        Take();
+                        var source = Take();
+                        var destination = Take();
+                        _addresses.Moved(destination.Origins, source.Origins);
+                        Escape(source with { Origins = [] });
+                        Escape(destination with { Origins = [] });
+                        return;
+                    }
+                case CilOperation.InitializeBlock:
+                    Take();
+                    Take();
+                    Escape(Take() with { Origins = [] });
                     return;
                 case CilOperation.CompareExchange:
                     {
@@ -444,30 +572,34 @@ internal sealed class ReceiverFlowSummarizer(
                     Call(instruction);
                     return;
                 // An address turned into an integer is still that address: a load or store through it is followed, a
-                // comparison consumes it, and any other use escapes it as before.
+                // comparison consumes it, and any other use escapes it as before. A value type's address turned into a
+                // pointer may be viewed as another type, and a field's may be offset to its neighbors.
                 case CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.ConvertInt32 or
                     CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or CilOperation.ConvertInt64Unsigned
-                    when _stack.Count > 0 && _stack[^1].Address is not null:
+                    when _stack.Count > 0 && _stack[^1].Address is { } converted:
+                    if (_stack[^1].Location is { } location) _views.Add(location);
+                    if (_stack[^1].Container is { } container) _offsets.Add((converted, container));
+                    _stack[^1] = _stack[^1] with { Raw = true };
                     return;
                 // A comparison or a conditional branch reads its operands' values and lets none of them escape: an
                 // address compared to null or to another is not written through.
                 case CilOperation.CompareEqual or CilOperation.CompareGreaterThanSigned or
                     CilOperation.CompareGreaterThanUnsigned or CilOperation.CompareLessThanSigned or
                     CilOperation.CompareLessThanUnsigned:
-                    Pop();
-                    Pop();
+                    Take();
+                    Take();
                     Push(Slot.Empty);
                     return;
                 case CilOperation.BranchIfTrue or CilOperation.BranchIfFalse:
-                    Pop();
+                    Take();
                     return;
                 case CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or CilOperation.BranchIfGreaterThanSigned or
                     CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualSigned or
                     CilOperation.BranchIfGreaterThanOrEqualUnsigned or CilOperation.BranchIfLessThanSigned or
                     CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualSigned or
                     CilOperation.BranchIfLessThanOrEqualUnsigned:
-                    Pop();
-                    Pop();
+                    Take();
+                    Take();
                     return;
                 case CilOperation.NewObject:
                     NewObject(instruction);
@@ -475,6 +607,9 @@ internal sealed class ReceiverFlowSummarizer(
                 case CilOperation.LoadFunction:
                     if (owner._calls.Resolve(instruction) is { } function)
                     {
+                        // A view called through the function's address is a call site the summarizer does not see:
+                        // its struct is viewed here, as the engine views a reached Unsafe method's.
+                        if (AddressCalls.Of(function) is { Kind: AddressCallKind.View, Type: { } viewed }) _views.Add(viewed);
                         Push(Slot.Empty with { Functions = [function] });
                         return;
                     }
@@ -509,6 +644,9 @@ internal sealed class ReceiverFlowSummarizer(
                         {
                             boxed = boxed.TypeArguments[0];
                         }
+                        _allocated.Add(boxed);
+                        // A boxed pointer or number is stored where the body does not follow it.
+                        _addresses.Escaped(value.Origins, null);
                         Push(Slot.Of(new FlowSource.Object(new FlowObject.Exact(boxed))));
                         return;
                     }
@@ -516,6 +654,7 @@ internal sealed class ReceiverFlowSummarizer(
                     {
                         Pop();
                         var array = CliTypeIdentity.SzArray(element);
+                        _allocated.Add(array);
                         Push(Slot.Of(new FlowSource.Object(new FlowObject.Exact(array))) with { Declared = Declaring(array) });
                         return;
                     }
@@ -532,7 +671,7 @@ internal sealed class ReceiverFlowSummarizer(
                         else if (FlowReferents.ReferenceElement(returned) is { } returnedElement)
                             Assign(value, ReferentVariable.Return, _caller, 0, returnedElement);
                         else
-                            Escape(value);
+                            Escape(Locate(Viewed(value, returned), returned, ReferentVariable.Return, _caller, 0), returned);
                     }
                     return;
             }
@@ -542,13 +681,53 @@ internal sealed class ReceiverFlowSummarizer(
         // Pops what the instruction consumes and pushes values the analysis does not follow.
         private void Unmodeled(CilInstruction instruction)
         {
-            if ((CilStackEffects.Of(instruction) ?? CompilerEffect(instruction)) is not { } effect)
+            if ((CilStackEffects.Of(instruction) ?? ControlEffect(instruction.Operation)) is not { } effect)
             {
                 _unknownEffect = true;
                 return;
             }
             var (pops, pushes) = effect;
-            for (var index = 0; index < pops && _stack.Count > 0; index++) Escape(Pop());
+            // Arithmetic on an address or pointer, or a conversion to a native integer, gives a pointer.
+            var raw = instruction.Operation is CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt;
+            // Arithmetic, conversions and selects read no memory: what they give points where their operands did (an
+            // offset, an aligned address, a pointer turned into a number and back).
+            var links = Links(instruction.Operation);
+            var origins = instruction.Operation is CilOperation.LoadInt32 or CilOperation.LoadInt64
+                ? Constant
+                : ImmutableArray<AddressOrigin>.Empty;
+            // A by-reference variable of a value the flow does not follow, turned into an integer or offset, may reach
+            // its locations' neighbors.
+            var offsets = instruction.Operation is CilOperation.Add or CilOperation.Subtract or
+                CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.ConvertInt32 or
+                CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or CilOperation.ConvertInt64Unsigned;
+            Slot? offsetAddress = null;
+            var addresses = 0;
+            for (var index = 0; index < pops && _stack.Count > 0; index++)
+            {
+                var popped = links ? Take() : Pop();
+                if (links)
+                {
+                    origins = origins.AddRange(popped.Origins);
+                    popped = popped with { Origins = [] };
+                }
+                raw |= popped.Raw || popped.Address is not null;
+                if (popped.Address is not null && ++addresses == 1 && popped.ReferenceAddress) offsetAddress = popped;
+                if (offsets && popped.LocationVariable is { } variable) _offsets.Add((variable, null));
+                Escape(popped);
+            }
+            // Arithmetic other than a conversion or select may move an address off the boundaries of the values it
+            // points into (a byte offset, an alignment mask).
+            if (links && Shifts(instruction.Operation) && origins.Any(static origin => origin is not AddressOrigin.Constant))
+                origins = _addresses.Offset(null, origins);
+            // An address of references plus or minus a number (Unsafe.Subtract's and SubtractByteOffset's bodies) is an
+            // address of the same locations' neighbors, which share what they hold once it escapes as an offset: what
+            // is read or stored through it is what they hold, as for Unsafe.Add's result.
+            if (instruction.Operation is CilOperation.Add or CilOperation.Subtract && addresses == 1 &&
+                offsetAddress is { } address)
+            {
+                Push(address with { Raw = true, Origins = origins });
+                return;
+            }
             // An element load pushes a value of its operand's type. A token pushes a handle; a type or member
             // materialization pushes one of the runtime's reflection objects, which its operand does not bound but its
             // kind does: a call on a Type object takes Type's overrides, not every type's.
@@ -556,25 +735,29 @@ internal sealed class ReceiverFlowSummarizer(
                 instruction.Operand is CilOperand.TypeIdentity { Value: var type } && IsReference(type)
                     ? type
                     : owner._reflectionObjects.Of(instruction.Operation);
-            for (var index = 0; index < pushes; index++) Push(Slot.Top(bound, $"unmodeled {instruction.Operation}"));
+            for (var index = 0; index < pushes; index++)
+                Push(Slot.Top(bound, $"unmodeled {instruction.Operation}") with { Raw = raw, Origins = origins });
         }
 
-        // What the stack effect table leaves out: the unconditional branches and the other instructions that end a block
-        // (a leave empties the stack, as the validated height of what follows says; Execute pops a conditional branch's
-        // operands itself), and the compiler's own instructions, as the typed stack validator pops and pushes for them.
-        // What they push is a handle, a type or member object, or a number: never followed.
-        private static (int Pops, int Pushes)? CompilerEffect(CilInstruction instruction) => instruction.Operation switch
-        {
-            CilOperation.LoadTypeToken or CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or
-                CilOperation.GetTypeFacts or CilOperation.CreateReadOnlySpanFromRva => (0, 1),
-            CilOperation.LocalAllocate or CilOperation.MaterializeType or CilOperation.GetObjectType => (1, 1),
-            CilOperation.MaterializeMethod or CilOperation.MaterializeField =>
-                instruction.Operand is CilOperand.Index { Value: 2 } ? (2, 1) : (1, 1),
-            CilOperation.InitializeArrayData => (1, 0),
-            CilOperation.CopyBlock or CilOperation.InitializeBlock => (3, 0),
-            _ => ControlEffect(instruction.Operation),
-        };
+        private static bool Links(CilOperation operation) => operation is CilOperation.Add or CilOperation.Subtract or
+            CilOperation.Multiply or CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor or
+            CilOperation.ShiftLeft or CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned or
+            CilOperation.Negate or CilOperation.OnesComplement or CilOperation.AddChecked or
+            CilOperation.AddCheckedUnsigned or CilOperation.SubtractChecked or CilOperation.SubtractCheckedUnsigned or
+            CilOperation.MultiplyChecked or CilOperation.MultiplyCheckedUnsigned or CilOperation.Divide or
+            CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
+            CilOperation.ConvertInt32 or CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or
+            CilOperation.ConvertInt64Unsigned or CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or
+            CilOperation.ConvertNumeric or CilOperation.Select;
 
+        private static bool Shifts(CilOperation operation) => operation is not (CilOperation.ConvertInt32 or
+            CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or CilOperation.ConvertInt64Unsigned or
+            CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.ConvertNumeric or
+            CilOperation.Select);
+
+        // What the stack effect table leaves out of the instructions that end a block: the unconditional branches and the
+        // others (a leave empties the stack, as the validated height of what follows says; Execute pops a conditional
+        // branch's operands itself).
         private static (int Pops, int Pushes)? ControlEffect(CilOperation operation) => operation switch
         {
             CilOperation.Branch or CilOperation.Leave or CilOperation.EndFinally or CilOperation.Rethrow => (0, 0),
@@ -594,9 +777,10 @@ internal sealed class ReceiverFlowSummarizer(
             var count = callee.Signature.ParameterTypes.Length;
             var hasThis = !callee.Definition.IsStatic;
             var arguments = new Slot[count];
-            for (var index = count - 1; index >= 0; index--) arguments[index] = Pop();
+            for (var index = count - 1; index >= 0; index--) arguments[index] = Take();
             var receiver = hasThis ? Pop() : null;
             if (receiver is not null && constrained is not null) receiver = ThroughAddress(receiver, constrained);
+            var (returnedOrigins, addressModeled) = Addressed(callee, arguments);
             var returned = callee.Signature.ReturnSignatureType;
             var returnsReference = IsReference(returned);
             var key = owner._siteKeys.Build(_caller, instruction.Offset);
@@ -607,7 +791,7 @@ internal sealed class ReceiverFlowSummarizer(
                 // gate does not hold it and the closure compiles it at once, so the flow reaches it too, even when nothing
                 // but null reaches the receiver (MemoryExtensions.Trim(span, null) and string.Equals(string)). Its this
                 // and arguments still come only from the receivers that reach the site.
-                if (!callee.Definition.IsVirtual || callee.Definition.IsFinal) _reached.Add(callee);
+                if (!callee.Definition.IsVirtual || callee.Definition.IsFinal) Reached(callee);
                 Site(FlowSiteKind.Dispatch, key, callee, receiver, arguments, returnsReference ? result : null);
                 // A query dispatched on a run-time Type (MemberInfo.GetCustomAttributes(Type, bool) reaches RuntimeType's)
                 // is answered after the flow as a direct one is: its result is also a top bounded by its return type.
@@ -625,11 +809,11 @@ internal sealed class ReceiverFlowSummarizer(
             // A call whose result the analysis models still runs its callee's body where the program has one
             // (Delegate.Remove calls RemoveImpl on its source): its arguments reach the callee's parameters and the
             // callee is followed, and only the result is the modeled one.
-            var modeled = Intrinsic(callee, receiver, arguments, result, returned);
+            var modeled = addressModeled ?? Intrinsic(callee, receiver, arguments, result, returned);
             if (receiver is not null && !callee.DeclaringType.IsValueType)
                 Flow(receiver, new FlowNodeKey(FlowNodeKind.Parameter, callee.CanonicalName, 0), callee.DeclaringType);
             else if (receiver is not null)
-                Escape(receiver);
+                Escape(receiver, CliTypeIdentity.ManagedByReference(callee.DeclaringType));
             var first = hasThis ? 1 : 0;
             for (var index = 0; index < count; index++)
             {
@@ -639,9 +823,12 @@ internal sealed class ReceiverFlowSummarizer(
                 else if (FlowReferents.ReferenceElement(type) is { } element)
                     Assign(arguments[index], ReferentVariable.Parameter, callee.CanonicalName, index + first, element);
                 else
-                    Escape(arguments[index]);
+                {
+                    Escape(Locate(Viewed(arguments[index], type), type, ReferentVariable.Parameter, callee.CanonicalName,
+                        index + first), type);
+                }
             }
-            _reached.Add(callee);
+            Reached(callee);
             if (modeled is { } value)
             {
                 Push(value);
@@ -666,10 +853,14 @@ internal sealed class ReceiverFlowSummarizer(
                 {
                     DirectCallee = callee,
                 }
-                : callee.Definition.IsRuntimeAsync ? Slot.Empty with { DirectCallee = callee } : Slot.Empty;
+                : callee.Definition.IsRuntimeAsync ? Slot.Empty with { DirectCallee = callee }
+                : Located(Slot.Empty, returned, ReferentVariable.Return, callee.CanonicalName, 0) with
+                {
+                    Origins = returnedOrigins ?? Declared(returned),
+                };
             // Unsafe's results are what the caller claims (Unsafe.As, AsRef), not what was stored: no declared type.
-            Push(callee.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" ? pushed
-                : WithDeclared(pushed, returned));
+            Push(Pointing(RawIf(callee.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" ? pushed
+                : WithDeclared(pushed, returned), returned), returned));
         }
 
         // Calls whose flow the analysis models instead of their bodies: the object's type does not change through
@@ -706,7 +897,7 @@ internal sealed class ReceiverFlowSummarizer(
                     }
                     if (arguments[0].DirectCallee is { Definition.IsRuntimeAsync: true } awaited)
                     {
-                        _reached.Add(awaited);
+                        Reached(awaited);
                         return Slot.Of(new FlowSource.Node(new FlowNodeKey(FlowNodeKind.AsyncReturn,
                             awaited.CanonicalName), []));
                     }
@@ -715,6 +906,13 @@ internal sealed class ReceiverFlowSummarizer(
                 default:
                     return null;
             }
+        }
+
+        // A method the body calls or makes a delegate to, held with its group where a comparison guards the call.
+        private void Reached(MethodInstanceModel method)
+        {
+            if (_group < 0) _reached.Add(method);
+            else _guardedReached.Add((_group, method));
         }
 
         private void Site(FlowSiteKind kind, string key, MethodInstanceModel callee, Slot receiver, Slot[] arguments,
@@ -727,9 +925,11 @@ internal sealed class ReceiverFlowSummarizer(
                 if (IsReference(type)) Flow(arguments[index], new FlowNodeKey(FlowNodeKind.Argument, key, index), type);
                 else if (FlowReferents.ReferenceElement(type) is { } element)
                     Assign(arguments[index], ReferentVariable.SiteArgument, key, index, element);
-                else Escape(arguments[index]);
+                else Escape(Locate(Viewed(arguments[index], type), type, ReferentVariable.SiteArgument, key, index), type);
             }
-            _sites.Add(new FlowSite(kind, key, callee, arguments.Length, result));
+            var site = new FlowSite(kind, key, callee, arguments.Length, result);
+            if (_group < 0) _sites.Add(site);
+            else _guardedSites.Add((_group, site));
         }
 
         private void NewObject(CilInstruction instruction)
@@ -755,7 +955,7 @@ internal sealed class ReceiverFlowSummarizer(
                         : target.Signature.ParameterSignatureTypes.FirstOrDefault();
                     if (boundType is not null && IsReference(boundType))
                         Flow(arguments[0], new FlowNodeKey(FlowNodeKind.Parameter, target.CanonicalName, 0), boundType);
-                    _reached.Add(target);
+                    Reached(target);
                 }
                 Push(new Slot(objects.MoveToImmutable()));
                 return;
@@ -774,10 +974,11 @@ internal sealed class ReceiverFlowSummarizer(
                 }
                 else
                 {
-                    Escape(arguments[index]);
+                    Escape(Locate(Viewed(arguments[index], parameter), parameter, ReferentVariable.Parameter,
+                        constructor.CanonicalName, index + 1), parameter);
                 }
             }
-            _reached.Add(constructor);
+            Reached(constructor);
             if (type.IsValueType)
             {
                 Push(Slot.Empty);
@@ -800,7 +1001,80 @@ internal sealed class ReceiverFlowSummarizer(
         private void PushResult(bool returnsReference, FlowNodeKey result, CliTypeIdentity returned)
         {
             if (returned.StackKind == CliValueKind.Void) return;
-            Push(WithDeclared(returnsReference ? Slot.Of(new FlowSource.Node(result, [])) : Slot.Empty, returned));
+            Push(RawIf(WithDeclared(returnsReference ? Slot.Of(new FlowSource.Node(result, [])) : Slot.Empty, returned), returned) with
+            {
+                Origins = Declared(returned),
+            });
+        }
+
+        // What a call does with the memory its address arguments point into (AddressCalls). The addresses it links,
+        // views, accesses, moves or clears are not other uses of their memory, so their origins leave the arguments
+        // before the call's flow counts the rest as uses. Gives where the address it returns points, where the call
+        // tells, and its result where the summarizer models it (a reference read through an address, a view of data
+        // as references).
+        private (ImmutableArray<AddressOrigin>? Returned, Slot? Modeled) Addressed(MethodInstanceModel callee, Slot[] arguments)
+        {
+            var call = AddressCalls.Of(callee);
+            switch (call.Kind)
+            {
+                case AddressCallKind.Link:
+                    return (Strip(arguments, 0), null);
+                case AddressCallKind.Offset:
+                    return (_addresses.Offset(call.Type, Strip(arguments, 0)), null);
+                case AddressCallKind.View:
+                    return (_addresses.View(call.Type!, Strip(arguments, 0)), null);
+                case AddressCallKind.DataView when call.From is { } array &&
+                    owner._inlineArrays.ElementField(array, call.Type!) is { } element:
+                    {
+                        // An inline array of references viewed as its element: the address is its field's.
+                        var address = Strip(arguments, 0);
+                        _addresses.Accessed(address, array, write: false);
+                        _addresses.Accessed(address, array, write: true);
+                        var field = ReferenceFieldAddress(element, call.Type!, new FlowContainer(array, false));
+                        return (field.Origins, field);
+                    }
+                case AddressCallKind.DataView:
+                    {
+                        // The memory is read and written as the reference type: what it holds is what the data
+                        // references location holds.
+                        var address = Strip(arguments, 0);
+                        _addresses.Accessed(address, call.Type!, write: false, throughData: true);
+                        _addresses.Accessed(address, call.Type!, write: true, throughData: true);
+                        _reinterpretations.Add((call.Type!, FlowNodeKey.DataReferences));
+                        return (address, DataView(callee, call.Type!) with { Origins = address });
+                    }
+                case AddressCallKind.Read:
+                    {
+                        var address = arguments[0];
+                        Strip(arguments, 0);
+                        Accessed(address, call.Type!, write: false);
+                        return (null, IsReference(call.Type!) ? LoadThrough(address, call.Type) : null);
+                    }
+                case AddressCallKind.Write:
+                    {
+                        var address = arguments[0];
+                        Strip(arguments, 0);
+                        Accessed(address, call.Type!, write: true);
+                        if (IsReference(call.Type!)) StoreThrough(address, arguments[1], call.Type);
+                        return (null, null);
+                    }
+                case AddressCallKind.Move:
+                    _addresses.Moved(Strip(arguments, call.Destination), Strip(arguments, call.Source));
+                    return (null, null);
+                case AddressCallKind.Clear or AddressCallKind.Compare:
+                    for (var index = 0; index < arguments.Length; index++) Strip(arguments, index);
+                    return (null, null);
+                default:
+                    return (null, null);
+            }
+        }
+
+        // An argument's origins, taken from it.
+        private static ImmutableArray<AddressOrigin> Strip(Slot[] arguments, int index)
+        {
+            var origins = arguments[index].Origins;
+            arguments[index] = arguments[index] with { Origins = [] };
+            return origins;
         }
 
         // A top bounded by what was loaded and by what the array or address it came from declares.
@@ -815,6 +1089,95 @@ internal sealed class ReceiverFlowSummarizer(
 
         private static CliTypeIdentity? PointeeOf(Slot address) =>
             address.Declared is { Shape: CliTypeShape.ManagedByReference, ElementType: { } pointee } ? pointee : null;
+
+        // A view of data memory as a reference (AddressCallKind.DataView): stores through it reach the data references
+        // location, and loads read that location and, as before, a top bounded by the view's type, which stands for
+        // what other re-typings of the memory (a copy of a reference's bytes) may have put there.
+        private static Slot DataView(MethodInstanceModel callee, CliTypeIdentity viewed)
+        {
+            var data = FlowNodeKey.DataReferences;
+            return Slot.Empty with
+            {
+                Address = data,
+                ReferenceAddress = true,
+                Reads = [data, FlowNodeKey.ReferentRead(ReferentVariable.Return, callee.CanonicalName)],
+                Declared = Declaring(CliTypeIdentity.ManagedByReference(viewed)),
+                Pointee = viewed,
+            };
+        }
+
+        // An address of memory the program declares as data that a reference is loaded or stored through: a pointer of
+        // unknown origin, an address whose static type names a number or pointer, or a number's own address (a local's,
+        // argument's or field's, turned into a pointer by &). What is stored there is the data references location's;
+        // the location's own address (a view of data as a reference) is a reference address.
+        private static bool IsDataAddress(Slot address) =>
+            address.Address is not null
+                ? !address.ReferenceAddress && address.Location is null
+                : address.Raw || AddressCalls.IsData(PointeeOf(address) ?? address.Pointee);
+
+        // A reference loaded through an address of data: what views of data stored, and through an address of unknown
+        // origin also a top bounded by the loaded type, as before. An object of another class there is viewed as the
+        // loaded type.
+        private Slot DataRead(Slot address, CliTypeIdentity type)
+        {
+            _reinterpretations.Add((type, FlowNodeKey.DataReferences));
+            var stored = new FlowSource.Node(FlowNodeKey.DataReferences, []);
+            return address.Address is not null ? Slot.Of(stored)
+                : new Slot([.. Bounded(type, PointeeOf(address), "load through an address of unknown origin").Sources, stored]);
+        }
+
+        // A reference loaded through an address (ldobj, Unsafe.Read): what the location holds.
+        private Slot LoadThrough(Slot address, CliTypeIdentity? type) =>
+            type is not null && IsDataAddress(address) ? DataRead(address, type)
+            : address.Address is not null ? ReadThrough(address)
+            : Bounded(type, PointeeOf(address), "load through an address of unknown origin");
+
+        // A value stored through an address (stobj, Unsafe.Write): a reference stored through an address of data
+        // reaches the data references location.
+        private void StoreThrough(Slot address, Slot value, CliTypeIdentity? type)
+        {
+            if (type is not null && IsReference(type) && IsDataAddress(address)) Flow(value, FlowNodeKey.DataReferences, null);
+            else if (address.Address is { } node) Flow(value, node, PointeeOf(address));
+            else Escape(value);
+        }
+
+        // A reference copied between addresses (cpobj): what the source holds reaches the destination, through the
+        // data references location where either is an address of data.
+        private void CopyReference(Slot destination, Slot source, CliTypeIdentity type)
+        {
+            if (IsDataAddress(destination) || IsDataAddress(source))
+            {
+                StoreThrough(destination, LoadThrough(source, type), type);
+                return;
+            }
+            if (destination.Address is not { } node) return;
+            if (source.Address is not null)
+            {
+                foreach (var from in ReadsOf(source)) _edges.Add(new(new FlowSource.Node(from, []), node, type));
+            }
+            else
+            {
+                Seed(node, type, "copy from an address of unknown origin");
+            }
+        }
+
+        // A load or store of the type through the address, read or written there as that type.
+        private void Accessed(Slot address, CliTypeIdentity? type, bool write)
+        {
+            if (type is not null)
+                _addresses.Accessed(address.Origins, type, write, throughData: IsReference(type) && IsDataAddress(address));
+        }
+
+        // A field loaded, stored or addressed through an address reads or writes its container's memory as the
+        // container.
+        private void FieldAccess(Slot receiver, CilOperand operand, bool read, bool write)
+        {
+            var container = Field(operand)?.Container.Type;
+            View(receiver, container);
+            if (container is null) return;
+            if (read) _addresses.Accessed(receiver.Origins, container, write: false);
+            if (write) _addresses.Accessed(receiver.Origins, container, write: true);
+        }
 
         private static Slot WithDeclared(Slot slot, CliTypeIdentity? type) =>
             Declaring(type) is { } declared ? slot with { Declared = declared } : slot;
@@ -866,7 +1229,8 @@ internal sealed class ReceiverFlowSummarizer(
 
         private Slot LoadField(CilOperand operand)
         {
-            if (Field(operand) is not { } field || !IsReference(field.Type)) return Slot.Empty;
+            if (Field(operand) is not { } field) return Slot.Empty;
+            if (!IsReference(field.Type)) return RawIf(Slot.Empty, field.Type) with { Origins = Declared(field.Type) };
             if (field.Overlaps) Seed(field.Key, field.Type, "explicit-layout field");
             else if (field.RuntimeWritten) Seed(field.Key, field.Type, "field the runtime writes");
             return WithDeclared(Slot.Of(new FlowSource.Node(field.Key, [])), field.Type);
@@ -875,36 +1239,46 @@ internal sealed class ReceiverFlowSummarizer(
         private void StoreField(CilOperand operand, Slot value)
         {
             if (Field(operand) is { } field && IsReference(field.Type)) Flow(value, field.Key, field.Type);
-            else Escape(value);
+            else Escape(value, Field(operand)?.Type);
         }
 
         private Slot FieldAddress(CilOperand operand) =>
-            Field(operand) is { Overlaps: false } field
-                ? Slot.Empty with
-                {
-                    Address = field.Key,
-                    ReferenceAddress = IsReference(field.Type),
-                    Declared = IsReference(field.Type) ? Declaring(CliTypeIdentity.ManagedByReference(field.Type)) : null,
-                }
-                : Slot.Empty;
+            Field(operand) is not { Overlaps: false } field ? Slot.Empty
+            : IsReference(field.Type) ? ReferenceFieldAddress(field.Key, field.Type, field.Container)
+            : Slot.Empty with
+            {
+                Address = field.Key,
+                Container = field.Container,
+                Location = IsStruct(field.Type) ? field.Type : null,
+                Origins = [new AddressOrigin.Memory(new AddressMemory(field.Type))],
+            };
 
-        private (FlowNodeKey Key, CliTypeIdentity Type, bool Overlaps, bool RuntimeWritten)? Field(CilOperand operand)
+        // The address of a field of reference type: the flow follows what is loaded and stored through it.
+        private static Slot ReferenceFieldAddress(FlowNodeKey field, CliTypeIdentity type, FlowContainer container) =>
+            Slot.Empty with
+            {
+                Address = field,
+                ReferenceAddress = true,
+                Declared = Declaring(CliTypeIdentity.ManagedByReference(type)),
+                Container = container,
+                Origins = [new AddressOrigin.Memory(new AddressMemory(type, field))],
+            };
+
+        private (FlowNodeKey Key, CliTypeIdentity Type, bool Overlaps, bool RuntimeWritten, FlowContainer Container)? Field(
+            CilOperand operand)
         {
             switch (operand)
             {
                 case CilOperand.FieldInstance { Value: var field }:
-                    {
-                        var name = field.DeclaringType.Shape != CliTypeShape.GenericInstantiation
-                            ? field.Definition.Key.ToString()
-                            : $"{field.Definition.Key}|{field.DeclaringType.CanonicalName}";
-                        return (new FlowNodeKey(FlowNodeKind.Field, name), field.FieldType,
-                            field.Definition.ExplicitOffset is not null, owner._runtimeFields.IsWritten(field.Definition));
-                    }
+                    return (ReceiverFlowFieldKeys.Of(field.Definition.Key, field.DeclaringType), field.FieldType,
+                        field.Definition.ExplicitOffset is not null, owner._runtimeFields.IsWritten(field.Definition),
+                        new FlowContainer(field.DeclaringType, field.Definition.IsStatic));
                 case CilOperand.Entity { Key: var key }:
                     {
                         var field = owner._fields.GetField(key);
-                        return (new FlowNodeKey(FlowNodeKind.Field, key.ToString()), field.SignatureType,
-                            field.ExplicitOffset is not null, owner._runtimeFields.IsWritten(field));
+                        return (ReceiverFlowFieldKeys.Of(key, null), field.SignatureType,
+                            field.ExplicitOffset is not null, owner._runtimeFields.IsWritten(field),
+                            new FlowContainer(owner._typeIdentities.GetTypeIdentity(field.DeclaringType), field.IsStatic));
                     }
                 default:
                     return null;
@@ -946,6 +1320,9 @@ internal sealed class ReceiverFlowSummarizer(
                 Address = key,
                 ReferenceAddress = type is not null && IsReference(type),
                 Declared = type is not null && IsReference(type) ? Declaring(CliTypeIdentity.ManagedByReference(type)) : null,
+                Location = IsStruct(type) ? type : null,
+                Origins = type is null ? []
+                    : [new AddressOrigin.Memory(IsReference(type) ? new AddressMemory(type, key) : new AddressMemory(type))],
             };
 
         // A by-reference variable used as a location: stores go to its Write node, loads read its Read and Write nodes
@@ -953,12 +1330,14 @@ internal sealed class ReceiverFlowSummarizer(
         private static Slot Variable(ReferentVariable variable, string owner, int index, CliTypeIdentity? element)
         {
             var write = FlowNodeKey.ReferentWrite(variable, owner, index);
+            var read = FlowNodeKey.ReferentRead(variable, owner, index);
             return Slot.Empty with
             {
                 Address = write,
                 ReferenceAddress = true,
-                Reads = [FlowNodeKey.ReferentRead(variable, owner, index), write],
+                Reads = [read, write],
                 Declared = element is null ? null : Declaring(CliTypeIdentity.ManagedByReference(element)),
+                Origins = element is null ? [] : [new AddressOrigin.Memory(new AddressMemory(element, write, read))],
             };
         }
 
@@ -974,12 +1353,16 @@ internal sealed class ReceiverFlowSummarizer(
             var read = FlowNodeKey.ReferentRead(variable, owner, index);
             if (location.Address is { } target && location.ReferenceAddress)
             {
+                var write = FlowNodeKey.ReferentWrite(variable, owner, index);
                 foreach (var from in ReadsOf(location)) _edges.Add(new(new FlowSource.Node(from, []), read, element));
-                _edges.Add(new(new FlowSource.Node(FlowNodeKey.ReferentWrite(variable, owner, index), []), target,
-                    PointeeOf(location) ?? element));
+                _edges.Add(new(new FlowSource.Node(write, []), target, PointeeOf(location) ?? element));
+                if (location.Container is not null || target.Kind == FlowNodeKind.ReferentWrite)
+                    _locations.Add((write, target, location.Container));
                 return;
             }
-            Escape(location);
+            Locate(location, FlowNodeKey.ReferentWrite(variable, owner, index));
+            // The variable reads and writes the location as its element type.
+            Escape(location, element is null ? null : CliTypeIdentity.ManagedByReference(element));
             var bound = FlowBound.Of(element, "by-reference variable assigned an address of unknown origin");
             if (PointeeOf(location) is { } pointee) bound = bound.And(pointee);
             _edges.Add(new(new FlowSource.Top(bound), read, element));
@@ -994,7 +1377,7 @@ internal sealed class ReceiverFlowSummarizer(
 
         private void Flow(Slot value, FlowNodeKey target, CliTypeIdentity? type)
         {
-            Escape(value);
+            Escape(value, type);
             // A node of a value type holds no reference the flow follows (a struct's fields are nodes of their own), so
             // nothing flows into it: an unmodeled operation's bound stored into an int local was an edge that changed
             // nothing but the method's summary.
@@ -1005,25 +1388,173 @@ internal sealed class ReceiverFlowSummarizer(
         // An address or function pointer used other than as the analysis follows: what it points at may change
         // where the analysis does not see, to anything of the type it declares (as a load through an address of
         // unknown origin is bounded by it), and the methods it names may be called with anything.
-        private void Escape(Slot value)
+        //
+        // An address leaving the body (stored to memory or a variable whose address is taken, passed, returned) may be
+        // read and written there as the element of the by-reference type of its destination, or as anything where that
+        // is a pointer or a number: the memory it points into is re-typed so (AddressUses).
+        private void Escape(Slot value, CliTypeIdentity? destination = null)
         {
-            if (value.Address is { } node && value.ReferenceAddress) Seed(node, PointeeOf(value), "address escapes");
-            if (!value.Functions.IsDefaultOrEmpty) _addressEscapes.AddRange(value.Functions);
+            _addresses.Escaped(value.Origins, AddressElement(destination));
+            if (value.Address is { } node && value.ReferenceAddress)
+            {
+                Seed(node, PointeeOf(value), "address escapes");
+                // Code the analysis does not follow may offset the address to the location's neighbors.
+                if (value.Container is not null || node.Kind == FlowNodeKind.ReferentWrite) _offsets.Add((node, value.Container));
+            }
+            if (value.Functions.IsDefaultOrEmpty) return;
+            if (_group < 0) _addressEscapes.AddRange(value.Functions);
+            else _guardedEscapes.AddRange(value.Functions.Select(function => (_group, function)));
         }
+
+        // A value type read or written through a pointer, or through an address whose static type names another
+        // element type, is viewed there as that type (and the struct the address names, whose memory it is).
+        private void View(Slot address, CliTypeIdentity? type)
+        {
+            if (!IsStruct(type)) return;
+            if (address.Raw)
+            {
+                _addresses.ViewedAs(address.Origins, type!);
+            }
+            else if (address.Pointee is { } pointee && pointee.CanonicalName != type!.CanonicalName)
+            {
+                _views.Add(type);
+                if (IsStruct(pointee)) _views.Add(pointee);
+            }
+        }
+
+        // An address keeps the element type its by-reference type names.
+        private static Slot Pointing(Slot slot, CliTypeIdentity? type)
+        {
+            while (type is { Shape: CliTypeShape.Modified }) type = type.ElementType;
+            if (type is not { Shape: CliTypeShape.ManagedByReference, ElementType: { } element }) return slot;
+            while (element.Shape == CliTypeShape.Modified) element = element.ElementType!;
+            return element.ContainsGenericParameters ? slot : slot with { Pointee = element };
+        }
+
+        // A pointer given a by-reference type's place (a ref local, parameter or return) views what it points at as
+        // that type's element.
+        private Slot Viewed(Slot value, CliTypeIdentity? type)
+        {
+            if (value.Raw && type is { Shape: CliTypeShape.ManagedByReference, ElementType: { } element } && IsStruct(element))
+                _addresses.ViewedAs(value.Origins, element);
+            return value;
+        }
+
+        // A by-reference variable of an element the flow does not follow, used as a value: the locations assigned to it.
+        private static Slot Located(Slot value, CliTypeIdentity? type, ReferentVariable variable, string owner, int index) =>
+            type is { Shape: CliTypeShape.ManagedByReference }
+                ? value with { LocationVariable = FlowNodeKey.ReferentWrite(variable, owner, index) }
+                : value;
+
+        // An address given a by-reference place whose element the flow does not follow: a field's (with its container),
+        // or another such variable's, is a location the variable's offset may reach.
+        private Slot Locate(Slot value, CliTypeIdentity? type, ReferentVariable variable, string owner, int index)
+        {
+            if (type is { Shape: CliTypeShape.ManagedByReference }) Locate(value, FlowNodeKey.ReferentWrite(variable, owner, index));
+            return value;
+        }
+
+        private void Locate(Slot value, FlowNodeKey variable)
+        {
+            if (value.LocationVariable is { } other) _locations.Add((variable, other, null));
+            else if (value.Address is { } address && (value.Container is not null || address.Kind == FlowNodeKind.ReferentWrite))
+                _locations.Add((variable, address, value.Container));
+        }
+
+        // A value of a pointer or native integer type, or a pointer's arithmetic, may hold an address.
+        private static Slot RawIf(Slot slot, CliTypeIdentity? type) =>
+            type is { Shape: CliTypeShape.UnmanagedPointer } or { StackKind: CliValueKind.NativeInt, IsValueType: true }
+                ? slot with { Raw = true }
+                : slot;
 
         private void Seed(FlowNodeKey key, CliTypeIdentity? bound, string cause) =>
             _edges.Add(new(new FlowSource.Top(FlowBound.Of(bound, cause)), key, bound));
 
         private void Push(Slot slot) => _stack.Add(slot);
 
+        // The top value, whose address counts as used: what the instruction does with it is not followed by origin.
         private Slot Pop()
+        {
+            var top = Take();
+            _addresses.Used(top.Origins);
+            return top;
+        }
+
+        // The top value, for an instruction that reports what it does with an address itself (a store to a variable,
+        // a link, an access, a move) or does nothing with it (a comparison, a pop).
+        private Slot Take()
         {
             if (_stack.Count == 0) return Slot.Top(null, "stack underflow");
             var top = _stack[^1];
             _stack.RemoveAt(_stack.Count - 1);
             return top;
         }
+
+        // A value stored to a local or parameter of the type: one that holds addresses keeps where the value points.
+        private Slot Stored(bool holdsAddresses, AddressVariable variable, CliTypeIdentity? type)
+        {
+            if (!holdsAddresses) return Viewed(Pop(), type);
+            var value = Viewed(Take(), type);
+            _addresses.Store(variable, value.Origins);
+            return value with { Origins = [] };
+        }
+
+        private static AddressVariable Join(int block, int slot) => new(AddressVariableKind.Join, block, slot);
+
+        private static readonly ImmutableArray<AddressOrigin> Constant = [AddressOrigin.Constant.Instance];
+
+        private int ParameterCount() =>
+            body.Method.Signature.ParameterSignatureTypes.Length + (body.Method.Definition.IsStatic ? 0 : 1);
+
+        // The type of an argument as an address: a value type's this is the address of its value.
+        private CliTypeIdentity? AddressType(int argument) =>
+            argument == 0 && !body.Method.Definition.IsStatic && body.Method.DeclaringType.IsValueType
+                ? CliTypeIdentity.ManagedByReference(body.Method.DeclaringType)
+                : ParameterType(argument);
+    }
+
+    // A local or parameter of a type that holds an address followed by origin: a by-reference type of an element the
+    // flow does not follow, a pointer, or a native integer.
+    private static bool HoldsAddress(CliTypeIdentity? type)
+    {
+        type = Unmodified(type);
+        return type is { Shape: CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer } &&
+            FlowReferents.ReferenceElement(type) is null ||
+            type is { StackKind: CliValueKind.NativeInt, IsValueType: true, Shape: CliTypeShape.Primitive };
+    }
+
+    // Where an address of the type points, as a signature declares it: memory of a by-reference type's element type,
+    // which only Unsafe's methods (followed by origin) reinterpret. A pointer of one type converts to any other without
+    // an instruction, so what a pointer, a native integer or an address of a generic parameter's type points into is
+    // memory the body does not name.
+    private static ImmutableArray<AddressOrigin> Declared(CliTypeIdentity? type)
+    {
+        type = Unmodified(type);
+        if (type is not { Shape: CliTypeShape.ManagedByReference, ElementType: { } element })
+            return [];
+        element = Unmodified(element)!;
+        return element.ContainsGenericParameters
+            ? []
+            : [new AddressOrigin.Memory(new AddressMemory(element))];
+    }
+
+    // The element a by-reference place of the type reads and writes: none for a pointer, a number, or an element of a
+    // generic parameter's type.
+    private static CliTypeIdentity? AddressElement(CliTypeIdentity? type) =>
+        Unmodified(type) is { Shape: CliTypeShape.ManagedByReference, ElementType: { } element } &&
+        Unmodified(element) is { ContainsGenericParameters: false } unmodified
+            ? unmodified
+            : null;
+
+    private static CliTypeIdentity? Unmodified(CliTypeIdentity? type)
+    {
+        while (type is { Shape: CliTypeShape.Modified, ElementType: { } element }) type = element;
+        return type;
     }
 
     private static bool IsReference(CliTypeIdentity type) => type.StackKind == CliValueKind.ManagedReference;
+
+    // A struct, whose fields are nodes of their own: not a primitive, enum's underlying number or pointer.
+    private static bool IsStruct(CliTypeIdentity? type) =>
+        type is { IsValueType: true, Shape: CliTypeShape.Named or CliTypeShape.GenericInstantiation, ContainsGenericParameters: false };
 }

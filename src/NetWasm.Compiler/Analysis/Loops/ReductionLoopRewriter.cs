@@ -17,11 +17,13 @@ internal interface IReductionLoopRewriter
 
 // Roslyn's `for (...; i < end; i++) { x ^= data[i + c]; y += other[i]; }` and
 // `foreach (var e in data) m = Math.Max(m, e);` fold elements of arrays or spans
-// into locals one at a time. Ahead of the loop's entry jump, when i < end and
-// every access lies within its array or span for i and end - 1, an ArrayLoops
-// method folds each statement's whole range at once, the statement applies the
-// result as it applies one element, a local the body copies an element to gets
-// the last one, and i becomes end, so the loop only tests. Otherwise the loop
+// into locals one at a time. Ahead of the loop's entry jump, when i < end, the
+// range holds at least the folds' minimum count of elements and every access
+// lies within its array or span for i and end - 1, an ArrayLoops method folds
+// each statement's whole range at once, the statement applies the result as it
+// applies one element, a local the body copies an element to gets the last
+// one, i becomes end if code after the loop reads it, and the code goes on
+// past the loop. Otherwise the loop
 // runs as before. The body holds nothing but those copies, the folds and the
 // increment: each fold reads its local and one element at i plus a constant,
 // or a copy of one, and applies a bitwise operation, a wrapping addition or an
@@ -38,6 +40,7 @@ internal sealed class ReductionLoopRewriter(
     ISpanLengthResolver spanLengths,
     bool enabled) : IReductionLoopRewriter
 {
+    private const string ArrayLoopsType = "System.Runtime.CompilerServices.ArrayLoops";
     private const int MaximumOffset = 1 << 16;
     private const int MaximumBoundLength = 8;
 
@@ -67,17 +70,41 @@ internal sealed class ReductionLoopRewriter(
         var instructions = body.Instructions;
         var indices = Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset);
         // A test that something besides its entry jump branches to is not a
-        // plain loop's, or it already has its guards from an earlier round.
+        // plain loop's.
         var branches = instructions
             .Select(static instruction => instruction.Operand)
             .OfType<CilOperand.BranchTarget>()
             .GroupBy(static target => target.Offset)
             .ToDictionary(static group => group.Key, static group => group.Count());
+        // A loop guarded in an earlier round: its prefix's tests branch to the entry jump, and it calls an ArrayLoops
+        // reduction, which only this rewriter writes. By target, the first branch that lands there; by index, the
+        // ArrayLoops calls before it, resolved only once a jump has an earlier branch to it.
+        var firstBranches = new Dictionary<int, int>();
+        for (var index = 0; index < instructions.Length; index++)
+        {
+            if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var target }) firstBranches.TryAdd(target, index);
+        }
+        int[]? reductionCalls = null;
+        bool Guarded(int jump)
+        {
+            if (!firstBranches.TryGetValue(instructions[jump].Offset, out var first) || first >= jump) return false;
+            if (reductionCalls is null)
+            {
+                reductionCalls = new int[instructions.Length + 1];
+                for (var index = 0; index < instructions.Length; index++)
+                {
+                    reductionCalls[index + 1] = reductionCalls[index] +
+                        (instructions[index].Operation == CilOperation.Call &&
+                            _calledMethods.Resolve(instructions[index]) is { DeclaringType.FullName: ArrayLoopsType } ? 1 : 0);
+                }
+            }
+            return reductionCalls[jump] > reductionCalls[first];
+        }
         List<CilInstruction>[]? replacements = null;
         for (var jump = 0; jump < instructions.Length; jump++)
         {
             if (instructions[jump] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var test } } ||
-                branches[test] != 1 ||
+                branches[test] != 1 || Guarded(jump) ||
                 !indices.TryGetValue(test, out var condition) || condition <= jump + 4 ||
                 Match(instructions, jump, condition) is not { } prefix)
             {
@@ -159,7 +186,16 @@ internal sealed class ReductionLoopRewriter(
         var bound = instructions.AsSpan(condition + 1, branch - condition - 1).ToArray();
         if (!IsInvariantBound(bound, counter, changed)) return null;
 
-        return Prefix(instructions[condition].Offset, counter, bound, folds, copies);
+        // Code outside the loop that reads the counter sees end after the folds, as after the loop; where none does (a
+        // foreach's index), the counter keeps the loop's own two writes, which the passes after this one read it by. A
+        // copy gets the last element only where code outside the loop reads it (a foreach's variable mostly is not):
+        // otherwise its load would keep the array and the bound live across the folds' calls for nothing.
+        var readOutside = instructions
+            .Where((instruction, index) => index <= jump || index > branch)
+            .Select(LoadedLocal)
+            .Where(local => local == counter || copies.ContainsKey(local))
+            .ToHashSet();
+        return Prefix(counter, bound, folds, copies, instructions[branch].NextOffset, readOutside);
     }
 
     // One fold: ldloc x; value; [widening]; operation; [truncation]; stloc x, or
@@ -388,13 +424,19 @@ internal sealed class ReductionLoopRewriter(
         return depth == 1;
     }
 
-    private List<CilInstruction> Prefix(int test, int counter, CilInstruction[] bound, List<Fold> folds,
-        Dictionary<int, Access> copies)
+    private List<CilInstruction> Prefix(int counter, CilInstruction[] bound, List<Fold> folds,
+        Dictionary<int, Access> copies, int exit, HashSet<int> readOutside)
     {
         var prefix = new List<CilInstruction>();
+        // Where a failed test goes: the loop's entry jump, which follows the prefix in its replacement list (a negative
+        // target counts within it). The folds leave past the loop, so the jump stays the loop's one way in, with the
+        // counter as the loop's own code set it, and the passes after this one take the loop as it was. The jump's
+        // place is known once the prefix is.
+        var skip = new CilOperand.BranchTarget(int.MinValue);
         void Add(CilOperation operation, CilOperand? operand = null) =>
             prefix.Add(new CilInstruction(0, 1, operation, operand ?? new CilOperand.None()));
-        void Copy(CilInstruction instruction) => Add(instruction.Operation, instruction.Operand);
+        void Copy(CilInstruction instruction) =>
+            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite });
         void Bound() { foreach (var instruction in bound) Copy(instruction); }
         void Index(int offset)
         {
@@ -415,26 +457,33 @@ internal sealed class ReductionLoopRewriter(
             Add(CilOperation.ConvertInt32);
         }
 
-        // i < end, and every access at i and at end - 1 within its array or span.
+        // i < end, at least the minimum count of elements (as i < end, end - i fits 32 unsigned bits), and every access
+        // at i and at end - 1 within its array or span.
         Add(CilOperation.LoadLocal, new CilOperand.Index(counter));
         Bound();
-        Add(CilOperation.BranchIfGreaterThanOrEqualSigned, new CilOperand.BranchTarget(test));
+        Add(CilOperation.BranchIfGreaterThanOrEqualSigned, skip);
+        Bound();
+        Add(CilOperation.LoadLocal, new CilOperand.Index(counter));
+        Add(CilOperation.Subtract);
+        Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(
+            folds.Max(static fold => MinimumCount(fold.Helper, PrimitiveElements.Size(fold.Access.Element)))));
+        Add(CilOperation.BranchIfLessThanUnsigned, skip);
         foreach (var access in folds.Select(static fold => fold.Access).Concat(copies.Values)
                      .DistinctBy(static access => (access.Base.Operation, access.Base.Operand, access.Offset)))
         {
             if (access.Indexer is null)
             {
                 Copy(access.Base);
-                Add(CilOperation.BranchIfFalse, new CilOperand.BranchTarget(test));
+                Add(CilOperation.BranchIfFalse, skip);
             }
             Index(access.Offset);
             Length(access);
-            Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, new CilOperand.BranchTarget(test));
+            Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, skip);
             Bound();
             Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(access.Offset - 1));
             Add(CilOperation.Add);
             Length(access);
-            Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, new CilOperand.BranchTarget(test));
+            Add(CilOperation.BranchIfGreaterThanOrEqualUnsigned, skip);
             // The fold reads a span's elements from i to end - 1 without the checks O0 makes, so it runs only where none
             // of them is at address 0; elsewhere the loop runs itself and throws where O0 does.
             if (access.Indexer is { } indexer)
@@ -456,7 +505,7 @@ internal sealed class ReductionLoopRewriter(
                         Add(CilOperation.Subtract);
                     },
                     access.Element,
-                    new CilOperand.BranchTarget(test));
+                    skip);
             }
         }
 
@@ -484,9 +533,11 @@ internal sealed class ReductionLoopRewriter(
             Add(CilOperation.StoreLocal, new CilOperand.Index(fold.Local));
         }
 
-        // A copy keeps the last iteration's element, as the loop leaves it.
+        // A copy that code outside the loop reads keeps the last iteration's element, as the loop leaves it. The
+        // accesses of the others were still tested above, so the loop runs, and throws, wherever theirs would.
         foreach (var (local, access) in copies)
         {
+            if (!readOutside.Contains(local)) continue;
             Copy(access.Base);
             Bound();
             Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(access.Offset - 1));
@@ -502,10 +553,42 @@ internal sealed class ReductionLoopRewriter(
             }
             Add(CilOperation.StoreLocal, new CilOperand.Index(local));
         }
-        Bound();
-        Add(CilOperation.StoreLocal, new CilOperand.Index(counter));
+        // i = end where something reads it, and past the loop, whose test would only find i == end: the prefix already
+        // evaluated the bound, which has no other effect.
+        if (readOutside.Contains(counter))
+        {
+            Bound();
+            Add(CilOperation.StoreLocal, new CilOperand.Index(counter));
+        }
+        Add(CilOperation.Branch, new CilOperand.BranchTarget(exit));
+        var jump = new CilOperand.BranchTarget(-prefix.Count - 1);
+        for (var index = 0; index < prefix.Count; index++)
+        {
+            if (ReferenceEquals(prefix[index].Operand, skip)) prefix[index] = prefix[index] with { Operand = jump };
+        }
         return prefix;
     }
+
+    // The fewest elements a fold takes. A fold's fixed work (the guards, the call, the vector setup and the horizontal
+    // step) costs more than the loop itself over a shorter range. Each count is about where the two cost the same
+    // instructions in Wasmtime on x64: the inline bitwise folds have the least setup, Min32 and Max32 replace the
+    // costliest scalar loop, Sum32 saves two to three instructions an element, and the 64-bit lanes save least (a sum of
+    // eight-byte elements about a quarter of an instruction).
+    internal static int MinimumCount(string helper, int? elementSize) => helper switch
+    {
+        "Xor32" or "Xor64" or "Or32" or "Or64" or "And32" or "And64" => 8,
+        "Min32" or "Max32" => 16,
+        "Sum32" => 32,
+        "Sum64" when elementSize == 8 => 256,
+        "Sum64" or "Min64" or "Max64" => 64,
+        _ => throw new ArgumentOutOfRangeException(nameof(helper), helper, "Not an ArrayLoops reduction."),
+    };
+
+    // The local that a load of a local or of its address names, or -1.
+    private static int LoadedLocal(CilInstruction instruction) =>
+        instruction is { Operation: CilOperation.LoadLocal or CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } }
+            ? local
+            : -1;
 
     private static bool IsLoad(CilInstruction instruction, int counter) =>
         instruction.Operation == CilOperation.LoadArgument ||

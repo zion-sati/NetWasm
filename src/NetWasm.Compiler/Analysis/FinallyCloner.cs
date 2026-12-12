@@ -27,14 +27,18 @@ internal interface IFinallyCloner
 // when its handler holds no protected block, its protected block lies in no handler, every finally its protected block
 // holds is copied too (a leave that exits several runs their copies in turn), and its copies fit the budget (the
 // handler's instructions times its targets). A runtime-async suspension leaves through a finally without running it: the
-// lowering's guard at the start of the handler, which the copy keeps, does that.
+// lowering's guard at the start of the handler, which the copy keeps, does that. An instruction that does work only when
+// an exception leaves the block (IUnwindOnlyInstructionClassifier: the lowering's drop of what a throw interrupted) stays
+// in the handler, now the fault, and a copy has a nop in its place, so a normal exit pays nothing for it.
 //
 // A copy that would go straight to a return (a ret, or a load of a local, an argument or a constant and a ret) ends in
 // that return instead, and a finally's copies that return come after its others. A protected block's first
 // continuation is then one that goes on into the code after it, and the ones that return are plain returns: a using
 // block with a return in it needs no continuation dispatcher.
-internal sealed class FinallyCloner(int budget) : IFinallyCloner
+internal sealed class FinallyCloner(int budget, IUnwindOnlyInstructionClassifier unwindOnly) : IFinallyCloner
 {
+    private readonly IUnwindOnlyInstructionClassifier _unwindOnly = unwindOnly ?? throw new ArgumentNullException(nameof(unwindOnly));
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -113,7 +117,7 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             if (instructions[at].Operation == CilOperation.Return) return [instructions[at]];
             return at + 1 < instructions.Length && instructions[at + 1].Operation == CilOperation.Return &&
                 instructions[at].Operation is CilOperation.LoadLocal or CilOperation.LoadArgument or CilOperation.LoadInt32 or
-                    CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull
+                    CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull
                 ? [instructions[at], instructions[at + 1]]
                 : null;
         }
@@ -173,6 +177,8 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
             {
                 OriginalOffset = source.SourceOffset,
                 SequencePointOffset = source.SequencePointOffset,
+                CallSite = source.CallSite,
+                Suspends = source.Suspends,
             });
         }
         void EmitCopies(int offset)
@@ -193,6 +199,9 @@ internal sealed class FinallyCloner(int budget) : IFinallyCloner
                         {
                             case { Operation: CilOperation.EndFinally }:
                                 Emit(instruction, CilOperation.Branch, new CilOperand.BranchTarget(exit));
+                                break;
+                            case var _ when _unwindOnly.IsUnwindOnly(instruction):
+                                Emit(instruction, CilOperation.Nop, new CilOperand.None());
                                 break;
                             case { Operand: CilOperand.BranchTarget branch }:
                                 Emit(instruction, instruction.Operation,

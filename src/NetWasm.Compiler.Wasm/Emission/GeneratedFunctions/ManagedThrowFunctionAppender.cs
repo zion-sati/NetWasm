@@ -99,7 +99,8 @@ internal sealed class ManagedThrowFunctionAppender(
     }
 
     // tag - 1 < TagLimit - 1, unsigned, takes tags 1 to TagLimit - 1 and no
-    // object. The tag's getter replaces it with the exception to throw.
+    // object. The tag's getter replaces it with the exception to throw, or, for
+    // a kind that stops the program, reports the stop before the trap.
     private void EmitGetters(IWasmInstructionWriter code, Dictionary<int, int> getters)
     {
         var wide = _layouts.Target.UsesMemory64;
@@ -120,8 +121,15 @@ internal sealed class ManagedThrowFunctionAppender(
             code.Write(WasmInstruction.NoOperand(wide ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)getter)));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(0)));
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(1)));
+            if (RuntimeExceptionGetters.Stops(RuntimeExceptionGetters.KindOf(tag)))
+            {
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
+            }
+            else
+            {
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(0)));
+                code.Write(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(1)));
+            }
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));

@@ -35,6 +35,17 @@ public sealed class WasmCodePatcherTests
         Assert.Equal(Module.Length + 1, patched.Length);
     }
 
+    // A body of 128 bytes or more takes a two-byte length.
+    [Fact]
+    public void ALongBodyTakesAMultiByteLength()
+    {
+        byte[] body = [0x00, .. Enumerable.Repeat((byte)0x01, 200), 0x0B];
+
+        var patched = WasmCodePatcher.ReplaceBodies(Module, new Dictionary<int, byte[]> { [0] = body });
+
+        Assert.Equal([body, [0x00, 0x01, 0x0B]], WasmCodePatcher.Bodies(patched!)!);
+    }
+
     [Fact]
     public void ReplacingABodyWithItselfGivesTheSameModule() =>
         Assert.Equal(Module, WasmCodePatcher.ReplaceBodies(Module, new Dictionary<int, byte[]>
@@ -99,5 +110,91 @@ public sealed class WasmCodePatcherTests
         };
 
         Assert.Null(WasmCodePatcher.Bodies(module));
+    }
+
+    // A module whose data section holds the payload, after a custom section DataOffset skips.
+    private static byte[] Data(params byte[] payload) =>
+        [.. Header, .. Section(0x00, 0x01, 0x61), .. Section(0x0B, payload)];
+
+    // Where the bytes a program's memory holds at an address lie in the module: in an active segment of memory 0 whose
+    // bytes cover the whole range, at the address's distance from the segment's offset. The data section's payload
+    // starts at 14, so a lone segment's first byte is at 20.
+    [Theory]
+    [InlineData("i32", 16L, 2, 20)]
+    [InlineData("i64", 17L, 3, 21)]
+    [InlineData("second segment", 33L, 1, 28)]
+    [InlineData("negative offset", 0L, 1, 21)]
+    public void FindsTheBytesAnActiveSegmentOfMemoryZeroHolds(string segment, long address, int length, int offset)
+    {
+        var module = segment switch
+        {
+            "i32" => Data(0x01, 0x00, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4),
+            "i64" => Data(0x01, 0x00, 0x42, 0x10, 0x0B, 0x04, 1, 2, 3, 4),
+            "second segment" => Data(0x02, 0x00, 0x41, 0x10, 0x0B, 0x02, 1, 2, 0x00, 0x41, 0x20, 0x0B, 0x02, 3, 4),
+            _ => Data(0x01, 0x00, 0x41, 0x7F, 0x0B, 0x04, 1, 2, 3, 4),
+        };
+
+        Assert.Equal(offset, WasmCodePatcher.DataOffset(module, address, length));
+    }
+
+    // Bytes no active segment of memory 0 holds whole, and every malformed shape the reader can meet, find nothing
+    // rather than a guess.
+    [Theory]
+    [InlineData("negative length")]
+    [InlineData("short")]
+    [InlineData("magic")]
+    [InlineData("section size")]
+    [InlineData("long section")]
+    [InlineData("no data")]
+    [InlineData("count")]
+    [InlineData("flags")]
+    [InlineData("unknown flags")]
+    [InlineData("memory index")]
+    [InlineData("other memory")]
+    [InlineData("passive")]
+    [InlineData("no offset")]
+    [InlineData("offset opcode")]
+    [InlineData("offset value")]
+    [InlineData("overlong offset")]
+    [InlineData("no end")]
+    [InlineData("end opcode")]
+    [InlineData("data length")]
+    [InlineData("long data")]
+    [InlineData("before")]
+    [InlineData("past the end")]
+    public void FindsNothingOutsideAnActiveSegmentOfMemoryZeroOrInAMalformedModule(string shape)
+    {
+        var length = shape == "negative length" ? -1 : 2;
+        var address = shape switch
+        {
+            "before" => 15L,
+            "past the end" => 19L,
+            _ => 16L,
+        };
+        byte[] module = shape switch
+        {
+            "short" => Header[..7],
+            "magic" => [0x00, 0x61, 0x73, 0x6E, 0x01, 0x00, 0x00, 0x00],
+            "section size" => [.. Header, 0x0B, 0x80],
+            "long section" => [.. Header, 0x0B, 0x7F],
+            "no data" => [.. Header, .. Section(0x00, 0x01, 0x61)],
+            "count" => Data(),
+            "flags" => Data(0x01),
+            "unknown flags" => Data(0x01, 0x03),
+            "memory index" => Data(0x01, 0x02),
+            "other memory" => Data(0x01, 0x02, 0x01, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4),
+            "passive" => Data(0x01, 0x01, 0x04, 1, 2, 3, 4),
+            "no offset" => Data(0x01, 0x00),
+            "offset opcode" => Data(0x01, 0x00, 0x23, 0x00, 0x0B, 0x04, 1, 2, 3, 4),
+            "offset value" => Data(0x01, 0x00, 0x41),
+            "overlong offset" => Data([0x01, 0x00, 0x42, .. Enumerable.Repeat((byte)0x80, 10), 0x00]),
+            "no end" => Data(0x01, 0x00, 0x41, 0x10),
+            "end opcode" => Data(0x01, 0x00, 0x41, 0x10, 0x0F, 0x04, 1, 2, 3, 4),
+            "data length" => Data(0x01, 0x00, 0x41, 0x10, 0x0B),
+            "long data" => Data(0x01, 0x00, 0x41, 0x10, 0x0B, 0x09, 1),
+            _ => Data(0x01, 0x00, 0x41, 0x10, 0x0B, 0x04, 1, 2, 3, 4),
+        };
+
+        Assert.Null(WasmCodePatcher.DataOffset(module, address, length));
     }
 }

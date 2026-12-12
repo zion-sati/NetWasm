@@ -19,6 +19,9 @@ internal static class GeneratedFunctionServiceCollectionExtensions
             GeneratedFunctionWriterFactory>();
         services.AddSingleton<IManagedThrowFunctionAppender,
             ManagedThrowFunctionAppender>();
+        services.AddSingleton<ImplicitThrows.IImplicitThrowFolder, ImplicitThrows.ImplicitThrowFolder>();
+        services.AddSingleton<Outlining.IWasmFunctionOutliner, Outlining.WasmFunctionOutliner>();
+        services.AddSingleton<Outlining.IWasmOutlineRegionSelectorProvider, Outlining.SuspendPathRegionSelectorFactory>();
         services.AddSingleton<IReferenceComparisonEmitter,
             ReferenceComparisonEmitter>();
         services.AddSingleton<IDelegateArgumentRootEmitter, DelegateArgumentRootEmitter>();

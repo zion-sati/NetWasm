@@ -38,6 +38,23 @@ class BuildErrorsTests(unittest.TestCase):
             "      at C.D()",
             MODULE.build_errors(COMPILER_FAILURE))
 
+    def test_frames_msbuild_printed_with_the_error_prefix_stay_with_their_error(self) -> None:
+        prefix = "/src/App.csproj(12,5): error NWSDK052: "
+        failure = (
+            f"{prefix}the server failed: System.InvalidOperationException: boom [/src/App.csproj]\n"
+            f"{prefix}   at A.B() in /src/A.cs:line 3 [/src/App.csproj]\n"
+            f"{prefix}   at C.D() [/src/App.csproj]\n")
+        self.assertEqual(
+            f"{prefix}the server failed: System.InvalidOperationException: boom [/src/App.csproj]\n"
+            "      at A.B() in /src/A.cs:line 3\n"
+            "      at C.D()",
+            MODULE.build_errors(failure + "Build FAILED.\n" + failure + "    0 Warning(s)\n"))
+
+    def test_an_error_without_a_code_keeps_its_frames(self) -> None:
+        log = ("App.csproj : error : failed [/src/App.csproj]\n"
+               "App.csproj : error :    at A.B() [/src/App.csproj]\n")
+        self.assertEqual("App.csproj : error : failed [/src/App.csproj]\n      at A.B()", MODULE.build_errors(log))
+
     def test_a_log_without_errors_gives_its_end(self) -> None:
         self.assertEqual("x" * 2000, MODULE.build_errors("y" + "x" * 2000))
 

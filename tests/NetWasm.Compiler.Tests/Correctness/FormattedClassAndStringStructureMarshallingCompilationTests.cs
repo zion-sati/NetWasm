@@ -11,7 +11,8 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // desktop throws. Strings are UTF-8 (ANSI, LPStr, LPUTF8Str) or UTF-16 (LPWStr, CharSet.Unicode) CoTaskMem copies,
 // null as a null pointer, which DestroyStructure frees, or inline (ByValTStr: truncated to SizeConst - 1 characters,
 // then terminated; read back up to the terminator). Values that depend on the pointer size are compared as
-// conditions, so 64-bit desktop and wasm32 agree.
+// conditions, so 64-bit desktop and wasm32 agree. A formatted class that only PtrToStructure creates, in a structure's
+// field, takes virtual and interface calls.
 public sealed class FormattedClassAndStringStructureMarshallingCompilationTests(CorrectnessTestRunner runner)
 {
     [Fact]
@@ -54,6 +55,9 @@ public sealed class FormattedClassAndStringStructureMarshallingCompilationTests(
         public struct HoldsArray { public int A; public int[] Items; }
         public struct HoldsBuilder { public int A; public StringBuilder B; }
         public struct HoldsDelegate { public int A; public Action D; }
+        public interface IReading { int Value(); }
+        [StructLayout(LayoutKind.Sequential)] public class Gauge : IReading { public int Level; public virtual int Read() => Level * 2; public int Value() => Level + 1; }
+        public struct Panel { public int Id; public Gauge Gauge; }
 
         public static unsafe class EntryPoint
         {
@@ -231,8 +235,27 @@ public sealed class FormattedClassAndStringStructureMarshallingCompilationTests(
                     Marshal.FreeHGlobal(textClass);
                 }
 
+                hash = Mix(hash, CreatedByMarshalling(input));
                 _trace = hash;
                 return hash;
+            }
+
+            // The program creates no Gauge: PtrToStructure makes the one in the panel's field.
+            private static int CreatedByMarshalling(int input)
+            {
+                var native = Native(Marshal.SizeOf<Panel>());
+                try
+                {
+                    *(int*)native = 5;
+                    *(int*)(native + (int)Marshal.OffsetOf<Panel>("Gauge")) = 21 + input;
+                    var back = Marshal.PtrToStructure<Panel>(native);
+                    IReading reading = back.Gauge;
+                    return Mix(Mix(Mix(17, back.Id), back.Gauge.Read()), reading.Value());
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(native);
+                }
             }
         }
         """;

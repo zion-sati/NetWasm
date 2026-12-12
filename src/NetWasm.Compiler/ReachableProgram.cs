@@ -139,6 +139,8 @@ public sealed record ReachableProgram(
 
     public bool RequiresElementTypes { get; init; }
 
+    public bool RequiresNullableUnderlyingTypes { get; init; }
+
     public bool RequiresTypeAttributes { get; init; }
 
     public bool RequiresInterfaces { get; init; }

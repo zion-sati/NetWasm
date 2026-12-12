@@ -23,12 +23,6 @@ internal static class CompositeFormatParser
     internal const int AlignmentLimit = 2048;
     internal const int EncodedIndexes = 8;
 
-    // Whether string.Format formats the format without throwing for any arguments it indexes, how many arguments it
-    // indexes (one more than its largest index, none without holes) and, as bits by index below 32, which of them a
-    // hole names an item format for (string.Format passes none for an empty one) and which of those an item format
-    // other than a hexadecimal one of at most two digits of precision (X, x, X2, x16) for. The format encoded for
-    // TypedCompositeFormat is its text as written, doubled braces included, with each hole encoded as above; null where
-    // a hole's index or alignment is past what the encoding holds.
     // How many holes of a format TryParse encoded name each of the eight indexes.
     public static int[] HoleOccurrences(string encoded)
     {
@@ -79,6 +73,12 @@ internal static class CompositeFormatParser
         return false;
     }
 
+    // Whether string.Format formats the format without throwing for any arguments it indexes, how many arguments it
+    // indexes (one more than its largest index, none without holes) and, as bits by index below 32, which of them a
+    // hole names an item format for (string.Format passes none for an empty one) and which of those an item format
+    // other than a hexadecimal one of at most two digits of precision (X, x, X2, x16) for. The format encoded for
+    // TypedCompositeFormat is its text as written, doubled braces included, with each hole encoded as above; null where
+    // a hole's index or alignment is past what the encoding holds.
     public static bool TryParse(
         string format, out int argumentCount, out uint itemFormatted, out uint otherThanHex, out string? encoded)
     {

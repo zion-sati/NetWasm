@@ -18,8 +18,8 @@ internal sealed class TimeZoneBrowserLoaderEncoder : ITimeZoneBrowserLoaderEncod
             "  const timeZone = options.timeZone;\n" +
             "  cli._setEnv(timeZone == null ? {} : { TZ: timeZone });\n" +
             "  filesystem._clearPreopens();\n" +
-            "  if (timeZone == null || timeZone === \"UTC\" || timeZone === \"Etc/UTC\") return;\n" +
             "  // The program opens its time zone data beside it under its own name: App.wasm reads App.wasm.tz-info.\n" +
+            "  // It is mounted whatever TZ names: lookups find its zones in any local zone, as on desktop .NET.\n" +
             "  const programFileName = options.programFileName;\n" +
             "  if (typeof programFileName !== \"string\" || programFileName.length === 0 || programFileName.includes(\"/\"))\n" +
             "    throw new TypeError(\"configureNetWasmTimeZone needs the program's file name, such as App.wasm\");\n" +

@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { loadComponentArtifacts } from "./component-artifact-loader.mjs";
+import { isContractError } from "./contract-error.mjs";
 import { symbolSidecar } from "./symbol-sidecar-reader.test.mjs";
 
 const digest = character => character.repeat(64);
@@ -157,7 +158,8 @@ test("rejects integrity failures before importing or compiling", async () => {
     importModule: async () => { calls.push("import"); return {}; },
     compileCoreModule: async () => { calls.push("compile"); return {}; },
   });
-  await assert.rejects(() => loadComponentArtifacts(request), /integrity/);
+  // A digest mismatch rejects the deployment as a contract error, which the host reports by its message alone.
+  await assert.rejects(() => loadComponentArtifacts(request), error => isContractError(error) && /integrity check failed/.test(error.message));
   assert.equal(calls.includes("import"), false);
   assert.equal(calls.includes("compile"), false);
 });

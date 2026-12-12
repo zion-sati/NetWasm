@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
@@ -28,7 +29,9 @@ internal sealed class ReceiverFlowSummarizerFactory(
     IDelegateTypeRecognizer delegates,
     IDispatchSiteKeyBuilder siteKeys,
     IRuntimeWrittenFields runtimeFields,
-    IReflectionObjectBounds reflectionObjects) : IReceiverFlowSummarizerFactory
+    IReflectionObjectBounds reflectionObjects,
+    ITypeIdentityResolver typeIdentities,
+    IReceiverFlowInlineArrays inlineArrays) : IReceiverFlowSummarizerFactory
 {
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly ITypeOperandResolver _typeOperands = typeOperands ?? throw new ArgumentNullException(nameof(typeOperands));
@@ -38,11 +41,14 @@ internal sealed class ReceiverFlowSummarizerFactory(
     private readonly IRuntimeWrittenFields _runtimeFields = runtimeFields ?? throw new ArgumentNullException(nameof(runtimeFields));
     private readonly IReflectionObjectBounds _reflectionObjects =
         reflectionObjects ?? throw new ArgumentNullException(nameof(reflectionObjects));
+    private readonly ITypeIdentityResolver _typeIdentities =
+        typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
+    private readonly IReceiverFlowInlineArrays _inlineArrays = inlineArrays ?? throw new ArgumentNullException(nameof(inlineArrays));
 
     public ReceiverFlowSummarizer Create(Func<string, bool> isDispatchSite) =>
         new(_calls, _typeOperands, _fields, _delegates, _siteKeys,
-            isDispatchSite ?? throw new ArgumentNullException(nameof(isDispatchSite)), new ReachingLocalStores(),
-            _runtimeFields, _reflectionObjects);
+            isDispatchSite ?? throw new ArgumentNullException(nameof(isDispatchSite)), new ReachingStores(StoredSlots.Locals),
+            _runtimeFields, _reflectionObjects, _typeIdentities, _inlineArrays);
 }
 
 /// <summary>

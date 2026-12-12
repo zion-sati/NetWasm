@@ -40,6 +40,27 @@ public sealed class ValueObjectBlockMemoryEmitterTests
         Assert.Equal(originalStack, request.Stack);
     }
 
+    // The lane planner gives no call result stored whole to a stobj an aggregate projection owns; one that did fails the
+    // method rather than write the lanes past the projection.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallResultStoredWholeThroughAProjectionFailsLoudly(bool addressTaken)
+    {
+        var valueType = CliTypeIdentity.Named(Assembly, "Test", "Value", isValueType: true, CliValueKind.ValueType);
+        var request = CreateRequest(
+            CilOperation.StoreObject,
+            [CliValueKind.ManagedAddress, CliValueKind.ValueType],
+            new CilOperand.TypeIdentity(valueType),
+            CallResultStoredWholeThroughProjection(CreateMethodEmissionContext(), valueType, addressTaken));
+
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            Emit((IInstructionCommandProvider)CreateEmitter(), request));
+
+        Assert.Contains("IL_0000 goes through an aggregate projection", failure.Message);
+        Assert.Empty(GetCodeBytes(request));
+    }
+
     private sealed class SelectedProjection : IAddressTakenAggregateProjectionEmitter
     {
         public InstructionEmissionRequest? Request { get; private set; }

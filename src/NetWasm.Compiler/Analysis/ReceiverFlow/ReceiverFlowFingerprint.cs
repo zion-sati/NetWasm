@@ -50,9 +50,30 @@ internal static class ReceiverFlowFingerprint
             Text(hash, type.CanonicalName);
             Text(hash, names.Node(source));
         }
+        Set(hash, summary.Views.Select(static type => type.CanonicalName));
+        Set(hash, summary.Offsets.Select(offset => names.Node(offset.Node) + "@" + Container(offset.Container)));
+        Set(hash, summary.Locations.Select(location =>
+            names.Node(location.Variable) + "->" + names.Node(location.Location) + "@" + Container(location.Container)));
+        Set(hash, summary.Allocated.Select(static type => type.CanonicalName));
+        Set(hash, summary.Retypings.Select(retyping =>
+            retyping.Memory.Type.CanonicalName + "@" + Optional(names, retyping.Memory.Location) + "/" +
+            Optional(names, retyping.Memory.Read) + " as " + (retyping.As?.CanonicalName ?? "") +
+            (retyping.Write ? " w" : " r") + (retyping.Block ? " block" : "")));
+        // What the flow holds until a comparison's group opens, by group.
+        if (!summary.GuardedSites.IsEmpty || !summary.GuardedReached.IsEmpty || !summary.GuardedEscapes.IsEmpty)
+        {
+            Set(hash, summary.GuardedSites.Select(guarded =>
+                $"{guarded.Group}:{(int)guarded.Site.Kind}:{names.Site(guarded.Site.Key)}:" +
+                $"{guarded.Site.Declaration.CanonicalName}:{guarded.Site.ArgumentCount}:" +
+                (guarded.Site.Result is { } result ? names.Node(result) : "")));
+            Set(hash, summary.GuardedReached.Select(static guarded => $"{guarded.Group}:{guarded.Method.CanonicalName}"));
+            Set(hash, summary.GuardedEscapes.Select(static guarded => $"{guarded.Group}:{guarded.Method.CanonicalName}"));
+        }
         var digest = hash.GetCurrentHashAsUInt128();
         return new((ulong)(digest >> 64), (ulong)digest);
     }
+
+    private static string Optional(Renaming names, FlowNodeKey? key) => key is { } node ? names.Node(node) : "";
 
     // The renaming of one summary's offset-derived identities, each numbered by the order of its offset among its kind's.
     private sealed class Renaming
@@ -73,7 +94,7 @@ internal static class ReceiverFlowFingerprint
                 if (OwnSite(key.Owner) is { } site) sites.Add(site);
                 if (Offset(key) is { } offset) offsets.Add(offset);
             }
-            foreach (var site in summary.Sites)
+            foreach (var site in summary.Sites.Concat(summary.GuardedSites.Select(static guarded => guarded.Site)))
             {
                 if (OwnSite(site.Key) is { } offset) sites.Add(offset);
                 if (site.Result is { } result) Note(result);
@@ -84,6 +105,17 @@ internal static class ReceiverFlowFingerprint
                 Note(edge.Target);
             }
             foreach (var (_, source) in summary.Reinterpretations) Note(source);
+            foreach (var retyping in summary.Retypings)
+            {
+                if (retyping.Memory.Location is { } location) Note(location);
+                if (retyping.Memory.Read is { } read) Note(read);
+            }
+            foreach (var (node, _) in summary.Offsets) Note(node);
+            foreach (var (variable, location, _) in summary.Locations)
+            {
+                Note(variable);
+                Note(location);
+            }
             _sites = sites.Select(static (offset, number) => (offset, number))
                 .ToDictionary(static pair => $"{pair.offset}", static pair => pair.number, StringComparer.Ordinal);
             // Each offset's rank within its kind and group.
@@ -128,6 +160,9 @@ internal static class ReceiverFlowFingerprint
         };
 
     }
+
+    private static string Container(FlowContainer? container) =>
+        container is { } known ? known.Type.CanonicalName + (known.Statics ? ":static" : "") : "";
 
     private static void Set(XxHash128 hash, IEnumerable<string> values)
     {

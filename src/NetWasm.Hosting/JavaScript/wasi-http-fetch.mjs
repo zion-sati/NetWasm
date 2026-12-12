@@ -420,7 +420,7 @@ export function createWasiHttpFetch(services) {
       body = outgoing.contents === undefined ? undefined : await readBody(outgoing.contents);
       trailers = await outgoing.trailers;
     } catch (cause) {
-      return fail(errorCode("internal-error", String(cause?.message ?? cause)));
+      return fail(errorCode("internal-error", failureText(cause)));
     }
     const trailersFailed = trailerFailure(trailers);
     if (trailersFailed !== null) return fail(trailersFailed);
@@ -446,7 +446,7 @@ export function createWasiHttpFetch(services) {
       });
     } catch (cause) {
       return fail(timedOut ? errorCode("connection-timeout")
-        : errorCode("internal-error", String(cause?.message ?? cause)));
+        : errorCode("internal-error", failureText(cause)));
     } finally {
       stopTimer();
     }
@@ -506,4 +506,14 @@ function receive(response, headers, betweenBytes, controller) {
     }
   }
   return createResponse(response.status, headers, body(), trailers);
+}
+
+// A failure's message followed by its causes' messages: Node's fetch fails with "fetch failed" and keeps the reason,
+// such as a refused connection, in its cause. A cause seen before ends the chain.
+function failureText(cause) {
+  const seen = new Set();
+  for (let current = cause; current !== undefined && current !== null && !seen.has(current); current = current.cause) {
+    seen.add(current);
+  }
+  return [...seen].map(current => String(current.message ?? current)).join(": ");
 }

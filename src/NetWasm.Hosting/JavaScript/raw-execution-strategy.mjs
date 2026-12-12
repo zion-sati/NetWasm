@@ -5,6 +5,7 @@ import { createExecutionScopeCloser } from "./execution-scope-closer.mjs";
 import { failedExecutionResult } from "./execution-result.mjs";
 import { commandExecutionContract } from "./execution-contracts.mjs";
 import { executeRaw } from "./raw-executor.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 import { bindLazyPieceInstance } from "./lazy-piece-loader.mjs";
 
 const requestKeys = new Set([
@@ -173,6 +174,7 @@ function callerCancellation() {
 }
 
 function rawLoadFailure(cause) {
+  reportUnexpectedFailure("host.raw-load", cause);
   return failedExecutionResult(
     "hostFailure",
     "instantiation",
@@ -182,6 +184,7 @@ function rawLoadFailure(cause) {
 }
 
 function rawInteropFailure(cause) {
+  reportUnexpectedFailure("host.interop-prepare", cause);
   return failedExecutionResult(
     "hostFailure",
     "instantiation",
@@ -191,6 +194,7 @@ function rawInteropFailure(cause) {
 }
 
 function rawExecutionFailure(cause) {
+  reportUnexpectedFailure("host.raw-execution", cause);
   return failedExecutionResult(
     "hostFailure",
     "execution",

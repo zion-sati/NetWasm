@@ -5,6 +5,7 @@ using Microsoft.Build.Framework;
 using Microsoft.Build.Utilities;
 using NetWasm.Hosting.Build.MsBuild;
 using NetWasm.Hosting.Build.TimeZones;
+using NetWasm.TimeZones;
 
 namespace NetWasm.Hosting.Build.Tests;
 
@@ -56,7 +57,7 @@ public sealed class NetWasmWriteTimeZoneSidecarTaskTests
     public void ReportsWriterFailuresAndRequiresAWriter()
     {
         var build = new RecordingBuildEngine();
-        var task = new NetWasmWriteTimeZoneSidecarTask(new RecordingWriter(new ArgumentException("unknown zone")))
+        var task = new NetWasmWriteTimeZoneSidecarTask(new RecordingWriter(new TimeZoneSelectionException("unknown zone")))
         {
             BuildEngine = build,
             SourceRoot = "zoneinfo",

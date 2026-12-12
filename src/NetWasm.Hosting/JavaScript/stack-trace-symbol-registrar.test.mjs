@@ -109,3 +109,17 @@ test("registerStackTraceSymbols frees temporary storage when registration fails"
     /registration failed/);
   assert.deepEqual(freed, [32]);
 });
+
+// A wasm32 guest passes an address at 2 GiB or above as a negative i32; memories reach 4 GiB.
+const high = 0x8000_0100;
+const signed = address => address | 0;
+
+test("registerStackTraceSymbols writes at a wasm32 guest's address at 2 GiB and above", () => {
+  const memory = new WebAssembly.Memory({ initial: 32_769 });
+  const registered = [];
+  const runtime = createRuntime(memory, signed(high), registered);
+  runtime.stack_trace_register_symbol = (id, value, length) =>
+    registered.push(String.fromCharCode(...new Uint16Array(memory.buffer, value >>> 0, length)));
+  registerStackTraceSymbols(runtime, memory, [{ id: 3, name: "Hi" }], { target: "wasm32" });
+  assert.deepEqual(registered, ["Hi"]);
+});

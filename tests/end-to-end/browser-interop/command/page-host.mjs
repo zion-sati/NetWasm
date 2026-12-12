@@ -19,6 +19,12 @@ export function assertReleased() {
     throw new Error("Subscription was not disposed before command completion.");
 }
 
+// Code splitting: whether the build split, for run-browser.mjs, and what the reports piece gave, for app.mjs.
+export function showReports(split, reports) {
+  document.querySelector("#reports").textContent = reports;
+  document.body.dataset.metrics = JSON.stringify({ split });
+}
+
 export function onMessage(callback) {
   const button = document.querySelector("#deliver");
   const receive = () => callback(new Uint8Array([21]));

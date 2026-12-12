@@ -56,9 +56,10 @@ public sealed class CanonicalRestoreGraphMsBuildTask : MsBuildTask
             output.Write(canonical);
             return true;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            Log.LogError("NWSDK004: The generated NuGet restore graph could not preserve its canonical framework identity.");
+            Log.LogError("NWSDK004: The generated NuGet restore graph could not preserve its canonical framework identity. " +
+                exception);
             return false;
         }
     }

@@ -30,7 +30,7 @@ internal sealed class DynamicCastHelperResolver(
         return _resolved.GetOrAdd($"{name}<{string.Join(',', methodArguments.Select(type => type.CanonicalName))}>", _ =>
         {
             var definition = _types.FindType(HelpersType).Methods.Select(_methods.GetMethod)
-                .Single(method => method.Name == name);
+                .ContractMember(method => method.Name == name, HelpersType, name);
             return _instances.ResolveMethodInstance(definition.Key.Assembly, definition.Key.MetadataToken,
                 _symbols.Format(definition), 0, new CliGenericContext([], methodArguments));
         });

@@ -301,6 +301,23 @@ void report_unhandled_exception(void)
     write_diagnostic_bytes(line, sizeof(line) - 1);
 }
 
+NETWASM_EXPORT("report_dispatch_miss")
+void report_dispatch_miss(void)
+{
+    /* A call met an object, delegate or function pointer whose type the
+     * compiler's analysis ruled out there, which only unsafe code outside a
+     * documented contract causes. The process traps after this line, which,
+     * like the hints above, needs no managed formatting or stream, so a
+     * program pays only for the line. Its first words are those of desktop
+     * .NET's Environment.FailFast report. */
+    static const char line[] =
+        "Process terminated. A call reached an object, delegate or function pointer whose "
+        "type does not match the type the program declared for it, which only "
+        "unsafe code outside its documented contract causes (such as "
+        "Unsafe.As<T>(o) where (T)o would fail).\n";
+    write_diagnostic_bytes(line, sizeof(line) - 1);
+}
+
 static int grow_exception_frames(void)
 {
     u32 capacity = exception_frame_capacity == 0 ? 16 :
@@ -2638,9 +2655,10 @@ static NETWASM_ALLOCATION_SLOW_PATH netwasm_reference_t allocate_inline_array_sl
 {
     size_t bytes;
     netwasm_reference_t array;
-    if (element_size != 0 &&
-        (size_t)length > (SIZE_MAX - NETWASM_ARRAY_INLINE_DATA_OFFSET -
-            NETWASM_OBJECT_REFERENCE_SIZE) / element_size) {
+    if (length > NETWASM_ARRAY_MAX_LENGTH ||
+        (element_size != 0 &&
+         (size_t)length > (SIZE_MAX - NETWASM_ARRAY_INLINE_DATA_OFFSET -
+             NETWASM_OBJECT_REFERENCE_SIZE) / element_size)) {
         return 0;
     }
     bytes = NETWASM_ARRAY_INLINE_DATA_OFFSET + (size_t)length * element_size;
@@ -2782,9 +2800,10 @@ netwasm_reference_t allocate_uninitialized_value_array(
         __builtin_trap();
     }
 #endif
-    if (element_size != 0 &&
-        (size_t)length > (SIZE_MAX - NETWASM_ARRAY_INLINE_DATA_OFFSET -
-            NETWASM_OBJECT_REFERENCE_SIZE) / element_size) {
+    if (length > NETWASM_ARRAY_MAX_LENGTH ||
+        (element_size != 0 &&
+         (size_t)length > (SIZE_MAX - NETWASM_ARRAY_INLINE_DATA_OFFSET -
+             NETWASM_OBJECT_REFERENCE_SIZE) / element_size)) {
         return 0;
     }
     collect_for_allocation_test();
@@ -3560,8 +3579,7 @@ static NETWASM_ALLOCATION_SLOW_PATH netwasm_reference_t allocate_string_slow(
             NETWASM_OBJECT_REFERENCE_SIZE)) {
         __builtin_trap();
     }
-    if ((netwasm_address_t)length >=
-        (UINTPTR_MAX - NETWASM_STRING_DATA_OFFSET) / sizeof(uint16_t)) {
+    if (length > NETWASM_STRING_MAX_LENGTH) {
         return 0;
     }
     collect_for_allocation_test();

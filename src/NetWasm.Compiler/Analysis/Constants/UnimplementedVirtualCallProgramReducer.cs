@@ -14,8 +14,11 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // NullReferenceException: the call becomes a throw of its receiver (a throw of null raises that exception), its other
 // arguments' pushes go, and the code after it is unreachable, which the specializer removes. MemoryMarshal.TryGetArray's
 // MemoryManager<T> path, in a program that makes no MemoryManager<T>, then no longer takes a local's address, so a
-// caller it is inlined into needs no frame for it. In a receiver flow audit build, a call whose bound admitted no
-// target keeps its dispatch, so a receiver the bound missed fails the audit there instead of being thrown here.
+// caller it is inlined into needs no frame for it. A call whose receiver flow bound admitted no target while the
+// program makes types that implement its slot keeps its dispatch: a receiver the bound missed (one re-typed by
+// Unsafe.As outside its contract) stops the program there (ManagedExceptionKind.DispatchMiss), or fails the audit,
+// instead of being thrown here as a NullReferenceException a handler could catch. In an audit build every bounded
+// call keeps its dispatch.
 internal sealed class UnimplementedVirtualCallProgramReducer(
     IDelegateTypeRecognizer delegates,
     IMethodSpecializer rewrites,
@@ -46,8 +49,8 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
                     site.Targets.IsDefault || !site.Targets.IsEmpty ||
                     // Targets the receiver flow chose are empty because nothing reached the call on the paths the flow
                     // follows, not because nothing implements the method: a receiver it missed fails loudly where the
-                    // call dispatches (InvalidCastException), rather than being thrown here in place of an exception.
-                    site.PreciseTargets || auditsReceivers && site.BoundedTargets)
+                    // call dispatches (it stops the program), rather than being thrown here in place of an exception.
+                    site.PreciseTargets || site.BoundedTargets && (auditsReceivers || !site.SlotUnimplemented))
                 {
                     continue;
                 }
@@ -89,6 +92,6 @@ internal sealed class UnimplementedVirtualCallProgramReducer(
 
     private static bool IsPush(CilOperation operation) => operation is CilOperation.LoadLocal or
         CilOperation.LoadLocalAddress or CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or
-        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or
+        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or
         CilOperation.LoadNull or CilOperation.LoadString;
 }

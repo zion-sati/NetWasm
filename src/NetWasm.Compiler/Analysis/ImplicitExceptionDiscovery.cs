@@ -58,9 +58,11 @@ internal sealed class ImplicitExceptionDiscovery(
             case CilOperation.CompareExchange:
                 requirements.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));
                 break;
+            // A virtual call or a virtual function's address searches the receiver's type among those the analysis
+            // allows; a receiver outside them (a reference re-typed outside its contract) stops the program.
             case CilOperation.CallVirtual:
                 requirements.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));
-                requirements.Add(new(ManagedExceptionKind.InvalidCast, "System.InvalidCastException"));
+                requirements.Add(new(ManagedExceptionKind.DispatchMiss, null));
                 var virtualMethod = ResolveCalledMethod(instruction.Operand);
                 if (virtualMethod is not null)
                 {
@@ -156,13 +158,21 @@ internal sealed class ImplicitExceptionDiscovery(
                 instruction.Operand is CilOperand.NumericConversion { Checked: true }:
                 requirements.Add(new(ManagedExceptionKind.Overflow, "System.OverflowException"));
                 break;
+            // As desktop's JIT does, where ECMA-335 names ArithmeticException.
             case CilOperation.CheckFinite:
-                requirements.Add(new(ManagedExceptionKind.Arithmetic, "System.ArithmeticException"));
+                requirements.Add(new(ManagedExceptionKind.Overflow, "System.OverflowException"));
+                break;
+            case CilOperation.LoadVirtualFunction:
+                requirements.Add(new(ManagedExceptionKind.NullReference, "System.NullReferenceException"));
+                requirements.Add(new(ManagedExceptionKind.DispatchMiss, null));
                 break;
             case CilOperation.CastClass:
-            // A managed calli without a matching target throws; an unmanaged one calls native code.
-            case CilOperation.CallIndirect when instruction.Operand is not CilOperand.CallSite { Unmanaged: true }:
                 requirements.Add(new(ManagedExceptionKind.InvalidCast, "System.InvalidCastException"));
+                break;
+            // A managed calli whose pointer holds no method its signature admits stops the program; an unmanaged one
+            // calls native code.
+            case CilOperation.CallIndirect when instruction.Operand is not CilOperand.CallSite { Unmanaged: true }:
+                requirements.Add(new(ManagedExceptionKind.DispatchMiss, null));
                 break;
             case CilOperation.MaterializeType when !CilTypeMaterialization.IsConstant(instruction):
                 requirements.Add(new(ManagedExceptionKind.OutOfMemory, "System.OutOfMemoryException"));

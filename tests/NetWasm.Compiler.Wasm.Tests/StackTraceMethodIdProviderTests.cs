@@ -71,6 +71,33 @@ public sealed class StackTraceMethodIdProviderTests
         Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin));
     }
 
+    // A known-argument copy takes its method's id, direct or constructed, and a loop twin of a copy too: a copy's frames
+    // are its method's.
+    [Fact]
+    public void ACopyTakesItsMethodsId()
+    {
+        var provider = As<IStackTraceMethodIdProvider>(new StackTraceMethodIdProvider());
+        var method = new FakeProgram().GetMethod(ConstructorKey);
+        var direct = new MethodInstanceModel(method, CliTypeIdentity.Named(Assembly, "Test", "Plain", isValueType: false), [],
+            method.Signature);
+        var generic = new MethodInstanceModel(method, CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(Assembly, "Test", "Generic`1", isValueType: false), [CliTypeIdentity.Primitive("i4", CliValueKind.I4)]),
+            [], method.Signature);
+        var plan = new StackTraceMethodPlan(
+            ImmutableDictionary<EntityKey, int>.Empty.Add(method.Key, 7),
+            ImmutableDictionary<string, int>.Empty.Add(generic.CanonicalName, 11),
+            [],
+            ImmutableDictionary<int, ImmutableArray<StackTraceLocationSymbol>>.Empty,
+            4,
+            5);
+        var known = KnownArgumentSet.Of([new(0, KnownNull.Instance)]);
+
+        Assert.Equal(7, provider.GetId(StackTraceMethodLookups.Of(plan), method, direct with { KnownArguments = known }));
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), method, generic with { KnownArguments = known }));
+        var twin = LoopTwins.Of(generic with { KnownArguments = known });
+        Assert.Equal(11, provider.GetId(StackTraceMethodLookups.Of(plan), twin.Definition, twin));
+    }
+
     [Fact]
     public void ProviderRejectsMissingRequiredInputs()
     {

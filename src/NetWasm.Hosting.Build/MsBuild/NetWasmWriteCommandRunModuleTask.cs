@@ -49,7 +49,7 @@ public sealed class NetWasmWriteCommandRunModuleTask : Microsoft.Build.Utilities
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK082: {exception.Message}");
+            Log.LogError($"NWSDK082: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

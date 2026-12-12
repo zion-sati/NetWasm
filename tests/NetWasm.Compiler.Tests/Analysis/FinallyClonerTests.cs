@@ -29,7 +29,7 @@ public sealed class FinallyClonerTests
             I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(7, CilOperation.Return));
 
-        var result = new FinallyCloner(64).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
 
         Assert.Equal(new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 3, 3, 3, null, null), Assert.Single(result.ExceptionRegions));
         Assert.Equal(
@@ -56,6 +56,28 @@ public sealed class FinallyClonerTests
         Assert.Equal(6, result.Instructions[9].SourceOffset);
     }
 
+    // A call in the finally is copied with its site, as is the target's code; the copy's endfinally, a branch to the
+    // copy's exit, keeps the endfinally's.
+    [Fact]
+    public void ACopyKeepsTheCallSitesOfTheInstructionsItCopies()
+    {
+        var body = CallSiteStamps.Stamp(Body(
+            [Region(CilExceptionRegionKind.Finally, 0, 3, 3, 3)],
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(4, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(5, CilOperation.EndFinally),
+            I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(7, CilOperation.Return)));
+
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+
+        Assert.Equal([1, 1, 1, 2, 2, 2, 2, 2], Enumerable.Range(0, 8).Select(index => CallSiteStamps.Copies(body, result, index)));
+        Assert.Equal(body.Instructions[5].CallSite, result.Instructions[8].CallSite);
+    }
+
     // try { if (c) leave A; leave B; } finally { x = 2; }: one copy per target.
     [Fact]
     public void EachTargetHasItsOwnCopy()
@@ -75,7 +97,7 @@ public sealed class FinallyClonerTests
             I(10, CilOperation.Pop),
             I(11, CilOperation.Return));
 
-        var result = new FinallyCloner(64).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
 
         var region = Assert.Single(result.ExceptionRegions);
         Assert.Equal(CilExceptionRegionKind.Fault, region.Kind);
@@ -109,7 +131,7 @@ public sealed class FinallyClonerTests
             I(8, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(9, CilOperation.Return));
 
-        var result = new FinallyCloner(64).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
 
         // Inner copy at 4..7 (before the outer try's leave, inside the outer block); outer copy at 12..15.
         Assert.All(result.ExceptionRegions, region => Assert.Equal(CilExceptionRegionKind.Fault, region.Kind));
@@ -147,7 +169,7 @@ public sealed class FinallyClonerTests
             I(11, CilOperation.LoadInt32, new CilOperand.ConstantI4(9)),
             I(12, CilOperation.Return));
 
-        var result = new FinallyCloner(64).Rewrite(body);
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
 
         // N's copy at 7 (three instructions and a branch to N, at 18), R's at 11 (three, then R's load and return); the
         // originals follow from 16.
@@ -190,9 +212,9 @@ public sealed class FinallyClonerTests
             I(5, CilOperation.LoadLocal, new CilOperand.Index(0)),
             I(6, CilOperation.Return));
 
-        Assert.Same(single, new FinallyCloner(2).Rewrite(single));
-        Assert.Same(single, new FinallyCloner(0).Rewrite(single));
-        Assert.Same(nested, new FinallyCloner(64).Rewrite(nested));
+        Assert.Same(single, new FinallyCloner(2, NothingUnwindOnly).Rewrite(single));
+        Assert.Same(single, new FinallyCloner(0, NothingUnwindOnly).Rewrite(single));
+        Assert.Same(nested, new FinallyCloner(64, NothingUnwindOnly).Rewrite(nested));
     }
 
     // 20,000 of try { leave join } finally { nop } join: nop in a row: every finally is copied, each once. Each question
@@ -215,7 +237,7 @@ public sealed class FinallyClonerTests
         instructions.Add(I(Count * 4, CilOperation.LoadLocal, new CilOperand.Index(0)));
         instructions.Add(I(Count * 4 + 1, CilOperation.Return));
 
-        var result = new FinallyCloner(64).Rewrite(Body([.. regions], [.. instructions]));
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(Body([.. regions], [.. instructions]));
 
         Assert.All(result.ExceptionRegions, region => Assert.Equal(CilExceptionRegionKind.Fault, region.Kind));
         Assert.Equal(instructions.Count + Count * 3, result.Instructions.Length);
@@ -244,7 +266,7 @@ public sealed class FinallyClonerTests
         }
         instructions.Add(I(end, CilOperation.Return));
 
-        var result = new FinallyCloner(64).Rewrite(Body([.. regions], [.. instructions]));
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(Body([.. regions], [.. instructions]));
 
         Assert.All(result.ExceptionRegions, region => Assert.Equal(CilExceptionRegionKind.Fault, region.Kind));
         Assert.Equal(instructions.Count + Depth * 3, result.Instructions.Length);
@@ -252,6 +274,53 @@ public sealed class FinallyClonerTests
         var leave = result.Instructions[Depth];
         Assert.Equal(CilOperation.Leave, leave.Operation);
         Assert.Equal(new CilOperand.BranchTarget(handlers + 2), leave.Operand);
+    }
+
+    // try { x = 1; } finally { <drop>; x = 2; } return x;: the drop does work only when an exception leaves the block, so it stays in
+    // the handler, now the fault, and the copy the leave runs has a nop in its place, at the same position, so the copy's
+    // branches and length are those of the handler.
+    [Fact]
+    public void AnUnwindOnlyInstructionStaysInTheFaultAndTheCopyHasANopInItsPlace()
+    {
+        var body = Body(
+            [Region(CilExceptionRegionKind.Finally, 0, 3, 3, 4)],
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(7)),
+            I(3, CilOperation.Break),
+            I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(5, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(6, CilOperation.EndFinally),
+            I(7, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(8, CilOperation.Return));
+
+        var result = new FinallyCloner(64, new UnwindOnly(CilOperation.Break)).Rewrite(body);
+
+        Assert.Equal(new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 3, 3, 4, null, null), Assert.Single(result.ExceptionRegions));
+        Assert.Equal(
+            [
+                CilOperation.LoadInt32, CilOperation.StoreLocal, CilOperation.Leave,
+                // The fault keeps the drop.
+                CilOperation.Break, CilOperation.LoadInt32, CilOperation.StoreLocal, CilOperation.EndFinally,
+                // The copy: a nop where the drop was; its endfinally goes to its exit, the target's load and return.
+                CilOperation.Nop, CilOperation.LoadInt32, CilOperation.StoreLocal, CilOperation.Branch,
+                CilOperation.LoadLocal, CilOperation.Return,
+                CilOperation.LoadLocal, CilOperation.Return,
+            ],
+            result.Instructions.Select(instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.BranchTarget(7), result.Instructions[2].Operand);
+        Assert.Equal(3, result.Instructions[7].SourceOffset);
+    }
+
+    [Fact]
+    public void TheClassifierIsRequired() =>
+        Assert.Equal("unwindOnly", Assert.Throws<ArgumentNullException>(() => new FinallyCloner(64, null!)).ParamName);
+
+    private static readonly IUnwindOnlyInstructionClassifier NothingUnwindOnly = new UnwindOnly(null);
+
+    private sealed class UnwindOnly(CilOperation? operation) : IUnwindOnlyInstructionClassifier
+    {
+        public bool IsUnwindOnly(CilInstruction instruction) => instruction.Operation == operation;
     }
 
     private static CilExceptionRegion Region(

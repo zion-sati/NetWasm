@@ -38,7 +38,6 @@ public enum ManagedExceptionKind
     NullReference,
     IndexOutOfRange,
     DivideByZero,
-    Arithmetic,
     Overflow,
     InvalidCast,
     OutOfMemory,
@@ -51,6 +50,10 @@ public enum ManagedExceptionKind
     NotSupported,
     // A JavaScript import failed: a JSException carrying what it threw or rejected with, which the host holds for it.
     JSImportFailure,
+    // Not an exception: a call met an object, delegate or function pointer whose type the compiler's analysis ruled
+    // out at that call, which only code outside a documented contract can cause (docs/spec-deviations.md). Its getter
+    // reports the stop, and managed.throw then traps (RuntimeExceptionGetters.Stops).
+    DispatchMiss,
 }
 // A type's runtime registration: its object layout's reference offsets, in bytes, and the type
 // IDs a cast to it accepts.
@@ -350,6 +353,7 @@ public static class RuntimeAbi
     public const string RuntimeReRegisterForFinalize = "reregister_for_finalize";
     public const string RuntimeReportUnobservedTaskException = "report_unobserved_task_exception";
     public const string RuntimeReportUnhandledException = "report_unhandled_exception";
+    public const string RuntimeReportDispatchMiss = "report_dispatch_miss";
     public const string RuntimeReportTerminalException = "report_terminal_exception_v2";
     public const string RuntimeCaptureManagedException = "capture_managed_exception_v1";
     public const string RuntimeRaiseTerminalException = "raise_terminal_exception";

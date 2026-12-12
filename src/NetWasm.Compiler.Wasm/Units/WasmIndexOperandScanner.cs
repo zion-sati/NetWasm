@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 
@@ -16,21 +17,94 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal sealed class WasmIndexOperandScanner : IWasmIndexOperandScanner
 {
+    private const byte Loop = 0x03;
+    private const byte Else = 0x05;
+    private const byte End = 0x0B;
+
     public ImmutableArray<WasmIndexOperand> Scan(ReadOnlySpan<byte> body)
     {
-        var reader = new BodyReader(body);
         var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
+        Decode(body, operands);
+        return operands.ToImmutable();
+    }
+
+    // Adds the body's index operands to operands and returns how many of its instructions are neither end nor else.
+    internal static int Decode(ReadOnlySpan<byte> body, ImmutableArray<WasmIndexOperand>.Builder operands)
+    {
+        var reader = Code(body);
+        var count = 0;
+        while (!reader.AtEnd)
+        {
+            if (body[reader.Position] is not (Else or End)) count++;
+            Instruction(ref reader, operands);
+        }
+        return count;
+    }
+
+    // Returns how many loops the body's code opens.
+    internal static int CountLoops(ReadOnlySpan<byte> body)
+    {
+        var reader = Code(body);
+        var operands = ImmutableArray.CreateBuilder<WasmIndexOperand>();
+        var count = 0;
+        while (!reader.AtEnd)
+        {
+            if (body[reader.Position] == Loop) count++;
+            Instruction(ref reader, operands);
+            operands.Clear();
+        }
+        return count;
+    }
+
+    // Adds the labels the branch at position names to labels: br's, br_if's, br_on_null's and br_on_non_null's one, and
+    // br_table's targets and then its default.
+    internal static void BranchLabels(ReadOnlySpan<byte> body, int position, List<uint> labels)
+    {
+        ArgumentNullException.ThrowIfNull(labels);
+        var reader = new BodyReader(body);
+        reader.Seek(position);
+        switch (reader.Byte())
+        {
+            case 0x0C: // br
+            case 0x0D: // br_if
+            case 0xD5: // br_on_null
+            case 0xD6: // br_on_non_null
+                labels.Add(reader.Unsigned());
+                return;
+            case 0x0E: // br_table
+                {
+                    var count = reader.Unsigned();
+                    for (var label = 0u; label <= count; label++) labels.Add(reader.Unsigned());
+                    return;
+                }
+            default:
+                throw new ArgumentException($"The instruction at byte {position} is no branch.", nameof(position));
+        }
+    }
+
+    // Where a body's code starts, past its local declarations.
+    internal static int CodeStart(ReadOnlySpan<byte> body) => Code(body).Position;
+
+    // Where the instruction at position ends; its index operands are added to operands.
+    internal static int Next(ReadOnlySpan<byte> body, int position, ImmutableArray<WasmIndexOperand>.Builder operands)
+    {
+        var reader = new BodyReader(body);
+        reader.Seek(position);
+        Instruction(ref reader, operands);
+        return reader.Position;
+    }
+
+    // A reader at the first instruction of a body, past its local declarations.
+    private static BodyReader Code(ReadOnlySpan<byte> body)
+    {
+        var reader = new BodyReader(body);
         var groups = reader.Unsigned();
         for (var group = 0u; group < groups; group++)
         {
             reader.Unsigned();
             reader.ValueType();
         }
-        while (!reader.AtEnd)
-        {
-            Instruction(ref reader, operands);
-        }
-        return operands.ToImmutable();
+        return reader;
     }
 
     private static void Instruction(ref BodyReader reader, ImmutableArray<WasmIndexOperand>.Builder operands)
@@ -304,6 +378,8 @@ internal sealed class WasmIndexOperandScanner : IWasmIndexOperandScanner
         public int Position { get; private set; }
 
         public readonly bool AtEnd => Position >= _bytes.Length;
+
+        public void Seek(int position) => Position = position;
 
         public byte Byte()
         {

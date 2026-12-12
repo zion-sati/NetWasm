@@ -71,7 +71,7 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         var publicNames = required.Concat(OptionalRuntimeExports).Append("memory").Append("__indirect_function_table")
             .ToHashSet(StringComparer.Ordinal);
         if (request.SystemExports.Any(publicNames.Contains))
-            throw new InvalidOperationException("A C library function collides with a public runtime export.");
+            throw new InvalidTaskInputException("A C library function collides with a public runtime export.");
         // The C library functions the program imports. The runtime links the C library, so it exports them for this
         // program only, and they are internal: the linked program drops the exports again.
         var systemExports = request.SystemExports.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)

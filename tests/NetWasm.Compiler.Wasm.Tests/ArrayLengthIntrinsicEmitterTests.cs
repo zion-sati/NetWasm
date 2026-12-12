@@ -38,6 +38,24 @@ public sealed class ArrayLengthIntrinsicEmitterTests
         Assert.Contains(WasmOpcodes.I32EqualZero, code);
     }
 
+    // An array the analysis proved non-null as the call's object reads its length unchecked.
+    [Fact]
+    public void LengthCapabilitySkipsTheNullCheckOfAProvenArray()
+    {
+        var layouts = new RecordingLayoutProvider();
+        var addresses = new RecordingAddressInstructionEmitter();
+        var exceptions = new RecordingImplicitExceptionEmitter();
+        var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayLength, [CliValueKind.ManagedReference]);
+        request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
+
+        new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses))
+            .EmitLength(request, GetCodeWriter(request.Instruction));
+
+        Assert.Empty(addresses.Operations);
+        Assert.Empty(exceptions.Kinds);
+        Assert.Contains(WasmOpcodes.I32Load, GetCodeBytes(request.Instruction));
+    }
+
     [Fact]
     public void LengthCapabilityRequestsNullCheckAndLoadsArrayHeader()
     {

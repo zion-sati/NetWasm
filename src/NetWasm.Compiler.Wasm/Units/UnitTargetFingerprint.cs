@@ -72,6 +72,7 @@ internal static class UnitTargetFingerprint
         answer.Add(runtime.IncludeEventLoopCollection);
         answer.Add(runtime.IncludeYoungCollection);
         answer.Add(runtime.IncludeSharedArrays);
+        answer.Add(runtime.IncludeDispatchMissReport);
         answer.Add(target.FunctionIndices.ManagedThrowFunctionIndex.IsPresent);
         answer.Add(target.FunctionIndices.ManagedRethrowFunctionIndex.IsPresent);
         // Interop.

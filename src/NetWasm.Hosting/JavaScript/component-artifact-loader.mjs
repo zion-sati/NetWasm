@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { createComponentArtifactPlan } from "./component-artifact-plan.mjs";
+import { createContractError } from "./contract-error.mjs";
 import { readOptionalStackTraceSymbols, readOptionalSymbolSidecar } from "./optional-symbol-sidecars.mjs";
 
 const requestKeys = new Set([
@@ -63,7 +64,9 @@ export async function loadComponentArtifacts(request = {}) {
       throw new TypeError("component artifact hasher returned an invalid digest");
     }
     if (actualDigest !== artifact.sha256) {
-      throw new Error("component artifact integrity check failed");
+      // A deployment input that fails its digest is a deliberate rejection, as a contract error: its message is the
+      // whole report, with no stack for the diagnostic stream.
+      throw createContractError("component artifact integrity check failed");
     }
     return Object.freeze({ artifact, bytes });
   };

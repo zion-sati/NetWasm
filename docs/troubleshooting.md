@@ -16,10 +16,14 @@ distributions such as Alpine are not supported build hosts.
 `TargetFramework` to `net10.0-netwasm`. Packages built only for `netwasm0.1`
 need a `net10.0-netwasm` or `net8.0` and later build to be used from it.
 
-**`PlatformNotSupportedException` from a `[JSImport]` call.** The program is a
-WASI component, which has no JavaScript host, as an `Exe` is by default. An
-`Exe` that calls your own JavaScript modules needs `NetWasmRawWasm=true`; see
-[choose the output kind](sdk-quickstart.md#choose-the-output-kind).
+**Warning `NW1023`, or `PlatformNotSupportedException` from `[JSImport]`,
+`JSHost` or `JSObject`, in a WASI component.** An `Exe` is a WASI component by
+default, and a component has no JavaScript host, so its JavaScript interop
+throws when called, as .NET's does off the browser, and the build names each
+method that reaches it. An `Exe` that calls your own JavaScript modules needs
+`NetWasmRawWasm=true`; see
+[choose the output kind](sdk-quickstart.md#choose-the-output-kind). Set
+`NetWasmJavaScriptInteropAsError=true` to make the warning an error.
 
 **`NW1009` naming a function and its import module.** A `[WasmImportLinkage]`
 import needs raw output too: a component imports host functions through

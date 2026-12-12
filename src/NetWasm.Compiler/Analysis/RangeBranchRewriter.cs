@@ -22,28 +22,37 @@ internal interface IRangeBranchRewriter
 // that come next would still rewrite it. Constant branch folding runs here
 // whether or not a range settled a branch: inlining and scalar replacement leave
 // constants only folding after them can decide, as an inlined array enumerator's
-// bound is the length of an empty array.
+// bound is the length of an empty array. Threading goes first: a branch on a
+// value each path to it decides, as an inlined CompareTo's result tested
+// against zero, moves to those paths, where the folding then removes what is
+// left of the join. Before it, a test of a three-way comparison a local holds,
+// as an inlined CompareTo made selects leaves, branches on the values compared.
 internal sealed class RangeBranchRewriter(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IIntegerRangeAnalysis ranges,
+    IMethodRewriteRule orderings,
+    IMethodRewriteRule threading,
     IMethodRewriteRule cutOff,
     bool enabled) : IRangeBranchRewriter
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IIntegerRangeAnalysis _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
+    private readonly IMethodRewriteRule _orderings = orderings ?? throw new ArgumentNullException(nameof(orderings));
+    private readonly IMethodRewriteRule _threading = threading ?? throw new ArgumentNullException(nameof(threading));
     private readonly IMethodRewriteRule _cutOff = cutOff ?? throw new ArgumentNullException(nameof(cutOff));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
+        if (!enabled) return body;
+        body = _threading.Rewrite(_orderings.Rewrite(body));
         var branches = body.Instructions
             .Where(static instruction =>
                 instruction.Operation is >= CilOperation.BranchIfTrue and <= CilOperation.BranchIfLessThanOrEqualUnsigned)
             .Select(static instruction => instruction.Offset)
             .ToHashSet();
-        if (!enabled) return body;
         if (branches.Count == 0) return _cutOff.Rewrite(body);
         var operands = _ranges.StacksAt(_stacks.Validate(_graphs.Build(body)), branches);
         var replacements = new List<CilInstruction>[body.Instructions.Length];

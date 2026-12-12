@@ -53,7 +53,7 @@ public sealed class ObjectCloneIntrinsicEmitterTests
         public IWasmInstructionWriter? Writer { get; private set; }
         public int InstructionCount { get; private set; }
 
-        public void Validate(IWasmInstructionWriter code, int receiverLocal, OptionalFunctionIndex throwFunction)
+        public void Validate(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code, int receiverLocal)
         {
             Local = receiverLocal;
             Writer = code;

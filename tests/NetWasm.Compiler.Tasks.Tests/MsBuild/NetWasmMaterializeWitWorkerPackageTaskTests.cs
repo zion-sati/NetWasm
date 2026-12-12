@@ -29,7 +29,9 @@ public sealed class NetWasmMaterializeWitWorkerPackageTaskTests
         task.BuildEngine = build;
         Assert.False(task.Execute());
         Assert.Empty(task.ResolvedWitPath);
-        Assert.Contains("NWSDK071: failed", Assert.Single(build.Errors));
+        var error = Assert.Single(build.Errors);
+        Assert.StartsWith("NWSDK071: System.InvalidOperationException: failed", error, StringComparison.Ordinal);
+        Assert.Contains("   at ", error, StringComparison.Ordinal);
     }
 
     [Fact]

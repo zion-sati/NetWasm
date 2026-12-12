@@ -132,7 +132,7 @@ public sealed class FileRestoreEvidenceReader : IRestoreEvidenceReader
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, "The restore assets file is unreadable or malformed.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, "The restore assets file is unreadable or malformed.", exception);
         }
     }
 
@@ -327,7 +327,7 @@ public sealed class FileRestoreEvidenceReader : IRestoreEvidenceReader
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or JsonException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, message);
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, message, exception);
         }
     }
 
@@ -446,7 +446,7 @@ public sealed class FileRestoreEvidenceReader : IRestoreEvidenceReader
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, "A restore evidence file could not be read.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK004, "A restore evidence file could not be read.", exception);
         }
     }
 }

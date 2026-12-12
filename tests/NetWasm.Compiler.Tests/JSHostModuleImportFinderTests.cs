@@ -72,6 +72,58 @@ public sealed class JSHostModuleImportFinderTests
         Assert.Equal([(null, null)], Pairs(addressTaken));
     }
 
+    // An exported wrapper, and the entry point, are called from outside too, so their callers do not say all they get. A
+    // known-argument copy of either is reached only by the direct calls that pass its values, so they do.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnExportedWrappersCopyIsFollowed(bool entry)
+    {
+        var wrapper = Wrapper(0x06000015);
+        var copy = wrapper with { KnownArguments = KnownArgumentSet.Of([new KnownArgument(1, KnownNull.Instance)]) };
+        var caller = Method(0x06000016, "Caller", 0);
+        (string?, string?)[] Exported(MethodInstanceModel target) => Pairs(Find(
+            [Body(target, WrapperCode), Body(caller,
+                (CilOperation.LoadString, new CilOperand.UserString("a")),
+                (CilOperation.LoadNull, null),
+                (CilOperation.Call, new CilOperand.MethodInstance(target)),
+                (CilOperation.Pop, null),
+                (CilOperation.Return, null))],
+            [Site(target, 3, Import), Site(caller, 2, target)],
+            entry ? [] : [new("load", wrapper.Definition.Key)],
+            entry ? wrapper.Definition : null));
+
+        Assert.Equal([(null, null)], Exported(wrapper));
+        Assert.Equal([("a", null)], Exported(copy));
+    }
+
+    // A virtual wrapper is reached through dispatch as well, and one in the callable table through its pointer, so the
+    // direct calls do not say all either gets; a library's direct call to a wrapper that is neither does.
+    [Theory]
+    [InlineData("Plain")]
+    [InlineData("Virtual")]
+    [InlineData("Callable")]
+    public void AVirtualOrCallableWrapperIsNotKnown(string fact)
+    {
+        var wrapper = Wrapper(0x06000017);
+        if (fact == "Virtual")
+        {
+            wrapper = wrapper with { Definition = wrapper.Definition with { IsVirtual = true } };
+        }
+        var caller = Method(0x06000018, "Caller", 0);
+        var imports = Find(
+            [Body(wrapper, WrapperCode), Body(caller,
+                (CilOperation.LoadString, new CilOperand.UserString("a")),
+                (CilOperation.LoadNull, null),
+                (CilOperation.Call, new CilOperand.MethodInstance(wrapper)),
+                (CilOperation.Pop, null),
+                (CilOperation.Return, null))],
+            [Site(wrapper, 3, Import), Site(caller, 2, wrapper)],
+            callable: fact == "Callable" ? [wrapper] : []);
+
+        Assert.Equal(fact == "Plain" ? [("a", null)] : [(null, null)], Pairs(imports));
+    }
+
     // A constructor that passes its this: no constructor call pushes it, so nothing a caller passes is it.
     [Fact]
     public void AConstructorsThisIsNotKnown()
@@ -183,13 +235,17 @@ public sealed class JSHostModuleImportFinderTests
         new(new ManagedCallSiteKey(new ManagedMethodIdentity(caller.CanonicalName), offset), operation,
             new ManagedMethodIdentity(target.CanonicalName), target, null);
 
-    // A library: no entry point and no exports.
-    private static ImmutableArray<HostInteropModuleImport> Find(ManagedMethodBody[] bodies, ManagedCallSite[] sites) =>
-        new JSHostModuleImportFinder().Find(new ReachableProgram(null,
+    // A library: no entry point, exports or callable methods unless given.
+    private static ImmutableArray<HostInteropModuleImport> Find(ManagedMethodBody[] bodies, ManagedCallSite[] sites,
+        ImmutableArray<ProgramExport> exports = default, MethodDefinitionModel? entryPoint = null,
+        MethodInstanceModel[]? callable = null) =>
+        new JSHostModuleImportFinder().Find(new ReachableProgram(entryPoint,
             bodies.ToImmutableDictionary(body => body.Method.Definition.Key), [], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, [])
         {
             ManagedCallSites = sites.ToImmutableDictionary(site => site.Key),
+            Exports = exports.IsDefault ? [] : exports,
+            CallableMethods = (callable ?? []).ToImmutableDictionary(static method => method.CanonicalName),
         });
 
     private static (string? Module, string? Url)[] Pairs(ImmutableArray<HostInteropModuleImport> imports) =>

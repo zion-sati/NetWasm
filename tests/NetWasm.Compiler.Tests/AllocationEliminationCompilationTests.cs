@@ -75,7 +75,7 @@ public sealed class AllocationEliminationCompilationTests
         var assembly = optimize ? assets.CompileOptimizedSource("AllocationElimination", Source) : assets.CompileSource("AllocationElimination", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: preset));
-        var run = result.Program.Methods.Values.Single(body => body.Method.Definition.Name == "Run");
+        var run = result.Program.Methods.Values.Single(body => body.Method.Definition.LoopTwinOf is null && body.Method.Definition.Name == "Run");
         var allocated = run.Body.Instructions
             .Where(static instruction => instruction.Operation == CilOperation.NewObject)
             .Select(static instruction => ((CilOperand.MethodInstance)instruction.Operand).Value.DeclaringType.FullName)

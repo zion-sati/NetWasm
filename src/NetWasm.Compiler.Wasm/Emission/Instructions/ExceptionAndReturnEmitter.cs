@@ -19,7 +19,8 @@ internal sealed class ExceptionAndReturnEmitter(
     IMethodFrameExitEmitter methodFrameExits,
     IFilterEnvironmentRootEmitter filterEnvironmentRoots,
     IAddressInstructionEmitter addresses,
-    IValueTypeReturnConventionFactory returns) : InstructionCommandProvider
+    IValueTypeReturnConventionFactory returns,
+    IExceptionFrameStepEmitter frames) : InstructionCommandProvider
 {
     public override ImmutableArray<InstructionCommand> Commands =>
     [
@@ -112,6 +113,15 @@ internal sealed class ExceptionAndReturnEmitter(
 
     private void EmitReturn(InstructionEmissionRequest request, IWasmInstructionWriter code)
     {
+        if (request.Instruction.Suspends)
+        {
+            // A suspension leaves the protected blocks around it as their ends would, innermost first: a block that
+            // registered its frame for the first pass pops it.
+            foreach (var block in request.Context.ProtectedBlocks)
+            {
+                frames.Emit(code, ExceptionFrameStep.Leave, block.Method, block.Group, block.Context, block.Metadata!);
+            }
+        }
         var returnSignature = request.Header.MethodInstance?.Signature ??
                               request.Header.Method.Signature;
         // A value type returns as its convention takes it: copied into the caller's buffer, or its fields in results.

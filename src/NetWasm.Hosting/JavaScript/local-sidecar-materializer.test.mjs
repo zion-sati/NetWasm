@@ -9,7 +9,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createLocalSidecarMaterializer } from "./local-sidecar-materializer.mjs";
 import { selectProgramSidecars } from "./program-sidecar-selector.mjs";
-import { timeZoneContainer } from "./timezone-sidecar-zones.test.mjs";
+import { timeZoneContainer } from "./timezone-container-fixture.test.mjs";
 
 const bytes = timeZoneContainer([["Australia/Melbourne", 1]]);
 

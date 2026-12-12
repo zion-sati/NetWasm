@@ -65,8 +65,11 @@ public sealed class RepeatedArrayAccessPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
-            OptimizationOverrides: new(LoopUnrolling: ManagedLoopUnrolling.Disabled)));
-        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
+            // The slot null check planner proves a repeated access's array non-null on its own; these counts are the
+            // repeated access planner's.
+            OptimizationOverrides: new(LoopUnrolling: ManagedLoopUnrolling.Disabled,
+                NewObjectNullCheckElimination: ManagedNewObjectNullCheckElimination.Disabled)));
+        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
 
         Assert.Equal(checkedAccesses, proof?.AccessOffsets.Count ?? 0);
         Assert.Equal(nonNull, proof?.NonNullOffsets.Count ?? 0);
@@ -111,7 +114,7 @@ public sealed class RepeatedArrayAccessPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3));
-        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "MultiplyAv").Body;
+        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "MultiplyAv").Body;
 
         Assert.Contains(body.Instructions, instruction => instruction is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 100 } });
         var proof = Assert.IsType<ArrayBoundsProof>(body.ArrayBoundsProof);
@@ -168,7 +171,7 @@ public sealed class RepeatedArrayAccessPlannerTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
             OptimizationOverrides: new(LoopUnrolling: ManagedLoopUnrolling.Disabled)));
-        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
+        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
 
         Assert.Equal(dimensions, proof?.CheckedDimensions.Count ?? 0);
         Assert.Equal(nonNull, proof?.NonNullOffsets.Count ?? 0);
@@ -217,7 +220,9 @@ public sealed class RepeatedArrayAccessPlannerTests
                 {
                     // B is written so that its reads stay field reads (a field nothing writes folds to its default).
                     var node = new Node { A = count, B = count + 1, Next = new Node() };
-                    return Probe(node, node.Next, new int[count + 2], count);
+                    // Probe's arguments may be null as far as the compiler can tell, so only an access proves one non-null.
+                    var known = count >= 0;
+                    return Probe(known ? node : null!, known ? node.Next : null!, known ? new int[count + 2] : null!, count);
                 }
 
                 [MethodImpl(MethodImplOptions.NoInlining)]
@@ -235,7 +240,7 @@ public sealed class RepeatedArrayAccessPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
         var name = statement.Contains("Sum()") ? "Sum" : "Probe";
-        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == name).Body.ArrayBoundsProof;
+        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == name).Body.ArrayBoundsProof;
 
         Assert.Equal(nonNull, proof?.NonNullOffsets.Count ?? 0);
     }
@@ -278,8 +283,8 @@ public sealed class RepeatedArrayAccessPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
         ImmutableHashSet<int> NonNull(string name) => compilation.Program.Methods.Values
-            .Single(m => m.Method.Definition.Name == name).Body.ArrayBoundsProof?.NonNullOffsets ?? [];
-        var after = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "After").Body;
+            .Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == name).Body.ArrayBoundsProof?.NonNullOffsets ?? [];
+        var after = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "After").Body;
 
         Assert.Equal([after.Instructions.Single(instruction => instruction.Operation == CilOperation.Call).Offset],
             NonNull("After"));
@@ -312,11 +317,14 @@ public sealed class RepeatedArrayAccessPlannerTests
             """);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3,
+            // The slot null check planner proves the repeated access's array non-null on its own: these are the repeated
+            // access planner's proofs.
             OptimizationOverrides: new(ArrayBoundsCheckElimination: disabled
                 ? ManagedArrayBoundsCheckElimination.Disabled
-                : ManagedArrayBoundsCheckElimination.Enabled)));
+                : ManagedArrayBoundsCheckElimination.Enabled,
+                NewObjectNullCheckElimination: ManagedNewObjectNullCheckElimination.Disabled)));
 
-        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
+        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
 
         Assert.Equal(checkedAccesses, proof?.AccessOffsets.Count ?? 0);
         Assert.Empty(proof?.NonNullOffsets ?? []);

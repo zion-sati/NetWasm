@@ -51,9 +51,16 @@ public enum DiagnosticCode
     // A warning: a method instance's generic instantiation grows through its own code past the generic cycle cutoff, so
     // it is not compiled and calling it throws TypeLoadException, as Native AOT's IL3054.
     GenericRecursion = 1021,
-    // Code splitting (NetWasmCodeSplitting): a LazyModule.LoadAsync call the build cannot cut into a piece (a warning;
-    // its code stays in the main module), or a build that cannot split at all (an error).
+    // A warning: with code splitting (NetWasmCodeSplitting) on, a LazyModule.LoadAsync call the build cannot cut into a
+    // piece; its code stays in the main module.
     CodeSplitting = 1022,
+    // A warning: a program no JavaScript host runs reaches JavaScript interop, which throws PlatformNotSupportedException
+    // there: a core library member that needs a JavaScript host, a library's generated JavaScript import or NetWasm's
+    // own. NetWasmJavaScriptInteropAsError makes it an error that names every one.
+    JavaScriptInteropWithoutHost = 1023,
+    // An error: code splitting for a build no JavaScript host runs (a plain core module, or a WIT world without the
+    // JavaScript export boundary), which has no host to load the pieces.
+    CodeSplittingWithoutJavaScriptHost = 1024,
     GenericExpansion = 2001,
 }
 

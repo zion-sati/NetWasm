@@ -104,7 +104,10 @@ internal sealed class DirectCallEmitter(
                         writer => writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local))), new(instruction.Context, instruction.Instruction.Offset, index, instruction.Context.VectorScratch));
                 }
             }
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(request.Method)))));
+            code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(functionIndices.Resolve(request.Method)))) with
+            {
+                CallSite = instruction.Instruction.CallSite,
+            });
         }
         // The return type's convention puts the value's temporary before the arguments (a buffer) or stores the
         // returned fields into it, or into the call's lanes, after the call.

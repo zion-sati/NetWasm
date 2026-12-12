@@ -67,9 +67,12 @@ public interface IWholeProgramAnalyzerFactory
         EntityKey? receiverFlowAuditFailure,
         bool verifiesRoundReuse,
         int? closureOrderSeed,
-        IProgramFactRecorder? facts) =>
-        Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
+        IProgramFactRecorder facts)
+    {
+        ArgumentNullException.ThrowIfNull(facts);
+        return Create(metadata, typeRepository, fieldRepository, methodRepository, typeFinder, typeDefinitions, typeIdentities,
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             javaScriptAsyncBindings, intrinsics, optimizationSettings, world, inliningExcludedCallers, reportsReceiverFlow,
             receiverFlowAuditFailure, verifiesRoundReuse, closureOrderSeed);
+    }
 }

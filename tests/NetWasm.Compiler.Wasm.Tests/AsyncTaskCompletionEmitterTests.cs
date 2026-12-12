@@ -35,8 +35,8 @@ public sealed class AsyncTaskCompletionEmitterTests
         // handlers, must remain unchanged.
         var snapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(instructions);
         Assert.Equal(target == WasmTarget.Wasm32
-                ? "df632d19079505660b88dd62d066a95b4731a22484e9883e5b3006439245121b"
-                : "6990bfa135aa36cd927c766fa06876f51d943e3d72a013d8500159f50254831f",
+                ? "ffd1c932ad2bda2d759a4ea17237cd04498ab900c1196a19876a4e5a148a756a"
+                : "d8584a8c0ecf58e7372ba0b5fdcda4444018924ebbd17b8873bb286bd85049b2",
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(snapshot)));
         int CallIndex(int index) => instructions.FindIndex(i =>
             i.Opcode == WasmOpcodes.Call && i.Operand.UnsignedValue == index);

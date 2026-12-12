@@ -243,7 +243,7 @@ public sealed class NetWasmTestRuntimeProviderTests
     }
 
     [Fact]
-    public async Task LaunchFailureReturnsFalseAndReportsOnlyACategoricalMessage()
+    public async Task LaunchFailureReturnsFalseAndReportsItsCause()
     {
         var logger = new MessageLoggerStub();
         var provider = CreateSubject(
@@ -258,7 +258,11 @@ public sealed class NetWasmTestRuntimeProviderTests
 
         var message = Assert.Single(logger.Messages);
         Assert.Equal(TestMessageLevel.Error, message.Level);
-        Assert.DoesNotContain("private", message.Message, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "The packaged NetWasm testhost could not be launched: System.InvalidOperationException: private launch detail",
+            message.Message,
+            StringComparison.Ordinal);
+        Assert.Contains("   at ", message.Message, StringComparison.Ordinal);
     }
 
     [Fact]

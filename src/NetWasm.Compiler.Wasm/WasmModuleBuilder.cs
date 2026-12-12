@@ -49,6 +49,10 @@ public sealed record WasmFunctionDefinition(
 
     // The method definition the function compiles; null for a function the compiler generates.
     public EntityKey? Method { get; init; }
+
+    // The call of the program as read each call of the body makes, in the body's order (CilInstruction.CallSite, 0 for
+    // none); empty when no call names one.
+    public ImmutableArray<long> CallSites { get; init; } = [];
 }
 
 public enum WasmExportKind : byte

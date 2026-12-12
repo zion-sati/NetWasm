@@ -52,7 +52,7 @@ public sealed class HostToolsOverrideSelector(
         }
         if (string.IsNullOrWhiteSpace(explicitRoot))
         {
-            throw new ArgumentException("NETWASM_EMSDK_ROOT must be an absolute, nonempty directory.");
+            throw new InvalidTaskInputException("NETWASM_EMSDK_ROOT must be an absolute, nonempty directory.");
         }
         return _executablePaths.Resolve(new(
             packaged.ToolId,

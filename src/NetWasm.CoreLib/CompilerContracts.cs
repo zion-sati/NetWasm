@@ -627,6 +627,14 @@ namespace System.Runtime.CompilerServices
         [Intrinsic]
         internal static bool IsKnownConstant<T>(T value) where T : struct => false;
 
+        // Whether the comparison orders every two values of T as Comparer<T>.Default does, by its result's sign, and does
+        // nothing else, so a sort may compare with T's own operators instead. The compiler answers each call: true for a
+        // comparison whose IL it reads as such, false for any other; this body runs for none.
+        internal static bool IsDefaultOrder<T>(Comparison<T> comparison) => false;
+
+        // As above for a comparer of a value type, which its type alone names.
+        internal static bool IsDefaultOrder<T, TComparer>(TComparer comparer) where TComparer : System.Collections.Generic.IComparer<T>? => false;
+
         [Intrinsic]
         internal static bool IsRuntimeAsync() => false;
 

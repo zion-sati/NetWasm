@@ -81,7 +81,7 @@ internal sealed class EmptyFinallyRemover(bool enabled) : IEmptyFinallyRemover
     private static bool CannotThrow(CilOperation operation) => operation is
         CilOperation.Nop or CilOperation.LoadArgument or CilOperation.StoreArgument or CilOperation.LoadLocal or
         CilOperation.StoreLocal or CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or
-        CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.Duplicate or CilOperation.Pop or
+        CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or CilOperation.Duplicate or CilOperation.Pop or
         CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.BitwiseAnd or
         CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or CilOperation.ShiftRightSigned or
         CilOperation.ShiftRightUnsigned or CilOperation.Negate or CilOperation.OnesComplement or

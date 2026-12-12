@@ -4,9 +4,10 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { isContractError } from "./contract-error.mjs";
 import { selectProgramSidecars } from "./program-sidecar-selector.mjs";
 import { materializeProgramSidecars } from "./program-sidecar-materializer.mjs";
-import { timeZoneContainer } from "./timezone-sidecar-zones.test.mjs";
+import { timeZoneContainer } from "./timezone-container-fixture.test.mjs";
 
 const sourceBytes = timeZoneContainer([["Australia/Melbourne", 1]]);
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -116,10 +117,11 @@ test("rejects invalid materialization requests and collaborators before I/O", as
     /AbortSignal/);
 });
 
-test("requires one exact non-UTC timezone selection", async () => {
+test("requires one exact selection", async () => {
   const valid = request();
   for (const value of [1, [], {}, { timeZone: "Australia/Melbourne" },
-    { ...selection(), extra: true }, Object.create(selection())]) {
+    { ...selection(), extra: true }, { ...selection(), timeZone: "Australia/Melbourne" },
+    Object.create(selection())]) {
     await assert.rejects(
       () => materializeProgramSidecars({ ...valid, selection: value }),
       /selection/);
@@ -128,26 +130,15 @@ test("requires one exact non-UTC timezone selection", async () => {
   await assert.rejects(
     () => materializeProgramSidecars({ ...valid, selection: withSymbol }),
     /selection/);
-  const withAccessor = { artifact: sidecar() };
-  Object.defineProperty(withAccessor, "timeZone", {
-    get: () => "Australia/Melbourne",
+  const withAccessor = {};
+  Object.defineProperty(withAccessor, "artifacts", {
+    get: () => [sidecar()],
     enumerable: true,
   });
   await assert.rejects(
     () => materializeProgramSidecars({ ...valid, selection: withAccessor }),
     /selection/);
 
-  for (const timeZone of ["", "UTC", "Etc/UTC", "bad\0zone"]) {
-    await assert.rejects(
-      () => materializeProgramSidecars({
-        ...valid,
-        selection: { ...selection(), timeZone },
-      }),
-      /non-UTC TZ/);
-  }
-  await assert.rejects(
-    () => materializeProgramSidecars({ ...valid, selection: { ...selection(), timeZone: null } }),
-    /artifact contract/);
   await assert.rejects(
     () => materializeProgramSidecars({ ...valid, selection: { ...selection(), artifacts: [] } }),
     /requires artifacts/);
@@ -184,7 +175,7 @@ test("mounts every selected sidecar by name and releases them in reverse", async
   const calls = [];
   const action = await materializeProgramSidecars({
     ...request(),
-    selection: { timeZone: "Australia/Melbourne", artifacts },
+    selection: { artifacts },
     readArtifact: async artifact => contents.get(artifact.role),
     mountReadOnlyFile(mount) {
       calls.push(`mount ${mount.guestPath}`);
@@ -203,7 +194,7 @@ test("mounts every selected sidecar by name and releases them in reverse", async
 
   const symbolsOnly = await materializeProgramSidecars({
     ...request(),
-    selection: { timeZone: null, artifacts: artifacts.slice(0, 1) },
+    selection: { artifacts: artifacts.slice(0, 1) },
     readArtifact: async () => typeBytes,
   });
   assert.equal(typeof symbolsOnly.release, "function");
@@ -211,13 +202,13 @@ test("mounts every selected sidecar by name and releases them in reverse", async
   calls.length = 0;
   await assert.rejects(() => materializeProgramSidecars({
     ...request(),
-    selection: { timeZone: "Australia/Melbourne", artifacts },
+    selection: { artifacts },
     readArtifact: async artifact => artifact.role === "timezone-data" ? Uint8Array.of(9) : contents.get(artifact.role),
     mountReadOnlyFile(mount) {
       calls.push(`mount ${mount.guestPath}`);
       return () => calls.push(`release ${mount.guestPath}`);
     },
-  }), /integrity check failed/);
+  }), error => isContractError(error) && /integrity check failed/.test(error.message));
   assert.deepEqual(calls, [
     "mount /netwasm-sidecars/app.wasm.type-symbols",
     "mount /netwasm-sidecars/app.wasm.method-symbols",
@@ -239,7 +230,7 @@ test("skips a symbols sidecar it cannot read or verify and mounts the rest", asy
   const mounted = [];
   const action = await materializeProgramSidecars({
     ...request(),
-    selection: { timeZone: "Australia/Melbourne", artifacts },
+    selection: { artifacts },
     async readArtifact(artifact) {
       if (artifact.role === "method-symbols") throw new Error("ENOENT");
       return artifact.role === "type-symbols" ? Uint8Array.of(9) : sourceBytes;
@@ -256,7 +247,7 @@ test("skips a symbols sidecar it cannot read or verify and mounts the rest", asy
   await assert.rejects(() => materializeProgramSidecars({
     ...request(),
     signal: controller.signal,
-    selection: { timeZone: null, artifacts: artifacts.slice(0, 1) },
+    selection: { artifacts: artifacts.slice(0, 1) },
     async readArtifact() {
       controller.abort();
       return typeBytes;
@@ -281,26 +272,29 @@ test("rejects invalid or tampered bytes before mounting", async () => {
       ...valid,
       hashBytes: async () => "0".repeat(64),
     }),
-    /integrity check failed/);
+    error => isContractError(error) && /integrity check failed/.test(error.message));
 });
 
-test("rejects a TZ the sidecar does not contain before mounting", async () => {
+// Desktop .NET's local time is UTC when TZ names no zone of its data: the data is mounted all the same.
+test("mounts time zone data that lacks TZ's zone", async () => {
   const other = timeZoneContainer([["America/New_York", 0]]);
   const selected = selectProgramSidecars({
     runtimeFeatures: ["local-time"],
     artifacts: [application(), sidecar({ sha256: digest(other) })],
     environment: [{ name: "TZ", value: "Australia/Melbourne" }],
   });
-  await assert.rejects(
-    () => materializeProgramSidecars({
-      selection: selected,
-      readArtifact: async () => other,
-      hashBytes: async bytes => digest(bytes),
-      mountReadOnlyFile: () => assert.fail("must not mount"),
-    }),
-    error => error instanceof TypeError
-      && error.message.startsWith("TZ 'Australia/Melbourne' is not in this deployment's time zone data.")
-      && error.message.includes("NetWasmTimeZone"));
+  const mounts = [];
+  const mounted = await materializeProgramSidecars({
+    selection: selected,
+    readArtifact: async () => other,
+    hashBytes: async bytes => digest(bytes),
+    mountReadOnlyFile: mount => {
+      mounts.push(mount.guestPath);
+      return () => {};
+    },
+  });
+  assert.notEqual(mounted, null);
+  assert.deepEqual(mounts, ["/netwasm-sidecars/app.wasm.tz-info"]);
 });
 
 test("requires a synchronous release act from the read-only mount", async () => {

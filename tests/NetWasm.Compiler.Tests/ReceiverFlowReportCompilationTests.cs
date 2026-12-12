@@ -56,6 +56,339 @@ public sealed class ReceiverFlowReportCompilationTests
         Assert.True(File.Exists(trace + ".passes/03-receiver-flow.json"), "the failed compile left no receiver flow report");
     }
 
+    // The report names each layout whose fields an address offset from one of its fields may reach, and why: here
+    // Pair, whose field's address is offset. A re-typing of another class (Unsafe.As<Other> of a Pair, outside its
+    // contract) views nothing: the flow trusts the declared type.
+    [Fact]
+    public void TheReportNamesEachLayoutAViewOrAnOffsetReaches()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowViewFixture", """
+            using System.Runtime.CompilerServices;
+
+            public interface IOp { int Apply(int x); }
+            public sealed class AddOne : IOp { public int Apply(int x) => x + 1; }
+            public sealed class Twice : IOp { public int Apply(int x) => x * 2; }
+            public sealed class Pair { public IOp A = new AddOne(); public IOp B = new AddOne(); }
+            public sealed class Other { public IOp G = new AddOne(); }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var pair = new Pair();
+                    Unsafe.Add(ref pair.A, input) = new Twice();
+                    if (input > 1) Unsafe.As<Other>(new Pair()).G = new Twice();
+                    return pair.B.Apply(5) + new Other().G.Apply(5);
+                }
+            }
+            """);
+        var views = ViewedLayouts(assets, assembly, "views", input: 1, expected: 16)
+            .Where(static view => view.StartsWith("[ReceiverFlowViewFixture]", System.StringComparison.Ordinal))
+            .ToArray();
+
+        Assert.StartsWith("[ReceiverFlowViewFixture]Pair: offset of ", Assert.Single(views));
+    }
+
+    // A receiver that arrives under more bounds than a node keeps is bounded by the types they all require: here nine
+    // viewed fields of nine unrelated interfaces, so none, and the report lists the call as dispatching over any type.
+    // The call runs as on desktop.
+    [Fact]
+    public void ACallPastTheBoundCapDispatchesOverAnyType()
+    {
+        var interfaces = Enumerable.Range(0, 9).Select(static index => $"I{index}").ToArray();
+        var source = $$"""
+            using System.Runtime.CompilerServices;
+
+            {{string.Join("\n", interfaces.Select(static name => $"public interface {name} {{ }}"))}}
+            public sealed class Op : {{string.Join(", ", interfaces)}}
+            {
+                public override int GetHashCode() => 7;
+            }
+            public sealed class Fields
+            {
+                {{string.Join("\n    ", interfaces.Select(static name => $"public {name} F{name} = new Op();"))}}
+            }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var fields = new Fields();
+                    Unsafe.Add(ref fields.FI0, input) = new Op();
+                    object any = input switch
+                    {
+                        {{string.Join("\n            ", interfaces.Select(static (name, index) => $"{index} => fields.F{name},"))}}
+                        _ => fields.FI8,
+                    };
+                    return any.GetHashCode();
+                }
+            }
+            """;
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowBoundCapFixture", source);
+
+        using var report = Report(assets, assembly, "bound-cap", input: 0, expected: 7);
+
+        var bounds = report.RootElement.GetProperty("boundedSites").EnumerateArray()
+            .Where(static site => site.GetProperty("site").GetString()!.Contains("ReceiverFlowBoundCapFixture",
+                System.StringComparison.Ordinal))
+            .SelectMany(static site => site.GetProperty("bounds").EnumerateArray().Select(static bound => bound.GetString()!));
+        Assert.Contains("any type: more than eight bounds", bounds);
+    }
+
+    // Unsafe.As<T> of values the flow does not follow (array elements object and an interface bound) is trusted to
+    // give a T (RECEIVER_TYPE_FLOW_DESIGN.md, 11.7): no type's fields are viewed, not even T's, and stores through it
+    // reach T's fields, so the calls through Other's field, stored through the re-typed elements, run Twice as on
+    // desktop, while Pair's and Unrelated's, which only AddOne reaches, are not made less precise by them.
+    [Fact]
+    public void ARetypingOfAValueTheFlowDoesNotFollowViewsNothing()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowRetypingFixture", """
+            using System.Runtime.CompilerServices;
+
+            public interface IOp { int Apply(int x); }
+            public sealed class AddOne : IOp { public int Apply(int x) => x + 1; }
+            public sealed class Twice : IOp { public int Apply(int x) => x * 2; }
+            public interface IHolder { }
+            public sealed class Pair : IHolder { public IOp A = new AddOne(); }
+            public sealed class Other : IHolder { public IOp G = new AddOne(); }
+            public sealed class Unrelated { public IOp F = new AddOne(); }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    object[] objects = [new Pair(), new Other()];
+                    IHolder[] holders = [new Pair(), new Other()];
+                    Unsafe.As<Other>(objects[input]).G = new Twice();
+                    Unsafe.As<Other>(holders[input]).G = new Twice();
+                    return ((Other)objects[1]).G.Apply(5) * 100 + ((Other)holders[1]).G.Apply(5) * 10 +
+                        new Unrelated().F.Apply(5) + ((Pair)objects[0]).A.Apply(0);
+                }
+            }
+            """);
+        var views = ViewedLayouts(assets, assembly, "retyping", input: 1, expected: 1107);
+
+        Assert.DoesNotContain(views, static view => view.StartsWith("[ReceiverFlowRetypingFixture]", System.StringComparison.Ordinal));
+    }
+
+    // A delegate of a type the invoke's does not admit (an Action re-typed as an Action<object>, as an offset address's
+    // pooled fields can carry one) is an invoke of a delegate the analysis does not follow: its target takes no
+    // argument where the invoke passes one, so the flow connects none. An object that is no delegate at all is one too.
+    // The call made with the real delegate runs as on desktop.
+    [Fact]
+    public void AnInvokeReachedByADelegateOfAnotherTypeDoesNotFollowIt()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowConfusedDelegateFixture", """
+            using System;
+            using System.Runtime.CompilerServices;
+
+            public sealed class Holder { public int Count; public void Bump() => Count++; }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var holder = new Holder();
+                    Action<object?> call = input switch
+                    {
+                        1 => Unsafe.As<Action<object?>>(new Action(holder.Bump)),
+                        2 => Unsafe.As<Action<object?>>(new Holder()),
+                        _ => static state => ((Holder)state!).Count += 10,
+                    };
+                    if (input == 0) call(holder);
+                    return holder.Count;
+                }
+            }
+            """);
+
+        ViewedLayouts(assets, assembly, "confused-delegate", input: 0, expected: 10);
+    }
+
+    // A value bounded by string is a string: a view of it as a char array reads a string's characters, which hold no
+    // references, so no other type's fields are viewed.
+    [Fact]
+    public void AViewOfAValueBoundedByStringViewsNoOtherType()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowStringBoundFixture", """
+            using System.Runtime.CompilerServices;
+
+            public interface IOp { int Apply(int x); }
+            public sealed class AddOne : IOp { public int Apply(int x) => x + 1; }
+            public sealed class Unrelated { public IOp F = new AddOne(); }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    string[] names = ["first", "second"];
+                    var characters = Unsafe.As<char[]>(names[input]);
+                    return new Unrelated().F.Apply(5) + (characters is null ? 1 : 0);
+                }
+            }
+            """);
+        var views = ViewedLayouts(assets, assembly, "string-bound", input: 1, expected: 6);
+
+        Assert.DoesNotContain(views, static view => view.StartsWith("[ReceiverFlowStringBoundFixture]", System.StringComparison.Ordinal));
+    }
+
+    // A reference copied as a number (Unsafe.As<object, nint>) into a field read as a Box reaches the data references
+    // location, which is claimed for Box: the claim is trusted to give a Box, as a re-typing's result is, so neither Box
+    // nor Other is viewed (an Other there is outside the contract: the program only compiles and validates).
+    [Fact]
+    public void AReferenceCopiedAsDataViewsNothing()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowDataFixture", """
+            using System.Runtime.CompilerServices;
+
+            public interface IOp { int Apply(int x); }
+            public sealed class AddOne : IOp { public int Apply(int x) => x + 1; }
+            public sealed class Twice : IOp { public int Apply(int x) => x * 2; }
+            public sealed class Box { public IOp Op = new AddOne(); }
+            public sealed class Other { public IOp G = new Twice(); }
+            public struct Cell { public Box Item; }
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var cell = new Cell { Item = new Box() };
+                    object source = input == 0 ? new Other() : new Box();
+                    Unsafe.As<Box, nint>(ref cell.Item) = Unsafe.As<object, nint>(ref source);
+                    return cell.Item.Op.Apply(5);
+                }
+            }
+            """);
+        var trace = Path.Combine(assets.Directory, "data.jsonl");
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], DiagnosticTracePath: trace,
+            Optimization: FinalWasmOptimization.Oz));
+
+        CompilerTestSupport.ValidateWithNode(result.ApplicationModule, assets.Directory);
+        using var report = JsonDocument.Parse(File.ReadAllText(trace + ".passes/03-receiver-flow.json"));
+        // Cell may still be viewed for its field's address, which the copy takes (an offset view); the types the data is
+        // read and written as are not.
+        Assert.DoesNotContain(report.RootElement.GetProperty("viewedLayouts").EnumerateArray(), static view =>
+            view.GetString()!.StartsWith("[ReceiverFlowDataFixture]Box", System.StringComparison.Ordinal) ||
+            view.GetString()!.StartsWith("[ReceiverFlowDataFixture]Other", System.StringComparison.Ordinal));
+    }
+
+    // A non-virtual async method that cannot suspend passes its reference result to a direct caller as the call's value
+    // (RuntimeAsync.CompleteReturning and TakeReturned): a T in its Task<T> return, which the compiler both produces and
+    // consumes. CoreLib re-types no object there, so the report warns of none and views no layout for it, and the calls on
+    // the awaited results reach the types they were made as.
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void AnAwaitedReferenceResultIsNotReTyped(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSourceWithCompiler("ReceiverFlowAwaitedResultFixture", """
+            using System.Threading.Tasks;
+
+            public abstract class Shape { public abstract int Area(); }
+            public sealed class Square : Shape { public override int Area() => 4; }
+            public sealed class Circle : Shape { public override int Area() => 3; }
+            public interface INamed { int Length(); }
+            public sealed class Tag : INamed { public int Length() => 5; }
+            public static class EntryPoint
+            {
+                private static async Task<Shape> Make(int k) => k == 0 ? new Square() : new Circle();
+                private static async Task<INamed> Named() => new Tag();
+                private static async Task<int> Measure(int k) => (await Make(k)).Area() * 10 + (await Named()).Length();
+                public static int Run(int input) => Measure(input).GetAwaiter().GetResult();
+            }
+            """, TestAssets.RepositorySdkVersion, "latest", optimize: true, features: ["runtime-async=on"]);
+        var trace = Path.Combine(assets.Directory, "awaited.jsonl");
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], DiagnosticTracePath: trace, Optimization: optimization));
+
+        Assert.Equal([45, 35], [
+            ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32, result.StaticDataEnd),
+            ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 1, WasmTarget.Wasm32, result.StaticDataEnd),
+        ]);
+        using var report = JsonDocument.Parse(File.ReadAllText(trace + ".passes/03-receiver-flow.json"));
+        Assert.DoesNotContain(report.RootElement.GetProperty("reinterpretationWarnings").EnumerateArray(),
+            static warning => warning.GetString()!.Contains("ReceiverFlowAwaitedResultFixture", StringComparison.Ordinal));
+        Assert.DoesNotContain(report.RootElement.GetProperty("viewedLayouts").EnumerateArray(),
+            static view => view.GetString()!.Contains("ReceiverFlowAwaitedResultFixture", StringComparison.Ordinal));
+    }
+
+    private static string[] ViewedLayouts(TestAssets assets, string assembly, string name, int input, int expected)
+    {
+        using var report = Report(assets, assembly, name, input, expected);
+        return [.. report.RootElement.GetProperty("viewedLayouts").EnumerateArray().Select(static view => view.GetString()!)];
+    }
+
+    private static JsonDocument Report(TestAssets assets, string assembly, string name, int input, int expected)
+    {
+        var trace = Path.Combine(assets.Directory, name + ".jsonl");
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], DiagnosticTracePath: trace,
+            Optimization: FinalWasmOptimization.Oz));
+
+        Assert.Equal(expected, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+        return JsonDocument.Parse(File.ReadAllText(trace + ".passes/03-receiver-flow.json"));
+    }
+
+    // Unsafe.Read and Unsafe.Copy view memory as their struct (as calls without optimization, as the loads and copies
+    // they inline to with it), Unsafe.AsRef of a reference views nothing, and an offset static field's address may
+    // reach the other statics of its type: the report names each, and the calls through them run as on desktop.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, "Read of ", "Copy of ")]
+    [InlineData(FinalWasmOptimization.Oz, "pointer in ", "pointer in ")]
+    public void TheReportNamesUnsafeReadsCopiesAndOffsetStatics(FinalWasmOptimization optimization, string read, string copy)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileUnsafeSource("ReceiverFlowUnsafeViewFixture", """
+            using System.Runtime.CompilerServices;
+
+            public interface IOp { int Apply(int x); }
+            public sealed class AddOne : IOp { public int Apply(int x) => x + 1; }
+            public sealed class Twice : IOp { public int Apply(int x) => x * 2; }
+            public struct Cell { public IOp Op; }
+            public struct Loaded { public IOp Op; }
+            public struct Copied { public IOp Op; }
+            public struct Plain { public IOp Op; }
+            public static class Statics { public static IOp First = new AddOne(); public static IOp Second = new AddOne(); }
+            public static unsafe class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var cell = new Cell { Op = new Twice() };
+                    void* pointer = Unsafe.AsPointer(ref cell);
+                    var loaded = Unsafe.Read<Loaded>(pointer);
+                    var copied = new Copied { Op = new AddOne() };
+                    Unsafe.Copy(ref copied, pointer);
+                    var plain = new Plain { Op = new AddOne() };
+                    ref readonly var same = ref Unsafe.AsRef(in plain);
+                    Unsafe.Add(ref Statics.First, input) = new Twice();
+                    return loaded.Op.Apply(5) * 1000 + copied.Op.Apply(5) * 100 + same.Op.Apply(5) * 10 +
+                        Statics.First.Apply(1) + Statics.Second.Apply(0);
+                }
+            }
+            """);
+        var trace = Path.Combine(assets.Directory, "unsafe-views.jsonl");
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], DiagnosticTracePath: trace, Optimization: optimization));
+
+        Assert.Equal(11063, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+        using var report = JsonDocument.Parse(File.ReadAllText(trace + ".passes/03-receiver-flow.json"));
+        var views = report.RootElement.GetProperty("viewedLayouts").EnumerateArray()
+            .Select(static view => view.GetString()!)
+            .Where(static view => view.Contains("[ReceiverFlowUnsafeViewFixture]", System.StringComparison.Ordinal))
+            .ToArray();
+        Assert.Contains(views, view => view.StartsWith("[ReceiverFlowUnsafeViewFixture]Loaded: " + read,
+            System.StringComparison.Ordinal));
+        Assert.Contains(views, view => view.StartsWith("[ReceiverFlowUnsafeViewFixture]Copied: " + copy,
+            System.StringComparison.Ordinal));
+        Assert.Contains(views, static view => view.StartsWith("statics of [ReceiverFlowUnsafeViewFixture]Statics: offset of ",
+            System.StringComparison.Ordinal));
+        Assert.DoesNotContain(views, static view => view.StartsWith("[ReceiverFlowUnsafeViewFixture]Plain: ",
+            System.StringComparison.Ordinal));
+    }
+
     // A block that ends in a void call and falls into a join passes its stack on as it is: a value it carries keeps
     // its receivers, so the virtual call after the join dispatches only to what reached it. The summarizer pushed a
     // value for the void call, so the heights differed at the join and the value lost its receivers.

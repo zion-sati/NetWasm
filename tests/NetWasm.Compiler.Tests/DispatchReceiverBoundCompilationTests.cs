@@ -10,10 +10,11 @@ namespace NetWasm.Compiler.Tests;
 using static CompilerTestSupport;
 
 // MoveNext and Dispose are declared on IEnumerator and IDisposable, so every
-// enumerator and disposable in a program could receive them. A foreach keeps
-// its enumerator in a local of type IEnumerator<T>, which bounds the call
-// site to enumerators of T: iterating ints never dispatches to a string
-// enumerator, and its dispatch code does not test for one.
+// enumerator and disposable in a program could receive them. Receiver flow
+// follows each foreach's enumerator from the GetEnumerator call that made it:
+// iterating ints never dispatches to a string enumerator, and its dispatch code
+// does not test for one. (The enumerator local's declared type bounds nothing:
+// code that re-types memory can put another type's object behind it.)
 public sealed class DispatchReceiverBoundCompilationTests
 {
     private const string Source = """

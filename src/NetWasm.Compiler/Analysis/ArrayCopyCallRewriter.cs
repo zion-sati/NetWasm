@@ -91,8 +91,9 @@ internal sealed class ArrayCopyCallRewriter(
             .ResolveTypeIdentity(CliTypeIdentity.Named(definition.Key.Assembly, "System", "Array", false))
             .Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == OneTypeCopy &&
-                method.Signature.ParameterSignatureTypes.SequenceEqual(definition.Signature.ParameterSignatureTypes));
+            .ContractMember(method => method.Name == OneTypeCopy &&
+                method.Signature.ParameterSignatureTypes.SequenceEqual(definition.Signature.ParameterSignatureTypes),
+                "System.Array", OneTypeCopy, "for each Copy overload");
         return methodInstances.ResolveMethodInstance(
             overload.Key.Assembly,
             overload.Key.MetadataToken,

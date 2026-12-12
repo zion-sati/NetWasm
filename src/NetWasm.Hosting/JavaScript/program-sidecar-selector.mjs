@@ -12,25 +12,18 @@ const symbolSidecars = Object.freeze({
   "method-symbols": "application/vnd.netwasm.method-symbols;version=1",
 });
 
-// The program's sidecars to mount under /netwasm-sidecars (issue 225): its type-symbols and method-symbols files
-// when the deployment has them, and its time zone data when a non-UTC TZ needs it; null when there are none.
+// The program's sidecars to mount under /netwasm-sidecars (issue 225): its type-symbols and method-symbols files,
+// and its time zone data, whenever the deployment has them; null when there are none. The time zone data is mounted
+// whatever TZ names, as desktop .NET finds every zone of its zoneinfo directory in any local zone; the program reads
+// it only when it needs a zone, and its local time is UTC when TZ names none of the data's zones.
 export function selectProgramSidecars(request = {}) {
   assertExactDataObject(request, requestKeys, "program sidecar selection request");
   const hasLocalTime = validateRuntimeFeatures(request.runtimeFeatures);
   const { timeZoneArtifact, symbols } = validateArtifacts(request.artifacts, hasLocalTime);
-  const timeZone = selectExplicitTimeZone(request.environment);
+  validateEnvironment(request.environment);
 
-  if (timeZone === "") {
-    throw new TypeError("TZ must not be empty");
-  }
-  const needsTimeZone = hasLocalTime && timeZone !== undefined && timeZone !== "UTC" && timeZone !== "Etc/UTC";
-  if (needsTimeZone && timeZoneArtifact === null) {
-    throw new TypeError("a non-UTC TZ requires the manifested timezone sidecar");
-  }
-  const artifacts = needsTimeZone ? [...symbols, timeZoneArtifact] : symbols;
-  return artifacts.length === 0
-    ? null
-    : Object.freeze({ timeZone: needsTimeZone ? timeZone : null, artifacts: Object.freeze(artifacts) });
+  const artifacts = timeZoneArtifact === null ? symbols : [...symbols, timeZoneArtifact];
+  return artifacts.length === 0 ? null : Object.freeze({ artifacts: Object.freeze(artifacts) });
 }
 
 function validateRuntimeFeatures(features) {
@@ -111,13 +104,12 @@ function validateArtifacts(artifacts, hasLocalTime) {
   return Object.freeze({ timeZoneArtifact: timeZone, symbols });
 }
 
-function selectExplicitTimeZone(environment) {
+function validateEnvironment(environment) {
   if (!Array.isArray(environment)) {
     throw new TypeError("execution environment must be explicit");
   }
 
   const names = new Set();
-  let timeZone;
   for (const entry of environment) {
     assertExactDataObject(entry, environmentKeys, "environment entry");
     if (typeof entry.name !== "string" || entry.name.length === 0
@@ -131,9 +123,7 @@ function selectExplicitTimeZone(environment) {
       throw new TypeError("environment names must be unique");
     }
     names.add(entry.name);
-    if (entry.name === "TZ") timeZone = entry.value;
   }
-  return timeZone;
 }
 
 function assertExactDataObject(value, keys, label) {

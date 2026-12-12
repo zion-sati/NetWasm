@@ -6,8 +6,9 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-// Replaces calls whose constant arguments determine their result, then
-// removes the branches and code those results decide.
+// Applies a rule whose rewrites decide branches (calls whose constant arguments determine their result, or a
+// known-argument copy's tests of its values), then, only where the rule changed the body, removes the branches and code
+// those results decide.
 internal sealed class ConstantCallFoldingRule(
     IMethodRewriteRule calls,
     IMethodSpecializer cleanup) : IMethodRewriteRule

@@ -158,6 +158,27 @@ public sealed class MemoryMarshalCompilationTests
 #pragma warning restore CA2265
         Expect("RectangularData() == 7");
 
+        // GetArrayDataReference of null throws NullReferenceException; where a null test, an earlier access or an
+        // earlier GetArrayDataReference proved the array non-null, its check goes, and a vectorized loop's entry check
+        // proves its arrays. Desktop's own results, computed here by the same methods.
+        Assert.Throws<NullReferenceException>(() => DataOf(null!));
+        Throws<NullReferenceException>("DataOf(null)");
+        Expect($"DataOf(new[] {{ 4 }}) == {DataOf([4])}");
+        Expect($"Tested(new[] {{ 5 }}) == {Tested([5])}");
+        Expect($"Tested(null) == {Tested(null)}");
+        Assert.Throws<NullReferenceException>(() => AfterLength(null!));
+        Throws<NullReferenceException>("AfterLength(null)");
+        Expect($"AfterLength(new[] {{ 6 }}) == {AfterLength([6])}");
+        Assert.Throws<NullReferenceException>(() => Twice(null!));
+        Throws<NullReferenceException>("Twice(null)");
+        Expect($"Twice(new[] {{ 3 }}) == {Twice([3])}");
+        Expect($"Increment(new int[9], Ascending(9), 9) == {Increment(new int[9], Ascending(9), 9)}");
+        Assert.Throws<NullReferenceException>(() => Increment(new int[9], null!, 9));
+        Throws<NullReferenceException>("Increment(new int[9], null, 9)");
+        Assert.Throws<NullReferenceException>(() => Increment(null!, Ascending(9), 9));
+        Throws<NullReferenceException>("Increment(null, Ascending(9), 9)");
+        Expect($"Increment(null, null, 0) == {Increment(null!, null!, 0)}");
+
         return $$"""
             using System;
             using System.Buffers;
@@ -259,6 +280,37 @@ public sealed class MemoryMarshalCompilationTests
                         (MemoryMarshal.CreateReadOnlySpanFromNullTerminated(bytes)[2] == 67 ? 0 : 100);
                 }
 
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int DataOf(int[] a) => MemoryMarshal.GetArrayDataReference(a);
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Tested(int[] a) => a != null ? MemoryMarshal.GetArrayDataReference(a) : -1;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int AfterLength(int[] a) => a.Length + MemoryMarshal.GetArrayDataReference(a);
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Twice(int[] a)
+                {
+                    ref int x = ref MemoryMarshal.GetArrayDataReference(a);
+                    ref int y = ref MemoryMarshal.GetArrayDataReference(a);
+                    return x + y;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Increment(int[] a, int[] b, int n)
+                {
+                    for (var i = 0; i < n; i++) a[i] = b[i] + 1;
+                    return n == 0 ? 0 : a[n - 1] + a[0];
+                }
+
+                private static int[] Ascending(int n)
+                {
+                    var values = new int[n];
+                    for (var i = 0; i < n; i++) values[i] = i * 3;
+                    return values;
+                }
+
                 private static int RectangularData()
                 {
                     var data = new int[2, 3];
@@ -273,6 +325,33 @@ public sealed class MemoryMarshalCompilationTests
                 }
             }
             """;
+    }
+
+    // The program's GetArrayDataReference methods, run on desktop for the expected values.
+    private static int DataOf(int[] a) => MemoryMarshal.GetArrayDataReference(a);
+
+    private static int Tested(int[]? a) => a != null ? MemoryMarshal.GetArrayDataReference(a) : -1;
+
+    private static int AfterLength(int[] a) => a.Length + MemoryMarshal.GetArrayDataReference(a);
+
+    private static int Twice(int[] a)
+    {
+        ref var x = ref MemoryMarshal.GetArrayDataReference(a);
+        ref var y = ref MemoryMarshal.GetArrayDataReference(a);
+        return x + y;
+    }
+
+    private static int Increment(int[] a, int[] b, int n)
+    {
+        for (var i = 0; i < n; i++) a[i] = b[i] + 1;
+        return n == 0 ? 0 : a[n - 1] + a[0];
+    }
+
+    private static int[] Ascending(int n)
+    {
+        var values = new int[n];
+        for (var i = 0; i < n; i++) values[i] = i * 3;
+        return values;
     }
 
     private static (int Length, long Sum) CastOnDesktop(string from, string to, int length) => from switch

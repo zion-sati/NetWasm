@@ -12,8 +12,8 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Tests;
 
 // The object shapes CIL allows around a local allocation: a value dropped, a
-// float field zeroed, a filtered handler, and the addresses, prefixes,
-// branches, constructors and older objects that keep the allocation.
+// float field zeroed, a filtered handler, null tests, and the addresses,
+// prefixes, branches, constructors and older objects that keep the allocation.
 // AllocationScalarReplacementCompilationTests covers the shapes C# writes,
 // against desktop .NET.
 public sealed class NonEscapingAllocationReplacerTests
@@ -44,6 +44,42 @@ public sealed class NonEscapingAllocationReplacerTests
         var rewritten = Replacer().Rewrite(body);
 
         Assert.DoesNotContain(rewritten.Instructions, static instruction => instruction.Operation == CilOperation.NewObject);
+        Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(rewritten));
+    }
+
+    // What the replacer keeps keeps its call sites; the allocation it replaces leaves its site on nothing.
+    [Fact]
+    public void KeptInstructionsKeepTheirCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Shape("fields read and the object dropped"));
+        var allocation = body.Instructions.IndexOf(body.Instructions.First(static instruction => instruction.Operation == CilOperation.NewObject));
+
+        var rewritten = Replacer().Rewrite(body);
+
+        var copies = Enumerable.Range(0, body.Instructions.Length).Select(index => CallSiteStamps.Copies(body, rewritten, index)).ToArray();
+        Assert.All(copies, count => Assert.InRange(count, 0, 1));
+        Assert.Equal(0, copies[allocation]);
+        Assert.Equal(1, copies[^1]);
+    }
+
+    // The object is never null: a brtrue on it always branches and a brfalse never does.
+    [Fact]
+    public void NullTestsOfTheObjectAreDecided()
+    {
+        // var box = new Box(5); if (box == null) return 0; if (box != null) return box.Value; return 1;
+        var body = Body(code => code
+            .New(0, 5)
+            .Local(CilOperation.LoadLocal, 0).Branch(CilOperation.BranchIfTrue, "made")
+            .Op(CilOperation.LoadInt32, 0).Return()
+            .Label("made").Local(CilOperation.LoadLocal, 0).Branch(CilOperation.BranchIfFalse, "none")
+            .ReadValue(0)
+            .Label("none").Op(CilOperation.LoadInt32, 1).Return());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Assert.DoesNotContain(rewritten.Instructions, static instruction =>
+            instruction.Operation is CilOperation.NewObject or CilOperation.BranchIfTrue or CilOperation.BranchIfFalse);
+        Assert.Single(rewritten.Instructions, static instruction => instruction.Operation == CilOperation.Branch);
         Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(rewritten));
     }
 

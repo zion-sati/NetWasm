@@ -103,7 +103,7 @@ internal static class MethodContributionFingerprint
             (facts.RequiresAssemblies ? 64 : 0) | (facts.RequiresElementTypes ? 128 : 0) |
             (facts.RequiresTypeAttributes ? 256 : 0) | (facts.RequiresInterfaces ? 512 : 0) |
             (facts.RequiresManifestResources ? 1024 : 0) | (facts.RequiresAssemblyNames ? 2048 : 0) |
-            (facts.RequiresAssemblyEnumeration ? 4096 : 0));
+            (facts.RequiresAssemblyEnumeration ? 4096 : 0) | (facts.RequiresNullableUnderlyingTypes ? 8192 : 0));
         // The fields it writes, static and instance: whether any reachable code writes a field decides whether the
         // unwritten-field folds fold every load of it, in any method.
         var instructions = analysis.Body.Body.Instructions;
@@ -161,8 +161,55 @@ internal static class MethodContributionFingerprint
             Text(hash, region.CatchTypeIdentity?.CanonicalName ?? "");
             Int(hash, region.FilterOffset is null ? 0 : 1);
         }
+        // What each comparison with typeof holds back, which the program gains when its type's Type object can exist.
+        foreach (var group in analysis.TypeSwitchGroups)
+        {
+            Text(hash, group.Type.CanonicalName);
+            Int(hash, group.Parent);
+            Guarded(group, names);
+            Set(21);
+        }
         var digest = hash.GetCurrentHashAsUInt128();
         return new((ulong)(digest >> 64), (ulong)digest);
+    }
+
+    // A group's facts, each named with its kind.
+    private static void Guarded(TypeSwitches.TypeSwitchGroup group, List<string> names)
+    {
+        var facts = group.Instructions;
+        foreach (var type in facts.RuntimeTypes) names.Add("r:" + type.CanonicalName);
+        foreach (var type in facts.ConstructedTypes) names.Add("c:" + type.CanonicalName);
+        foreach (var type in facts.AllocatedTypes) names.Add("a:" + type.CanonicalName);
+        foreach (var type in facts.Types) names.Add("t:" + type);
+        foreach (var literal in facts.Strings) names.Add("s:" + literal);
+        foreach (var method in facts.Methods) names.Add($"m:{(int)method.Operation}:{method.Method.CanonicalName}");
+        foreach (var entity in facts.Entities) names.Add($"e:{(int)entity.Operation}:{entity.Entity}");
+        foreach (var field in facts.Fields) names.Add("f:" + field.CanonicalName);
+        foreach (var dispatch in facts.Dispatches)
+        {
+            var declaration = dispatch.Declaration;
+            names.Add($"d:{(int)declaration.Operation}:{declaration.Declaration.CanonicalName}:{declaration.ReceiverBound?.CanonicalName}");
+        }
+        foreach (var method in facts.CallableMethods) names.Add("l:" + method.CanonicalName);
+        foreach (var method in facts.MethodDescriptors) names.Add("md:" + method.CanonicalName);
+        foreach (var field in facts.FieldDescriptors) names.Add("fd:" + field.CanonicalName);
+        foreach (var method in facts.NativeCallbacks) names.Add("n:" + method.CanonicalName);
+        foreach (var site in facts.CallSites)
+            names.Add($"k:{(int)site.Operation}:{site.TargetIdentity.CanonicalName}:{site.Target.CanonicalName}:{site.ConstrainedType?.CanonicalName}");
+        foreach (var requirement in group.Exceptions) names.Add($"x:{(int)requirement.Kind}:{requirement.TypeName}");
+        foreach (var region in group.Regions)
+        {
+            if (region.CatchType is { } catchType) names.Add("h:" + catchType);
+        }
+        foreach (var type in group.RequiredTypes) names.Add("q:" + type.CanonicalName);
+        names.Add("flags:" + ((facts.RequiresTypeFacts ? 1 : 0) |
+            (facts.RequiresGenericArguments ? 4 : 0) | (facts.RequiresMemberNames ? 8 : 0) |
+            (facts.RequiresDeclaringTypes ? 16 : 0) | (facts.RequiresGenericDefinitions ? 32 : 0) |
+            (facts.RequiresAssemblies ? 64 : 0) | (facts.RequiresElementTypes ? 128 : 0) |
+            (facts.RequiresTypeAttributes ? 256 : 0) | (facts.RequiresInterfaces ? 512 : 0) |
+            (facts.RequiresManifestResources ? 1024 : 0) | (facts.RequiresAssemblyNames ? 2048 : 0) |
+            (facts.RequiresAssemblyEnumeration ? 4096 : 0) | (facts.RequiresNullableUnderlyingTypes ? 8192 : 0))
+            .ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private static void Int(XxHash128 hash, int value)

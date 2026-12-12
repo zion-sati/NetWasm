@@ -49,6 +49,6 @@ internal sealed class NwcTimingsObserver(IConsole console) : ICompilerMetricsObs
         CompilerMetricStage.InteropManifest => "interop manifest",
         CompilerMetricStage.ResultProjectionAndBinding => "results",
         CompilerMetricStage.FailureReporting => "failure report",
-        _ => stage.ToString(),
+        _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "The compile reported a stage nwc has no name for."),
     };
 }

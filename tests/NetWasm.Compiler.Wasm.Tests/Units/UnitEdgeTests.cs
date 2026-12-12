@@ -103,7 +103,7 @@ public sealed class UnitFingerprintOperandTests
         Assert.Equal(
             ["ArrayInitializerData", "BranchTarget", "CallSite", "ConstantF4", "ConstantF8", "ConstantI4", "ConstantI8", "Entity",
                 "ExactType", "FieldInstance", "Index", "MethodInstance", "NeverRuns", "None", "NumericConversion", "ReadOnlySpanData",
-                "TypeIdentity", "UserString"],
+                "TypeIdentity", "UserString", "VectorBytes"],
             typeof(CilOperand).GetNestedTypes().Where(type => type.IsSubclassOf(typeof(CilOperand)) && !type.IsAbstract &&
                     type != typeof(CilOperand.SwitchTargets))
                 .Select(type => type.Name).Order(StringComparer.Ordinal));

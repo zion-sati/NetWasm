@@ -5,12 +5,14 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls, INonNullValueFlow flow) : ICallArgumentConstantCollector
+internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls, INonNullValueFlow flow, IConstantValueFlow constants)
+    : ICallArgumentConstantCollector
 {
     private const string ReadOnlyCharSpan = CharSpanParameterReads.ReadOnlyCharSpan;
     private const string CharSpan = CharSpanParameterReads.CharSpan;
@@ -21,20 +23,24 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
 
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly INonNullValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
+    private readonly IConstantValueFlow _constants = constants ?? throw new ArgumentNullException(nameof(constants));
 
-    // Across blocks, only references that are not null are followed (NonNullValueFlow), and only for a body a call of
-    // which passes a reference parameter a value not known that entered its block: the body is then read again with
-    // what its blocks start with. Most bodies pass none, and are read once.
+    // Across blocks, references that are not null (NonNullValueFlow) and the constants locals hold (ConstantValueFlow:
+    // null and int32, as an inlined callee's argument stored before a branch and passed after it) are followed, and only
+    // for a body a call of which passes a reference parameter a value not known that entered its block: the body is then
+    // read again with what its blocks start with. Most bodies pass none, and are read once.
     public ImmutableArray<ConstantCallEvaluation> Collect(ManagedMethodBody method, NonNullCalls nonNull)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(nonNull);
-        var calls = Collect(method, nonNull, null, out var entering);
-        return entering ? Collect(method, nonNull, _flow.Solve(method, nonNull.Sites), out _) : calls;
+        var calls = Collect(method, nonNull, null, ConstantValueFacts.None, out var entering);
+        return entering
+            ? Collect(method, nonNull, _flow.Solve(method, nonNull.Sites), _constants.Solve(method.ControlFlow.Graph), out _)
+            : calls;
     }
 
     private ImmutableArray<ConstantCallEvaluation> Collect(ManagedMethodBody method, NonNullCalls nonNull, NonNullFlow? flow,
-        out bool entering)
+        ConstantValueFacts constants, out bool entering)
     {
         entering = false;
         var result = ImmutableArray.CreateBuilder<ConstantCallEvaluation>();
@@ -76,6 +82,8 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
             holdingEntered.Clear();
             forwarded.Clear();
             var unmodeled = false;
+            // What an unmodeled instruction pushes, where it is known.
+            ScalarConstant? produced = null;
             if (several && method.ControlFlow.InstructionEntryStacks.TryGetValue(block.Instructions[0].Offset, out var start))
             {
                 for (var index = 0; index < start.Length; index++)
@@ -95,7 +103,9 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
                     stack.RemoveRange(kept, stack.Count - kept);
                     forwarded.RemoveRange(kept, forwarded.Count - kept);
                     while (stack.Count < entry.Length) Push(null);
+                    if (produced is not null && entry.Length != 0) stack[^1] = produced;
                     unmodeled = false;
+                    produced = null;
                 }
                 else if (stack.Count != entry.Length)
                 {
@@ -163,6 +173,8 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
                     Push(new ScalarConstant.NonNull());
                     continue;
                 }
+                // The stack holds the validated entry's height, so each instruction finds what it pops, and the
+                // decoder gives each operation its one operand kind.
                 switch (instruction)
                 {
                     case { Operation: CilOperation.Nop }:
@@ -173,7 +185,8 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
                     case { Operation: CilOperation.LoadString }:
                         Push(new ScalarConstant.NonNull());
                         break;
-                    case { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var written } } when stack.Count != 0:
+                    case { Operation: CilOperation.StoreLocal }:
+                        var written = ((CilOperand.Index)instruction.Operand).Value;
                         stored.Add(written);
                         if (stack[^1] is { } held && !addressed.Contains(written)) locals[written] = held;
                         else locals.Remove(written);
@@ -187,36 +200,48 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
                         Push(value);
                         break;
                     case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var entered } }
+                        when several && !stored.Contains(entered) && constants.TryGetValue(instruction.Offset, out var constant):
+                        Push(constant switch
+                        {
+                            { IsNull: true } => new ScalarConstant.Null(),
+                            { IsNonNull: true } => new ScalarConstant.NonNull(),
+                            _ => new ScalarConstant.Int32(constant.Value),
+                        });
+                        break;
+                    case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var entered } }
                         when several && !stored.Contains(entered):
                         Push(flow is not null && nonNull.Proves(flow.Local(block.Index, entered)) ? new ScalarConstant.NonNull() : null, Entering);
                         break;
                     case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var holding } } when holdingEntered.Contains(holding):
                         Push(null, Entering);
                         break;
-                    case { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 integer }:
-                        Push(new ScalarConstant.Int32(integer.Value));
+                    case { Operation: CilOperation.LoadInt32 }:
+                        Push(new ScalarConstant.Int32(((CilOperand.ConstantI4)instruction.Operand).Value));
                         break;
                     case { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } }
                         when argument >= receiver && !changed.Contains(argument):
                         Push(null, argument - receiver);
                         break;
-                    case
-                    {
-                        Operation: CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or
-                        CilOperation.LoadLocal or CilOperation.LoadLocalAddress
-                    }:
+                    // The address of a local, argument, static, array element or field is never null (NonNullAddresses).
+                    // The instruction pops what it takes (nothing, an object, or an array and its indices) and pushes the
+                    // address, which the next validated entry fixes the height for, as for an unmodeled instruction.
+                    case { Operation: var operation } when NonNullAddresses.Pushes(operation):
+                        unmodeled = true;
+                        produced = new ScalarConstant.NonNull();
+                        break;
+                    case { Operation: CilOperation.LoadArgument or CilOperation.LoadLocal }:
                         Push(null);
                         break;
-                    case { Operation: CilOperation.Duplicate } when stack.Count != 0:
+                    case { Operation: CilOperation.Duplicate }:
                         Push(stack[^1], forwarded[^1]);
                         break;
-                    case { Operation: CilOperation.Pop } when stack.Count != 0:
+                    case { Operation: CilOperation.Pop }:
                         stack.RemoveAt(stack.Count - 1);
                         forwarded.RemoveAt(forwarded.Count - 1);
                         break;
                     // If-conversion leaves a conditional whose condition inlining made constant as a select: it pushes the
                     // value its condition picks (c ? x : y with c known, a getter's IsCaseSensitive ? Ordinal : ...).
-                    case { Operation: CilOperation.Select } when stack.Count >= 3:
+                    case { Operation: CilOperation.Select }:
                         {
                             var condition = stack[^1];
                             var (whenTrue, whenTrueParameter) = (stack[^3], forwarded[^3]);

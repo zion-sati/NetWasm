@@ -113,7 +113,7 @@ internal sealed class AggregateFieldHoistingRewriter(
                 operand = new CilOperand.None();
             }
 
-            Add(operation, RenumberedInstructions.Operand(operand, starts), instruction.SourceOffset);
+            Add(operation, RenumberedInstructions.Operand(operand, starts), instruction.SourceOffset, instruction.CallSite);
         }
 
         return body with
@@ -126,7 +126,7 @@ internal sealed class AggregateFieldHoistingRewriter(
                 RenumberedInstructions.Region(region, starts))],
         };
 
-        void Add(CilOperation operation, CilOperand operand, int sourceOffset)
+        void Add(CilOperation operation, CilOperand operand, int sourceOffset, long site = 0)
         {
             rewritten.Add(new CilInstruction(
                 rewritten.Count,
@@ -135,6 +135,7 @@ internal sealed class AggregateFieldHoistingRewriter(
                 operand)
             {
                 OriginalOffset = sourceOffset,
+                CallSite = site,
             });
         }
     }

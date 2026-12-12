@@ -158,6 +158,47 @@ public sealed class ConstantCompositeFormatCompilationTests
             public override string ToString() => "P" + x;
         }
 
+        public sealed class Thrower
+        {
+            public override string ToString() => throw new InvalidOperationException();
+        }
+
+        // Counts the times a call asks it for a formatter.
+        public sealed class Asked : IFormatProvider
+        {
+            public static int Times;
+            public object? GetFormat(Type? formatType)
+            {
+                Times++;
+                return null;
+            }
+        }
+
+        // What a builder holds after an append, and how the append failed if it did.
+        public static class Appends
+        {
+            // As AggregateException.ToString writes an inner exception's header, by callvirt on a builder it is given.
+            public static int Header(System.Text.StringBuilder builder, int index) =>
+                builder.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, "(Inner Exception #{0}) ", index).Length;
+
+            public static string Outcome(System.Text.StringBuilder builder, Action<System.Text.StringBuilder> append)
+            {
+                try
+                {
+                    append(builder);
+                    return builder.ToString();
+                }
+                catch (ArgumentOutOfRangeException)
+                {
+                    return builder + "!range";
+                }
+                catch (InvalidOperationException)
+                {
+                    return builder + "!op";
+                }
+            }
+        }
+
         [Flags] public enum Permission : byte { None = 0, Read = 1, Write = 2, Execute = 4, ReadWrite = Read | Write }
         public enum Signed : long { Min = long.MinValue, MinusOne = -1, Zero = 0, Max = long.MaxValue }
         public enum Small : sbyte { Low = -5, High = 7 }
@@ -166,7 +207,6 @@ public sealed class ConstantCompositeFormatCompilationTests
         public enum Short : ushort { One = 1, Top = ushort.MaxValue }
         """;
 
-    // The format, the arguments as the fixture writes them for an input of 42, and the same arguments on desktop.
     public static TheoryData<bool, WasmTarget> Targets => new()
     {
         { false, WasmTarget.Wasm32 },
@@ -174,62 +214,64 @@ public sealed class ConstantCompositeFormatCompilationTests
         { true, WasmTarget.Wasm64 },
     };
 
+    // The format, the arguments as the fixture writes them for an input of 42, and the same arguments on desktop.
+    private static readonly (string Format, string Arguments, object?[] Desktop)[] DesktopCases =
+    [
+        ("n={0} [{0,5}] [{0,-4}] {{x}} }}", "input", [42]),
+        ("{0:X4} {0:x} {0:X} {1:X2} {2:x8} {0,6:X}|{0,-6:x2}|", "input, (byte)200, -input", [42, (byte)200, -42]),
+        ("{0:X}|{1:X}|{2:X}", "(sbyte)-input, (short)-input, -(long)input", [(sbyte)-42, (short)-42, -42L]),
+        ("{0:x}|{1:X1}|{2:X0}|{2}", "(ushort)input, (uint)input, (ulong)0", [(ushort)42, 42u, 0UL]),
+        ("{0} {1} {2}", "(short)-3, (long)input * 1000000000L, 'c'", [(short)-3, 42_000_000_000L, 'c']),
+        ("{0}|{0:D}|{0:G}|{1:X}", "(DayOfWeek)(input % 7), 'q'", [DayOfWeek.Sunday, 'q']),
+        ("[{0}] [{0,3}] [{0,-2}]", "(object?)null", [null]),
+        ("<{0}>", "input > 40 ? \"big\" : null", ["big"]),
+        ("<{0}>", "input > 50 ? \"big\" : null", [null]),
+        ("{0:N2}|{1:F1}|{2:0.00}|{1}", "input * 1.5, 2.25, (decimal)input / 8", [63.0, 2.25, 5.25m]),
+        ("{{}}", "input", [42]),
+        ("{0}|{1}|{1,6}", "input > 0, 2.5f", [true, 2.5f]),
+        ("{0}|{0:abc}|{0,8}", "new Formattable(input)", [new Formattable(42)]),
+        ("{0}|{0:q}", "(Base)new Derived()", [new Derived()]),
+        ("{0}|{0:q}", "new Base()", [new Base()]),
+        ("{0,-4}|{0:zz}|{0,3}", "new Plain()", [new Plain()]),
+        ("{0,4}|{0}", "new Point(input)", [new Point(42)]),
+        ("{0}|{0:m}|{1}", "(Chain)new Leaf(), new Middle()", [new Leaf(), new Middle()]),
+        ("{0}|{0:g}|{1:g}", "(Root)new Generic<int>(), new Root()", [new Generic<int>(), new Root()]),
+        ("{0}|{0:n}|{1}", "(Outer.NestedBase)new Outer.Nested(), new Outer.NestedBase()", [new Outer.Nested(), new Outer.NestedBase()]),
+        ("{0}|{1}|{0:X}", "(int?)input, (int?)null", [42, null]),
+        ("{0}|{1}|{0}", "\"text\", input", ["text", 42]),
+        ("{2}{1}{0}", "'a', \"b\", 3", ['a', "b", 3]),
+        ("{0,300}|{1}|{0,-280}|", "input, new string('y', 700)", [42, new string('y', 700)]),
+        // What the encoded format keeps: escaped braces beside holes, spaces in a hole, an empty item format,
+        // text past the first 256 characters, and alignments at either end of the encoding and past them.
+        ("{0 , -4 :x}|{{{0}}}|{0}}}|{0:}|}}", "input", [42]),
+        ("\u00FC{0}\u20AC{0,3}\uD834\uDD1E{{", "input", [42]),
+        ("[{0,2047}]|[{0,-2048}]", "input", [42]),
+        ("[{0,2048}]|[{0,-2049}]", "input", [42]),
+        // Holes that are all strings, with no alignment or item format, which StringCompositeFormat writes:
+        // escaped braces around and between them, holes out of order and repeated, null, empty and long strings,
+        // an argument no hole names, and text beyond Latin-1.
+        ("{{{0}}}|}}{0}{{|{1}{0}{1}", "\"ab\", input > 0 ? \"c\" : null", ["ab", "c"]),
+        ("{2}-{1}-{0}", "\"x\", input > 50 ? \"y\" : null, new string('z', 300)", ["x", null, new string('z', 300)]),
+        ("[{0}]", "input > 0 ? string.Empty : \"n\"", [""]),
+        ("lead {1} tail", "\"unused\", \"used\"", ["unused", "used"]),
+        ("\u00FC{0}\uD834\uDD1E{0}", "input.ToString()", ["42"]),
+        ("{0}", "(string?)null", [null]),
+        // A string hole with an item format or an alignment stays TypedCompositeFormat's.
+        ("{0:X}|{0,4}|{0,-3}|", "\"s\"", ["s"]),
+        // Integer holes beside string and class holes, which StringCompositeFormat writes through ToString().
+        ("{0} at {1} of {2}", "-input, (byte)input, new Plain()", [-42, (byte)42, new Plain()]),
+        ("{0}|{1}|{2}", "long.MinValue + input, (ulong)input * 1000000000000UL, (nint)(-input)", [long.MinValue + 42, 42_000_000_000_000UL, (nint)(-42)]),
+        ("{1}<{0}>", "(short)-input, new Plain()", [(short)-42, new Plain()]),
+        ("{0}{0}|{1}", "(sbyte)-input, new Plain()", [(sbyte)-42, new Plain()]),
+    ];
+
     [Theory]
     [MemberData(nameof(Targets))]
     public void FormatsAsDesktopDoes(bool optimize, WasmTarget target)
     {
-        (string Format, string Arguments, object?[] Desktop)[] cases =
-        [
-            ("n={0} [{0,5}] [{0,-4}] {{x}} }}", "input", [42]),
-            ("{0:X4} {0:x} {0:X} {1:X2} {2:x8} {0,6:X}|{0,-6:x2}|", "input, (byte)200, -input", [42, (byte)200, -42]),
-            ("{0:X}|{1:X}|{2:X}", "(sbyte)-input, (short)-input, -(long)input", [(sbyte)-42, (short)-42, -42L]),
-            ("{0:x}|{1:X1}|{2:X0}|{2}", "(ushort)input, (uint)input, (ulong)0", [(ushort)42, 42u, 0UL]),
-            ("{0} {1} {2}", "(short)-3, (long)input * 1000000000L, 'c'", [(short)-3, 42_000_000_000L, 'c']),
-            ("{0}|{0:D}|{0:G}|{1:X}", "(DayOfWeek)(input % 7), 'q'", [DayOfWeek.Sunday, 'q']),
-            ("[{0}] [{0,3}] [{0,-2}]", "(object?)null", [null]),
-            ("<{0}>", "input > 40 ? \"big\" : null", ["big"]),
-            ("<{0}>", "input > 50 ? \"big\" : null", [null]),
-            ("{0:N2}|{1:F1}|{2:0.00}|{1}", "input * 1.5, 2.25, (decimal)input / 8", [63.0, 2.25, 5.25m]),
-            ("{{}}", "input", [42]),
-            ("{0}|{1}|{1,6}", "input > 0, 2.5f", [true, 2.5f]),
-            ("{0}|{0:abc}|{0,8}", "new Formattable(input)", [new Formattable(42)]),
-            ("{0}|{0:q}", "(Base)new Derived()", [new Derived()]),
-            ("{0}|{0:q}", "new Base()", [new Base()]),
-            ("{0,-4}|{0:zz}|{0,3}", "new Plain()", [new Plain()]),
-            ("{0,4}|{0}", "new Point(input)", [new Point(42)]),
-            ("{0}|{0:m}|{1}", "(Chain)new Leaf(), new Middle()", [new Leaf(), new Middle()]),
-            ("{0}|{0:g}|{1:g}", "(Root)new Generic<int>(), new Root()", [new Generic<int>(), new Root()]),
-            ("{0}|{0:n}|{1}", "(Outer.NestedBase)new Outer.Nested(), new Outer.NestedBase()", [new Outer.Nested(), new Outer.NestedBase()]),
-            ("{0}|{1}|{0:X}", "(int?)input, (int?)null", [42, null]),
-            ("{0}|{1}|{0}", "\"text\", input", ["text", 42]),
-            ("{2}{1}{0}", "'a', \"b\", 3", ['a', "b", 3]),
-            ("{0,300}|{1}|{0,-280}|", "input, new string('y', 700)", [42, new string('y', 700)]),
-            // What the encoded format keeps: escaped braces beside holes, spaces in a hole, an empty item format,
-            // text past the first 256 characters, and alignments at either end of the encoding and past them.
-            ("{0 , -4 :x}|{{{0}}}|{0}}}|{0:}|}}", "input", [42]),
-            ("\u00FC{0}\u20AC{0,3}\uD834\uDD1E{{", "input", [42]),
-            ("[{0,2047}]|[{0,-2048}]", "input", [42]),
-            ("[{0,2048}]|[{0,-2049}]", "input", [42]),
-            // Holes that are all strings, with no alignment or item format, which StringCompositeFormat writes:
-            // escaped braces around and between them, holes out of order and repeated, null, empty and long strings,
-            // an argument no hole names, and text beyond Latin-1.
-            ("{{{0}}}|}}{0}{{|{1}{0}{1}", "\"ab\", input > 0 ? \"c\" : null", ["ab", "c"]),
-            ("{2}-{1}-{0}", "\"x\", input > 50 ? \"y\" : null, new string('z', 300)", ["x", null, new string('z', 300)]),
-            ("[{0}]", "input > 0 ? string.Empty : \"n\"", [""]),
-            ("lead {1} tail", "\"unused\", \"used\"", ["unused", "used"]),
-            ("\u00FC{0}\uD834\uDD1E{0}", "input.ToString()", ["42"]),
-            ("{0}", "(string?)null", [null]),
-            // A string hole with an item format or an alignment stays TypedCompositeFormat's.
-            ("{0:X}|{0,4}|{0,-3}|", "\"s\"", ["s"]),
-            // Integer holes beside string and class holes, which StringCompositeFormat writes through ToString().
-            ("{0} at {1} of {2}", "-input, (byte)input, new Plain()", [-42, (byte)42, new Plain()]),
-            ("{0}|{1}|{2}", "long.MinValue + input, (ulong)input * 1000000000000UL, (nint)(-input)", [long.MinValue + 42, 42_000_000_000_000UL, (nint)(-42)]),
-            ("{1}<{0}>", "(short)-input, new Plain()", [(short)-42, new Plain()]),
-            ("{0}{0}|{1}", "(sbyte)-input, new Plain()", [(sbyte)-42, new Plain()]),
-        ];
         var checks = new StringBuilder();
         var count = 0;
-        foreach (var (format, arguments, desktop) in cases)
+        foreach (var (format, arguments, desktop) in DesktopCases)
         {
             var expected = string.Format(CultureInfo.InvariantCulture, format, desktop);
             Check($"string.Format({Quote(format)}, {arguments})", expected);
@@ -295,6 +337,133 @@ public sealed class ConstantCompositeFormatCompilationTests
             count++;
             checks.AppendLine(CultureInfo.InvariantCulture, $$"""if ({{expression}} != {{Quote(expected)}}) return -{{count}};""");
         }
+    }
+
+    // StringBuilder.AppendFormat with a constant format writes what desktop's does: the text of every string.Format
+    // case, with or without a provider or a custom formatter, after what the builder held; the builder itself as the
+    // result; a null builder's NullReferenceException after the arguments are read, before the provider is asked for a
+    // formatter or any argument is formatted; and, where an append fails, what desktop's had written by then, as each
+    // literal run, escaped brace and finished hole is appended in turn. A hole's text that fits the free space of the
+    // builder's current chunk is written there past MaxCapacity, as desktop's TryFormat into that space does.
+    [Theory]
+    [MemberData(nameof(Targets))]
+    public void AppendsAsDesktopDoes(bool optimize, WasmTarget target)
+    {
+        var checks = new StringBuilder();
+        var count = 0;
+        foreach (var (format, arguments, desktop) in DesktopCases)
+        {
+            Check($"new System.Text.StringBuilder(\"<\").AppendFormat({Quote(format)}, {arguments}).Append('>').ToString()",
+                "<" + string.Format(CultureInfo.InvariantCulture, format, desktop) + ">");
+        }
+        foreach (var (format, arguments, desktop) in new (string, string, object?[])[]
+        {
+            ("{0} (0x{0:x4}) [{0,6}]", "input", [42]),
+            ("{0}|{1}|{0:X}|{1,5}", "input, 2.5", [42, 2.5]),
+            ("{0}|{1:N1}|{1,-6}|{2}", "\"s\", 2.25, new Plain()", ["s", 2.25, new Plain()]),
+            // Arguments no hole names, as a resource key's format under System.Resources.UseSystemResourceKeys names none.
+            ("[{1}]", "input, \"s\"", [42, "s"]),
+            ("Key_Name {{0}}", "input", [42]),
+        })
+        {
+            Check($"new System.Text.StringBuilder().AppendFormat(System.Globalization.CultureInfo.InvariantCulture, {Quote(format)}, {arguments}).ToString()",
+                string.Format(CultureInfo.InvariantCulture, format, desktop));
+            Check($"new System.Text.StringBuilder().AppendFormat(new IntegerFormatter(), {Quote(format)}, {arguments}).ToString()",
+                string.Format(new IntegerFormatter(), format, desktop));
+        }
+        foreach (var (format, arguments, desktop) in new (string, string, object?[])[]
+        {
+            ("{0}|{1}|{2}|{3:X2}", "input, 'c', \"s\", (byte)input", [42, 'c', "s", (byte)42]),
+            ("{7,5}|{0,-3}|{6:x}", "1, 2, 3, 4, 5, 6, input, input", [1, 2, 3, 4, 5, 6, 42, 42]),
+            ("{0}{1}{2}{3}{4}{5}{6}{7}{8}", "1, 2, 3, 4, 5, 6, 7, 8, input", [1, 2, 3, 4, 5, 6, 7, 8, 42]),
+        })
+        {
+            var expected = string.Format(CultureInfo.InvariantCulture, format, desktop);
+            Check($"new System.Text.StringBuilder().AppendFormat({Quote(format)}, new object?[] {{ {arguments} }}).ToString()", expected);
+            Check($"new System.Text.StringBuilder().AppendFormat(System.Globalization.CultureInfo.InvariantCulture, {Quote(format)}, new object?[] {{ {arguments} }}).ToString()", expected);
+        }
+        checks.AppendLine("System.Text.StringBuilder b;");
+        Check("((b = new System.Text.StringBuilder()).AppendFormat(\"{0}\", input) == b ? \"same\" : \"other\")", "same");
+        Check("new System.Text.StringBuilder().AppendFormat(\"{1}|{0}\", new Counted(), \"x\").ToString() + Counted.Reads", "x|c11");
+        // A builder at MaxCapacity takes the text before an escaped brace, then fails on the brace.
+        Outcome("new System.Text.StringBuilder(2, 2)", "\"ab{{{0}\", input", new StringBuilder(2, 2), b => b.AppendFormat(CultureInfo.InvariantCulture, "ab{{{0}", 42));
+        Outcome("new System.Text.StringBuilder(2, 3)", "\"ab{{c{0}\", input", new StringBuilder(2, 3), b => b.AppendFormat(CultureInfo.InvariantCulture, "ab{{c{0}", 42));
+        // A hole that throws leaves the text before it.
+        Outcome("new System.Text.StringBuilder()", "\"ab{0}cd{{{1}ef\", input, new Thrower()", new StringBuilder(),
+            b => b.AppendFormat(CultureInfo.InvariantCulture, "ab{0}cd{{{1}ef", 42, new Thrower()));
+        // Five characters in two chunks of four, MaxCapacity six: a hole's text that fits the three free characters is
+        // written there past MaxCapacity, with no room left for padding; one that does not fit fails.
+        foreach (var (format, arguments, desktop) in new (string, string, object?[])[]
+        {
+            ("{0}", "input * 3", [126]),
+            ("{0,-5}", "input * 3", [126]),
+            ("{0,5}", "input * 3", [126]),
+            ("{0:X}|", "input", [42]),
+            ("{0:x}", "input * 1000", [42000]),
+            ("{0}", "input * 1000", [42000]),
+            ("{0}", "\"xyz\"", ["xyz"]),
+            ("{0}", "(DayOfWeek)(input % 7)", [DayOfWeek.Sunday]),
+        })
+        {
+            Outcome("new System.Text.StringBuilder(4, 6).Append(\"abcde\")", $"{Quote(format)}, {arguments}",
+                new StringBuilder(4, 6).Append("abcde"), b => b.AppendFormat(CultureInfo.InvariantCulture, format, desktop));
+        }
+        count++;
+        checks.AppendLine(CultureInfo.InvariantCulture, $$"""
+            {
+                var none = input > 0 ? null : new System.Text.StringBuilder();
+                var read = 0;
+                var reads = Counted.Reads;
+                try { none!.AppendFormat("{0}{1}", new Counted(), read = input); return -{{count}}; }
+                catch (NullReferenceException) { if (read != input || Counted.Reads != reads) return -{{count}}; }
+                try { none!.AppendFormat(new Asked(), "{0}", read = input + 1); return -{{count}}; }
+                catch (NullReferenceException) { if (read != input + 1 || Asked.Times != 0) return -{{count}}; }
+            }
+            """);
+
+        Assert.Equal(count, Execute(checks.ToString(), count, optimize, target));
+
+        void Check(string expression, string expected)
+        {
+            count++;
+            checks.AppendLine(CultureInfo.InvariantCulture, $$"""if ({{expression}} != {{Quote(expected)}}) return -{{count}};""");
+        }
+
+        void Outcome(string builder, string appendArguments, StringBuilder desktopBuilder, Action<StringBuilder> desktopAppend) =>
+            Check($"Appends.Outcome({builder}, b => b.AppendFormat({appendArguments}))", DesktopOutcome(desktopBuilder, desktopAppend));
+    }
+
+    // AggregateException.ToString appends each inner exception's header through AppendFormat with a constant format,
+    // which reaches neither AppendFormat's parser nor the general number formatter for the boxed index; nor does an
+    // AppendFormat of a program's own, and one whose format is not a constant keeps AppendFormat.
+    [Theory]
+    [InlineData("((object)(input > 0 ? new AggregateException() : new object())).ToString().Length", false)]
+    [InlineData("new System.Text.StringBuilder().AppendFormat(\"i={0} [{0,4}] {1:x2}\", input, (byte)input).Length", false)]
+    [InlineData("new System.Text.StringBuilder().AppendFormat(System.Globalization.CultureInfo.InvariantCulture, \"{0} {1}\", input, \"s\").Length", false)]
+    [InlineData("Appends.Header(new System.Text.StringBuilder(), input)", false)]
+    [InlineData("new System.Text.StringBuilder().AppendFormat(input > 0 ? \"a{0}\" : \"b{0}\", input).Length", true)]
+    public void ConstantAppendFormatsReachNoParser(string expression, bool parser)
+    {
+        var reached = ReachedMethods($"public static int Run(int input) => {expression};");
+
+        Assert.Equal(parser, reached.Contains("System.Text.StringBuilder::AppendFormat"));
+        Assert.Equal(!parser, reached.Contains("System.Text.TypedCompositeFormat::AppendFormat"));
+        Assert.Equal(parser, reached.Any(static method => method is "System.Number::ParseFormatSpecifier" or "System.Number::FindSection"));
+    }
+
+    // An argument no hole names is never formatted, so its hole type reaches none of its formatting: not the integer
+    // formatter, nor for a class its ToString(); the same call naming it does.
+    [Theory]
+    [InlineData("new System.Text.StringBuilder().AppendFormat(System.Globalization.CultureInfo.InvariantCulture, \"Key_Name\", input).Length", "System.Number::TryFormatInt32WithoutFormat", false)]
+    [InlineData("new System.Text.StringBuilder().AppendFormat(System.Globalization.CultureInfo.InvariantCulture, \"Key_Name {0}\", input).Length", "System.Number::TryFormatInt32WithoutFormat", true)]
+    [InlineData("string.Format(System.Globalization.CultureInfo.InvariantCulture, \"Key_Name {{0}}\", input, new Plain()).Length", "Plain::ToString", false)]
+    [InlineData("string.Format(System.Globalization.CultureInfo.InvariantCulture, \"Key_Name {1}\", input, new Plain()).Length", "Plain::ToString", true)]
+    public void ArgumentsNoHoleNamesAreNotFormatted(string expression, string formatting, bool named)
+    {
+        var reached = ReachedMethods($"public static int Run(int input) => {expression};");
+
+        Assert.Contains(reached, static method => method.StartsWith("System.Text.TypedCompositeFormat::", StringComparison.Ordinal));
+        Assert.Equal(named, reached.Contains(formatting));
     }
 
     // Every format the parser's pieces make that string.Format formats with three integers writes what desktop .NET
@@ -691,6 +860,28 @@ public sealed class ConstantCompositeFormatCompilationTests
         var result = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "ConstantCompositeFormatFixture.EntryPoint", "Run", [], Target: target));
         return ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd);
+    }
+
+    private static string DesktopOutcome(StringBuilder builder, Action<StringBuilder> append)
+    {
+        try
+        {
+            append(builder);
+            return builder.ToString();
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return builder + "!range";
+        }
+        catch (InvalidOperationException)
+        {
+            return builder + "!op";
+        }
+    }
+
+    private sealed class Thrower
+    {
+        public override string ToString() => throw new InvalidOperationException();
     }
 
     private static string Quote(string value) =>

@@ -125,7 +125,7 @@ internal static class JavaScriptExportSurface
                 || !names.Add(export.Name) || export.Parameters.IsDefault
                 || export.AsyncReturn is not null and not "task" and not "value-task")
             {
-                throw new ArgumentException($"JavaScript export '{export.Name}' is invalid for this host.");
+                throw new InvalidTaskInputException($"JavaScript export '{export.Name}' is invalid for this host.");
             }
             foreach (var parameter in export.Parameters) TypeScriptType(parameter, allowVoid: false);
             TypeScriptType(export.Result, allowVoid: true);
@@ -171,7 +171,7 @@ internal static class JavaScriptExportSurface
             "i64" or "u64" => "bigint",
             "i8" or "u8" or "i16" or "u16" or "i32" or "u32" or "f32" or "f64" or "i52" => "number",
             "date" => "Date",
-            _ => throw new ArgumentException($"JavaScript export ABI type '{value}' is unsupported."),
+            _ => throw new InvalidTaskInputException($"JavaScript export ABI type '{value}' is unsupported."),
         };
     }
 }

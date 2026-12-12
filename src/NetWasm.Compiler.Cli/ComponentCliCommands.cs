@@ -48,6 +48,8 @@ internal sealed class ComponentizeCliCommand(
         var optimizationOverrides = _inlineHints.Parse(options.ManagedInliningHints);
         if (options.Converge)
             optimizationOverrides = (optimizationOverrides ?? new()) with { Converge = true };
+        if (options.MergeSimilarFunctions)
+            optimizationOverrides = (optimizationOverrides ?? new()) with { MergeSimilarFunctions = true };
         if (options.LowMemoryUnused is { } lowMemoryUnused)
             optimizationOverrides = (optimizationOverrides ?? new()) with { LowMemoryUnused = lowMemoryUnused };
         var target = options.Platform == WasmTarget.Wasm32

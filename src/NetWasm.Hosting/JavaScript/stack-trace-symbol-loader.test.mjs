@@ -52,11 +52,12 @@ test("loadStackTraceSymbols rejects invalid dependencies and transport failures"
   await assert.rejects(
     () => loadStackTraceSymbols("App.wasm.method-symbols", null),
     error => error instanceof NetWasmHostError && /requires fetch/i.test(error.message));
+  const offline = new Error("offline");
   await assert.rejects(
     () => loadStackTraceSymbols("App.wasm.method-symbols", async () => {
-      throw new Error("offline");
+      throw offline;
     }),
-    error => error instanceof NetWasmHostError && /offline/i.test(error.message));
+    error => error instanceof NetWasmHostError && /offline/i.test(error.message) && error.cause === offline);
   await assert.rejects(
     () => loadStackTraceSymbols("App.wasm.method-symbols", async () => ({ ok: false, status: 404 })),
     error => error instanceof NetWasmHostError && /HTTP 404/i.test(error.message));

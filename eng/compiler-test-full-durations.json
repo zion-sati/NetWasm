@@ -10825,7 +10825,11 @@
       "cases": 2,
       "durationSeconds": 11.2287954
     },
-    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.O3EmitsLessCodeThanWithEmptyFinallys": {
+    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.OzEmitsLessCodeThanWithEmptyFinallys": {
+      "cases": 2,
+      "durationSeconds": 34.9368298
+    },
+    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.RemovedFinallysMatchDesktopAtO3": {
       "cases": 2,
       "durationSeconds": 34.9368298
     },
@@ -28386,8 +28390,10 @@
     "NetWasm.Compiler.Tests.EmphasisRemovalCompilationTests.RemovesMatchedDelimitersWithoutReusingTheirIndices(target: Wasm64, optimize: True)": 4.9679772,
     "NetWasm.Compiler.Tests.EmptyArrayLoopCompilationTests.TheBodyOfALoopOverAnEmptyArrayIsNotCompiled(optimization: O3)": 5.6257358,
     "NetWasm.Compiler.Tests.EmptyArrayLoopCompilationTests.TheBodyOfALoopOverAnEmptyArrayIsNotCompiled(optimization: Oz)": 5.6030596,
-    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.O3EmitsLessCodeThanWithEmptyFinallys(target: Wasm32)": 16.0177343,
-    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.O3EmitsLessCodeThanWithEmptyFinallys(target: Wasm64)": 18.9190955,
+    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.OzEmitsLessCodeThanWithEmptyFinallys(target: Wasm32)": 16.0177343,
+    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.OzEmitsLessCodeThanWithEmptyFinallys(target: Wasm64)": 18.9190955,
+    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.RemovedFinallysMatchDesktopAtO3(target: Wasm32)": 16.0177343,
+    "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.RemovedFinallysMatchDesktopAtO3(target: Wasm64)": 18.9190955,
     "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.RemovedFinallysMatchDesktopAtOz(input: 0, expected: 52)": 6.1428055,
     "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.RemovedFinallysMatchDesktopAtOz(input: 1, expected: 385)": 5.7267397,
     "NetWasm.Compiler.Tests.EmptyFinallyRemovalCompilationTests.RemovedFinallysMatchDesktopAtOz(input: 13, expected: -65479)": 6.0633194,

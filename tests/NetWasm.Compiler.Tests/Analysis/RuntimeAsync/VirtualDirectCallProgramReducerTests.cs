@@ -34,10 +34,11 @@ public sealed class VirtualDirectCallProgramReducerTests
     [Fact]
     public void RejectsMissingCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(null!, _runtime, new Delegates(), new Intrinsics()));
-        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, null!, new Delegates(), new Intrinsics()));
-        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, _runtime, null!, new Intrinsics()));
-        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, _runtime, new Delegates(), null!));
+        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(null!, _runtime, new Delegates(), new Intrinsics(), UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, null!, new Delegates(), new Intrinsics(), UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, _runtime, null!, new Intrinsics(), UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, _runtime, new Delegates(), null!, UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new VirtualDirectCallProgramReducer(_runtime, _runtime, new Delegates(), new Intrinsics(), null!));
         Assert.Throws<ArgumentNullException>(() => Reducer().Reduce(null!, ReachabilityRoots.Empty));
     }
 
@@ -221,7 +222,7 @@ public sealed class VirtualDirectCallProgramReducerTests
     }
 
     private VirtualDirectCallProgramReducer Reducer(Delegates? delegates = null, Intrinsics? intrinsics = null) =>
-        new(_runtime, _runtime, delegates ?? new Delegates(), intrinsics ?? new Intrinsics());
+        new(_runtime, _runtime, delegates ?? new Delegates(), intrinsics ?? new Intrinsics(), UnrecordedProgramFacts.Instance);
 
     private static void AssertDowngraded(CilMethodBody body)
     {

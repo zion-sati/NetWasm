@@ -484,6 +484,541 @@ namespace System.Text
             }
             return builder.ToStringAndClear();
         }
+
+        // What StringBuilder.AppendFormat with a constant format becomes, as string.Format becomes Format: the same
+        // holes, written to the builder in AppendFormat's order (CompositeFormatBuilder's target). A null builder throws
+        // where the call's own null check would, after the arguments.
+        internal static StringBuilder AppendFormat<T0, H0>(StringBuilder builder, string format, T0 arg0)
+            where H0 : ICompositeFormatHole<T0>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            while (composite.NextHole(builder) >= 0)
+            {
+                H0.Append(ref composite, arg0);
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, H0, H1>(StringBuilder builder, string format, T0 arg0, T1 arg1)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                if (index == 0)
+                {
+                    H0.Append(ref composite, arg0);
+                }
+                else
+                {
+                    H1.Append(ref composite, arg1);
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, H0, H1, H2>(StringBuilder builder, string format, T0 arg0, T1 arg1, T2 arg2)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                if (index == 0)
+                {
+                    H0.Append(ref composite, arg0);
+                }
+                else if (index == 1)
+                {
+                    H1.Append(ref composite, arg1);
+                }
+                else
+                {
+                    H2.Append(ref composite, arg2);
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, H0>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0)
+            where H0 : ICompositeFormatHole<T0>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            while (composite.NextHole(builder) >= 0)
+            {
+                H0.Append(ref composite, arg0);
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, H0, H1>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                if (index == 0)
+                {
+                    H0.Append(ref composite, arg0);
+                }
+                else
+                {
+                    H1.Append(ref composite, arg1);
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, H0, H1, H2>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1, T2 arg2)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                if (index == 0)
+                {
+                    H0.Append(ref composite, arg0);
+                }
+                else if (index == 1)
+                {
+                    H1.Append(ref composite, arg1);
+                }
+                else
+                {
+                    H2.Append(ref composite, arg2);
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, H0, H1, H2, H3>(StringBuilder builder, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    default:
+                        H3.Append(ref composite, arg3);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, H0, H1, H2, H3, H4>(StringBuilder builder, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    default:
+                        H4.Append(ref composite, arg4);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, T5, H0, H1, H2, H3, H4, H5>(StringBuilder builder, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+            where H5 : ICompositeFormatHole<T5>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    case 4:
+                        H4.Append(ref composite, arg4);
+                        break;
+                    default:
+                        H5.Append(ref composite, arg5);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, T5, T6, H0, H1, H2, H3, H4, H5, H6>(StringBuilder builder, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+            where H5 : ICompositeFormatHole<T5>
+            where H6 : ICompositeFormatHole<T6>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    case 4:
+                        H4.Append(ref composite, arg4);
+                        break;
+                    case 5:
+                        H5.Append(ref composite, arg5);
+                        break;
+                    default:
+                        H6.Append(ref composite, arg6);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, T5, T6, T7, H0, H1, H2, H3, H4, H5, H6, H7>(StringBuilder builder, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+            where H5 : ICompositeFormatHole<T5>
+            where H6 : ICompositeFormatHole<T6>
+            where H7 : ICompositeFormatHole<T7>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, null, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    case 4:
+                        H4.Append(ref composite, arg4);
+                        break;
+                    case 5:
+                        H5.Append(ref composite, arg5);
+                        break;
+                    case 6:
+                        H6.Append(ref composite, arg6);
+                        break;
+                    default:
+                        H7.Append(ref composite, arg7);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, H0, H1, H2, H3>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    default:
+                        H3.Append(ref composite, arg3);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, H0, H1, H2, H3, H4>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    default:
+                        H4.Append(ref composite, arg4);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, T5, H0, H1, H2, H3, H4, H5>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+            where H5 : ICompositeFormatHole<T5>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    case 4:
+                        H4.Append(ref composite, arg4);
+                        break;
+                    default:
+                        H5.Append(ref composite, arg5);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, T5, T6, H0, H1, H2, H3, H4, H5, H6>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+            where H5 : ICompositeFormatHole<T5>
+            where H6 : ICompositeFormatHole<T6>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    case 4:
+                        H4.Append(ref composite, arg4);
+                        break;
+                    case 5:
+                        H5.Append(ref composite, arg5);
+                        break;
+                    default:
+                        H6.Append(ref composite, arg6);
+                        break;
+                }
+            }
+            return builder;
+        }
+
+        internal static StringBuilder AppendFormat<T0, T1, T2, T3, T4, T5, T6, T7, H0, H1, H2, H3, H4, H5, H6, H7>(StringBuilder builder, IFormatProvider? provider, string format, T0 arg0, T1 arg1, T2 arg2, T3 arg3, T4 arg4, T5 arg5, T6 arg6, T7 arg7)
+            where H0 : ICompositeFormatHole<T0>
+            where H1 : ICompositeFormatHole<T1>
+            where H2 : ICompositeFormatHole<T2>
+            where H3 : ICompositeFormatHole<T3>
+            where H4 : ICompositeFormatHole<T4>
+            where H5 : ICompositeFormatHole<T5>
+            where H6 : ICompositeFormatHole<T6>
+            where H7 : ICompositeFormatHole<T7>
+        {
+            if (builder is null)
+            {
+                throw new NullReferenceException();
+            }
+            var composite = new CompositeFormatBuilder(format, provider, stackalloc char[CompositeFormatBuilder.StackLength], appending: true);
+            for (int index; (index = composite.NextHole(builder)) >= 0;)
+            {
+                switch (index)
+                {
+                    case 0:
+                        H0.Append(ref composite, arg0);
+                        break;
+                    case 1:
+                        H1.Append(ref composite, arg1);
+                        break;
+                    case 2:
+                        H2.Append(ref composite, arg2);
+                        break;
+                    case 3:
+                        H3.Append(ref composite, arg3);
+                        break;
+                    case 4:
+                        H4.Append(ref composite, arg4);
+                        break;
+                    case 5:
+                        H5.Append(ref composite, arg5);
+                        break;
+                    case 6:
+                        H6.Append(ref composite, arg6);
+                        break;
+                    default:
+                        H7.Append(ref composite, arg7);
+                        break;
+                }
+            }
+            return builder;
+        }
     }
 
     // The text of a composite format being written: the literal text up to each hole, from the format the compiler
@@ -712,6 +1247,10 @@ namespace System.Text
         private int _length;
         private int _holeStart;
 
+        // Appending to a StringBuilder, as AppendFormat does, through NextHole(StringBuilder): the buffer holds only the
+        // hole being written, unpadded, which the next NextHole appends to the builder with its padding.
+        private readonly bool _appending;
+
         internal CompositeFormatBuilder(string format, IFormatProvider? provider, Span<char> initial)
         {
             _format = format;
@@ -719,6 +1258,12 @@ namespace System.Text
             Provider = provider;
             // Once for the whole format, as string.Format asks for it.
             Formatter = (ICustomFormatter?)provider?.GetFormat(typeof(ICustomFormatter));
+        }
+
+        internal CompositeFormatBuilder(string format, IFormatProvider? provider, Span<char> initial, bool appending)
+            : this(format, provider, initial)
+        {
+            _appending = appending;
         }
 
         internal readonly IFormatProvider? Provider { get; }
@@ -756,10 +1301,14 @@ namespace System.Text
         }
 
         // Pads what the hole appended since it started to its alignment, as string.Format pads: spaces before it for
-        // a positive alignment, after it for a negative one.
+        // a positive alignment, after it for a negative one. Appending, the next NextHole pads it as it appends it.
         [MethodImpl(MethodImplOptions.NoInlining)]
         internal void Pad()
         {
+            if (_appending)
+            {
+                return;
+            }
             var width = Alignment < 0 ? -Alignment : Alignment;
             var padding = width - (_length - _holeStart);
             if (padding <= 0)
@@ -788,9 +1337,23 @@ namespace System.Text
         // the format. The compiler passes the format encoded: its text as written, with doubled braces, and each hole
         // as '{', one character of HoleBase + index + 8 * (alignment + AlignmentLimit), the item format and '}'. That
         // character is past every brace, so a brace after a brace is an escaped one and anything else opens a hole.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal int NextHole() => NextHole(default(BufferOutput));
+
+        // The same, appending to the builder as AppendFormat appends: the last hole's text with its padding, then each
+        // literal run and each escaped brace in turn.
+        internal int NextHole(StringBuilder target) => NextHole(new BuilderOutput(target, Alignment));
+
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal int NextHole()
+        private int NextHole<TOutput>(TOutput output)
+            where TOutput : struct, ICompositeFormatOutput
         {
+            if (_appending && _formatPosition != 0)
+            {
+                // Every call after the first follows a hole.
+                output.AppendHole(_chars.Slice(_holeStart, _length - _holeStart));
+                _length = _holeStart;
+            }
             var format = _format;
             var position = _formatPosition;
             while (true)
@@ -804,18 +1367,32 @@ namespace System.Text
                 var brace = remainder.IndexOfAny('{', '}');
                 if (brace < 0)
                 {
-                    Append(remainder);
+                    if (!output.AppendLiteral(remainder))
+                    {
+                        Append(remainder);
+                    }
                     _formatPosition = format.Length;
                     return -1;
                 }
                 int next = remainder[brace + 1];
                 if (next == remainder[brace])
                 {
-                    Append(remainder.Slice(0, brace + 1));
+                    // The text, then the brace, as AppendFormat appends them.
+                    if (output.AppendLiteral(remainder.Slice(0, brace)))
+                    {
+                        output.AppendLiteral(remainder.Slice(brace, 1));
+                    }
+                    else
+                    {
+                        Append(remainder.Slice(0, brace + 1));
+                    }
                     position += brace + 2;
                     continue;
                 }
-                Append(remainder.Slice(0, brace));
+                if (!output.AppendLiteral(remainder.Slice(0, brace)))
+                {
+                    Append(remainder.Slice(0, brace));
+                }
                 var start = position + brace + 2;
                 var end = start;
                 while (format[end] != '}')
@@ -843,6 +1420,56 @@ namespace System.Text
             Append(text);
             Pad();
             return true;
+        }
+    }
+
+    // Where CompositeFormatBuilder.NextHole writes: the builder's own buffer for string.Format, a StringBuilder for
+    // AppendFormat. Only AppendFormat's helpers reach the StringBuilder's.
+    internal interface ICompositeFormatOutput
+    {
+        // Appends literal text of the format; false where the builder's buffer takes it.
+        bool AppendLiteral(scoped ReadOnlySpan<char> text);
+
+        // Appends a finished hole's text, padded to its alignment.
+        void AppendHole(scoped ReadOnlySpan<char> text);
+    }
+
+    internal readonly struct BufferOutput : ICompositeFormatOutput
+    {
+        public bool AppendLiteral(scoped ReadOnlySpan<char> text) => false;
+
+        public void AppendHole(scoped ReadOnlySpan<char> text)
+        {
+        }
+    }
+
+    // As AppendFormat appends: each literal piece as it is read, and a hole's text with its padding before it for a
+    // positive alignment and after it for a negative one.
+    internal readonly struct BuilderOutput(StringBuilder target, int alignment) : ICompositeFormatOutput
+    {
+        public bool AppendLiteral(scoped ReadOnlySpan<char> text)
+        {
+            target.Append(text);
+            return true;
+        }
+
+        public void AppendHole(scoped ReadOnlySpan<char> text)
+        {
+            var width = alignment < 0 ? -alignment : alignment;
+            if (width <= text.Length)
+            {
+                target.Append(text);
+            }
+            else if (alignment < 0)
+            {
+                target.Append(text);
+                target.Append(' ', width - text.Length);
+            }
+            else
+            {
+                target.Append(' ', width - text.Length);
+                target.Append(text);
+            }
         }
     }
 
@@ -925,6 +1552,15 @@ namespace System.Text
                 }
             }
             builder.Pad();
+        }
+    }
+
+    // An argument no hole of the format names, which string.Format never formats, so the program carries none of its
+    // formatting: no hole has its index, so nothing calls Append.
+    internal readonly struct UnnamedHole<T> : ICompositeFormatHole<T>
+    {
+        public static void Append(ref CompositeFormatBuilder builder, T value)
+        {
         }
     }
 

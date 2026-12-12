@@ -32,7 +32,8 @@ public sealed class MetadataGenericParameterConstraintReader : IGenericParameter
         _definitions = definitions ?? throw new ArgumentNullException(nameof(definitions));
     }
 
-    public ImmutableArray<GenericParameterConstraintModel> Read(EntityKey owner) => _parameters.GetOrAdd(owner, ReadCore);
+    public ImmutableArray<GenericParameterConstraintModel> Read(EntityKey owner) =>
+        _parameters.GetOrAdd(owner, static (owner, self) => self.ReadCore(owner), this);
 
     private ImmutableArray<GenericParameterConstraintModel> ReadCore(EntityKey owner)
     {

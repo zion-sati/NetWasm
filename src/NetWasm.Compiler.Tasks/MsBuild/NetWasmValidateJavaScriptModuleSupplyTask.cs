@@ -48,7 +48,7 @@ public sealed class NetWasmValidateJavaScriptModuleSupplyTask : Microsoft.Build.
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK060: {exception.Message}");
+            Log.LogError($"NWSDK060: {TaskFailureText.Describe(exception)}");
             return false;
         }
 

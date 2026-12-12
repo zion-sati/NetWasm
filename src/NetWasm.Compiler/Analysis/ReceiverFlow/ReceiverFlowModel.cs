@@ -64,6 +64,13 @@ internal enum FlowNodeKind
     // is stored through it (its Write), by owner, variable number and kind (ReferentVariable, in Slot).
     ReferentRead,
     ReferentWrite,
+    // What the reference fields an offset address may reach hold, shared among them: by the type whose fields they are
+    // (a derived type's own fields join its base's pool), with Slot 1 for its statics.
+    OffsetPool,
+    // The references stored into memory the program declares as data (a number, a pointer's target, a byte array's
+    // elements), through a view of it as a reference (AddressCallKind.DataView): one location for the whole program, which
+    // every such view reads.
+    DataReferences,
 }
 
 // The by-reference variables whose locations the analysis follows across assignments and calls.
@@ -84,6 +91,8 @@ internal enum ReferentVariable
 internal readonly record struct FlowNodeKey(FlowNodeKind Kind, string Owner, int Index = 0, int Slot = 0)
 {
     public static FlowNodeKey Escape { get; } = new(FlowNodeKind.Escape, "");
+
+    public static FlowNodeKey DataReferences { get; } = new(FlowNodeKind.DataReferences, "");
 
     public static FlowNodeKey ReferentRead(ReferentVariable variable, string owner, int index = 0) =>
         new(FlowNodeKind.ReferentRead, owner, index, (int)variable);
@@ -159,4 +168,38 @@ internal sealed record ReceiverFlowSummary(
     // Methods whose address it takes other than to make a delegate the analysis follows.
     ImmutableArray<MethodInstanceModel> AddressEscapes,
     // Unsafe.As<T>(object) calls: the type and the node holding the reinterpreted value.
-    ImmutableArray<(CliTypeIdentity Type, FlowNodeKey Source)> Reinterpretations);
+    ImmutableArray<(CliTypeIdentity Type, FlowNodeKey Source)> Reinterpretations)
+{
+    // Value types the body reads or writes through a pointer, or whose address it turns into one: memory the program
+    // may view as another type, so their fields hold what that type's do (RECEIVER_TYPE_FLOW_DESIGN.md, 11.3).
+    public ImmutableArray<CliTypeIdentity> Views { get; init; } = [];
+
+    // Addresses of reference locations that escaped, where code the analysis does not follow may offset them to a
+    // neighbor: the node (a field's, or a by-reference variable's) and, for a field, the type whose fields neighbor it.
+    public ImmutableArray<(FlowNodeKey Node, FlowContainer? Container)> Offsets { get; init; } = [];
+
+    // Locations assigned to by-reference variables, with the type whose fields neighbor a field location: an offset of
+    // the variable is an offset of each location.
+    public ImmutableArray<(FlowNodeKey Variable, FlowNodeKey Location, FlowContainer? Container)> Locations { get; init; } = [];
+
+    // The boxes and arrays the body makes: objects of these types exist even where no edge carries them (stored only
+    // in an array's elements), so a view of the types a bound admits views them (a class's objects are its
+    // constructor's receivers).
+    public ImmutableArray<CliTypeIdentity> Allocated { get; init; } = [];
+
+    // Memory the body reads or writes as another type, and the sides of its moves between types: references there
+    // move as data, through the data references location (DataReferenceBridges).
+    public ImmutableArray<MemoryRetyping> Retypings { get; init; } = [];
+
+    // What the code a comparison with typeof guards adds once its group opens (TypeSwitches.TypeSwitchGroup), each with
+    // its group: its calls, the methods it calls directly or makes a delegate to, and the addresses that escape there.
+    public ImmutableArray<(int Group, FlowSite Site)> GuardedSites { get; init; } = [];
+
+    public ImmutableArray<(int Group, MethodInstanceModel Method)> GuardedReached { get; init; } = [];
+
+    public ImmutableArray<(int Group, MethodInstanceModel Method)> GuardedEscapes { get; init; } = [];
+}
+
+// The fields around a field's location: the declaring type's instance fields (and those of the types derived from it),
+// or its static fields.
+internal readonly record struct FlowContainer(CliTypeIdentity Type, bool Statics);

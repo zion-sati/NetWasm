@@ -77,7 +77,7 @@ public sealed class NetWasmBuildJavaScriptRuntimeTask : Microsoft.Build.Utilitie
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK091: {exception.Message}");
+            Log.LogError($"NWSDK091: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

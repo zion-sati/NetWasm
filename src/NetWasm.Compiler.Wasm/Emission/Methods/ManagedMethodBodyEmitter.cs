@@ -148,7 +148,10 @@ internal sealed class ManagedMethodBodyEmitter(
                 : Math.Max(memoryBefore.Value, _heapSampler.Sample()),
             ManagedMethodBodyKey.Resolve(structured),
             emission.FilterEnvironment,
-            sequenceEmission?.OriginalBlockEmissionCounts ?? []);
+            sequenceEmission?.OriginalBlockEmissionCounts ?? [])
+        {
+            CallSites = emission.CallSites,
+        };
     }
 
 }

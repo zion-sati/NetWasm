@@ -6,6 +6,7 @@ using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.ReceiverFlow;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
 
@@ -13,7 +14,7 @@ namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
 // a clone of the receiver, an await of a runtime-async call, and what the analysis cannot model (a call or constructor
 // it cannot resolve, an instruction whose stack effect it does not know, an argument or local past the method's, a pop
 // of an empty stack), each a source bounded by why the analysis stopped.
-public sealed class ReceiverFlowSummarizerTests
+public sealed partial class ReceiverFlowSummarizerTests
 {
     private static readonly AssemblyIdentity Assembly = new("Flow");
     private static readonly CliTypeIdentity Object = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
@@ -51,6 +52,48 @@ public sealed class ReceiverFlowSummarizerTests
             Key: { Kind: FlowNodeKind.ReferentRead, Index: 0, Slot: (int)ReferentVariable.Parameter },
         } && edge.Target is { Kind: FlowNodeKind.Local, Index: 0 });
         Assert.Contains(summary.Edges, edge => Cause(edge) == "copy from an address of unknown origin");
+    }
+
+    // The calls, the methods reached and the function addresses that escape in code a comparison with typeof guards are
+    // held with that comparison's group; the rest of the body's are the summary's own.
+    [Fact]
+    public void WhatGuardedCodeAddsIsHeldWithItsGroup()
+    {
+        var plain = Method("Plain", 2, true, Object);
+        var held = Method("Held", 3, true, Object);
+        var area = Method("Area", 4, false, Object);
+        var target = Method("Target", 5, true, Void);
+        var summary = Summarize(Method("Guards", 1, true, Object, Object), [], instruction => instruction.Offset switch
+            {
+                0 => plain,
+                2 => held,
+                5 => area,
+                7 => target,
+                _ => null,
+            },
+            static key => key.EndsWith("@5", StringComparison.Ordinal),
+            new Dictionary<int, int> { [2] = 0, [3] = 0, [5] = 1, [6] = 1, [7] = 1, [8] = 1 },
+            [
+                (I(0, CilOperation.Call, new CilOperand.MethodInstance(plain)), []),
+                (I(1, CilOperation.Pop), [Reference]),
+                (I(2, CilOperation.Call, new CilOperand.MethodInstance(held)), []),
+                (I(3, CilOperation.Pop), [Reference]),
+                (I(4, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+                (I(5, CilOperation.CallVirtual, new CilOperand.MethodInstance(area)), [Reference]),
+                (I(6, CilOperation.Pop), [Reference]),
+                (I(7, CilOperation.LoadFunction, new CilOperand.MethodInstance(target)), []),
+                (I(8, CilOperation.StoreStaticField, new CilOperand.None()), [NativeInt]),
+                (I(9, CilOperation.LoadNull), []),
+                (I(10, CilOperation.Return), [Reference]),
+            ]);
+
+        Assert.Equal([plain], summary.Reached);
+        Assert.Equal([(0, held), (1, area)], summary.GuardedReached);
+        Assert.Empty(summary.Sites);
+        var (group, site) = Assert.Single(summary.GuardedSites);
+        Assert.Equal((1, FlowSiteKind.Dispatch, area), (group, site.Kind, site.Declaration));
+        Assert.Empty(summary.AddressEscapes);
+        Assert.Equal([(1, target)], summary.GuardedEscapes);
     }
 
     [Fact]
@@ -206,6 +249,35 @@ public sealed class ReceiverFlowSummarizerTests
         Assert.Contains(parameter.Edges, edge => Cause(edge) == "address of a by-reference parameter taken");
     }
 
+    // An address of references plus or minus a number (Unsafe.Subtract's body) is an address of the same locations'
+    // neighbors: a by-reference return of it reads and stores what the parameter's locations hold. The difference of two
+    // addresses is a number, not an address.
+    [Fact]
+    public void AnOffsetAddressOfReferencesIsItsLocationsAddress()
+    {
+        var nint = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
+        var back = Method("Back", 40, true, ObjectReference, [ObjectReference, nint]);
+        var offset = Summarize(back, [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadArgument, new CilOperand.Index(1)), [Address]),
+            (I(2, CilOperation.Subtract), [Address, NativeInt]),
+            (I(3, CilOperation.Return), [Address]));
+        var distance = Summarize(Method("Distance", 41, true, ObjectReference, [ObjectReference, ObjectReference]), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadArgument, new CilOperand.Index(1)), [Address]),
+            (I(2, CilOperation.Subtract), [Address, Address]),
+            (I(3, CilOperation.Return), [Address]));
+
+        Assert.Contains(offset.Edges, edge => edge.Source is FlowSource.Node
+        {
+            Key: { Kind: FlowNodeKind.ReferentRead, Index: 0, Slot: (int)ReferentVariable.Parameter },
+        } && edge.Target == FlowNodeKey.ReferentRead(ReferentVariable.Return, back.CanonicalName));
+        Assert.Contains((FlowNodeKey.ReferentWrite(ReferentVariable.Return, back.CanonicalName),
+            FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, back.CanonicalName, 0), (FlowContainer?)null), offset.Locations);
+        Assert.DoesNotContain(offset.Edges, edge => Cause(edge) == "by-reference variable assigned an address of unknown origin");
+        Assert.Contains(distance.Edges, edge => Cause(edge) == "by-reference variable assigned an address of unknown origin");
+    }
+
     // An address a block leaves for its successor after an instruction whose effect is not known, or at a stack height
     // the successor's entry does not have, is of unknown origin there; so is a reference at a height that differs.
     [Fact]
@@ -282,35 +354,308 @@ public sealed class ReceiverFlowSummarizerTests
         var siteKeys = new SiteKeys();
         var runtimeFields = new NoRuntimeFields();
         var reflectionObjects = new NoReflectionObjects();
+        var identities = new NoTypeIdentities();
+        var inlineArrays = new InlineArrays();
 
         Assert.Throws<ArgumentNullException>("calls", () => new ReceiverFlowSummarizerFactory(
-            null!, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects));
+            null!, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
         Assert.Throws<ArgumentNullException>("typeOperands", () => new ReceiverFlowSummarizerFactory(
-            calls, null!, fields, delegates, siteKeys, runtimeFields, reflectionObjects));
+            calls, null!, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
         Assert.Throws<ArgumentNullException>("fields", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, null!, delegates, siteKeys, runtimeFields, reflectionObjects));
+            calls, typeOperands, null!, delegates, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
         Assert.Throws<ArgumentNullException>("delegates", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, null!, siteKeys, runtimeFields, reflectionObjects));
+            calls, typeOperands, fields, null!, siteKeys, runtimeFields, reflectionObjects, identities, inlineArrays));
         Assert.Throws<ArgumentNullException>("siteKeys", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, null!, runtimeFields, reflectionObjects));
+            calls, typeOperands, fields, delegates, null!, runtimeFields, reflectionObjects, identities, inlineArrays));
         Assert.Throws<ArgumentNullException>("runtimeFields", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, siteKeys, null!, reflectionObjects));
+            calls, typeOperands, fields, delegates, siteKeys, null!, reflectionObjects, identities, inlineArrays));
         Assert.Throws<ArgumentNullException>("reflectionObjects", () => new ReceiverFlowSummarizerFactory(
-            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, null!));
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, null!, identities, inlineArrays));
+        Assert.Throws<ArgumentNullException>("typeIdentities", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, null!, inlineArrays));
+        Assert.Throws<ArgumentNullException>("inlineArrays", () => new ReceiverFlowSummarizerFactory(
+            calls, typeOperands, fields, delegates, siteKeys, runtimeFields, reflectionObjects, identities, null!));
         var factory = new ReceiverFlowSummarizerFactory(calls, typeOperands, fields, delegates, siteKeys, runtimeFields,
-            reflectionObjects);
+            reflectionObjects, identities, inlineArrays);
         Assert.Throws<ArgumentNullException>("isDispatchSite", () => factory.Create(null!));
+        Assert.Throws<ArgumentNullException>("inlineArrays", () => new ReceiverFlowSummarizer(calls, typeOperands, fields,
+            delegates, siteKeys, static _ => false, new NoReachingStores(), runtimeFields, reflectionObjects, identities, null!));
         Assert.Throws<ArgumentNullException>("summarizers", () => new ReceiverFlowFingerprinter(null!));
     }
+
+    // A struct's address turned into a pointer, a struct read or written through a pointer (or through a pointer's
+    // arithmetic), and a pointer given a by-reference place are views of memory as that struct; a struct read through
+    // a reference or an object, or a pointer turned into a reference to a reference, is none.
+    [Fact]
+    public void StructsReachedThroughPointersAreViewed()
+    {
+        var other = CliTypeIdentity.Named(Assembly, "Fixtures", "Other", true);
+        var third = CliTypeIdentity.Named(Assembly, "Fixtures", "Third", true);
+        var fourth = CliTypeIdentity.Named(Assembly, "Fixtures", "Fourth", true);
+        var fifth = CliTypeIdentity.Named(Assembly, "Fixtures", "Fifth", true);
+        var sixth = CliTypeIdentity.Named(Assembly, "Fixtures", "Sixth", true);
+        var pointer = CliTypeIdentity.UnmanagedPointer(other);
+        var reference = CliTypeIdentity.ManagedByReference(sixth);
+        var g = FieldOf(other, "G", 0x04000001, Object);
+        var h = FieldOf(sixth, "H", 0x04000002, Object);
+        var summary = Summarize(Method("Views", 1, true, CliTypeIdentity.ManagedByReference(fifth), [pointer, reference]),
+            [Pair, CliTypeIdentity.ManagedByReference(third), CliTypeIdentity.FromStackKind(CliValueKind.NativeInt)], _ => null,
+            (I(0, CilOperation.LoadLocalAddress, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.ConvertNativeUInt), [Address]),
+            (I(2, CilOperation.Pop), [NativeInt]),
+            (I(3, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(4, CilOperation.LoadField, g), [NativeInt]),
+            (I(5, CilOperation.Pop), [Reference]),
+            (I(6, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(7, CilOperation.LoadInt32, new CilOperand.ConstantI4(8)), [NativeInt]),
+            (I(8, CilOperation.Add), [NativeInt, CliValueKind.I4]),
+            (I(9, CilOperation.LoadObject, new CilOperand.TypeIdentity(fourth)), [NativeInt]),
+            (I(10, CilOperation.Pop), [CliValueKind.ValueType]),
+            (I(11, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(12, CilOperation.LoadField, h), [Address]),
+            (I(13, CilOperation.Pop), [Reference]),
+            (I(14, CilOperation.LoadLocal, new CilOperand.Index(2)), []),
+            (I(15, CilOperation.StoreLocal, new CilOperand.Index(1)), [NativeInt]),
+            (I(16, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(17, CilOperation.Return), [NativeInt]));
+
+        Assert.Equal([Pair, other, fourth, third, fifth], summary.Views);
+    }
+
+    // A struct read or written through an address whose static type names another element type (a by-reference
+    // parameter's, a by-reference local's, a call's by-reference result, a modified one's) is viewed there, and so is
+    // the struct the address names; a struct read through an address of its own type, a field of the struct an address
+    // names, or a struct read through an address of a generic parameter's type, is not.
+    [Fact]
+    public void StructsReachedThroughAddressesOfAnotherTypeAreViewed()
+    {
+        var other = CliTypeIdentity.Named(Assembly, "Fixtures", "Other", true);
+        var third = CliTypeIdentity.Named(Assembly, "Fixtures", "Third", true);
+        var fourth = CliTypeIdentity.Named(Assembly, "Fixtures", "Fourth", true);
+        var fifth = CliTypeIdentity.Named(Assembly, "Fixtures", "Fifth", true);
+        var sixth = CliTypeIdentity.Named(Assembly, "Fixtures", "Sixth", true);
+        var seventh = CliTypeIdentity.Named(Assembly, "Fixtures", "Seventh", true);
+        var g = FieldOf(fifth, "G", 0x04000001, Object);
+        var h = FieldOf(sixth, "H", 0x04000002, Object);
+        var eighth = CliTypeIdentity.Named(Assembly, "Fixtures", "Eighth", true);
+        var inAttribute = CliTypeIdentity.Named(Assembly, "System.Runtime.InteropServices", "InAttribute", false);
+        var located = Method("Located", 2, true, CliTypeIdentity.ManagedByReference(seventh), []);
+        var summary = Summarize(Method("Views", 1, true, Void,
+                [CliTypeIdentity.ManagedByReference(other), CliTypeIdentity.ManagedByReference(fifth),
+                    CliTypeIdentity.Modified(CliTypeIdentity.ManagedByReference(
+                        CliTypeIdentity.Modified(eighth, inAttribute, isRequired: true)), inAttribute, isRequired: true)]),
+            [CliTypeIdentity.ManagedByReference(third), CliTypeIdentity.ManagedByReference(CliTypeIdentity.GenericParameter(false, 0))],
+            instruction => instruction.Offset == 12 ? located : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadObject, new CilOperand.TypeIdentity(fourth)), [Address]),
+            (I(2, CilOperation.Pop), [CliValueKind.ValueType]),
+            (I(3, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(4, CilOperation.LoadObject, new CilOperand.TypeIdentity(fifth)), [Address]),
+            (I(5, CilOperation.Pop), [CliValueKind.ValueType]),
+            (I(6, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(7, CilOperation.LoadField, g), [Address]),
+            (I(8, CilOperation.Pop), [Reference]),
+            (I(9, CilOperation.LoadLocal, new CilOperand.Index(0)), []),
+            (I(10, CilOperation.LoadField, h), [Address]),
+            (I(11, CilOperation.Pop), [Reference]),
+            (I(12, CilOperation.Call, new CilOperand.MethodInstance(located)), []),
+            (I(13, CilOperation.LoadObject, new CilOperand.TypeIdentity(fourth)), [Address]),
+            (I(14, CilOperation.Pop), [CliValueKind.ValueType]),
+            (I(15, CilOperation.LoadArgument, new CilOperand.Index(2)), []),
+            (I(16, CilOperation.LoadObject, new CilOperand.TypeIdentity(fourth)), [Address]),
+            (I(17, CilOperation.Pop), [CliValueKind.ValueType]),
+            (I(18, CilOperation.LoadLocal, new CilOperand.Index(1)), []),
+            (I(19, CilOperation.LoadObject, new CilOperand.TypeIdentity(fourth)), [Address]),
+            (I(20, CilOperation.Pop), [CliValueKind.ValueType]),
+            (I(21, CilOperation.Return), []));
+
+        Assert.Equal([fourth, other, sixth, third, seventh, eighth], summary.Views);
+    }
+
+    // A box of a value type and a new array are objects the program makes, listed whether or not an edge carries them
+    // (stored only in an array's elements, they are carried by none); a box of a reference makes nothing.
+    [Fact]
+    public void BoxesOfValuesAndNewArraysAreAllocated()
+    {
+        var summary = Summarize(Method("Make", 1, true, Void, Object), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Box, new CilOperand.TypeIdentity(Object)), [Reference]),
+            (I(2, CilOperation.Pop), [Reference]),
+            (I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), []),
+            (I(4, CilOperation.Box, new CilOperand.TypeIdentity(Pair)), [CliValueKind.I4]),
+            (I(5, CilOperation.Pop), [Reference]),
+            (I(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), []),
+            (I(7, CilOperation.NewArray, new CilOperand.TypeIdentity(Pair)), [CliValueKind.I4]),
+            (I(8, CilOperation.Pop), [Reference]),
+            (I(9, CilOperation.Return), []));
+
+        Assert.Equal([Pair, CliTypeIdentity.SzArray(Pair)], summary.Allocated);
+    }
+
+    // An escaping address of a reference field may be offset to its neighbors: the summary lists the field with the type
+    // that declares it (its statics, for a static field). A field's address assigned to a by-reference parameter is that
+    // variable's location, a by-reference variable assigned to another is the other's, and an escaping by-reference
+    // variable is an offset of its own.
+    [Fact]
+    public void EscapingFieldAddressesAndTheirVariablesAreListed()
+    {
+        var a = FieldOf(Holder, "A", 0x04000003, Object);
+        var b = FieldOf(Holder, "B", 0x04000005, Object);
+        var shared = FieldOf(Holder, "Shared", 0x04000004, Object, isStatic: true);
+        var take = Method("Take", 2, true, CliTypeIdentity.FromStackKind(CliValueKind.Void), [ObjectReference]);
+        var caller = Method("Offsets", 1, true, CliTypeIdentity.FromStackKind(CliValueKind.Void), [Holder, ObjectReference]);
+        var summary = Summarize(caller, [], instruction => instruction.Offset is 2 or 12 ? take : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadFieldAddress, a), [Reference]),
+            (I(2, CilOperation.Call, new CilOperand.MethodInstance(take)), [Address]),
+            (I(3, CilOperation.LoadStaticFieldAddress, shared), []),
+            (I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), [Address]),
+            (I(5, CilOperation.Add), [Address, CliValueKind.I4]),
+            (I(6, CilOperation.Pop), [Address]),
+            (I(7, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(8, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), [Address]),
+            (I(9, CilOperation.Add), [Address, CliValueKind.I4]),
+            (I(10, CilOperation.Pop), [Address]),
+            (I(11, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(12, CilOperation.Call, new CilOperand.MethodInstance(take)), [Address]),
+            (I(13, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(14, CilOperation.LoadFieldAddress, b), [Reference]),
+            (I(15, CilOperation.ConvertNativeUInt), [Address]),
+            (I(16, CilOperation.Pop), [NativeInt]),
+            (I(17, CilOperation.Return), []));
+
+        var takes = FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, take.CanonicalName);
+        var own = FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, caller.CanonicalName, 1);
+        Assert.Contains((takes, ReceiverFlowFieldKeys.Of(a.Value.Definition.Key, Holder), new FlowContainer(Holder, false)),
+            summary.Locations);
+        Assert.Contains((takes, own, (FlowContainer?)null), summary.Locations);
+        Assert.Contains((ReceiverFlowFieldKeys.Of(shared.Value.Definition.Key, Holder), new FlowContainer(Holder, true)),
+            summary.Offsets);
+        Assert.Contains((own, (FlowContainer?)null), summary.Offsets);
+        Assert.Contains((ReceiverFlowFieldKeys.Of(b.Value.Definition.Key, Holder), new FlowContainer(Holder, false)),
+            summary.Offsets);
+    }
+
+    // A field instruction whose operand names no field reads and stores nothing the flow follows, and views nothing
+    // even through a pointer.
+    [Fact]
+    public void AFieldInstructionThatNamesNoFieldViewsNothing()
+    {
+        var pointer = CliTypeIdentity.UnmanagedPointer(Pair);
+        var summary = Summarize(Method("Unnamed", 1, true, Void, [pointer]), [], _ => null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadField), [NativeInt]),
+            (I(2, CilOperation.Pop), [Reference]),
+            (I(3, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(4, CilOperation.LoadNull), [NativeInt]),
+            (I(5, CilOperation.StoreField), [NativeInt, Reference]),
+            (I(6, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(7, CilOperation.LoadFieldAddress), [NativeInt]),
+            (I(8, CilOperation.Pop), [Address]),
+            (I(9, CilOperation.Return), []));
+
+        Assert.Empty(summary.Views);
+        Assert.Empty(summary.Offsets);
+    }
+
+    // An address of a value the flow does not follow (a value-type field's, a by-reference variable's of such a value)
+    // given a by-reference place is a location an offset of that place may reach: a call's parameter, a dispatched
+    // call's argument, a constructor's parameter, a local, an argument, a return and a join's entry.
+    [Fact]
+    public void AddressesOfValuesTheFlowDoesNotFollowAreLocated()
+    {
+        var count = FieldOf(Holder, "Count", 0x04000005, Int32);
+        var take = Method("Take", 3, true, Void, [IntReference]);
+        var dispatched = Method("Dispatched", 4, false, Void, [IntReference]);
+        var constructor = Method(".ctor", 5, false, Void, [IntReference], Holder);
+        var give = Method("Give", 6, true, IntReference);
+        var caller = Method("Locations", 1, true, IntReference, [IntReference, Holder]);
+        var summary = Summarize(caller, [IntReference], instruction => instruction.Offset switch
+            {
+                2 or 13 or 22 => take,
+                5 => dispatched,
+                7 => constructor,
+                23 => give,
+                _ => null,
+            },
+            static key => key.EndsWith("@5", StringComparison.Ordinal),
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(1, CilOperation.LoadFieldAddress, count), [Reference]),
+            (I(2, CilOperation.Call, new CilOperand.MethodInstance(take)), [Address]),
+            (I(3, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(4, CilOperation.LoadArgument, new CilOperand.Index(0)), [Reference]),
+            (I(5, CilOperation.CallVirtual, new CilOperand.MethodInstance(dispatched)), [Reference, Address]),
+            (I(6, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(7, CilOperation.NewObject, new CilOperand.MethodInstance(constructor)), [Address]),
+            (I(8, CilOperation.Pop), [Reference]),
+            (I(9, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(10, CilOperation.LoadFieldAddress, count), [Reference]),
+            (I(11, CilOperation.StoreLocal, new CilOperand.Index(0)), [Address]),
+            (I(12, CilOperation.LoadLocal, new CilOperand.Index(0)), []),
+            (I(13, CilOperation.Call, new CilOperand.MethodInstance(take)), [Address]),
+            (I(14, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(15, CilOperation.LoadFieldAddress, count), [Reference]),
+            (I(16, CilOperation.StoreArgument, new CilOperand.Index(0)), [Address]),
+            (I(17, CilOperation.LoadArgument, new CilOperand.Index(1)), []),
+            (I(18, CilOperation.LoadFieldAddress, count), [Reference]),
+            (I(19, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Address]),
+            (I(20, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(22)), [Address, CliValueKind.I4]),
+            (I(21, CilOperation.Nop), [Address]),
+            (I(22, CilOperation.Call, new CilOperand.MethodInstance(take)), [Address]),
+            (I(23, CilOperation.Call, new CilOperand.MethodInstance(give)), []),
+            (I(24, CilOperation.Return), [Address]));
+
+        var field = ReceiverFlowFieldKeys.Of(count.Value.Definition.Key, Holder);
+        var holder = (FlowContainer?)new FlowContainer(Holder, false);
+        var takes = FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, take.CanonicalName);
+        var parameter = FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, caller.CanonicalName);
+        var local = FlowNodeKey.ReferentWrite(ReferentVariable.Local, caller.CanonicalName);
+        Assert.Contains((takes, field, holder), summary.Locations);
+        Assert.Contains((FlowNodeKey.ReferentWrite(ReferentVariable.SiteArgument, caller.CanonicalName + "@5"), parameter,
+            (FlowContainer?)null), summary.Locations);
+        Assert.Contains((FlowNodeKey.ReferentWrite(ReferentVariable.Parameter, constructor.CanonicalName, 1), parameter,
+            (FlowContainer?)null), summary.Locations);
+        Assert.Contains((local, field, holder), summary.Locations);
+        Assert.Contains((takes, local, (FlowContainer?)null), summary.Locations);
+        Assert.Contains((parameter, field, holder), summary.Locations);
+        Assert.Contains((FlowNodeKey.ReferentWrite(ReferentVariable.Return, caller.CanonicalName),
+            FlowNodeKey.ReferentWrite(ReferentVariable.Return, give.CanonicalName), (FlowContainer?)null), summary.Locations);
+        Assert.Contains(summary.Locations, item => item.Variable.Slot == (int)ReferentVariable.StackEntry &&
+            item.Location == field && item.Container == holder);
+        Assert.Contains(summary.Locations, item => item.Variable == takes &&
+            item.Location.Slot == (int)ReferentVariable.StackEntry);
+    }
+
+    private static readonly CliTypeIdentity Int32 = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+    private static readonly CliTypeIdentity IntReference = CliTypeIdentity.ManagedByReference(Int32);
+    private static readonly CliTypeIdentity Void = CliTypeIdentity.FromStackKind(CliValueKind.Void);
+    private static readonly CliTypeIdentity Pair = CliTypeIdentity.Named(Assembly, "Fixtures", "Pair", true);
+    private static readonly CliTypeIdentity Holder = CliTypeIdentity.Named(Assembly, "Fixtures", "Holder", false);
+
+    private static CilOperand.FieldInstance FieldOf(CliTypeIdentity declaring, string name, int token, CliTypeIdentity type,
+        bool isStatic = false) =>
+        new(new FieldInstanceModel(new FieldDefinitionModel(new(Assembly, token), new(Assembly, 0x02000002), name, type, isStatic),
+            declaring, type));
 
     private static string? Cause(FlowEdge edge) => edge.Source is FlowSource.Top top ? top.Bound.Cause : null;
 
     private const CliValueKind Reference = CliValueKind.ManagedReference;
     private const CliValueKind Address = CliValueKind.ManagedAddress;
+    private const CliValueKind NativeInt = CliValueKind.NativeInt;
 
     // Each instruction with the stack kinds it starts with, as the typed stack validator records them.
     private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
-        Func<CilInstruction, MethodInstanceModel?> calls, params (CilInstruction Instruction, CliValueKind[] Entry)[] instructions)
+        Func<CilInstruction, MethodInstanceModel?> calls, params (CilInstruction Instruction, CliValueKind[] Entry)[] instructions) =>
+        Summarize(method, locals, calls, static _ => false, instructions);
+
+    private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
+        Func<CilInstruction, MethodInstanceModel?> calls, Func<string, bool> isDispatchSite,
+        params (CilInstruction Instruction, CliValueKind[] Entry)[] instructions) =>
+        Summarize(method, locals, calls, isDispatchSite, null, instructions);
+
+    private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
+        Func<CilInstruction, MethodInstanceModel?> calls, Func<string, bool> isDispatchSite,
+        IReadOnlyDictionary<int, int>? guarded, (CilInstruction Instruction, CliValueKind[] Entry)[] instructions)
     {
         var body = new CilMethodBody(method.Definition, 8, [.. locals.Select(local => local.StackKind)],
             [.. instructions.Select(item => item.Instruction)])
@@ -322,8 +667,9 @@ public sealed class ReceiverFlowSummarizerTests
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var managed = new ManagedMethodBody(method, new(graph, entries, entries));
         var summarizer = new ReceiverFlowSummarizer(new Calls(calls), new TypeOperands(), new NoFields(), new NoDelegates(),
-            new SiteKeys(), static _ => false, new NoReachingStores(), new NoRuntimeFields(), new NoReflectionObjects());
-        return summarizer.Summarize(managed);
+            new SiteKeys(), isDispatchSite, new NoReachingStores(), new NoRuntimeFields(), new NoReflectionObjects(),
+            new NoTypeIdentities(), new InlineArrays());
+        return summarizer.Summarize(managed, guarded);
     }
 
     private static CilInstruction I(int offset, CilOperation operation, CilOperand? operand = null) =>
@@ -369,7 +715,7 @@ public sealed class ReceiverFlowSummarizerTests
         public string Build(string caller, int offset) => $"{caller}@{offset}";
     }
 
-    private sealed class NoReachingStores : IReachingLocalStores
+    private sealed class NoReachingStores : IReachingStores
     {
         public IReadOnlyDictionary<int, ImmutableArray<int>>? Resolve(ControlFlowGraph graph, IReadOnlySet<int> locals) => null;
     }
@@ -377,6 +723,18 @@ public sealed class ReceiverFlowSummarizerTests
     private sealed class NoRuntimeFields : IRuntimeWrittenFields
     {
         public bool IsWritten(FieldDefinitionModel field) => false;
+    }
+
+    // Items is an inline array of objects.
+    private sealed class InlineArrays : IReceiverFlowInlineArrays
+    {
+        public FlowNodeKey? ElementField(CliTypeIdentity array, CliTypeIdentity element) =>
+            array == Items && element == Object ? ItemsElement : null;
+    }
+
+    private sealed class NoTypeIdentities : ITypeIdentityResolver
+    {
+        public CliTypeIdentity GetTypeIdentity(EntityKey type) => throw new InvalidOperationException("No type is resolved.");
     }
 
     private sealed class NoReflectionObjects : IReflectionObjectBounds

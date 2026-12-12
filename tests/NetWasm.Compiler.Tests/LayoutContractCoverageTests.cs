@@ -46,7 +46,6 @@ public sealed class LayoutContractCoverageTests
     [InlineData(ManagedExceptionKind.NullReference, "System.NullReferenceException")]
     [InlineData(ManagedExceptionKind.IndexOutOfRange, "System.IndexOutOfRangeException")]
     [InlineData(ManagedExceptionKind.DivideByZero, "System.DivideByZeroException")]
-    [InlineData(ManagedExceptionKind.Arithmetic, "System.ArithmeticException")]
     [InlineData(ManagedExceptionKind.Overflow, "System.OverflowException")]
     [InlineData(ManagedExceptionKind.InvalidCast, "System.InvalidCastException")]
     [InlineData(ManagedExceptionKind.OutOfMemory, "System.OutOfMemoryException")]

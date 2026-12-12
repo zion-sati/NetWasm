@@ -138,10 +138,30 @@ public sealed class EmptyFinallyRemovalCompilationTests
         { 40, -73720 },
     };
 
+    // Measured at Oz: at O3 the removal also lets a foreach over a List<T> take its enumerator's MoveNext into the
+    // loop (see ListForeachInliningCompilationTests), more code for a faster loop.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void O3EmitsLessCodeThanWithEmptyFinallys(WasmTarget target)
+    public void OzEmitsLessCodeThanWithEmptyFinallys(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"EmptyFinallyRemovalSize_{target}", Source);
+
+        var removed = Compile(assets, assembly, target, FinalWasmOptimization.Oz, null);
+        var kept = Compile(assets, assembly, target, FinalWasmOptimization.Oz,
+            new WasmOptimizationOverrides(EmptyFinallyRemoval: ManagedEmptyFinallyRemoval.Disabled));
+
+        Assert.True(removed.ApplicationModule.Length < kept.ApplicationModule.Length,
+            $"removed {removed.ApplicationModule.Length} bytes, kept {kept.ApplicationModule.Length}");
+        Assert.Equal(385, ExecuteWithStandardWasiNode(
+            kept.ApplicationModule, assets.Directory, 1, target, kept.StaticDataEnd));
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void RemovedFinallysMatchDesktopAtO3(WasmTarget target)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource($"EmptyFinallyRemoval_{target}", Source);
@@ -150,8 +170,6 @@ public sealed class EmptyFinallyRemovalCompilationTests
         var kept = Compile(assets, assembly, target, FinalWasmOptimization.O3,
             new WasmOptimizationOverrides(EmptyFinallyRemoval: ManagedEmptyFinallyRemoval.Disabled));
 
-        Assert.True(removed.ApplicationModule.Length < kept.ApplicationModule.Length,
-            $"removed {removed.ApplicationModule.Length} bytes, kept {kept.ApplicationModule.Length}");
         foreach (var (input, expected) in Cases.Select(row => row.Data))
         {
             Assert.Equal(expected, ExecuteWithStandardWasiNode(

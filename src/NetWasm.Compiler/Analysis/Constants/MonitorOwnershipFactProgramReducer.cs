@@ -23,12 +23,12 @@ internal sealed class MonitorOwnershipFactProgramReducer(
     ITypeFinder types,
     IMethodRepository methods,
     IMethodSpecializer rewrites,
-    IProgramFactRecorder? facts = null) : IReachableProgramReducer
+    IProgramFactRecorder facts) : IReachableProgramReducer
 {
-    private readonly IProgramFactRecorder? _facts = facts;
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
+    private readonly IProgramFactRecorder _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private MonitorMembers? _members;
     private bool _folded;
 
@@ -42,7 +42,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         // A program asks only through Monitor, so one that asks has the core library's members.
         var asking = bodies.Where(body => Asking(body.Body.Instructions).Any()).ToArray();
         if (asking.Length == 0 && !_folded) return ImmutableDictionary<string, CilMethodBody>.Empty;
-        var observed = _facts?.Held?.OwnershipObserved == true || bodies.Any(body => body.Body.Instructions.Any(Names));
+        var observed = _facts.Held?.OwnershipObserved == true || bodies.Any(body => body.Body.Instructions.Any(Names));
         if (observed && _folded)
         {
             throw new InvalidOperationException(
@@ -50,7 +50,7 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         }
         if (observed || asking.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
         _folded = true;
-        _facts?.Record(new MonitorOwnershipFolded());
+        _facts.Record(new MonitorOwnershipFolded());
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var body in asking)
         {
@@ -94,7 +94,8 @@ internal sealed class MonitorOwnershipFactProgramReducer(
         var monitor = _types.FindType("System.Threading.Monitor").Methods.Select(_methods.GetMethod)
             .Where(method => method.IsStatic).ToArray();
         return _members = new MonitorMembers(
-            monitor.Single(method => method.Name == "OwnershipObserved").Key,
+            monitor.ContractMember(method => method.Name == "OwnershipObserved", "System.Threading.Monitor", "OwnershipObserved",
+                "as a static method").Key,
             [.. monitor.Where(method => method.Name is "Exit" or "IsEntered").Select(method => method.Key)]);
     }
 

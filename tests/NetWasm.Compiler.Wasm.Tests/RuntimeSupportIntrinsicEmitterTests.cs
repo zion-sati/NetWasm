@@ -19,6 +19,7 @@ public sealed class RuntimeSupportIntrinsicEmitterTests
     [InlineData(RuntimeIntrinsic.IsReferenceOrContainsReferences, 1)]
     [InlineData(RuntimeIntrinsic.GetArrayDataReference, 1)]
     [InlineData(RuntimeIntrinsic.StringGetRawDataReference, 1)]
+    [InlineData(RuntimeIntrinsic.StructMarshallingObjectStart, 1)]
     [InlineData(RuntimeIntrinsic.StringEqualsOrdinal, 2)]
     [InlineData(RuntimeIntrinsic.NativeIntegerSize, 0)]
     [InlineData(RuntimeIntrinsic.ComponentReallocate, 4)]
@@ -37,6 +38,7 @@ public sealed class RuntimeSupportIntrinsicEmitterTests
             RuntimeIntrinsic.ReRegisterForFinalize or
             RuntimeIntrinsic.GetArrayDataReference or
             RuntimeIntrinsic.StringGetRawDataReference or
+            RuntimeIntrinsic.StructMarshallingObjectStart or
             RuntimeIntrinsic.StringEqualsOrdinal or
             RuntimeIntrinsic.ComponentResourceHandleCreate)
         {
@@ -53,6 +55,24 @@ public sealed class RuntimeSupportIntrinsicEmitterTests
         EmitThroughCapability(emitter, request);
 
         Assert.NotEmpty(EmitterTestSupport.GetCodeBytes(request.Instruction));
+    }
+
+    [Fact]
+    public void ObjectStartIsTheObjectReferenceAsAByref()
+    {
+        var request = EmitterTestSupport.CreateRuntimeIntrinsicRequest(
+            RuntimeIntrinsic.StructMarshallingObjectStart,
+            [CliValueKind.ManagedReference]);
+        var reference = request.Local(0, CliValueKind.ManagedReference);
+        var byref = request.Local(0, CliValueKind.ManagedAddress);
+        Assert.InRange(reference, 0, 127);
+        Assert.InRange(byref, 0, 127);
+
+        EmitThroughCapability(new StructMarshallingObjectStartIntrinsicEmitter(), request);
+
+        Assert.Equal(
+            [WasmOpcodes.LocalGet, (byte)reference, WasmOpcodes.LocalSet, (byte)byref],
+            EmitterTestSupport.GetCodeBytes(request.Instruction));
     }
 
     [Fact]
@@ -227,6 +247,7 @@ public sealed class RuntimeSupportIntrinsicEmitterTests
                 new StringGetRawDataReferenceIntrinsicEmitter(
                     layouts,
                     addresses),
+            RuntimeIntrinsic.StructMarshallingObjectStart => new StructMarshallingObjectStartIntrinsicEmitter(),
             RuntimeIntrinsic.StringEqualsOrdinal =>
                 new StringEqualsOrdinalIntrinsicEmitter(
                     layouts,

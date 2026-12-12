@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { guestUnsigned } from "./guest-unsigned.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
 export function registerStackTraceSymbols(runtime, memory, symbols, adapter) {
@@ -31,7 +32,7 @@ export function registerStackTraceSymbols(runtime, memory, symbols, adapter) {
         `failed to allocate stack-trace symbol ${symbol.id}`);
     }
     try {
-      const offset = typeof address === "bigint" ? Number(address) : address;
+      const offset = guestUnsigned(address);
       if (!Number.isSafeInteger(offset) || offset < 0
           || offset > memory.buffer.byteLength - byteLength) {
         throw new NetWasmHostError(

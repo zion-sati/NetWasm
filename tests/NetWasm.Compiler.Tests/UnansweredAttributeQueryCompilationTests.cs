@@ -220,6 +220,13 @@ public sealed class UnansweredAttributeQueryCompilationTests
             private static object? UnsupportedOverload() =>
                 Attribute.GetCustomAttribute(new FakeParameter(), typeof(MarkerAttribute));
 
+            // From a call that may return a Type instead, so neither a copy of Provider nor the flow of the call's result
+            // knows the provider's class (either would otherwise call CustomProvider's GetCustomAttributes directly, and
+            // the query would be answered).
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static ICustomAttributeProvider NewProvider(int input) =>
+                input > 0 ? new CustomProvider() : typeof(Target);
+
             // A target's own query through the interface: the program's provider answers it itself.
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static object? Provider(ICustomAttributeProvider provider) =>
@@ -258,7 +265,7 @@ public sealed class UnansweredAttributeQueryCompilationTests
                     Throws<PlatformNotSupportedException>(MethodHandle) +
                     Throws<PlatformNotSupportedException>(UnsupportedOverload);
                 var answered = Answered(input) is MarkerAttribute ? 1 : 0;
-                var provided = Provider(new CustomProvider()) is object[] { Length: 1 } ? 1 : 0;
+                var provided = Provider(NewProvider(input)) is object[] { Length: 1 } ? 1 : 0;
                 var desktop =
                     Throws<ArgumentNullException>(NullTarget) +
                     Throws<ArgumentNullException>(NullFilter) +

@@ -45,7 +45,7 @@ internal static class Program
         }
         catch (CompilerException exception)
         {
-            logger.Report(exception);
+            logger.Report(exception, services.GetRequiredService<INativeFrameReader>());
             if (exception.Diagnostic.Code == DiagnosticCode.InvalidCommandLine)
             {
                 console.WriteLine(NwcHelp.Hint);

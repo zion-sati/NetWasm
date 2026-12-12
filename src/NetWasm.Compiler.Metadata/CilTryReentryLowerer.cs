@@ -144,7 +144,7 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
                 ? new CilOperand.BranchTarget(instruction.Operation == CilOperation.Leave
                     ? own[branch.Offset]
                     : Resolve(Around(nesting, exceptionRegions, instruction.Offset), branch.Offset))
-                : instruction.Operand, instruction);
+                : instruction.Operand, instruction, instruction.CallSite);
         }
 
         return new(
@@ -183,10 +183,11 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
         int End(int blockEnd) =>
             zonesAt.TryGetValue(blockEnd, out var starting) ? entry[starting[0]] : own[blockEnd];
 
-        void Add(CilOperation operation, CilOperand operand, CilInstruction source) => result.Add(
+        void Add(CilOperation operation, CilOperand operand, CilInstruction source, long site = 0) => result.Add(
             new CilInstruction(result.Count, result.Count + 1, operation, operand)
             {
                 OriginalOffset = source.SourceOffset,
+                CallSite = site,
             });
     }
 

@@ -15,7 +15,7 @@ internal sealed class ArrayGetLowerBoundIntrinsicEmitter(
     {
         var array = request.Local(0, CliValueKind.ManagedReference);
         var dimension = request.Local(1, CliValueKind.I4);
-        receivers.Validate(code, array, request.Instruction.Context.ManagedThrowFunction);
+        receivers.Validate(request, code, array);
         Get(code, dimension);
         Get(code, array);
         Call(code, RuntimeImportSymbol.ArrayRank);

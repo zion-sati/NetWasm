@@ -31,6 +31,15 @@ try {
   if (document.querySelector("#managed").textContent !== "completed:42"
       || document.querySelector("#released").textContent !== "released")
     throw new Error("Page callback or subscription disposal failed.");
+  // Code splitting: the same reports either way; a split build's deployment lists the reports piece, and only it.
+  const reports = document.querySelector("#reports").textContent;
+  if (reports !== "area=16;describe=report Quarterly 2026;perimeter=16;scaled=13;fail=4:report 4;boxes=10000;guard=9;made=1")
+    throw new Error(`Reports gave ${reports}`);
+  const split = JSON.parse(document.body.dataset.metrics).split;
+  const pieces = manifest.artifacts.filter(artifact => artifact.role === "lazy-piece")
+    .map(artifact => artifact.relativePath);
+  if (pieces.join() !== (split ? "BrowserCommand.reports.lazy.wasm" : ""))
+    throw new Error(`The deployment lists the pieces ${pieces.join()} for a build that ${split ? "splits" : "does not split"}.`);
   result.textContent = "passed";
   document.body.dataset.state = "passed";
 } catch (error) {

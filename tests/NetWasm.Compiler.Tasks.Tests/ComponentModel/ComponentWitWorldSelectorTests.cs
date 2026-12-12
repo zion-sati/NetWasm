@@ -51,7 +51,7 @@ public sealed class ComponentWitWorldSelectorTests
             null,
             [new("", null, "")],
             [])));
-        Assert.Throws<InvalidOperationException>(() => selector.Select(new(
+        Assert.Throws<InvalidTaskInputException>(() => selector.Select(new(
             "command.wit",
             null,
             [

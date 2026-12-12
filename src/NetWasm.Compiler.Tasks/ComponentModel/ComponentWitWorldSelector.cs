@@ -49,7 +49,7 @@ internal sealed class ComponentWitWorldSelector : IComponentWitWorldSelector
             .ToArray();
         if (selected.Length > 1)
         {
-            throw new InvalidOperationException(
+            throw new InvalidTaskInputException(
                 "Reachable WIT imports activate multiple component-world variants.");
         }
         if (selected.Length == 0)

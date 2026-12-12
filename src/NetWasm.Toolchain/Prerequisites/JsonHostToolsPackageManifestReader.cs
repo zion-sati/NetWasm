@@ -19,7 +19,7 @@ public sealed class JsonHostToolsPackageManifestReader : IHostToolsPackageManife
             var root = document.RootElement;
             if (root.GetProperty("schemaVersion").GetInt32() != 1)
             {
-                throw new InvalidDataException("Unsupported host-tools manifest schema.");
+                throw new HostToolsPackageException("Unsupported host-tools manifest schema.");
             }
 
             var upstream = root.GetProperty("upstream");
@@ -53,7 +53,7 @@ public sealed class JsonHostToolsPackageManifestReader : IHostToolsPackageManife
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException)
         {
-            throw new InvalidDataException("The host-tools package manifest is malformed.", exception);
+            throw new HostToolsPackageException("The host-tools package manifest is malformed.", exception);
         }
     }
 }

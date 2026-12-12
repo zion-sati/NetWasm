@@ -17,14 +17,18 @@ using NetWasm.Compiler.Analysis.Delegates;
 namespace NetWasm.Compiler.Analysis.Reachability;
 
 internal sealed class ReachableMethodApplier(
-    ITypeIdentityResolver typeIdentities,
-    IJavaScriptErrorConstructorRecorder exportFailures) : IReachableMethodApplier
+    IReachabilityInstructionApplier instructions,
+    IJavaScriptErrorConstructorRecorder exportFailures,
+    ILazyPieceStopRecorder lazyPieceStops) : IReachableMethodApplier
 {
+    private readonly ILazyPieceStopRecorder _lazyPieceStops = lazyPieceStops ??
+        throw new ArgumentNullException(nameof(lazyPieceStops));
+
     private readonly IJavaScriptErrorConstructorRecorder _exportFailures = exportFailures ??
         throw new ArgumentNullException(nameof(exportFailures));
 
-    private readonly ITypeIdentityResolver _typeIdentities = typeIdentities ??
-        throw new ArgumentNullException(nameof(typeIdentities));
+    private readonly IReachabilityInstructionApplier _instructions = instructions ??
+        throw new ArgumentNullException(nameof(instructions));
 
     public void Apply(ReachabilitySession session, ReachableMethodAnalysis analysis)
     {
@@ -38,16 +42,7 @@ internal sealed class ReachableMethodApplier(
         {
             session.State.Types.Add(catchType);
         }
-        foreach (var region in analysis.ReachableRegions)
-        {
-            if (region.CatchTypeIdentity is not { } identity)
-                continue;
-            if (identity.ContainsGenericParameters)
-                throw new CompilerException(new CompilerDiagnostic(
-                    DiagnosticCode.UnsupportedMetadata, "An executable catch type must be closed."));
-            session.AddRuntimeType(identity);
-            session.AddConstructedType(identity);
-        }
+        ApplyCatchTypes(session, analysis.ReachableRegions);
         session.State.Contributions[analysis.Method.CanonicalName] = new(analysis.Method.Definition.Key, analysis.Contribution);
         if (analysis.Method.IsConstructed)
         {
@@ -57,79 +52,31 @@ internal sealed class ReachableMethodApplier(
         {
             session.State.Methods.Add(analysis.Method.Definition.Key, analysis.Body);
         }
-        ApplyInstructions(session, analysis.Instructions);
+        _instructions.Apply(session, analysis.Instructions);
         _exportFailures.Record(session, analysis.Method);
+        _lazyPieceStops.Record(session, analysis.Method);
         session.State.RequiredTypes.UnionWith(analysis.RequiredTypes);
+        if (analysis.OptimizedAgain) session.State.OptimizedAgain.Add(analysis.Method.CanonicalName);
+        if (!analysis.Body.Body.InlinedMethods.IsEmpty)
+            session.State.InlinedMethods[analysis.Method.CanonicalName] = analysis.Body.Body.InlinedMethods;
+        // A scan of the type table can make any type's Type object; the comparisons with typeof the body makes wait for
+        // their types (TypeSwitches.TypeSwitchLedger).
+        if (ReachabilityMarkers.ScansTypeTable(analysis.Method)) session.State.TypeSwitches.Scan();
+        session.State.TypeSwitches.File(analysis);
     }
 
-    private void ApplyInstructions(ReachabilitySession session, ReachabilityInstructionAnalysis analysis)
+    // The catch types of the handlers that can run: each catch's exception can be made and caught.
+    internal static void ApplyCatchTypes(ReachabilitySession session, ImmutableArray<CilExceptionRegion> regions)
     {
-        session.TypeHandleSeeds.UnionWith(analysis.RuntimeTypes);
-        session.State.RequiresTypeFacts |= analysis.RequiresTypeFacts;
-        session.State.RequiresGenericArguments |= analysis.RequiresGenericArguments;
-        session.State.RequiresDeclaringTypes |= analysis.RequiresDeclaringTypes;
-        session.State.RequiresGenericDefinitions |= analysis.RequiresGenericDefinitions;
-        session.State.RequiresAssemblies |= analysis.RequiresAssemblies;
-        session.State.RequiresElementTypes |= analysis.RequiresElementTypes;
-        session.State.RequiresTypeAttributes |= analysis.RequiresTypeAttributes;
-        session.State.RequiresInterfaces |= analysis.RequiresInterfaces;
-        session.State.RequiresMemberNames |= analysis.RequiresMemberNames;
-        session.State.RequiresManifestResources |= analysis.RequiresManifestResources;
-        session.State.RequiresAssemblyNames |= analysis.RequiresAssemblyNames;
-        session.State.RequiresAssemblyEnumeration |= analysis.RequiresAssemblyEnumeration;
-        foreach (var type in analysis.RuntimeTypes)
+        foreach (var region in regions)
         {
-            session.AddRuntimeType(type);
-        }
-        foreach (var type in analysis.ConstructedTypes)
-        {
-            session.AddConstructedType(type, retainElementModifierIdentity: true);
-        }
-        foreach (var type in analysis.AllocatedTypes)
-        {
-            session.AddAllocatedType(type);
-        }
-        foreach (var type in analysis.Types)
-        {
-            session.State.Types.Add(type);
-            session.State.TypeDependencyPaths.TryAdd(_typeIdentities.GetTypeIdentity(type).CanonicalName,
-                session.CurrentDependencyPath);
-        }
-        foreach (var literal in analysis.Strings)
-        {
-            session.State.Strings.Add(literal);
-        }
-        foreach (var method in analysis.Methods)
-        {
-            session.VisitMethod(method.Operation, method.Method);
-        }
-        foreach (var entity in analysis.Entities)
-        {
-            session.VisitEntity(entity.Operation, entity.Entity);
-        }
-        foreach (var field in analysis.Fields)
-        {
-            session.VisitField(field);
-        }
-        foreach (var method in analysis.MethodDescriptors)
-        {
-            session.AddMethodDescriptor(method);
-        }
-        foreach (var field in analysis.FieldDescriptors)
-        {
-            session.AddFieldDescriptor(field);
-        }
-        foreach (var dispatch in analysis.Dispatches)
-        {
-            session.AddDispatch(dispatch.Key, dispatch.Declaration);
-        }
-        foreach (var callable in analysis.CallableMethods)
-        {
-            session.AddCallable(callable);
-        }
-        foreach (var callback in analysis.NativeCallbacks)
-        {
-            session.State.NativeCallbacks.TryAdd(callback.CanonicalName, callback);
+            if (region.CatchTypeIdentity is not { } identity)
+                continue;
+            if (identity.ContainsGenericParameters)
+                throw new CompilerException(new CompilerDiagnostic(
+                    DiagnosticCode.UnsupportedMetadata, "An executable catch type must be closed."));
+            session.AddRuntimeType(identity);
+            session.AddConstructedType(identity);
         }
     }
 }

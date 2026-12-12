@@ -101,8 +101,7 @@ under the same rules: a constant piece name and a lambda written at the call.
   fields, calls and arithmetic, without `?:` or `??` (use a local for those).
 - The marked method must run the body only through `LazyModule.LoadAsync`, with the
   same piece name. It may keep both and call `LoadAsync` later, when the route
-  opens. If it runs the body any other way before the piece is loaded, that call
-  throws `InvalidOperationException` in a split build.
+  opens.
 - A `LoadAsync` call that passes on a name and a body it was given, rather than a
   constant and a lambda, is not a split point itself. The build says nothing about
   it: the split point is the call to the marked method.
@@ -125,6 +124,12 @@ NetWasm code splitting: main module 232785 bytes (SplitSample.wasm).
 NetWasm code splitting: piece 'reports-page' 103328 bytes (SplitSample.reports-page.lazy.wasm).
 NetWasm code splitting: piece 'settings-dialog' 349039 bytes (SplitSample.settings-dialog.lazy.wasm).
 ```
+
+When some of a piece's functions cannot move (see
+[Calls and function indices into pieces](#calls-and-function-indices-into-pieces)),
+its line also says how many stay in the main module. The compiler's diagnostic
+log (`-p:NetWasmDiagnosticLogPath=<path>`, see [diagnostics](diagnostics.md))
+names each one and why.
 
 Serve the pieces with the rest of the deployment, from the same folder. A static
 host that precompresses `.wasm` files can compress the pieces too.
@@ -167,6 +172,12 @@ the piece is not loaded. A method moves to piece P only if it is missing from P'
 analysis and present in every other analysis. A method that two pieces reach,
 or that the main module reaches, stays in the main module.
 
+Each piece's analysis is a whole-program analysis, so a split build analyzes
+the program once more for every piece: its compile time grows with the number
+of pieces. The analyses are independent and run side by side, up to four at a
+time, so the build's peak memory grows with them too. Each keeps only the
+methods it reached.
+
 Some methods always stay in the main module: exports, the entry point, module
 initializers, native callbacks, host callbacks (JavaScript imports and their
 invoke helpers), methods the compiler generates calls to, and
@@ -192,10 +203,14 @@ a vtable slot, an interface dispatch cell), still names the same function.
 A function that moved to a piece leaves a stand-in at its index in the main
 module. The stand-in has the same type. It reads the piece's slot in the exported
 funcref table `netwasm.split.table`. If the slot is null, it calls
-`LazyModuleHost.ThrowNotLoaded(piece)` with the piece's number. That throws
-`InvalidOperationException` with the piece's name, which the host looks up from
-the number (`split_piece_name`). Otherwise it forwards its arguments with
-`call_indirect`.
+`LazyModuleHost.NotLoaded(piece)`, which passes the piece's number to the host
+import `split_not_loaded`, and then traps. The host writes the piece's name to
+the console and returns. The trap stops the program,
+and no `catch` or `finally` sees it. An exception would not be safe there: a
+caller of a function that never allocates may hold references the collector
+cannot see, so nothing of the program may run after an early call. The loader
+stops too, and no load settles after that. Otherwise the stand-in forwards its
+arguments with `call_indirect`.
 
 Callers are unchanged. A direct call, an indirect call through the main table, a
 delegate invoke and a virtual call all reach the stand-in, and through it the
@@ -211,7 +226,7 @@ it calls. It fills its slots with an active element segment. The main module
 exports those names under the `netwasm.split.` prefix. Some functions cannot
 move, and the splitter keeps them in the main module: one that is exported,
 started, has its reference taken (`ref.func`), or uses a table, data or element
-segment directly.
+segment directly. The build's line for the piece counts them.
 
 Statics, string literals and type data live in the main module's memory and
 static data. Pieces read and write them there.
@@ -231,24 +246,26 @@ with splitting off, for example in the name-section names of
 `<PrivateImplementationDetails>` generic methods, which carry those tokens.
 
 A split build turns off compiled units (`NetWasmCompiledUnits`) and their early
-cutoff, because a piece depends on the whole partition.
+cutoff, because a piece depends on the whole partition. An `O0` build with
+splitting on therefore compiles every method on every build.
 
 ## Hosts
 
 | Host | Code splitting |
 | --- | --- |
-| Browser page, JavaScript module (`JsModule`, `NetWasmJavaScriptHosts` `page`) | Supported. End to end in Chromium, Firefox and WebKit (`tests/end-to-end/browser-interop`, kind `split`). |
-| Node.js, raw-module command (`Exe` with `NetWasmRawWasm`, `dotnet run` or the published folder) | Supported. Its end-to-end test (`tests/end-to-end/code-splitting`) is not yet part of CI. |
-| Browser command (`Exe` with `NetWasmRawWasm` and `NetWasmPublishTarget` `browser`), Node.js and worker JavaScript modules | Loads through the same host code; not yet covered end to end. |
-| WASI command or Component (Wasmtime, jco, Spin, wasmCloud), WIT worker, plain core module | Not supported: these hosts link one module. The SDK stops the build with `NWSDK113`, and `nwc` with error `NW1022`. |
+| Browser page, JavaScript module (`JsModule`, `NetWasmJavaScriptHosts` `page`) | Supported. End to end in Chromium, Firefox and WebKit (`tests/end-to-end/browser-interop`, kind `split`), with the default collector and with each `NetWasmGarbageCollector` (`Compact`, `NetWasm`, `NetWasmGen`). |
+| Worker JavaScript module (`NetWasmJavaScriptHosts` `worker`) | Supported. End to end in the three browsers, with and without splitting (kind `worker`). |
+| Browser command (`Exe` with `NetWasmRawWasm` and `NetWasmPublishTarget` `browser`) | Supported. End to end in the three browsers, with and without splitting (kind `command`). |
+| Node.js, raw-module command (`Exe` with `NetWasmRawWasm`, `dotnet run` or the published folder) and JavaScript module (`NetWasmJavaScriptHosts` `node`) | Supported. End to end under Node.js on Linux, macOS and Windows (`tests/end-to-end/code-splitting`). |
+| WASI command or Component (Wasmtime, jco, Spin, wasmCloud), WIT worker, plain core module | Not supported: these hosts link one module. The build stops with error `NW1024`. |
 
 ## Diagnostics
 
 | Code | When | Meaning |
 | --- | --- | --- |
-| `NW1022` warning | A `LoadAsync` call, or a call to a method marked `[LazyLoadForwarder]`, breaks a rule above: its body is not a lambda written at the call, or the call also stores it in a field; its piece name is not a constant string, or not a valid name; the piece would be empty; the piece's analysis failed; or a marked method has no parameter by the name given, or its body parameter does not follow its piece parameter. | The call runs its body from the main module. The program behaves the same, without the size saving. |
-| `NW1022` error | `nwc -codesplitting+` for a plain core module, or for a WIT world without the JavaScript export boundary. | No host would load the pieces. |
-| `NWSDK113` error | `NetWasmCodeSplitting` is true for a project that is not JavaScript-hosted (`NetWasmRawWasm` is not true). | As above, from the SDK. |
+| `NW1022` warning | A `LoadAsync` call, or a call to a method marked `[LazyLoadForwarder]`, breaks a rule above: its body is not a lambda written at the call, or the call also stores it in a field; its piece name is not a constant string, or not a valid name; the piece would be empty; a marked method has no parameter by the name given, or its body parameter does not follow its piece parameter; or nothing in the program loads a piece (no call reaches `LoadAsync` or `PreloadAsync`). | The call runs its body from the main module. The program behaves the same, without the size saving. |
+| `NW1024` error | `nwc -codesplitting+` for a plain core module, or for a WIT world without the JavaScript export boundary. | No host would load the pieces. |
+| `NWSDK114` error | A piece the build's piece list names has no module beside the application (deleted after the build), or the list cannot be read. | The build deploys the pieces the list names, not the files that happen to be in the folder. Rebuild the project. |
 
 ## Limits
 
@@ -311,7 +328,7 @@ From localhost, the smaller main module saves little: compiling 233 KB rather
 than 605 KB is a few milliseconds. The first opening of a lazy view pays to fetch
 and compile its piece, 5 to 60 ms here. On a slow connection the download
 dominates. With Chromium throttled to 4 Mbit/s and 40 ms latency
-(`measure.mjs … 5 chromium 4000`):
+(`node measure.mjs out/split out/unsplit 5 chromium 4000`):
 
 | Build | First run | Reports, first | Settings, first |
 | --- | --- | --- | --- |

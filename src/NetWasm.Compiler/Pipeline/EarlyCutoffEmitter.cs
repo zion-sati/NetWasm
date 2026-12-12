@@ -133,7 +133,8 @@ internal sealed class EarlyCutoffEmitter(
                 edited);
             if (stackTraces is null) return Declined("the stack-trace symbols changed");
             if (SymbolRenaming.Of(facts, stackTraces.Table.Symbols, BuildIds, sidecars) is not { } renamed)
-                return Declined("the stack-trace lines moved, and the last compile kept no digest to take its build ID again");
+                return Declined(
+                    "the stack-trace lines moved, and the last compile kept no sidecars or digest to take its build ID again");
             renaming = renamed;
         }
         if (edited.Length == 0)
@@ -155,6 +156,10 @@ internal sealed class EarlyCutoffEmitter(
         var analyzed = editedMethods.Analyze(metadata, preparation, edited, plans.Program.AllocatedTypes);
         if (!analyzed.Unanalyzed.IsEmpty)
             return Declined($"{analyzed.Unanalyzed[0]} has no instance of its own to analyze alone");
+        // A comparison with typeof holds back the code it guards until the whole program can make its type, which a
+        // method analyzed alone cannot tell: an edited method that makes one compiles in full.
+        if (analyzed.Methods.FirstOrDefault(static method => !method.TypeSwitchGroups.IsEmpty) is { } compares)
+            return Declined($"{compares.Method.CanonicalName} compares a Type with typeof, which only a full compile decides");
         // Every virtual call is dispatched by receiver flow, so a contribution also covers what the method gives the flow, as
         // the full compile records it (MethodFlowContributionRecorder).
         var contributions = analyzed.Methods.ToDictionary(method => method.Method.CanonicalName, method => new MethodContributionRecord(

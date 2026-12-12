@@ -42,7 +42,7 @@ public sealed class WitWorkerClientWriter(
         var layouts = _layouts.Plan(contract);
         if (contract.Exports.Any(export => export!.Kind!.Name != "freestanding")
             || layouts.Values.Any(layout => !_values.ContainsKey(layout.Kind)))
-            throw new NotSupportedException("Resource-bearing application exports are unsupported by Web Workers");
+            throw new InvalidTaskInputException("Resource-bearing application exports are unsupported by Web Workers");
         var js = new StringBuilder();
         var ts = new StringBuilder();
         var module = new Uri(Path.Combine(request.HostingJavaScriptRoot, "worker-session-client.mjs")).AbsoluteUri;

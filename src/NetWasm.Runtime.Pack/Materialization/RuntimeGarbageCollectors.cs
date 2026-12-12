@@ -30,6 +30,6 @@ internal static class RuntimeGarbageCollectors
     public static void RequireProgramFor(string garbageCollector, ImmutableArray<string> runtimeFeatures)
     {
         if (garbageCollector == NetWasmGen && !runtimeFeatures.Contains(ReferenceWriteBarrierFeature))
-            throw new InvalidOperationException(UnrecordedWritesMessage);
+            throw new InvalidTaskInputException(UnrecordedWritesMessage);
     }
 }

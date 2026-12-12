@@ -68,5 +68,5 @@ internal sealed class TerminalBranchJoinSelector(IBranchJoinSelector fallback) :
         block.Instructions.Take(block.Instructions.Length - 1).All(instruction =>
             instruction.Operation is CilOperation.Nop or CilOperation.LoadLocal or
                 CilOperation.LoadArgument or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
-                CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull);
+                CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull);
 }

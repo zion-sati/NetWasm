@@ -244,10 +244,11 @@ public sealed class ConstantTripLoopUnrollerCorpusTests(CorrectnessTestRunner ru
         Assert.Equal(loops, Looping(rolled, loops));
     }
 
-    // The methods named that still branch backwards.
+    // The methods named that still branch backwards (a method, not its loop twin, which shares its name).
     private static string[] Looping(CompilationResult result, string[] names) =>
         [.. result.Program.Methods.Values
-            .Where(method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.ConstantTrips.EntryPoint" &&
+            .Where(method => method.Method.Definition.LoopTwinOf is null &&
+                method.Method.DeclaringType.FullName == "NetWasm.Correctness.ConstantTrips.EntryPoint" &&
                 names.Contains(method.Method.Definition.Name) &&
                 method.Body.Instructions.Any(static instruction =>
                     instruction.Operand is CilOperand.BranchTarget { Offset: var target } && target <= instruction.Offset))

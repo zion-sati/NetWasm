@@ -29,13 +29,16 @@ public sealed partial class ManagedThrowSiteCompilationTests
         public static class EntryPoint
         {
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Read(Holder holder) => holder.Value;
+            private static int Read(Holder holder, bool read) => read ? holder.Value : 0;
 
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Add(int left, int right) => checked(left + right);
+            private static int Add(int left, int right, bool add) => add ? checked(left + right) : 0;
 
             [MethodImpl(MethodImplOptions.NoInlining)]
-            private static int Element(int[] values, int index) => values[index];
+            private static int Element(int[] values, int index, bool read) => read ? values[index] : 0;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int First(int[] values) => values[0];
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static int Positive(int value) =>
@@ -49,9 +52,11 @@ public sealed partial class ManagedThrowSiteCompilationTests
                 var holder = input == 1 ? null : new Holder { Value = 2 };
                 var values = new[] { 3, 4 };
                 var total = 0;
-                try { total += Read(holder!); } catch (NullReferenceException) { total += 10; }
-                try { total += Add(input == 2 ? int.MaxValue : 5, 1); } catch (OverflowException) { total += 100; }
-                try { total += Element(values, input == 3 ? 2 : 1); } catch (IndexOutOfRangeException) { total += 1000; }
+                var read = input >= 0;
+                try { total += Read(holder!, read); } catch (NullReferenceException) { total += 10; }
+                try { total += Add(input == 2 ? int.MaxValue : 5, 1, read); } catch (OverflowException) { total += 100; }
+                try { total += Element(values, input == 3 ? 2 : 1, read); } catch (IndexOutOfRangeException) { total += 1000; }
+                try { total += First(input == 5 ? new int[0] : values); } catch (IndexOutOfRangeException) { total += 1000000; }
                 try { total += Positive(input == 4 ? -1 : 7); } catch (ArgumentOutOfRangeException) { total += 10000; }
                 var original = new InvalidOperationException("kept");
                 try { Rethrow(original); } catch (InvalidOperationException caught) when (ReferenceEquals(caught, original)) { total += 100000; }
@@ -86,22 +91,52 @@ public sealed partial class ManagedThrowSiteCompilationTests
             .Select(static function => function.Name)
             .ToArray();
         Assert.Equal(["$managed.throw", "$managed.rethrow"], throwing);
-        foreach (var name in new[] { "Read", "Add", "Element", "Positive" })
+        foreach (var name in new[] { "Read", "Add", "Element", "First", "Positive" })
         {
             var body = Assert.Single(functions, function => function.Name == $"$EntryPoint::{name}").Body;
             Assert.Contains("call $managed.throw", body, StringComparison.Ordinal);
         }
+        // Above O0 a failed check inside a block, loop or if calls its kind's throw function, which passes managed.throw
+        // the kind's tag; at None the check passes the tag itself, and no kind has a throw function.
+        foreach (var (name, kind) in new[] { ("Read", "NullReference"), ("Add", "Overflow"), ("Element", "IndexOutOfRange") })
+        {
+            var body = Assert.Single(functions, function => function.Name == $"$EntryPoint::{name}").Body;
+            Assert.Equal(preset != FinalWasmOptimization.None,
+                body.Contains($"call $managed.throw.{kind}\n", StringComparison.Ordinal));
+            Assert.Equal(preset == FinalWasmOptimization.None, UnfoldedThrow().IsMatch(body));
+        }
+        // A check at the body's top level passes the tag itself at every level.
+        var first = Assert.Single(functions, static function => function.Name == "$EntryPoint::First").Body;
+        Assert.Matches(UnfoldedThrow(), first);
+        Assert.DoesNotContain("call $managed.throw.", first, StringComparison.Ordinal);
+        // Only a kind some check throws has a throw function, and only above O0.
+        var kindThrows = functions.Select(static function => function.Name)
+            .Where(static name => name.StartsWith("$managed.throw.", StringComparison.Ordinal)).ToArray();
+        Assert.Equal(preset == FinalWasmOptimization.None, kindThrows.Length == 0);
+        Assert.Equal(preset == FinalWasmOptimization.None ? [] : FoldedKinds, FoldedKinds.Intersect(kindThrows));
+        foreach (var kindThrow in kindThrows)
+        {
+            Assert.Contains(functions, function => function.Name != kindThrow &&
+                function.Body.Contains($"call {kindThrow}\n", StringComparison.Ordinal));
+        }
 
-        foreach (var (input, expected) in new[] { (0, 100019), (1, 100027), (2, 100113), (3, 101015), (4, 110012) })
+        foreach (var (input, expected) in new[]
+            { (0, 100022), (1, 100030), (2, 100116), (3, 101018), (4, 110015), (5, 1100019) })
         {
             Assert.Equal(expected,
                 ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, target, result.StaticDataEnd));
         }
     }
 
+    private static readonly string[] FoldedKinds =
+        ["$managed.throw.NullReference", "$managed.throw.IndexOutOfRange", "$managed.throw.Overflow"];
+
     [GeneratedRegex(@"\n\s*\(func ")]
     private static partial Regex FunctionHeader();
 
     [GeneratedRegex(@"^\s*throw\s", RegexOptions.Multiline)]
     private static partial Regex ThrowInstruction();
+
+    [GeneratedRegex(@"call \$managed\.throw$", RegexOptions.Multiline)]
+    private static partial Regex UnfoldedThrow();
 }

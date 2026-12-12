@@ -366,7 +366,10 @@ public sealed class ComponentWorkflowContractTests
             FinalWasmOptimization optimization,
             bool converge,
             bool lowMemoryUnused,
-            bool keepNames)
+            bool keepNames,
+            bool mergeSimilarFunctions,
+            LoopBranchLayoutPolicy loopBranchLayout,
+            CommutativeOperandOrderPolicy commutativeOperandOrder)
         {
             Calls++;
             InputPath = inputPath;

@@ -46,8 +46,8 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
         { "converted length from either branch", false },
         { "addresses through AsRef", true },
         { "addresses through AsPointer", true },
-        { "length behind an uncounted instruction", false },
-        { "converted length behind an uncounted instruction", false },
+        { "length a localloc's address", false },
+        { "length a converted localloc address", false },
         { "address through a one-type As", false },
         { "address through another method", false },
         { "Unsafe.SizeOf", true },
@@ -155,10 +155,10 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
             .Local(CilOperation.LoadLocalAddress, 1).Op(CilOperation.Call, Method(UnsafeType, "AsPointer", 1, [Big]))
             .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Call, Method(UnsafeType, "AsPointer", 1, [Big]))
             .Op(CilOperation.SizeOf, new CilOperand.TypeIdentity(Big)).Op(CilOperation.CopyBlock).Return()),
-        // localloc's effect on the stack is not counted, so no producer of the slot it leaves is found.
-        "length behind an uncounted instruction" => Body([Int64, Int64, Int32], code => Addresses(code)
+        // A length that is an address localloc returns is no size the folder knows.
+        "length a localloc's address" => Body([Int64, Int64, Int32], code => Addresses(code)
             .Op(CilOperation.LoadInt32, 8).Op(CilOperation.LocalAllocate).Op(CilOperation.CopyBlock).Return()),
-        "converted length behind an uncounted instruction" => Body([Int64, Int64, Int32], code => Addresses(code)
+        "length a converted localloc address" => Body([Int64, Int64, Int32], code => Addresses(code)
             .Op(CilOperation.LoadInt32, 8).Op(CilOperation.LocalAllocate).Op(CilOperation.ConvertNativeUInt)
             .Op(CilOperation.CopyBlock).Return()),
         "address through a one-type As" => Body([Big, Big, Int32], code => code

@@ -842,7 +842,7 @@ public sealed class StringAndArrayCompilationTests
                     try { _ = new string('x', -1); }
                     catch (System.ArgumentOutOfRangeException) { passed++; }
                     try { _ = new string('x', int.MaxValue); }
-                    catch (System.OverflowException) { passed++; }
+                    catch (System.OutOfMemoryException) { passed++; }
                     try
                     {
                         string? value = null;

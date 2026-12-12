@@ -55,10 +55,36 @@ public sealed class ManagedAssemblyContractTests
     [InlineData("Other", true, false)]
     public void ParseReadsIntrinsicOnlyInTheCoreLibrary(string assemblyName, bool attributed, bool intrinsic)
     {
+        using var parsed = ParseAttributed(assemblyName, "System.Runtime.CompilerServices.IntrinsicAttribute", attributed);
+
+        Assert.Equal(intrinsic, Assert.Single(parsed.Methods.Values, value => value.Name == "GetLower").IsIntrinsic);
+    }
+
+    [Theory]
+    // The core library marks its JavaScript interop members that throw without a JavaScript host (NW1023); another
+    // assembly's attribute of that name means nothing, and with a JavaScript host the marker means nothing.
+    [InlineData("NetWasm.CoreLib", true, false, true)]
+    [InlineData("NetWasm.CoreLib", true, true, false)]
+    [InlineData("NetWasm.CoreLib", false, false, false)]
+    [InlineData("Other", true, false, false)]
+    public void ParseReadsJavaScriptHostOnlyOnlyInTheCoreLibrary(string assemblyName, bool attributed, bool host,
+        bool required)
+    {
+        using var parsed = ParseAttributed(assemblyName,
+            "System.Runtime.InteropServices.JavaScript.JavaScriptHostOnlyAttribute", attributed,
+            host ? JavaScriptImportBinding.HostInterop : JavaScriptImportBinding.NoHost);
+
+        Assert.Equal(required,
+            Assert.Single(parsed.Methods.Values, value => value.Name == "GetLower").RequiresJavaScriptHost);
+    }
+
+    // An assembly declaring the attribute type and a method GetLower that carries it when attributed.
+    private static ManagedAssembly ParseAttributed(string assemblyName, string attributeName, bool attributed,
+        JavaScriptImportBinding? javaScriptBinding = null)
+    {
         var builder = new PersistedAssemblyBuilder(new AssemblyName(assemblyName), typeof(object).Assembly);
         var module = builder.DefineDynamicModule(assemblyName);
-        var attribute = module.DefineType("System.Runtime.CompilerServices.IntrinsicAttribute",
-            TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
+        var attribute = module.DefineType(attributeName, TypeAttributes.NotPublic | TypeAttributes.Sealed, typeof(Attribute));
         var constructor = attribute.DefineDefaultConstructor(MethodAttributes.Public);
         _ = attribute.CreateType();
         var owner = module.DefineType("Fixture.Vectors", TypeAttributes.Public);
@@ -69,10 +95,9 @@ public sealed class ManagedAssemblyContractTests
         _ = owner.CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        using var parsed = ManagedAssembly.Parse("memory/intrinsic.dll", image.ToArray(),
-            AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts());
-
-        Assert.Equal(intrinsic, Assert.Single(parsed.Methods.Values, value => value.Name == "GetLower").IsIntrinsic);
+        return ManagedAssembly.Parse("memory/attributed.dll", image.ToArray(),
+            AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts(), new NativeCallbackDeclarationReader(),
+            javaScriptBinding: javaScriptBinding);
     }
 
     [Fact]
@@ -427,8 +452,10 @@ public sealed class ManagedAssemblyContractTests
         return method;
     }
 
+    // With a JavaScript host, which NetWasm's own JSImport declarations need to stay imports.
     private static ManagedAssembly Parse(byte[] image) => ManagedAssembly.Parse("memory/contract.dll", image,
-        AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts());
+        AssemblyIdentityAliases.Empty, new StackKinds(), new NativeFacts(), new NativeCallbackDeclarationReader(),
+        javaScriptBinding: JavaScriptImportBinding.HostInterop);
 
     private static void AssertMetadataFailure(byte[] image, string? message = null)
     {

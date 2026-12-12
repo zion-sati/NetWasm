@@ -180,8 +180,11 @@ namespace System
         // GetElementType is reachable.
         internal static int ElementType(int typeId) => Related(typeId);
 
-        // The type's related type: a nested type's declaring type, a generic parameter's owner, or an
-        // array's, pointer's or by-reference type's element. 0 for none.
+        // A Nullable<T>'s T; the compiler includes it wherever this is reachable.
+        internal static int NullableUnderlying(int typeId) => Related(typeId);
+
+        // The type's related type: a nested type's declaring type, a generic parameter's owner, an array's,
+        // pointer's or by-reference type's element, or a Nullable<T>'s T. 0 for none.
         private static int Related(int typeId)
         {
             byte* table = Table;

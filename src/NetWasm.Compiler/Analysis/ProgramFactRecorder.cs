@@ -93,13 +93,37 @@ internal sealed class ProgramFactRecorder(ProgramFactAnswers? held) : IProgramFa
     }
 }
 
+// The recorder of an analysis whose answers nobody reads: it holds no whole program's answers, records nothing, and
+// answers as an unheld analysis that folded nothing would, every query true.
+internal sealed class UnrecordedProgramFacts : IProgramFactRecorder
+{
+    private static readonly ProgramFactAnswers FoldedNothing = new(true, true, []);
+
+    private UnrecordedProgramFacts()
+    {
+    }
+
+    public static UnrecordedProgramFacts Instance { get; } = new();
+
+    public ProgramFactAnswers? Held => null;
+
+    public ProgramFactAnswers Answers => FoldedNothing;
+
+    public void Record(ProgramFact fact) => ArgumentNullException.ThrowIfNull(fact);
+}
+
 internal interface IProgramFactRecorderFactory
 {
+    // The recorder of an analysis whose answers nobody reads.
+    IProgramFactRecorder Unrecorded { get; }
+
     // A recorder for one analysis, held to the whole program's answers when it analyzes part of the program.
     IProgramFactRecorder Create(ProgramFactAnswers? held);
 }
 
 internal sealed class ProgramFactRecorderFactory : IProgramFactRecorderFactory
 {
+    public IProgramFactRecorder Unrecorded => UnrecordedProgramFacts.Instance;
+
     public IProgramFactRecorder Create(ProgramFactAnswers? held) => new ProgramFactRecorder(held);
 }

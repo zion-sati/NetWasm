@@ -150,7 +150,7 @@ internal sealed class StaticFieldInstructionEmitter(
             field = fieldRepository.GetField(CilOperandReader.GetEntity(instruction));
         }
         if (initialized.IsInitializedFor(request.Header.Method, request.Header.MethodInstance?.DeclaringType,
-                request.Header.Instructions, instruction))
+                request.Header.Instructions, request.Header.ArrayBoundsProof, instruction))
         {
             return;
         }

@@ -27,7 +27,8 @@ internal sealed class TypedReferenceCallResolver(
             TypedReferenceInstruction.ReferenceType => "NetWasmTargetType",
             _ => throw new ArgumentOutOfRangeException(nameof(instruction)),
         };
-        var definition = _type.Value.Methods.Select(methods.GetMethod).Single(method => method.Name == name);
+        var definition = _type.Value.Methods.Select(methods.GetMethod)
+            .ContractMember(method => method.Name == name, _type.Value.FullName, name);
         return new MethodInstanceModel(
             definition,
             CliTypeIdentity.FromDefinition(_type.Value),

@@ -12,4 +12,9 @@ internal sealed record DispatchDeclaration(
     int IlOffset,
     MethodInstanceModel Declaration,
     CilOperation Operation,
-    CliTypeIdentity? ReceiverBound = null);
+    CliTypeIdentity? ReceiverBound = null)
+{
+    // Which call of the program as read this is (CilInstruction.CallSite), or 0 for none: unlike IlOffset, it stays
+    // the same when a rewrite renumbers the body.
+    public long CallSite { get; init; }
+}

@@ -39,6 +39,16 @@ const types = new Map(Object.entries({
   ".woff2": "font/woff2",
 }));
 
+// A failure the person running the project can act on (its usage, a site that is not built, a page that is not
+// published, a server that cannot listen or answer): its message says all. Any other error is a defect, which the
+// command prints whole.
+export class DevServerError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "DevServerError";
+  }
+}
+
 // A page the session serves listens for the server's reloads.
 const reloadScript =
   "<script type=\"module\">new EventSource(\"/_netwasm/events\").addEventListener(\"reload\", () => location.reload());</script>";
@@ -195,18 +205,18 @@ export async function launch(options, host) {
   const owner = await sessionOwner(host);
   const files = await readSite(options.site).catch(error => {
     if (error.code === "ENOENT") {
-      throw new Error(`${options.site} is missing: dotnet run serves the site the project's build maps, so build the project`);
+      throw new DevServerError(`${options.site} is missing: dotnet run serves the site the project's build maps, so build the project`);
     }
     throw error;
   });
   if (!files.has("index.html")) {
-    throw new Error("NWSDK052: dotnet run serves the page this project publishes, but it publishes no index.html. Add the "
+    throw new DevServerError("NWSDK052: dotnet run serves the page this project publishes, but it publishes no index.html. Add the "
       + "page, such as <Content Include=\"index.html\" CopyToPublishDirectory=\"PreserveNewest\" />, or run the project "
       + "whose page uses this one.");
   }
   const state = await liveSession(options.site) ?? await startSession(options, owner, host);
   const joined = await fetch(`http://127.0.0.1:${state.port}/_netwasm/owners`, { method: "POST", body: String(owner) });
-  if (!joined.ok) throw new Error(`the development server on port ${state.port} refused to join the session`);
+  if (!joined.ok) throw new DevServerError(`the development server on port ${state.port} refused to join the session`);
   return state;
 }
 
@@ -258,12 +268,12 @@ async function startSession(options, owner, host) {
   for (const deadline = Date.now() + host.startup; Date.now() < deadline;) {
     const state = await readFile(sessionStatePath(options.site), "utf8").then(JSON.parse, () => null);
     if (state?.token === token) {
-      if (typeof state.error === "string") throw new Error(state.error);
+      if (typeof state.error === "string") throw new DevServerError(state.error);
       return state;
     }
     await new Promise(resolveDelay => setTimeout(resolveDelay, 20));
   }
-  throw new Error("the development server did not start");
+  throw new DevServerError("the development server did not start");
 }
 
 // The server: serves the site until every process that joined the session has exited, and
@@ -335,9 +345,9 @@ function readArguments(values) {
     else if (name === "--port" && /^\d{1,5}$/u.test(value ?? "") && Number(value) <= 65535 && options.port === null) options.port = Number(value);
     else if (name === "--owner" && /^\d{1,10}$/u.test(value ?? "") && options.owner === null && own) options.owner = Number(value);
     else if (name === "--token" && /^[0-9a-f]{32}$/u.test(value ?? "") && options.token === null && own) options.token = value;
-    else throw new Error(usage);
+    else throw new DevServerError(usage);
   }
-  if (options.site === null || (own && (options.owner === null || options.token === null))) throw new Error(usage);
+  if (options.site === null || (own && (options.owner === null || options.token === null))) throw new DevServerError(usage);
   return options;
 }
 

@@ -41,6 +41,13 @@ public sealed class WasmOptimizationSettingsResolverTests
             : ByRefNullCheckEliminationPolicy.VersionedLoops;
 
     // The speed presets run a versioned loop's original in the method's loop twin; the others keep it in the function.
+    // The speed presets and Oz copy a callee for the values its callers pass; Os and the dev loop do not.
+    private static KnownArgumentSpecializationPolicy KnownArgumentSpecialization(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 or
+            FinalWasmOptimization.Oz
+            ? KnownArgumentSpecializationPolicy.Copies
+            : KnownArgumentSpecializationPolicy.Disabled;
+
     private static LoopVersionPlacementPolicy LoopVersionPlacement(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
             ? LoopVersionPlacementPolicy.MethodTwin
@@ -54,6 +61,30 @@ public sealed class WasmOptimizationSettingsResolverTests
         FinalWasmOptimization.Os or FinalWasmOptimization.Oz => 48,
         _ => 256,
     };
+
+    // O3 lays out its loops so that each back edge is the iteration's only taken jump.
+    private static LoopBranchLayoutPolicy LoopBranchLayout(FinalWasmOptimization preset) =>
+        preset == FinalWasmOptimization.O3 ? LoopBranchLayoutPolicy.FallThrough : LoopBranchLayoutPolicy.Disabled;
+
+    // Every preset that runs wasm-opt orders commutative operands by local after it; None and O0 run no wasm-opt.
+    private static CommutativeOperandOrderPolicy CommutativeOperandOrder(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? CommutativeOperandOrderPolicy.Disabled
+            : CommutativeOperandOrderPolicy.ByLocal;
+
+    // Above O0, each function's failed checks branch to one throw block per exception kind; None and O0 keep the throw
+    // at each check, which the early cutoff's edited bodies give as a full compile does.
+    private static ImplicitThrowFoldingPolicy ImplicitThrowFolding(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? ImplicitThrowFoldingPolicy.Disabled
+            : ImplicitThrowFoldingPolicy.SharedBlocks;
+
+    // Above O0, each await's suspension runs in a function of its own; None and O0 keep it in its method, which the
+    // early cutoff's edited bodies give as a full compile does.
+    private static SuspendPathOutliningPolicy SuspendPathOutlining(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? SuspendPathOutliningPolicy.Disabled
+            : SuspendPathOutliningPolicy.Outlined;
 
     // The speed presets share CoreLib's bodies for calls on object only at large sites; the rest at 32 targets.
     private static ObjectDispatchPolicy ObjectDispatch(FinalWasmOptimization preset) =>
@@ -209,6 +240,8 @@ public sealed class WasmOptimizationSettingsResolverTests
                 ? ManagedByRefNullCheckElimination.Enabled : ManagedByRefNullCheckElimination.Disabled));
             var devirtualization = resolver.Resolve(preset, new(Devirtualization: enabled
                 ? ManagedDevirtualization.Enabled : ManagedDevirtualization.Disabled));
+            var knownArguments = resolver.Resolve(preset, new(KnownArgumentSpecialization: enabled
+                ? ManagedKnownArgumentSpecialization.Enabled : ManagedKnownArgumentSpecialization.Disabled));
             var allocations = resolver.Resolve(preset, new(AllocationElimination: enabled
                 ? ManagedAllocationElimination.Enabled : ManagedAllocationElimination.Disabled));
             var rotation = resolver.Resolve(preset, new(LoopRotation: enabled
@@ -285,6 +318,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             {
                 Devirtualization = enabled ? DevirtualizationPolicy.ExactType : DevirtualizationPolicy.Disabled,
             }, devirtualization);
+            Assert.Equal(baseline with
+            {
+                KnownArgumentSpecialization = enabled
+                    ? KnownArgumentSpecializationPolicy.Copies : KnownArgumentSpecializationPolicy.Disabled,
+            }, knownArguments);
             Assert.Equal(baseline with
             {
                 AllocationElimination = enabled ? AllocationEliminationPolicy.Unused : AllocationEliminationPolicy.Disabled,
@@ -416,6 +454,8 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(ByRefNullCheckElimination: (ManagedByRefNullCheckElimination)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(KnownArgumentSpecialization: (ManagedKnownArgumentSpecialization)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(Devirtualization: (ManagedDevirtualization)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(AllocationElimination: (ManagedAllocationElimination)255)));
@@ -473,6 +513,8 @@ public sealed class WasmOptimizationSettingsResolverTests
             new(SwitchBitTests: ManagedSwitchBitTests.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(Devirtualization: ManagedDevirtualization.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(AllocationElimination: ManagedAllocationElimination.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
@@ -649,7 +691,12 @@ public sealed class WasmOptimizationSettingsResolverTests
             ByRefNullCheckElimination: ByRefNullChecks(preset),
             FinallyCloningBudget: FinallyCloningBudget(preset),
             ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
-            LoopVersionPlacement: LoopVersionPlacement(preset));
+            LoopVersionPlacement: LoopVersionPlacement(preset),
+            KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
+            LoopBranchLayout: LoopBranchLayout(preset),
+            CommutativeOperandOrder: CommutativeOperandOrder(preset),
+            ImplicitThrowFolding: ImplicitThrowFolding(preset),
+            SuspendPathOutlining: SuspendPathOutlining(preset));
         var actual = resolver.Resolve(preset);
         Assert.Equal(expected, actual);
         Assert.Equal(preset, actual.BackendPreset);
@@ -666,6 +713,44 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.False(resolver.Resolve(FinalWasmOptimization.O3).Converge);
         Assert.False(resolver.Resolve(FinalWasmOptimization.Oz, new()).Converge);
         Assert.True(resolver.Resolve(FinalWasmOptimization.O3, new(Converge: true)).Converge);
+    }
+
+    [Fact]
+    public void TheOptimizerMergesSimilarFunctionsOnlyWhereAProjectAsks()
+    {
+        var resolver = new WasmOptimizationSettingsResolver();
+
+        Assert.False(resolver.Resolve(FinalWasmOptimization.Oz).MergeSimilarFunctions);
+        Assert.False(resolver.Resolve(FinalWasmOptimization.Oz, new()).MergeSimilarFunctions);
+        Assert.True(resolver.Resolve(FinalWasmOptimization.Oz, new(MergeSimilarFunctions: true)).MergeSimilarFunctions);
+    }
+
+    // The loop layout reads modules without typed references, through which merged similar functions are called.
+    [Fact]
+    public void MergingSimilarFunctionsKeepsWasmOptsLoopLayout()
+    {
+        var resolver = new WasmOptimizationSettingsResolver();
+
+        Assert.Equal(LoopBranchLayoutPolicy.FallThrough, resolver.Resolve(FinalWasmOptimization.O3).LoopBranchLayout);
+        Assert.Equal(LoopBranchLayoutPolicy.FallThrough,
+            resolver.Resolve(FinalWasmOptimization.O3, new(MergeSimilarFunctions: false)).LoopBranchLayout);
+        Assert.Equal(LoopBranchLayoutPolicy.Disabled,
+            resolver.Resolve(FinalWasmOptimization.O3, new(MergeSimilarFunctions: true)).LoopBranchLayout);
+    }
+
+    // The operand order reads modules without typed references too.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void MergingSimilarFunctionsKeepsWasmOptsOperandOrder(FinalWasmOptimization preset)
+    {
+        var resolver = new WasmOptimizationSettingsResolver();
+
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, resolver.Resolve(preset).CommutativeOperandOrder);
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal,
+            resolver.Resolve(preset, new(MergeSimilarFunctions: false)).CommutativeOperandOrder);
+        Assert.Equal(CommutativeOperandOrderPolicy.Disabled,
+            resolver.Resolve(preset, new(MergeSimilarFunctions: true)).CommutativeOperandOrder);
     }
 
     [Theory]
@@ -788,7 +873,12 @@ public sealed class WasmOptimizationSettingsResolverTests
                     ByRefNullCheckElimination: ByRefNullChecks(preset),
                     FinallyCloningBudget: FinallyCloningBudget(preset),
                     ReceiverFlowDispatch: ReceiverFlowDispatch(preset),
-                    LoopVersionPlacement: LoopVersionPlacement(preset)),
+                    LoopVersionPlacement: LoopVersionPlacement(preset),
+                    KnownArgumentSpecialization: KnownArgumentSpecialization(preset),
+                    LoopBranchLayout: LoopBranchLayout(preset),
+                    CommutativeOperandOrder: CommutativeOperandOrder(preset),
+                    ImplicitThrowFolding: ImplicitThrowFolding(preset),
+                    SuspendPathOutlining: SuspendPathOutlining(preset)),
                 resolver.Resolve(preset, new(hint)));
         }
     }

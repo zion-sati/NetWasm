@@ -33,7 +33,8 @@ internal sealed class TypeFactsReachabilityExpander(
     {
         ArgumentNullException.ThrowIfNull(session);
         if (session.State.RequiresGenericArguments || session.State.RequiresDeclaringTypes || session.State.RequiresGenericDefinitions ||
-            session.State.RequiresElementTypes || session.State.RequiresTypeAttributes || session.State.RequiresInterfaces)
+            session.State.RequiresElementTypes || session.State.RequiresTypeAttributes || session.State.RequiresInterfaces ||
+            session.State.RequiresNullableUnderlyingTypes)
         {
             session.State.RequiresTypeFacts = true;
         }
