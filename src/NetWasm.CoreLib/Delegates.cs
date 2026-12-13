@@ -58,6 +58,17 @@ namespace System
 
         public object? DynamicInvoke(params object?[]? args) => DynamicInvokeImpl(args);
 
+        public Reflection.MethodInfo Method => GetMethodImpl();
+
+        // The method the delegate calls, as on desktop: a multicast delegate's is its last delegate's.
+        // A leaf's method ID names the compiled method its creation loaded, and the compiler answers it
+        // with that method's MethodInfo, the one ldtoken names. The table is in the program only when
+        // something reads Delegate.Method (or GetMethodInfo).
+        protected virtual Reflection.MethodInfo GetMethodImpl() =>
+            _invocationList is null
+                ? Runtime.CompilerServices.DelegateMetadata.GetMethod(MethodId)
+                : _invocationList[_invocationCount - 1]!.Method;
+
         public static Delegate? Combine(Delegate? left, Delegate? right)
         {
             if (left is null) return right;
@@ -423,6 +434,7 @@ namespace System
         // operations as upstream does without changing the delegate layout.
         protected sealed override Delegate CombineImpl(Delegate? follow) => base.CombineImpl(follow);
         protected sealed override Delegate? RemoveImpl(Delegate? value) => base.RemoveImpl(value);
+        protected override Reflection.MethodInfo GetMethodImpl() => base.GetMethodImpl();
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool operator ==(MulticastDelegate? left, MulticastDelegate? right) =>
             (Delegate?)left == right;

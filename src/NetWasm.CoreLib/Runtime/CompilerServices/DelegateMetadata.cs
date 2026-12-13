@@ -7,7 +7,8 @@ namespace System.Runtime.CompilerServices
 {
     // A delegate type's Invoke method for a type known when compiling. The compiler replaces
     // InvokeMethodHandle<TDelegate> with that Invoke's method token, so only the delegate types code
-    // names carry Invoke metadata; a delegate known only at run time has none.
+    // names carry Invoke metadata; a delegate known only at run time has none. A delegate's own
+    // method (Delegate.Method) comes from the method ID it was created with.
     internal static class DelegateMetadata
     {
         internal static MethodInfo GetInvokeMethod<TDelegate>() =>
@@ -25,6 +26,22 @@ namespace System.Runtime.CompilerServices
 
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern RuntimeMethodHandle InvokeMethodHandle<TDelegate>();
+
+        // Delegate.Method of a delegate created with ldftn or ldvirtftn: its method ID is the compiled
+        // method's function index. A compiled expression's delegate names the interpreter's method it
+        // calls (desktop names a DynamicMethod). No delegate of the program is known to have an ID
+        // outside the table; one would throw rather than name a wrong method.
+        internal static MethodInfo GetMethod(int methodId) =>
+            MethodOf(methodId) ?? throw new PlatformNotSupportedException(
+                "Delegate.Method is not available for this delegate: it calls no method a delegate " +
+                "of the program can be created over.");
+
+        // The compiler emits this as a search of the program's possible delegate targets, keyed by
+        // function index, for the target's static MethodInfo: no allocation, and the same object
+        // every time. Its presence is what gives every possible target a MethodInfo, so a program
+        // that never reads Delegate.Method carries none of them.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        private static extern MethodInfo? MethodOf(int methodId);
 
         // What InvokeMethodHandle becomes for a type argument that is not a concrete delegate type.
         internal static RuntimeMethodHandle ThrowNotDelegate() =>

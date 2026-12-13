@@ -158,6 +158,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<NumericsVectorBridgeIntrinsicEmitter>();
         services.AddSingleton<ObjectArrayDelegateAdapterIntrinsicEmitter>();
         services.AddSingleton<MemberExecutionIntrinsicEmitter>();
+        services.AddSingleton<DelegateMethodOfIntrinsicEmitter>();
         services.AddSingleton<MemberExecution.IMemberExecutionPlanValidator, MemberExecution.MemberExecutionPlanValidator>();
         services.AddSingleton<MemberExecution.IMemberReferenceCheckEmitter, MemberExecution.MemberReferenceCheckEmitter>();
         services.AddSingleton<MemberExecution.IBoxPayloadAddressEmitter, MemberExecution.BoxPayloadAddressEmitter>();
@@ -489,6 +490,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
             services, RuntimeIntrinsic.MemberExecuteMethod);
         AddRegistration<DelegateDynamicInvokeIntrinsicEmitter>(
             services, RuntimeIntrinsic.DelegateDynamicInvoke);
+        AddRegistration<DelegateMethodOfIntrinsicEmitter>(
+            services, RuntimeIntrinsic.DelegateMethodOf);
         AddRegistration<MemberExecutionIntrinsicEmitter>(
             services, RuntimeIntrinsic.MemberReadField);
         AddRegistration<MemberExecutionIntrinsicEmitter>(

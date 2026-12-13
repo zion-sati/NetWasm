@@ -10,7 +10,6 @@ namespace System
 {
     partial class MulticastDelegate
     {
-        protected override System.Reflection.MethodInfo GetMethodImpl() { throw new global::System.PlatformNotSupportedException("MulticastDelegate.GetMethodImpl reflection-based member access is not available on this NetWasm platform."); }
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute("The target method might be removed")]
         protected MulticastDelegate(object target, string method) : base((true ? throw new global::System.PlatformNotSupportedException("MulticastDelegate reflection-based member access is not available on this NetWasm platform.") : default(object)), default(string)) { throw new global::System.PlatformNotSupportedException("MulticastDelegate reflection-based member access is not available on this NetWasm platform."); }
         protected MulticastDelegate([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllMethods)] System.Type target, string method) : base((true ? throw new global::System.PlatformNotSupportedException("MulticastDelegate reflection-based member access is not available on this NetWasm platform.") : default(object)), default(string)) { throw new global::System.PlatformNotSupportedException("MulticastDelegate reflection-based member access is not available on this NetWasm platform."); }

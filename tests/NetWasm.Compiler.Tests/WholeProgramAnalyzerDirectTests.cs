@@ -1171,7 +1171,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                     UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
                     new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
-                    new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
+                    new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics()), new NoRuntimeIntrinsics()),
                 Make<TypeFactsReachabilityExpander>(typeFacts, typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
             return Make<ReachabilityClosureBuilder>(

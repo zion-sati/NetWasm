@@ -20,7 +20,8 @@ internal sealed class MemberReachabilityExpander(
     IMemberDescriptorPlanner memberDescriptors,
     IMemberExecutionPlanner memberExecutions,
     IDispatchTargetResolver dispatchTargets,
-    IDispatchTargetBodyClassifier dispatchTargetBodies) : IMemberReachabilityExpander
+    IDispatchTargetBodyClassifier dispatchTargetBodies,
+    IRuntimeIntrinsicRegistry intrinsics) : IMemberReachabilityExpander
 {
     private readonly IMemberDescriptorPlanner _memberDescriptors = memberDescriptors ??
         throw new ArgumentNullException(nameof(memberDescriptors));
@@ -30,10 +31,13 @@ internal sealed class MemberReachabilityExpander(
         throw new ArgumentNullException(nameof(dispatchTargets));
     private readonly IDispatchTargetBodyClassifier _dispatchTargetBodies = dispatchTargetBodies ??
         throw new ArgumentNullException(nameof(dispatchTargetBodies));
+    private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
+        throw new ArgumentNullException(nameof(intrinsics));
 
     public void Expand(ReachabilitySession session)
     {
         ArgumentNullException.ThrowIfNull(session);
+        AddDelegateTargetDescriptors(session);
         var memberDescriptorPlan = _memberDescriptors.Build(
             new MemberDescriptorPlanningRequest(
                 session.State.MethodDescriptors.ToImmutable(),
@@ -144,5 +148,25 @@ internal sealed class MemberReachabilityExpander(
         {
             Methods = plannedExecutions.ToImmutable(),
         };
+    }
+
+    // Delegate.Method answers through DelegateMetadata.MethodOf, which maps a delegate's method ID to its target's
+    // MethodInfo. Once a program reaches it, every method a delegate can be created over (an ldftn target or a
+    // target an ldvirtftn dispatches to: the callable methods) gets a descriptor, as an ldtoken of it would. A
+    // program that never reads Delegate.Method reaches no MethodOf and gets none of them. Each expansion adds the
+    // methods that became callable since the last, and a descriptor added here makes the closure run again.
+    private void AddDelegateTargetDescriptors(ReachabilitySession session)
+    {
+        if (!session.State.MethodInstances.Values.Any(method =>
+                _intrinsics.TryGetIntrinsic(method.Definition.Key, out var intrinsic) &&
+                intrinsic == RuntimeIntrinsic.DelegateMethodOf))
+        {
+            return;
+        }
+        foreach (var method in session.State.CallableMethods.Values
+                     .OrderBy(method => method.CanonicalName, StringComparer.Ordinal))
+        {
+            session.AddMethodDescriptor(method);
+        }
     }
 }

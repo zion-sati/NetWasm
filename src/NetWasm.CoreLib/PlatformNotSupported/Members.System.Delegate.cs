@@ -10,7 +10,6 @@ namespace System
 {
     partial class Delegate
     {
-        protected virtual System.Reflection.MethodInfo GetMethodImpl() { throw new global::System.PlatformNotSupportedException("Delegate.GetMethodImpl reflection-based member access is not available on this NetWasm platform."); }
         [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute("The target method might be removed")]
         protected Delegate(object target, string method) { throw new global::System.PlatformNotSupportedException("Delegate reflection-based member access is not available on this NetWasm platform."); }
         protected Delegate([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllMethods)] System.Type target, string method) { throw new global::System.PlatformNotSupportedException("Delegate reflection-based member access is not available on this NetWasm platform."); }
@@ -30,6 +29,5 @@ namespace System
         public static System.Delegate CreateDelegate(System.Type type, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllMethods)] System.Type target, string method) { throw new global::System.PlatformNotSupportedException("Delegate.CreateDelegate reflection-based member access is not available on this NetWasm platform."); }
         public static System.Delegate CreateDelegate(System.Type type, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllMethods)] System.Type target, string method, bool ignoreCase) { throw new global::System.PlatformNotSupportedException("Delegate.CreateDelegate reflection-based member access is not available on this NetWasm platform."); }
         public static System.Delegate? CreateDelegate(System.Type type, [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembersAttribute(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.AllMethods)] System.Type target, string method, bool ignoreCase, bool throwOnBindFailure) { throw new global::System.PlatformNotSupportedException("Delegate.CreateDelegate reflection-based member access is not available on this NetWasm platform."); }
-        public System.Reflection.MethodInfo Method { get { throw new global::System.PlatformNotSupportedException("Delegate.Method reflection-based member access is not available on this NetWasm platform."); } }
     }
 }

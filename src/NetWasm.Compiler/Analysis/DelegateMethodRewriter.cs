@@ -11,8 +11,9 @@ namespace NetWasm.Compiler.Analysis;
 // new D(M).Method, with M named by ldftn, is M's MethodInfo: the method materializes from its token, as
 // ldtoken M + MethodBase.GetMethodFromHandle does for an expression lambda, and the delegate goes. The receiver
 // (ldnull for a static method) must push one value without side effects, and the four instructions must sit
-// in one block, so no branch lands between them. Only M gets a descriptor; Delegate.Method on a delegate
-// whose target the compiler cannot see here keeps throwing, so the profile stays pay-for-play.
+// in one block, so no branch lands between them. Only M gets a descriptor, and the call to Delegate.Method
+// goes: any other read reaches DelegateMetadata.MethodOf, which gives every method a delegate can be created
+// over a descriptor, so a program whose reads all fold here (Queryable's operators) carries none of them.
 internal sealed class DelegateMethodRewriter(
     IControlFlowGraphBuilder graphs,
     ICalledMethodResolver calledMethods,

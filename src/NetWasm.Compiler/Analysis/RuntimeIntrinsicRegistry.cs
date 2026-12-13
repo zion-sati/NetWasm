@@ -112,6 +112,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 (RuntimeExceptionGetters.PreallocatedOutOfMemoryTypeName, "GetInstance") =>
                     RuntimeIntrinsic.PreallocatedOutOfMemoryException,
                 ("System.DelegateRuntime", "Clone") => RuntimeIntrinsic.DelegateClone,
+                ("System.Runtime.CompilerServices.DelegateMetadata", "MethodOf") =>
+                    RuntimeIntrinsic.DelegateMethodOf,
                 ("System.Runtime.CompilerServices.RuntimeHelpersRuntime", "RunClassConstructor") =>
                     RuntimeIntrinsic.RunClassConstructor,
                 ("System.Runtime.CompilerServices.RuntimeHelpersRuntime", "AllocateUninitializedObject") =>

@@ -1446,6 +1446,9 @@ public enum RuntimeIntrinsic
     // StructureMarshallingRuntime.ObjectStart: a managed reference to the object's first byte, for structure
     // marshalling's walk over a payload at the offsets its descriptor gives.
     StructMarshallingObjectStart,
+    // DelegateMetadata.MethodOf: the MethodInfo of the method whose function index a delegate's method ID holds, or
+    // null for an index no possible delegate target has. Reaching it gives every possible target a MethodInfo.
+    DelegateMethodOf,
 }
 
 public static class RuntimeIntrinsicKinds

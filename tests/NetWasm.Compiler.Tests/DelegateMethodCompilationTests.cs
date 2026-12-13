@@ -9,8 +9,9 @@ namespace NetWasm.Compiler.Tests;
 using static CompilerTestSupport;
 
 // new D(M).Method names M's MethodInfo when the compiler sees M (DelegateMethodRewriter): the same descriptor an
-// expression lambda gets from ldtoken, per instantiation, for methods of generic types too. A delegate whose
-// target the compiler cannot see keeps Delegate.Method's PlatformNotSupportedException.
+// expression lambda gets from ldtoken, per instantiation, for methods of generic types too. Any other delegate's
+// Method is found by its method ID among the methods delegates can be created over, once the program reads
+// Delegate.Method (DelegateMethodOfIntrinsicEmitter); the expected values are desktop .NET 11's.
 public sealed class DelegateMethodCompilationTests
 {
     [Theory]
@@ -44,6 +45,90 @@ public sealed class DelegateMethodCompilationTests
 
         Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, target, result.StaticDataEnd));
     }
+
+    // A delegate's Method read where the compiler cannot see the creation: through a field typed Delegate, of a
+    // lambda (its closure class's method), an instance and a virtual method (ldvirtftn: the override), a generic
+    // method's instantiation and a multicast delegate (its last delegate's), each the same MethodInfo every time.
+    // A compiled expression's delegate calls the runtime's interpreter, whose method it names where desktop names a
+    // DynamicMethod; both return the lambda's result type.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void ADelegateNamesItsTargetsMethodInfoWhereverItIsRead(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var application = assets.CompileSource("DelegateTargetProbe", TargetSource);
+        var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkAssemblies(assets.Root)],
+            "DelegateTargetProbe.EntryPoint", "Run", [new("run", "DelegateTargetProbe.EntryPoint", "Run")], Target: target,
+            WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld: "netwasm:platform@1.0.0/platform"));
+
+        Assert.Equal(42, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 41, target, result.StaticDataEnd));
+    }
+
+    private const string TargetSource = """
+        using System;
+        using System.Linq;
+        using System.Linq.Expressions;
+        using System.Reflection;
+        namespace DelegateTargetProbe;
+        public class Animal
+        {
+            public virtual string Speak() => "...";
+            public string Kind() => "animal";
+        }
+        public sealed class Dog : Animal
+        {
+            public override string Speak() => "woof";
+        }
+        public sealed class Registry
+        {
+            private Delegate? _handler;
+            public void Register(Delegate handler) => _handler = handler;
+            public MethodInfo Read() => _handler!.Method;
+        }
+        public static class EntryPoint
+        {
+            public static int Square(int x) => x * x;
+            public static T Identity<T>(T value) => value;
+            private static int Twice(int x) => 2 * x;
+            // Type names need the type-symbols sidecar, which this run has no host for, so types compare by identity.
+            private static bool Is(MethodInfo m, string name, Type declaringType, bool isStatic, Type returnType, params Type[] parameters) =>
+                m.Name == name && m.DeclaringType == declaringType && m.IsStatic == isStatic && m.ReturnType == returnType &&
+                m.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters);
+            public static int Run(int input)
+            {
+                var checks = 0;
+                var registry = new Registry();
+                registry.Register(new Func<int, int>(Square));
+                if (Is(registry.Read(), "Square", typeof(EntryPoint), true, typeof(int), typeof(int))) checks |= 1;
+                var offset = input;
+                Func<int, int> capture = x => x + offset;
+                Action<string> plain = s => Console.Write(s);
+                registry.Register(capture);
+                var lambda = registry.Read();
+                if (Is(lambda, "<Run>b__0", lambda.DeclaringType!, false, typeof(int), typeof(int)) &&
+                    lambda.DeclaringType != typeof(EntryPoint) && lambda.DeclaringType!.DeclaringType == typeof(EntryPoint)) checks |= 2;
+                if (Is(plain.Method, "<Run>b__4_1", plain.Method.DeclaringType!, false, typeof(void), typeof(string)) &&
+                    plain.Method.DeclaringType != lambda.DeclaringType && plain.Method.DeclaringType!.DeclaringType == typeof(EntryPoint)) checks |= 4;
+                Animal dog = new Dog();
+                Func<string> kind = dog.Kind, speak = dog.Speak;
+                if (Is(kind.Method, "Kind", typeof(Animal), false, typeof(string))) checks |= 8;
+                if (Is(speak.Method, "Speak", typeof(Dog), false, typeof(string))) checks |= 16;
+                Func<string, string> identity = Identity;
+                if (Is(identity.Method, "Identity", typeof(EntryPoint), true, typeof(string), typeof(string)) && identity.Method.IsGenericMethod) checks |= 32;
+                Func<int, int> chain = Square;
+                chain += Twice;
+                if (chain.Method.Name == "Twice" && chain.GetMethodInfo().Name == "Twice") checks |= 64;
+                if (ReferenceEquals(registry.Read(), registry.Read()) && ReferenceEquals(kind.Method, new Func<string>(dog.Kind).Method)) checks |= 128;
+                Expression<Func<int, int>> increment = x => x + 1;
+                var compiled = increment.Compile();
+                registry.Register(compiled);
+                if (registry.Read().ReturnType == typeof(int) && compiled(1) == 2) checks |= 256;
+                return checks == 511 ? input + 1 : -checks;
+            }
+        }
+        """;
 
     private const string QueryableSource = """
         using System;
@@ -122,8 +207,8 @@ public sealed class DelegateMethodCompilationTests
             private static MethodInfo Generic<T>() => new Func<T, T>(Identity<T>).Method;
             private static int Opaque(Func<int, int> function)
             {
-                try { return function.Method is null ? 0 : -100; }
-                catch (PlatformNotSupportedException) { return 1; }
+                try { return function.Method.Name == "Square" && function.Method == new Func<int, int>(Square).Method ? 1 : 0; }
+                catch (PlatformNotSupportedException) { return -100; }
             }
             public static int Run(int input)
             {
