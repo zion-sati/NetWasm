@@ -11,14 +11,16 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 // A continuation of a protected block that cannot complete normally: the blocks it reaches from its target are all at
 // or after the target and before the end, every successor of each is among them, each ends in a return, a throw or a
 // branch among them (never a leave, an endfinally or an endfilter), none starts a protected block or a handler, and no
-// other continuation of the block reaches any of them. Emitted after the protected block behind a test of the leave
-// that chose it, it ends in a return or a throw on every path, so it never runs on into the next continuation, as a
-// continuation of straight-line blocks ending in a return does. Without it, one such continuation with a branch (a
-// method's suspension exit testing whether a context changed) sent all of the block's continuations through a
-// dispatcher.
+// other continuation of the block reaches any of them but by entering the protected block again (a loop around it),
+// whose leaves enter the continuation at its target as the first leave does. Emitted after the protected block behind
+// a test of the leave that chose it, it ends in a return or a throw on every path, so it never runs on into the next
+// continuation, as a continuation of straight-line blocks ending in a return does. Without it, one such continuation
+// with a branch (a method's suspension exit testing whether a context changed) sent all of the block's continuations
+// through a dispatcher.
 internal sealed class TerminalContinuationFinder : ITerminalContinuationFinder
 {
-    public ImmutableHashSet<int>? Find(ControlFlowGraph graph, int target, int end, IReadOnlyCollection<int> otherTargets)
+    public ImmutableHashSet<int>? Find(ControlFlowGraph graph, int target, int end,
+        IReadOnlyCollection<int> otherTargets, int protectedStart, int protectedEnd)
     {
         var entry = graph.GetBlockAtOffset(target).Index;
         var blocks = new HashSet<int> { entry };
@@ -51,6 +53,10 @@ internal sealed class TerminalContinuationFinder : ITerminalContinuationFinder
             while (walk.TryPop(out var block))
             {
                 if (blocks.Contains(block)) return null;
+                // The protected block is left only by its leaves, each entering one of its continuations at its target:
+                // this one's is how the continuation is meant to be entered, and another's is walked from that target.
+                var offset = graph.GetBlock(block).StartOffset;
+                if (offset >= protectedStart && offset < protectedEnd) continue;
                 foreach (var successor in graph.Successors[block])
                 {
                     if (seen.Add(successor)) walk.Push(successor);
