@@ -104,6 +104,24 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
     }
 
+    // Queries on an assembly known only at run time also need RuntimeAssembly.Find, Assembly.GetEntryAssembly() and the
+    // type table's EntryAssembly reader, by which the dispatch reaches the Assembly objects it compares with: a core
+    // library missing any of them keeps those queries at their run-time paths, and one with all composes the lowering.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void RunTimeAssemblyQueriesNeedTheirAssemblySources(int members)
+    {
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: members);
+
+        Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
+        // The complete core library resolves the three methods the dispatch calls.
+        Assert.Equal(members == 3 ? ["Find", "GetEntryAssembly", "get_Assembly"] : [],
+            fixture.MethodResolutions.Select(method => method.Name).Order(StringComparer.Ordinal));
+    }
+
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
         IMethodRepository, ITypeFinder, ITypeDefinitionResolver, ITypeIdentityResolver,
         IMethodInstanceResolver, ITypeRelationshipClassifier, IBaseTypeResolver, ICalledMethodResolver,
@@ -118,8 +136,12 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal MethodInstanceModel? Query { get; set; }
         internal int ConstructorResolutions { get; private set; }
         internal int Specializations { get; private set; }
+        internal List<MethodDefinitionModel> MethodResolutions { get; } = [];
 
-        internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false)
+        // assemblyQueryMembers: 1 adds RuntimeAssembly.Find, 2 also Assembly.GetEntryAssembly(), 3 also the type table's
+        // EntryAssembly reader; Find beside a same-named instance method, which is not the one.
+        internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false,
+            int assemblyQueryMembers = 0)
         {
             // A metadata-only in-memory assembly exercises factory composition;
             // behavioral inputs are supplied through the interfaces below.
@@ -146,8 +168,13 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             AddType("System", "AttributeUsageAttribute");
             AddType("System", "Action`1", ("Other", false, 0), (".ctor", false, 0));
             AddType("System.Runtime.CompilerServices", "RuntimeCustomAttributes", ("Other", true, 0), ("ApplySetter", true, 0));
-            if (withAssembly) AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0));
-            if (withAssemblyOf) AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0));
+            if (withAssembly && assemblyQueryMembers >= 2)
+                AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0), ("GetEntryAssembly", true, 0));
+            else if (withAssembly) AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0));
+            if (withAssemblyOf && assemblyQueryMembers >= 1)
+                AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0), ("Find", false, 0), ("Find", true, 1));
+            else if (withAssemblyOf) AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0));
+            if (assemblyQueryMembers >= 3) AddType("System", "RuntimeTypeTable", ("EntryAssembly", true, 0));
             var image = new BlobBuilder();
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new()).Serialize(image);
             _image = image.ToArray();
@@ -200,6 +227,13 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             string methodDisplayName, int ilOffset, CliGenericContext? genericContext = null)
         {
             var method = GetMethod(new(source, metadataToken));
+            if (methodDisplayName is "get_Assembly" or "GetEntryAssembly" or "Find")
+            {
+                // The methods a query on an assembly known only at run time calls to reach the Assembly it compares with.
+                Assert.Equal(methodDisplayName, method.Name);
+                MethodResolutions.Add(method);
+                return new(method, GetTypeIdentity(method.DeclaringType), [], method.Signature);
+            }
             // The exceptions the lowered queries throw: an ambiguous singular query, and a run-time Type query's null
             // target (ArgumentNullException(paramName) for Attribute's statics and the extensions).
             var declaring = _assembly.Types.Values.Single(type => type.Key == method.DeclaringType).FullName;

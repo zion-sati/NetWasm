@@ -139,12 +139,14 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             new RuntimeTypeAttributeCandidateSelector(planner));
         var answers = new AttributeQueryCompileTimeAnswerer(resolver, planner, fragments, ambiguityConstructor);
         var lowerer = new AttributeQueryLowerer(calls, classifier, graphs, stacks, provenance, answers, bodies, symbols);
+        // The reducer and the report share one acceptor, so they never disagree on a query on a run-time assembly.
+        var (assemblyQueries, assemblyFacts) = RuntimeAssemblyQueries();
         return new(
             new AttributeQueryMethodSpecializer(specializer, lowerer),
             lowerer,
             new RuntimeTypeAttributeQueryReducer(calls, classifier, graphs, stacks, provenance, runtimeTypeQueries, answers,
                 new RuntimeTypeAttributeDispatchBuilder(fragments), bodies, ambiguityConstructor, nullReference, argumentNull,
-                Constants.ConstantBranchFoldingFactory.Create(graphs)),
+                Constants.ConstantBranchFoldingFactory.Create(graphs), assemblyQueries, assemblyFacts),
             new UnplannedAttributeQueryFinder(calls, classifier, provenance,
                 new AttributeQueryFallbackClassifier(resolver, planner, runtimeTypeQueries, typeDefinitions, relationships,
                     attributeIdentity, objectIdentity,
@@ -153,8 +155,36 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                     metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly &&
                         type.FullName == "System.Reflection.ParameterInfo") is { } parameterInfo
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
-                        : null),
-                new UnplannedAttributeQueryDescriber(symbols)));
+                        : null, assemblyQueries),
+                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts));
+
+        // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it
+        // reaches them: Type.Assembly, Assembly.GetEntryAssembly() and RuntimeAssembly.Find. A CoreLib without them
+        // leaves those queries to their run-time paths.
+        (IRuntimeAssemblyAttributeQueryAcceptor?, IRuntimeAssemblyFactsReader?) RuntimeAssemblyQueries()
+        {
+            if (assemblies is null ||
+                CoreLibStatic("System.Reflection.RuntimeAssembly", "Find") is not { } find ||
+                CoreLibStatic("System.Reflection.Assembly", "GetEntryAssembly") is not { } entry ||
+                CoreLibStatic("System.RuntimeTypeTable", "EntryAssembly") is not { } entryReader)
+            {
+                return (null, null);
+            }
+            var assemblyIdentity = typeIdentities.GetTypeIdentity(assemblyType!.Key);
+            return (new RuntimeAssemblyAttributeQueryAcceptor(resolver, planner, assemblyIdentity, Instance(typeAssembly!),
+                    Instance(entry), Instance(find)),
+                new RuntimeAssemblyFactsReader(new Layout.RuntimeTypeAssemblyResolver(typeDefinitions), relationships,
+                    assemblyIdentity, typeIdentities.GetTypeIdentity(find.DeclaringType), entryReader.Key));
+        }
+
+        // A static method of a CoreLib type, by name, or null where CoreLib has no such type or method.
+        MethodDefinitionModel? CoreLibStatic(string typeName, string methodName) => metadata.Types
+            .SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly && type.FullName == typeName)?.Methods
+            .Select(methodRepository.GetMethod).SingleOrDefault(method => method.Name == methodName && method.IsStatic);
+
+        // The non-generic method's instance, which the dispatch's comparands call.
+        MethodInstanceModel Instance(MethodDefinitionModel method) =>
+            methodInstances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, method.Name, 0);
 
         // The exception constructor a run-time Type query throws through on a null target: NullReferenceException() and
         // ArgumentNullException(string paramName) are each their type's only constructor of that arity.

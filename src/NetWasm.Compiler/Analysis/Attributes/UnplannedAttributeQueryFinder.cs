@@ -18,12 +18,14 @@ internal sealed class UnplannedAttributeQueryFinder(
     IAttributeQueryClassifier queries,
     IAttributeProvenanceAnalyzer provenance,
     IAttributeQueryFallbackClassifier fallbacks,
-    IUnplannedAttributeQueryDescriber describer) : IUnplannedAttributeQueryFinder
+    IUnplannedAttributeQueryDescriber describer,
+    IRuntimeAssemblyFactsReader? assemblyFacts = null) : IUnplannedAttributeQueryFinder
 {
     public ImmutableArray<UnplannedAttributeQuery> Find(ReachableProgram program)
     {
         ArgumentNullException.ThrowIfNull(program);
         var runtimeTypes = program.RuntimeTypes.Concat(program.AllocatedTypes).ToImmutableHashSet();
+        var assemblies = assemblyFacts?.Read(program);
         var found = ImmutableArray.CreateBuilder<UnplannedAttributeQuery>();
         foreach (var body in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(static body => body.Method.CanonicalName))
@@ -50,7 +52,7 @@ internal sealed class UnplannedAttributeQueryFinder(
                     stack = proofs[instruction.Offset];
                 }
                 var reference = new AttributeQueryReference(instruction, method, call, stack);
-                if (fallbacks.Classify(reference, runtimeTypes) is { } fallback)
+                if (fallbacks.Classify(reference, runtimeTypes, assemblies) is { } fallback)
                 {
                     found.Add(describer.Describe(body, reference, fallback));
                 }

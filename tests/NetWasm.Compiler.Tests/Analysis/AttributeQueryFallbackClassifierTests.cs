@@ -12,7 +12,8 @@ namespace NetWasm.Compiler.Tests.Analysis;
 // Why a reached attribute query the compile did not answer keeps its run-time path: none where nothing reaches it; a
 // resolved query whose attribute cannot be built, or one the lowering kept anyway; a run-time Type target by what the
 // run-time Type lowering decided; a filter the compile does not know, one that is no attribute type, one that takes
-// every attribute. A query that dispatches on its receiver names a class of the program's that answers it itself.
+// every attribute; an assembly known only at run time by why the program's assemblies did not answer it. A query that
+// dispatches on its receiver names a class of the program's that answers it itself.
 public sealed class AttributeQueryFallbackClassifierTests
 {
     private static readonly AssemblyIdentity CoreLib = new("System.Private.CoreLib");
@@ -102,6 +103,30 @@ public sealed class AttributeQueryFallbackClassifierTests
         Assert.Equal(Answering, fallback!.AnsweringType);
     }
 
+    // A query on an assembly known only at run time says why the program's assemblies declined it where the run-time
+    // assembly lowering did; it keeps the general reason where that lowering left the query unresolved, answered it, or
+    // was not asked (no lowering, or no facts of the program).
+    [Fact]
+    public void ARunTimeAssemblyTargetReportsWhyTheProgramsAssembliesDeclinedIt()
+    {
+        var reference = new AttributeQueryReference(Call(), Method(AssemblyType), Query,
+            [new(AttributeValueKind.Unknown), Filter(Marker)]);
+        var facts = RuntimeAssemblyFacts.None;
+        var declined = new AssemblyAcceptor(new RuntimeAssemblyAttributeQueryDecision.Declined("a reason"));
+
+        Assert.Equal((AttributeQueryFallbackKind.RunTimeAssembly, "a reason"),
+            Classify(reference, assemblyQueries: declined, assemblies: facts) is { } fallback ? (fallback.Kind, fallback.Detail) : default);
+        Assert.Same(facts, declined.Facts);
+        Assert.Null(Classify(reference, assemblyQueries: new AssemblyAcceptor(new RuntimeAssemblyAttributeQueryDecision.Unresolved()),
+            assemblies: facts)!.Detail);
+        Assert.Null(Classify(reference, assemblyQueries: declined)!.Detail);
+        Assert.Null(Classify(reference, assemblies: facts)!.Detail);
+        Assert.Equal(AttributeQueryFallbackKind.RunTimeAssembly, Classify(reference)!.Kind);
+        // A member target is not the lowering's to explain.
+        Assert.Equal(AttributeQueryFallbackKind.MemberTarget, Classify(new(Call(), Method(MemberInfo), Query,
+            [new(AttributeValueKind.Unknown), Filter(Marker)]), assemblyQueries: declined, assemblies: facts)!.Kind);
+    }
+
     private static AttributeQueryReference Reference(AttributeValueProof target, AttributeValueProof filter) =>
         new(Call(), Method(MemberInfo), Query, [target, filter]);
 
@@ -119,10 +144,12 @@ public sealed class AttributeQueryFallbackClassifierTests
     private static AttributeQueryFallback? Classify(AttributeQueryReference reference,
         Func<AttributeQueryCall, ImmutableArray<AttributeValueProof>, ResolvedAttributeQuery?>? resolve = null,
         Func<ResolvedAttributeQuery, AttributeQueryEntry>? plan = null, RuntimeTypeAttributeQueryDecision? decide = null,
-        CliTypeIdentity[]? runtimeTypes = null, bool parameterInfo = true) =>
+        CliTypeIdentity[]? runtimeTypes = null, bool parameterInfo = true,
+        IRuntimeAssemblyAttributeQueryAcceptor? assemblyQueries = null, RuntimeAssemblyFacts? assemblies = null) =>
         new AttributeQueryFallbackClassifier(new Resolver(resolve ?? ((_, _) => null)), new Planner(plan ?? (_ => null!)),
             new Acceptor(decide ?? new RuntimeTypeAttributeQueryDecision.NotRunTimeType()), new Definitions(), new Relationships(),
-            Attribute, Object, AssemblyType, ModuleType, parameterInfo ? ParameterInfo : null).Classify(reference, runtimeTypes ?? []);
+            Attribute, Object, AssemblyType, ModuleType, parameterInfo ? ParameterInfo : null, assemblyQueries)
+            .Classify(reference, runtimeTypes ?? [], assemblies);
 
     private sealed class Resolver(Func<AttributeQueryCall, ImmutableArray<AttributeValueProof>, ResolvedAttributeQuery?> resolve)
         : IAttributeQueryResolver
@@ -139,6 +166,18 @@ public sealed class AttributeQueryFallbackClassifierTests
     {
         public RuntimeTypeAttributeQueryDecision Decide(AttributeQueryCall call, ImmutableArray<AttributeValueProof> stack,
             IEnumerable<CliTypeIdentity> runtimeTypes) => decision;
+    }
+
+    private sealed class AssemblyAcceptor(RuntimeAssemblyAttributeQueryDecision decision) : IRuntimeAssemblyAttributeQueryAcceptor
+    {
+        public RuntimeAssemblyFacts? Facts { get; private set; }
+
+        public RuntimeAssemblyAttributeQueryDecision Decide(MethodInstanceModel method, AttributeQueryCall call,
+            ImmutableArray<AttributeValueProof> stack, RuntimeAssemblyFacts assemblies)
+        {
+            Facts = assemblies;
+            return decision;
+        }
     }
 
     // Tagged`1 is generic; the rest are plain classes.

@@ -83,9 +83,13 @@ internal sealed class UnplannedAttributeQueryDescriber(ISymbolFormatter symbols)
         AttributeQueryFallbackKind.ProviderTarget => (
             "its target is an ICustomAttributeProvider the compile cannot prove to be a Type, an assembly or a module",
             "Query the Type, assembly or module itself."),
-        AttributeQueryFallbackKind.RunTimeAssembly => (
-            "its target is an assembly known only at run time",
+        AttributeQueryFallbackKind.RunTimeAssembly when fallback.Detail is { } detail => (
+            $"its target is an assembly known only at run time and {detail}",
             "Query typeof(T).Assembly or Assembly.GetExecutingAssembly()."),
+        AttributeQueryFallbackKind.RunTimeAssembly => (
+            "its target is an assembly known only at run time and its filter is not one sealed attribute type, which " +
+            "would build every matching attribute of every assembly the program has",
+            "Filter by the sealed attribute type the code needs, or query typeof(T).Assembly."),
         AttributeQueryFallbackKind.RunTimeModule => (
             "its target is a module known only at run time",
             "Query typeof(T).Module."),

@@ -21,6 +21,8 @@ internal enum AttributeQueryFallbackKind
     MemberTarget,
     // The target is an ICustomAttributeProvider the compile cannot prove to be a Type, assembly or module.
     ProviderTarget,
+    // The target is an assembly known only at run time, and the filter is not one sealed attribute type; or Detail says
+    // why the program's assemblies cannot answer a sealed one.
     RunTimeAssembly,
     RunTimeModule,
     OpenTarget,
