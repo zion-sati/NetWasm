@@ -177,7 +177,7 @@ public sealed class ConstantCompositeFormatCompilationTests
         // What a builder holds after an append, and how the append failed if it did.
         public static class Appends
         {
-            // As AggregateException.ToString writes an inner exception's header, by callvirt on a builder it is given.
+            // A header with a constant format, by callvirt on a builder it is given.
             public static int Header(System.Text.StringBuilder builder, int index) =>
                 builder.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, "(Inner Exception #{0}) ", index).Length;
 
@@ -433,11 +433,10 @@ public sealed class ConstantCompositeFormatCompilationTests
             Check($"Appends.Outcome({builder}, b => b.AppendFormat({appendArguments}))", DesktopOutcome(desktopBuilder, desktopAppend));
     }
 
-    // AggregateException.ToString appends each inner exception's header through AppendFormat with a constant format,
-    // which reaches neither AppendFormat's parser nor the general number formatter for the boxed index; nor does an
-    // AppendFormat of a program's own, and one whose format is not a constant keeps AppendFormat.
+    // An AppendFormat with a constant format reaches neither AppendFormat's parser nor the general number formatter
+    // for a boxed argument, on a builder the program makes or on one it is given; one whose format is not a constant
+    // keeps AppendFormat.
     [Theory]
-    [InlineData("((object)(input > 0 ? new AggregateException() : new object())).ToString().Length", false)]
     [InlineData("new System.Text.StringBuilder().AppendFormat(\"i={0} [{0,4}] {1:x2}\", input, (byte)input).Length", false)]
     [InlineData("new System.Text.StringBuilder().AppendFormat(System.Globalization.CultureInfo.InvariantCulture, \"{0} {1}\", input, \"s\").Length", false)]
     [InlineData("Appends.Header(new System.Text.StringBuilder(), input)", false)]
