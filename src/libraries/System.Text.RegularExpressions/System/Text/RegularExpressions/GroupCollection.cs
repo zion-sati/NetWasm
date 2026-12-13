@@ -336,12 +336,12 @@ namespace System.Text.RegularExpressions
         /// <see langword="true" /> if a group identified by the provided name key exists;
         /// <see langword="false" /> otherwise.
         /// </returns>
-        public bool TryGetValue(string key, out Group value)
+        public bool TryGetValue(string key, [NotNullWhen(true)] out Group? value)
         {
             Group group = this[key];
             if (group == Group.s_emptyGroup)
             {
-                value = null!;
+                value = null;
                 return false;
             }
 
