@@ -408,6 +408,8 @@ public sealed class ManagedAssembly : IDisposable
                         GenericArity = method.GetGenericParameters().Count,
                         IsPublic = (method.Attributes & MethodAttributes.MemberAccessMask) ==
                             MethodAttributes.Public,
+                        IsPrivate = (method.Attributes & MethodAttributes.MemberAccessMask) ==
+                            MethodAttributes.Private,
                         IsVirtual = (method.Attributes & MethodAttributes.Virtual) != 0,
                         IsNewSlot = (method.Attributes & MethodAttributes.NewSlot) != 0,
                         IsFinal = (method.Attributes & MethodAttributes.Final) != 0,
