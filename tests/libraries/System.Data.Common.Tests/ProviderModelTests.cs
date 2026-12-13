@@ -39,9 +39,17 @@ using IDbColumnSchemaGenerator = coverage::System.Data.Common.IDbColumnSchemaGen
 
 namespace NetWasm.System.Data.Common.Tests;
 
-// The provider model's .NET 6 and later members, which ADO.NET providers such as Npgsql build on: data sources and
+// The provider model's .NET 5, 6 and 7 members, which ADO.NET providers such as Npgsql build on: data sources and
 // the connection-owning commands and batches they create, batches, savepoints, the asynchronous schema methods and
-// DbException's transient and SQLSTATE members. A small in-memory provider below records what the base classes call.
+// DbException's transient and SQLSTATE members.
+//
+// The tests drive the base classes through a small in-memory provider (below the tests). Each of its objects writes
+// what it was asked to do to a shared Ledger: "open" and "close" for the connection, "dispose" when the connection
+// is disposed, "scalar <text>" or "non-query <text>" for a command, "batch ..." for a batch, "reader <behavior>" when a
+// reader opens and "reader closed" when it closes. A test reads the ledger to see which provider calls a base-class
+// member made, and in what order. Connection strings containing "fail-open" or "fail-close", and command text "fail",
+// make the provider throw at that point. Every expectation is checked against .NET's own System.Data.Common by the
+// desktop lane.
 public sealed class ProviderModelTests
 {
 #if NETWASM
@@ -50,6 +58,7 @@ public sealed class ProviderModelTests
 
     private const string BatchMessage = "Batch_NotSupportedOnDataSourceBatch";
 #else
+    // The NotSupportedException messages of a data source's commands and batches, from System.Data.Common's resources.
     private const string CommandMessage =
         "Connection and transaction access is not supported on commands created from DbDataSource.";
 
@@ -60,6 +69,8 @@ public sealed class ProviderModelTests
     // CommandBehavior.CloseConnection, which a data source's commands and batches add to every reader they open.
     private const int CloseConnection = 32;
 
+    // DbProviderFactory.CreateDataSource returns the default data source, which creates the factory's connections
+    // with its connection string; OpenConnection and OpenConnectionAsync also open them.
     [Test]
     public async Task FactoryDataSourceOpensConnectionsAndRunsCommands()
     {
@@ -86,9 +97,12 @@ public sealed class ProviderModelTests
             await Assert.That(connection.State).IsEqualTo(ConnectionState.Open);
         }
 
+        // The created connection was only disposed; the two opened ones were opened, then disposed.
         await Assert.That(ledger.ToString()).IsEqualTo("dispose,open,dispose,open,dispose");
     }
 
+    // OpenDbConnection and OpenDbConnectionAsync dispose the connection they created when opening it fails, and let
+    // the provider's error through.
     [Test]
     public async Task DataSourceDisposesAConnectionThatFailsToOpen()
     {
@@ -109,6 +123,7 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.TakeAll()).IsEqualTo("dispose");
     }
 
+    // DefaultDataSource refuses a factory that returns no connection, instead of failing later on a null.
     [Test]
     public async Task DataSourceNeedsTheFactoryToCreateConnections()
     {
@@ -119,6 +134,8 @@ public sealed class ProviderModelTests
         await Assert.That(error.Message).IsEqualTo("DbProviderFactory returned a null connection");
     }
 
+    // A data source's command owns a connection of its own (DbDataSource's DbCommandWrapper): every execution opens
+    // it, runs the provider's command and closes it again, sync and async.
     [Test]
     public async Task DataSourceCommandsOpenAndCloseTheirConnectionAroundEachCall()
     {
@@ -143,6 +160,8 @@ public sealed class ProviderModelTests
         await Assert.That(later.ExecuteScalar()).IsEqualTo("Data Source=memory|SELECT 2");
     }
 
+    // A reader outlives the call that opened it, so the wrapper can't close the connection itself. It adds
+    // CommandBehavior.CloseConnection instead, and the provider's reader closes the connection when it closes.
     [Test]
     public async Task DataSourceCommandReadersCloseTheConnection()
     {
@@ -162,12 +181,15 @@ public sealed class ProviderModelTests
         await using (var reader = await command.ExecuteReaderAsync(CommandBehavior.SingleRow))
         {
             await Assert.That(reader.Read()).IsTrue();
+            // 8 is CommandBehavior.SingleRow, which the caller asked for; the wrapper keeps it.
             await Assert.That(ledger.TakeAll()).IsEqualTo("open,reader " + (CloseConnection | 8));
         }
 
         await Assert.That(ledger.TakeAll()).IsEqualTo("reader closed,close");
     }
 
+    // When the provider's command throws, the wrapper still closes the connection (in a finally block, or a catch
+    // for readers) and the caller sees the provider's exception.
     [Test]
     public async Task DataSourceCommandFailuresCloseTheConnectionAndKeepTheError()
     {
@@ -192,6 +214,8 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.TakeAll()).IsEqualTo("open,close");
     }
 
+    // The wrapper swallows an exception from closing the connection: after a successful call the close is an internal
+    // detail, and after a failed call the call's own exception is the useful one.
     [Test]
     public async Task DataSourceCommandsIgnoreFailuresToClose()
     {
@@ -223,6 +247,7 @@ public sealed class ProviderModelTests
             "open,close-failed,open,close-failed,open,close-failed,open,close-failed,open,close-failed,open,close-failed");
     }
 
+    // Everything else on a data source's command goes straight to the provider's command.
     [Test]
     public async Task DataSourceCommandsForwardToTheProviderCommand()
     {
@@ -250,6 +275,9 @@ public sealed class ProviderModelTests
             .IsEqualTo("parameter for SELECT 1");
     }
 
+    // The command owns its connection, so it hides it: Connection and Transaction throw. Prepare throws too, since a
+    // prepared statement belongs to one physical connection and this one is opened afresh for each call. None of
+    // them reaches the provider.
     [Test]
     public async Task DataSourceCommandsHaveNoConnectionTransactionOrPreparation()
     {
@@ -267,6 +295,7 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.ToString()).IsEqualTo(string.Empty);
     }
 
+    // Disposing a data source's command disposes the provider's command, then the connection it owns.
     [Test]
     public async Task DataSourceCommandsDisposeTheirConnection()
     {
@@ -280,6 +309,8 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.TakeAll()).IsEqualTo("command disposed,dispose");
     }
 
+    // A data source's batch (DbDataSource's DbBatchWrapper) owns its connection as the command wrapper does: each
+    // execution opens it, runs the provider's batch and closes it, and readers close it through CloseConnection.
     [Test]
     public async Task DataSourceBatchesOpenAndCloseTheirConnectionAroundEachCall()
     {
@@ -323,6 +354,7 @@ public sealed class ProviderModelTests
             "open,batch reader-async " + (CloseConnection | 8) + ",reader closed,close");
     }
 
+    // As for commands: a failing batch still closes the connection, and the batch's exception is the one reported.
     [Test]
     public async Task DataSourceBatchFailuresCloseTheConnectionAndKeepTheError()
     {
@@ -341,9 +373,11 @@ public sealed class ProviderModelTests
         await Assert.That(Catch<InvalidOperationException>(() => batch.ExecuteReader()).Message).IsEqualTo("fail");
         await Assert.That((await CatchAsync<InvalidOperationException>(() => batch.ExecuteReaderAsync())).Message)
             .IsEqualTo("fail");
+        // Six calls, each opened and closed; the provider's batch threw before writing its own entry.
         await Assert.That(ledger.TakeAll()).IsEqualTo("open,close,open,close,open,close,open,close,open,close,open,close");
     }
 
+    // As for commands: a failure to close the connection is swallowed, whether or not the batch succeeded.
     [Test]
     public async Task DataSourceBatchesIgnoreFailuresToClose()
     {
@@ -362,6 +396,7 @@ public sealed class ProviderModelTests
             "open,batch scalar 1,close-failed,open,batch scalar 1,close-failed," +
             "open,batch non-query 1,close-failed,open,batch non-query 1,close-failed");
 
+        // When the batch fails too, its error is the one reported.
         command.CommandText = "fail";
         await Assert.That(Catch<InvalidOperationException>(() => batch.ExecuteScalar()).Message).IsEqualTo("fail");
         await Assert.That((await CatchAsync<InvalidOperationException>(() => batch.ExecuteScalarAsync())).Message)
@@ -376,6 +411,7 @@ public sealed class ProviderModelTests
             "open,close-failed,open,close-failed,open,close-failed,open,close-failed,open,close-failed,open,close-failed");
     }
 
+    // Timeout, BatchCommands and Cancel go straight to the provider's batch.
     [Test]
     public async Task DataSourceBatchesForwardToTheProviderBatch()
     {
@@ -399,6 +435,8 @@ public sealed class ProviderModelTests
         Catch<NotImplementedException>(() => batch.CreateBatchCommand());
     }
 
+    // As for commands: the batch owns its connection, so Connection, Transaction and Prepare throw without reaching
+    // the provider.
     [Test]
     public async Task DataSourceBatchesHaveNoConnectionTransactionOrPreparation()
     {
@@ -416,6 +454,7 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.ToString()).IsEqualTo(string.Empty);
     }
 
+    // Disposing a data source's batch disposes the provider's batch, then the connection it owns.
     [Test]
     public async Task DataSourceBatchesDisposeTheirConnection()
     {
@@ -429,6 +468,8 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.TakeAll()).IsEqualTo("batch disposed,dispose");
     }
 
+    // Each async call starts with DbConnection.OpenAsync, which returns a canceled task for a canceled token, so
+    // neither the connection nor the provider's command or batch runs.
     [Test]
     public async Task DataSourceCallsHonorCancellation()
     {
@@ -449,6 +490,8 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.ToString()).IsEqualTo(string.Empty);
     }
 
+    // DbDataSource.Dispose calls Dispose(true); DisposeAsync calls DisposeAsyncCore, then Dispose(false), as the
+    // standard dispose pattern does. A provider's data source overrides those two hooks.
     [Test]
     public async Task DataSourceDisposalRunsTheProviderHooks()
     {
@@ -471,6 +514,8 @@ public sealed class ProviderModelTests
         await plain.DisposeAsync();
     }
 
+    // A provider that doesn't override the batch members has none: CanCreateBatch is false and the factory methods
+    // throw NotSupportedException, on DbConnection, on DbProviderFactory and so on a data source built from them.
     [Test]
     public async Task BatchesAreOptionalForProviders()
     {
@@ -489,6 +534,9 @@ public sealed class ProviderModelTests
         Catch<NotSupportedException>(() => source.CreateBatch());
     }
 
+    // DbBatch's public members route to the provider's protected overrides (Connection to DbConnection, ExecuteReader
+    // to ExecuteDbDataReader and so on), and DbBatchCommandCollection's indexer and non-generic enumerator to its
+    // abstract members. DbBatchCommand has no parameters unless the provider adds them.
     [Test]
     public async Task ProviderBatchesRunThroughTheBaseClass()
     {
@@ -541,7 +589,7 @@ public sealed class ProviderModelTests
             await Assert.That(reader.FieldCount).IsEqualTo(2);
         }
 
-        // Without CloseConnection the readers leave the connection open.
+        // Without CloseConnection the readers leave the connection open. 0 is CommandBehavior.Default; 8 is SingleRow.
         await Assert.That(ledger.TakeAll()).IsEqualTo(
             "batch reader 0,reader closed,batch reader-async 0,reader closed,batch reader-async 8,reader closed");
         await Assert.That(connection.State).IsEqualTo(ConnectionState.Open);
@@ -554,11 +602,14 @@ public sealed class ProviderModelTests
         await Assert.That(first.RecordsAffected).IsEqualTo(-1);
         await Assert.That(first.CommandType).IsEqualTo(CommandType.Text);
 
+        // DbBatch.DisposeAsync calls Dispose unless the provider overrides it.
         batch.Dispose();
         await batch.DisposeAsync();
         await Assert.That(ledger.TakeAll()).IsEqualTo("batch disposed,batch disposed");
     }
 
+    // DbTransaction's savepoints are optional: by default SupportsSavepoints is false, Save and Rollback(string)
+    // throw NotSupportedException, and the async forms return a faulted task.
     [Test]
     public async Task SavepointsDefaultToUnsupported()
     {
@@ -576,6 +627,8 @@ public sealed class ProviderModelTests
         await Assert.That(transaction.Committed).IsTrue();
     }
 
+    // SaveAsync, RollbackAsync(string) and ReleaseAsync call the provider's synchronous savepoint methods, as
+    // DbTransaction's other async defaults do.
     [Test]
     public async Task SavepointAsyncMethodsRunTheProviderSavepoints()
     {
@@ -606,6 +659,8 @@ public sealed class ProviderModelTests
         await Assert.That(ledger.ToString()).IsEqualTo(string.Empty);
     }
 
+    // DbConnection's three GetSchemaAsync overloads call the matching GetSchema. The base GetSchema throws
+    // NotSupportedException, which the task reports; a canceled token gives a canceled task without calling it.
     [Test]
     public async Task GetSchemaAsyncRunsGetSchema()
     {
@@ -627,6 +682,9 @@ public sealed class ProviderModelTests
         await CatchAsync<OperationCanceledException>(() => connection.GetSchemaAsync(Canceled()));
     }
 
+    // DbDataReader.GetSchemaTableAsync and GetColumnSchemaAsync call GetSchemaTable and the GetColumnSchema
+    // extension. GetColumnSchema asks an IDbColumnSchemaGenerator reader for its columns, and builds them from
+    // GetSchemaTable otherwise.
     [Test]
     public async Task ReaderSchemaAsyncRunsTheSchemaMethods()
     {
@@ -646,6 +704,7 @@ public sealed class ProviderModelTests
         await Assert.That(described.GetColumnSchemaAsync(Canceled()).IsCanceled).IsTrue();
     }
 
+    // IsTransient, SqlState and BatchCommand are for providers to fill in; the base class reports false and null.
     [Test]
     public async Task DbExceptionReportsTransienceStateAndBatchCommand()
     {
@@ -667,6 +726,8 @@ public sealed class ProviderModelTests
         await Assert.That(defaults.BatchCommand).IsNull();
     }
 
+    // The exception of type T (or derived) the call throws. Any other exception fails the test as it is, and a call
+    // that doesn't throw fails it with InvalidOperationException.
     private static T Catch<T>(Action action)
         where T : Exception
     {
@@ -682,6 +743,7 @@ public sealed class ProviderModelTests
         throw new InvalidOperationException("The call did not throw.");
     }
 
+    // As Catch, for a call whose task faults or is canceled.
     private static async Task<T> CatchAsync<T>(Func<Task> action)
         where T : Exception
     {
@@ -697,6 +759,7 @@ public sealed class ProviderModelTests
         throw new InvalidOperationException("The call did not throw.");
     }
 
+    // A token that is already canceled, so the call sees it before doing anything.
     private static CancellationToken Canceled() => new(canceled: true);
 
     // What the provider below was asked to do, in order.
@@ -716,6 +779,7 @@ public sealed class ProviderModelTests
         public override string ToString() => string.Join(",", _events);
     }
 
+    // A provider's exception that fills in the members the base class leaves to providers.
     private sealed class MemoryException(string message, bool transient, string? sqlState, DbBatchCommand? batchCommand)
         : DbException(message)
     {
@@ -726,10 +790,12 @@ public sealed class ProviderModelTests
         protected override DbBatchCommand? DbBatchCommand => batchCommand;
     }
 
+    // An exception that keeps DbException's defaults.
     private sealed class DefaultException(string message) : DbException(message);
 
-    // Creates connections and batch commands; it leaves the base class's CanCreateBatch, CreateBatch and
-    // CreateDataSource alone.
+    // A provider factory that creates connections, commands and (through the extra overload) batch commands. It leaves
+    // the base class's CanCreateBatch, CreateBatch and CreateDataSource alone, so CreateDataSource returns the
+    // library's default data source.
     private sealed class MemoryFactory(Ledger ledger, bool supportsBatches = true) : DbProviderFactory
     {
         public override DbConnection CreateConnection() => new MemoryConnection(ledger, supportsBatches);
@@ -739,12 +805,15 @@ public sealed class ProviderModelTests
         public DbBatchCommand CreateBatchCommand(string text) => new MemoryBatchCommand { CommandText = text };
     }
 
-    // Creates commands only, so its data sources have no connections.
+    // A factory that creates commands only. Its CreateConnection is the base class's, which returns null, so its data
+    // sources can't create connections.
     private sealed class CommandOnlyFactory : DbProviderFactory
     {
         public override DbCommand CreateCommand() => new MemoryCommand(new Ledger());
     }
 
+    // A provider's own data source: it creates connections directly and records the dispose hooks the base class
+    // calls, then calls the base class's empty hooks too.
     private sealed class TrackingDataSource(Ledger ledger) : DbDataSource
     {
         public override string ConnectionString => "tracked";
@@ -765,6 +834,9 @@ public sealed class ProviderModelTests
         }
     }
 
+    // A transaction whose savepoints are on or off. With them off it falls back to the base class for every
+    // savepoint member, so the tests reach the base class's defaults; with them on it records each call, and a
+    // savepoint named "bad" makes it throw.
     private sealed class MemoryTransaction(Ledger ledger, bool savepoints) : DbTransaction
     {
         public bool Committed { get; private set; }
@@ -824,7 +896,10 @@ public sealed class ProviderModelTests
         }
     }
 
-    // A connection whose connection string can ask it to fail: "fail-open" fails Open, "fail-close" fails Close.
+    // A connection whose connection string can ask it to fail: "fail-open" fails Open, "fail-close" fails Close (the
+    // connection then stays open, as a real one might). It creates MemoryCommand and, when batches are on,
+    // MemoryBatch, both bound to itself, as a provider's connection does. DbConnection's async members are left to
+    // the base class, which calls Open and Close.
     private class MemoryConnection(Ledger ledger, bool supportsBatches) : DbConnection
     {
         private ConnectionState _state = ConnectionState.Closed;
@@ -902,9 +977,13 @@ public sealed class ProviderModelTests
             new(collectionName + " " + restrictionValues.Length);
     }
 
-    // A command that needs an open connection; the text "fail" makes it throw.
+    // A command that needs an open connection, as a real one does, so a test sees whether the data source opened it.
+    // ExecuteScalar returns "<connection string>|<command text>"; the text "fail" makes every execution throw.
+    // DbCommand's async members are left to the base class, which calls the synchronous ones. Parameters and
+    // CreateParameter throw an exception naming the command, so a test can tell they reached this command.
     private sealed class MemoryCommand(Ledger ledger) : DbCommand
     {
+        // A null text reads back as empty, as providers usually make it.
         private string _commandText = string.Empty;
 
         [AllowNull]
@@ -963,6 +1042,8 @@ public sealed class ProviderModelTests
             base.Dispose(disposing);
         }
 
+        // Checks the connection is open and the text isn't "fail", records the call (with the timeout and command
+        // type when a test set them), and returns the connection for a reader to close.
         private DbConnection Execute(string? kind)
         {
             if (DbConnection is not { State: ConnectionState.Open } connection)
@@ -985,6 +1066,7 @@ public sealed class ProviderModelTests
         }
     }
 
+    // A batch command with a settable text. Like MemoryCommand, its Parameters throws an exception naming it.
     private sealed class MemoryBatchCommand : DbBatchCommand
     {
         [AllowNull]
@@ -998,6 +1080,7 @@ public sealed class ProviderModelTests
             throw new InvalidOperationException("parameters of " + CommandText);
     }
 
+    // A list of batch commands: the abstract members DbBatchCommandCollection leaves to providers, over a List.
     private sealed class MemoryBatchCommandCollection : DbBatchCommandCollection
     {
         private readonly List<DbBatchCommand> _commands = new();
@@ -1029,7 +1112,10 @@ public sealed class ProviderModelTests
         protected override void SetBatchCommand(int index, DbBatchCommand batchCommand) => _commands[index] = batchCommand;
     }
 
-    // A batch that needs an open connection; a command with the text "fail" makes it throw.
+    // A batch that needs an open connection; a command with the text "fail" makes every execution throw.
+    // ExecuteNonQuery returns the number of commands, ExecuteScalar the first command's text, and a reader one row
+    // of all the commands' texts. DbBatch leaves the async members abstract, so this one completes them
+    // synchronously.
     private sealed class MemoryBatch(Ledger ledger) : DbBatch
     {
         private readonly MemoryBatchCommandCollection _commands = new();
@@ -1097,6 +1183,8 @@ public sealed class ProviderModelTests
             return new MemoryReader(ledger, texts, behavior, connection);
         }
 
+        // Checks the connection is open and no command is "fail", records the call (with the timeout when a test
+        // set it), and returns the connection for a reader to close.
         private DbConnection Execute(string? kind)
         {
             if (DbConnection is not { State: ConnectionState.Open } connection)
@@ -1121,7 +1209,9 @@ public sealed class ProviderModelTests
         }
     }
 
-    // One row of strings. Closing it closes the connection when it was opened with CommandBehavior.CloseConnection.
+    // A reader over one row of strings. Closing it closes the connection when it was opened with
+    // CommandBehavior.CloseConnection, as a provider's reader must; disposing it closes it, through DbDataReader.
+    // Only the members the tests read are implemented; the typed getters throw.
     private class MemoryReader(Ledger ledger, string[] row, CommandBehavior behavior, DbConnection? connection)
         : DbDataReader
     {
@@ -1213,7 +1303,8 @@ public sealed class ProviderModelTests
         public override long GetInt64(int ordinal) => throw new NotSupportedException();
     }
 
-    // A reader that describes its columns, through the schema table and IDbColumnSchemaGenerator.
+    // A reader that describes its columns, through the schema table and IDbColumnSchemaGenerator, for the async
+    // schema methods' success paths.
     private sealed class SchemaReader(Ledger ledger)
         : MemoryReader(ledger, new[] { "1" }, CommandBehavior.Default, null), IDbColumnSchemaGenerator
     {
@@ -1223,6 +1314,7 @@ public sealed class ProviderModelTests
             new(new List<DbColumn> { new MemoryColumn("Id") });
     }
 
+    // DbColumn's members have protected setters, so a provider derives from it to fill them in.
     private sealed class MemoryColumn : DbColumn
     {
         public MemoryColumn(string name) => ColumnName = name;
