@@ -305,6 +305,20 @@ delegate. `Expression.Invoke` of a
 lambda expression works, and of any other delegate-typed expression throws
 `PlatformNotSupportedException`.
 
+`Type.GetMethod(name, bindingAttr, binder, types, modifiers)` whose name,
+flags and parameter types are constants (`typeof(T)`, or
+`typeof(T).MakeByRefType()`), and whose binder and modifiers are null, returns
+the `MethodInfo` desktop returns, on any `Type`, including one only the run
+knows (`obj.GetType()`): the most derived class's method of that name and those
+exact parameter types, a private or static one only on the type itself, or
+null. It throws `PlatformNotSupportedException` for a type where a method of
+that name and parameter count that merely accepts those types, or a generic
+method of that name, could change the binder's answer, and for flags other than
+`DeclaredOnly`, `Instance`, `Static`, `Public` and `NonPublic`. Any other
+member lookup on a `Type` (`GetMethods`, `GetProperty`, `GetField`, and
+`GetMethod` with a non-constant argument) throws `PlatformNotSupportedException`.
+A program carries a `MethodInfo` only for the methods such a lookup can answer.
+
 ## Complete / supported package profiles
 
 ### `System.IO.Hashing` and `System.Formats.Cbor`
