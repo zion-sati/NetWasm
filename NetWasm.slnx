@@ -88,6 +88,7 @@
     <Project Path="src/libraries/System.Text.Json/System.Text.Json.csproj" />
     <Project Path="src/libraries/System.Text.RegularExpressions/System.Text.RegularExpressions.csproj" />
     <Project Path="src/libraries/System.Threading.Channels/System.Threading.Channels.csproj" />
+    <Project Path="src/libraries/System.Threading.Tasks.Dataflow/System.Threading.Tasks.Dataflow.csproj" />
     <Project Path="src/libraries/System.Threading.Tasks.Parallel/System.Threading.Tasks.Parallel.csproj" />
     <Project Path="src/libraries/System.Threading/System.Threading.csproj" />
     <Project Path="src/libraries/System.Transactions.Local/System.Transactions.Local.csproj" />

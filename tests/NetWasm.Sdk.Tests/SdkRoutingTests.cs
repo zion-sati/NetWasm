@@ -1530,12 +1530,13 @@ public sealed class SdkRoutingTests
         Assert.Equal(!disabled, pruned.Contains("System.Buffers|5.0.0"));
         Assert.Equal(!disabled, pruned.Contains("System.Runtime|4.3.1"));
         Assert.Equal(!disabled, pruned.Contains("System.Threading.Channels|11.0.1"));
+        Assert.Equal(!disabled, pruned.Contains("System.Threading.Tasks.Dataflow|11.0.1"));
         Assert.Equal(!disabled, pruned.Contains("System.Text.Encoding.CodePages|11.0.1"));
         Assert.DoesNotContain(pruned, item => item.StartsWith("System.Drawing.Common|", StringComparison.Ordinal));
         if (!disabled)
         {
             Assert.Equal("true", project.Property("RestoreEnablePackagePruning"));
-            Assert.Equal(128, pruned.Count(item => item.StartsWith("System.", StringComparison.Ordinal) ||
+            Assert.Equal(129, pruned.Count(item => item.StartsWith("System.", StringComparison.Ordinal) ||
                 item.StartsWith("NetWasm.System.", StringComparison.Ordinal)));
         }
     }

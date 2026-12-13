@@ -1,0 +1,60 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- TPL Dataflow, ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce
+       (src/libraries/System.Threading.Tasks.Dataflow/src). Base, Blocks and Internal are upstream's files; Common holds
+       the shared files upstream links in from src/libraries/Common/src; System/SR.cs holds the strings of upstream's
+       Strings.resx. The assembly keeps upstream's identity (Microsoft's key, version 11.0.0.0: the libraries'
+       defaults), so a package compiled against Microsoft's System.Threading.Tasks.Dataflow binds to it. The blocks
+       schedule their work on TaskScheduler.Default, which on NetWasm is the reactor's queue, so a block's
+       MaxDegreeOfParallelism allows interleaving at awaits but never runs two delegates at once. -->
+  <PropertyGroup>
+    <AssemblyName>System.Threading.Tasks.Dataflow</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Sources: every .cs file under this folder, in path order. -->
+    <Compile Include="Base/DataflowBlock.cs" />
+    <Compile Include="Base/DataflowBlock.netstandard21.cs" />
+    <Compile Include="Base/DataflowBlockOptions.cs" />
+    <Compile Include="Base/DataflowLinkOptions.cs" />
+    <Compile Include="Base/DataflowMessageHeader.cs" />
+    <Compile Include="Base/DataflowMessageStatus.cs" />
+    <Compile Include="Base/IDataflowBlock.cs" />
+    <Compile Include="Base/IPropagatorBlock.cs" />
+    <Compile Include="Base/IReceivableSourceBlock.cs" />
+    <Compile Include="Base/ISourceBlock.cs" />
+    <Compile Include="Base/ITargetBlock.cs" />
+    <Compile Include="Blocks/ActionBlock.cs" />
+    <Compile Include="Blocks/BatchBlock.cs" />
+    <Compile Include="Blocks/BatchedJoinBlock.cs" />
+    <Compile Include="Blocks/BroadcastBlock.cs" />
+    <Compile Include="Blocks/BufferBlock.cs" />
+    <Compile Include="Blocks/JoinBlock.cs" />
+    <Compile Include="Blocks/TransformBlock.cs" />
+    <Compile Include="Blocks/TransformManyBlock.cs" />
+    <Compile Include="Blocks/TransformManyBlock.netstandard21.cs" />
+    <Compile Include="Blocks/WriteOnceBlock.cs" />
+    <Compile Include="Common/Internal/Padding.cs" />
+    <Compile Include="Common/System/Collections/Concurrent/IProducerConsumerQueue.cs" />
+    <Compile Include="Common/System/Collections/Concurrent/MultiProducerMultiConsumerQueue.cs" />
+    <Compile Include="Common/System/Collections/Concurrent/SingleProducerSingleConsumerQueue.cs" />
+    <Compile Include="Internal/ActionOnDispose.cs" />
+    <Compile Include="Internal/Common.cs" />
+    <Compile Include="Internal/DataflowEtwProvider.cs" />
+    <Compile Include="Internal/EnumerableDebugView.cs" />
+    <Compile Include="Internal/IDebuggerDisplay.cs" />
+    <Compile Include="Internal/ImmutableArray.cs" />
+    <Compile Include="Internal/Padding.cs" />
+    <Compile Include="Internal/QueuedMap.cs" />
+    <Compile Include="Internal/ReorderingBuffer.cs" />
+    <Compile Include="Internal/SourceCore.cs" />
+    <Compile Include="Internal/SpscTargetCore.cs" />
+    <Compile Include="Internal/TargetCore.cs" />
+    <Compile Include="Internal/TargetRegistry.cs" />
+    <Compile Include="System/SR.cs" />
+    <!-- Upstream also references System.Collections, System.Collections.Concurrent, System.Threading and the
+         rest; on NetWasm the types Dataflow takes from them are in CoreLib, so System.Linq (Enumerable) is the only
+         library it needs. -->
+    <ProjectReference Include="../System.Linq/System.Linq.csproj" />
+  </ItemGroup>
+</Project>
