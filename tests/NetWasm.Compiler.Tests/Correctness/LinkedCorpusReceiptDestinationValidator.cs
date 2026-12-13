@@ -50,10 +50,11 @@ internal sealed class LinkedCorpusReceiptDestinationValidator(
 
     private static string Resolve(DirectoryInfo directory)
     {
+        // A root is never a link, and Windows does not open a drive root as one: ResolveLinkTarget throws
+        // DirectoryNotFoundException for C:\.
+        if (directory.Parent is not { } parent) return directory.FullName;
         var target = directory.ResolveLinkTarget(returnFinalTarget: true);
         if (target is not null) return Resolve(new DirectoryInfo(target.FullName));
-        return directory.Parent is { } parent
-            ? Path.Combine(Resolve(parent), directory.Name)
-            : directory.FullName;
+        return Path.Combine(Resolve(parent), directory.Name);
     }
 }

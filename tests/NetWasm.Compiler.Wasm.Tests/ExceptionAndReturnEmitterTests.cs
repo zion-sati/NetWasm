@@ -3,10 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -69,6 +71,35 @@ public sealed class ExceptionAndReturnEmitterTests
 
         Assert.Empty(request.Stack);
         Assert.Contains(WasmOpcodes.Return, GetCodeBytes(request));
+    }
+
+    [Fact]
+    public void OnlyASuspensionReturnLeavesTheProtectedBlocksAroundItInnermostFirst()
+    {
+        var program = new FakeProgram();
+        var method = Structure(program, program.GetMethod(EntryKey),
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), I(1, CilOperation.Return));
+        var outer = new StructuredExceptionGroup(new(0), null, 0, 1, [], [], [], null, null);
+        var inner = new StructuredExceptionGroup(new(1), outer.Id, 0, 1, [], [], [], null, null);
+        var outside = CreateMethodEmissionContext(2);
+        var context = outside with
+        {
+            ProtectedBlocks = outside.ProtectedBlocks
+                .Push(new ExceptionFrameRequest(method, outer, outside, null))
+                .Push(new ExceptionFrameRequest(method, inner, outside, null)),
+        };
+        var frames = new RecordingExceptionFrameSteps();
+        var emitter = CreateEmitter(frames: frames);
+        var suspension = CreateInstructionRequest(CilOperation.Return, [CliValueKind.I4], context: context, maxStack: 2);
+        suspension = suspension with { Instruction = suspension.Instruction with { Suspends = true } };
+        RegisterInstructionWriter(suspension, new EmitterTestSupport.RecordingInstructionWriter());
+
+        Emit(emitter, CreateInstructionRequest(CilOperation.Return, [CliValueKind.I4], context: context, maxStack: 2));
+        Assert.Empty(frames.Steps);
+        Emit(emitter, suspension);
+
+        Assert.Equal([(ExceptionFrameStep.Leave, inner.Id), (ExceptionFrameStep.Leave, outer.Id)], frames.Steps);
+        Assert.Contains(WasmOpcodes.Return, GetCodeBytes(suspension));
     }
 
     [Theory]
@@ -234,7 +265,8 @@ public sealed class ExceptionAndReturnEmitterTests
 
     private static IInstructionCommandProvider CreateEmitter(
         RuntimeImportCatalog? imports = null,
-        WasmTargetLayout? target = null)
+        WasmTargetLayout? target = null,
+        IExceptionFrameStepEmitter? frames = null)
     {
         var program = new FakeProgram();
         var layouts = new RecordingLayoutProvider(target ?? WasmTargetLayout.Wasm32);
@@ -248,7 +280,8 @@ public sealed class ExceptionAndReturnEmitterTests
                 exceptions, CreateMethodFrameExit(actualImports),
                 CreateFilterEnvironmentRoots(layouts),
                 addresses,
-                new NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeReturnConventionFactory(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultEmitter(layouts), layouts, new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)))),
+                new NetWasm.Compiler.Wasm.Emission.StructResults.ValueTypeReturnConventionFactory(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultEmitter(layouts), layouts, new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts))),
+                frames ?? new RecordingExceptionFrameSteps()),
         }.Cast<IInstructionCommandProvider>().Single();
     }
 
@@ -265,6 +298,17 @@ public sealed class ExceptionAndReturnEmitterTests
         RegisterInstructionWriter(actual,
             new EmitterTestSupport.RecordingInstructionWriter());
         return actual;
+    }
+
+    // Records each frame step a return writes, by its block.
+    private sealed class RecordingExceptionFrameSteps : IExceptionFrameStepEmitter
+    {
+        public List<(ExceptionFrameStep Step, StructuredExceptionGroupId Group)> Steps { get; } = [];
+
+        public void Emit(IWasmInstructionWriter code, ExceptionFrameStep step, StructuredMethod method,
+            StructuredExceptionGroup group, MethodEmissionContext context,
+            IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata) =>
+            Steps.Add((step, group.Id));
     }
 
     private static void Emit(IInstructionCommandProvider provider,

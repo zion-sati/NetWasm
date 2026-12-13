@@ -85,7 +85,34 @@ public sealed class CompiledUnitStoreTests
         Assert.Equal(unit.IsNoInlining, restored.IsNoInlining);
         Assert.Equal(unit.EnvironmentKey, restored.EnvironmentKey);
         Assert.Equal(unit.BlockEmissionCounts, restored.BlockEmissionCounts);
+        Assert.Empty(restored.CallSites);
         Assert.Null(store.Find("Program::Other"));
+    }
+
+    // A unit's call sites read back as written, past its root map's queries.
+    [Fact]
+    public void AUnitsCallSitesReadBackPastItsRootMap()
+    {
+        var unit = Unit("Program::Run", new(3, 4)) with
+        {
+            RootMap = [1, 2, 3, 4],
+            RootMapDependencies = [new(UnitQueryKind.StringTypeId, "rooted", new(7, 8))],
+            CallSites = [5, 0, long.MinValue | 9],
+        };
+        var writer = new UnitSegmentWriter();
+        Assert.True(writer.Add(unit));
+        var memory = new UnitStoreMemory();
+        new MemoryUnitStoreCommitter(memory).Commit("app", Change(writer));
+
+        using var store = new MemoryUnitStoreLoader(memory).Load("app");
+
+        var location = Assert.IsType<UnitLocation>(store.Find("Program::Run"));
+        var record = store.Segments[location.Segment]!.Record(location.Offset);
+        Assert.Equal(3, record.CallSiteCount);
+        Assert.Equal(unit.CallSites, record.CallSites());
+        Assert.Equal(unit.CallSites, record.ToUnit().CallSites);
+        Assert.Equal(unit.RootMapDependencies, record.ToUnit().RootMapDependencies);
+        Assert.Equal(unit.Body, record.ToUnit().Body);
     }
 
     // A function returning several values keeps the results after its first with its parameters.

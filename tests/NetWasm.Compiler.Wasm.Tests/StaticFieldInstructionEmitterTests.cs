@@ -170,6 +170,42 @@ public sealed class StaticFieldInstructionEmitterTests
         Assert.Contains(WasmOpcodes.Call, GetCodeBytes(request));
     }
 
+    // The emitter hands the header's proof to the classifier, so an access the proof finds initialized calls no guard.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAccessTheProofFindsInitializedCallsNoGuard(bool proven)
+    {
+        var program = StaticProgram.For(CliValueKind.I4, hasInitializer: true);
+        var guardKey = StaticInitializerGuard.KeyFor(program.InitializerKey);
+        var target = CreateInstructionModuleTarget() with
+        {
+            StaticInitializerGuards = Lookups.Of(ImmutableDictionary<string, StaticInitializerGuard>.Empty.Add(
+                    guardKey,
+                    new(240, program.InitializerKey, null) { FunctionIndex = OptionalFunctionIndex.At(41) })),
+        };
+        var indices = new FunctionIndexMap(
+            ImmutableDictionary<EntityKey, WasmFunctionIndex>.Empty.Add(program.InitializerKey, new(41)), [], [], []);
+        var access = I(0, CilOperation.LoadStaticField, new CilOperand.Entity(program.FieldKey));
+        var body = new CilMethodBody(program.Entry, 3, [], [access, I(1, CilOperation.Return)]);
+        var proof = new ArrayBoundsProof(body.Instructions, body.Locals, body.LocalSignatureTypes, [])
+        {
+            InitializedOffsets = proven ? [0] : [],
+        };
+        var request = new InstructionEmissionRequest(Header(body) with { ArrayBoundsProof = proof }, access, [],
+            CreateMethodEmissionContext(), target);
+        RegisterInstructionWriter(request, new RecordingInstructionWriter());
+
+        Emit(
+            (IInstructionCommandProvider)CreateEmitter(program, new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)),
+            request,
+            new FunctionIndexResolver(program, program, indices));
+
+        Assert.Equal([CliValueKind.I4], request.Stack);
+        Assert.Equal(!proven, ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions()
+            .Any(static instruction => instruction.Opcode == WasmOpcodes.Call));
+    }
+
     [Fact]
     public void MissingStaticInitializerGuardDoesNotEmitGuardInstructions()
     {
@@ -201,14 +237,15 @@ public sealed class StaticFieldInstructionEmitterTests
     }
 
     private static StaticFieldInstructionEmitter CreateEmitter(
-        StaticProgram? program = null)
+        StaticProgram? program = null,
+        NetWasm.Compiler.Core.Types.IStaticFieldInitializationClassifier? initialized = null)
     {
         var layouts = new RecordingLayoutProvider();
         var actualProgram = program ?? StaticProgram.For(CliValueKind.I4);
         return new(actualProgram, layouts, layouts, layouts,
             new AddressInstructionEmitter(layouts),
             new StaticInitializationEmitter(new StaticInitializerGuardResolver(actualProgram, actualProgram), new AddressInstructionEmitter(layouts)),
-            new NoInitializedFields());
+            initialized ?? new NoInitializedFields());
     }
 
     // Every access checks its type's initialization.
@@ -218,6 +255,7 @@ public sealed class StaticFieldInstructionEmitterTests
             MethodDefinitionModel accessor,
             CliTypeIdentity? accessorDeclaringType,
             ImmutableArray<CilInstruction> body,
+            ArrayBoundsProof? proof,
             CilInstruction access) => false;
     }
 

@@ -609,15 +609,18 @@ public sealed class ManagedLayoutPhaseTests
         Assert.Equal(12, offsets.InvocationCount);
     }
 
-    [Fact]
-    public void DelegateFieldOffsetResolverRejectsAPartialDelegateAbi()
+    // A delegate type with one of the ABI fields fails naming the first missing one, with each of its spellings.
+    [Theory]
+    [InlineData("Target", "'MethodId'")]
+    [InlineData("MethodId", "'Target' or '_target'")]
+    public void DelegateFieldOffsetResolverRejectsAPartialDelegateAbi(string present, string missing)
     {
         var assembly = new AssemblyIdentity("DelegateAbiTests");
         var typeKey = new EntityKey(assembly, 1);
         var target = new FieldDefinitionModel(
             new EntityKey(assembly, 2),
             typeKey,
-            "Target",
+            present,
             CliTypeIdentity.Primitive("i4", CliValueKind.I4),
             false);
         var definition = new TypeDefinitionModel(
@@ -630,14 +633,15 @@ public sealed class ManagedLayoutPhaseTests
         var state = new ManagedTypeLayoutBuildState(new ManagedValueLayoutState());
         state.ValueLayouts.Fields.Add(target.Key, new FieldLayout(0));
 
-        var exception = Assert.Throws<InvalidOperationException>(() =>
+        var exception = Assert.Throws<CompilerException>(() =>
             ResolveDelegateOffsets(As<IDelegateFieldOffsetResolver>(
                 new DelegateFieldOffsetResolver(
                     new TypeFinder([definition]),
                     new FieldRepository([target]),
                     state))));
 
-        Assert.Equal("The delegate ABI field 'MethodId' was not found.", exception.Message);
+        Assert.Equal(DiagnosticCode.RuntimeContract, exception.Diagnostic.Code);
+        Assert.Equal($"System.Delegate must define the field {missing}", exception.Diagnostic.Message);
     }
 
     [Fact]

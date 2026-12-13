@@ -10,6 +10,7 @@
 // that waits synchronously for an event that has not happened yet fails, since a raw host
 // runs without JavaScript Promise Integration.
 
+import { guestUnsigned } from "./guest-unsigned.mjs";
 import { readSyncFuture, syncDrainKey } from "./sync-values.mjs";
 
 const subtaskStarted = 1;
@@ -93,8 +94,9 @@ export function createRawComponentModel(options) {
   };
   const writeEvent = (address, event) => {
     const view = new DataView(memory().buffer);
-    view.setUint32(Number(address), event.index, true);
-    view.setUint32(Number(address) + 4, event.payload, true);
+    const index = guestUnsigned(address);
+    view.setUint32(index, event.index, true);
+    view.setUint32(index + 4, event.payload, true);
     return event.code;
   };
   const throwIfFailed = () => {
@@ -199,17 +201,19 @@ export function createRawComponentModel(options) {
       const writable = get(handle, ["stream-writable"]);
       const { shared } = writable;
       if (shared.readerGone) return copyDropped;
-      const length = Number(count);
-      enqueue(shared.buffer, readElements(memory(), shared.codec, address, length));
+      const length = guestUnsigned(count);
+      enqueue(shared.buffer, readElements(memory(), shared.codec, guestUnsigned(address), length));
       shared.wake?.();
       return (length << 4) | copyCompleted;
     },
     read(codec, handle, address, count) {
       const readable = get(handle, ["stream-readable"]);
       if (readable.pending !== null) throw new WebAssembly.RuntimeError("a stream read is already pending");
-      const copied = copyBuffered(readable, address, Number(count));
+      const start = guestUnsigned(address);
+      const length = guestUnsigned(count);
+      const copied = copyBuffered(readable, start, length);
       if (copied !== null) return copied;
-      readable.pending = { address, count: Number(count) };
+      readable.pending = { address: start, count: length };
       pump(readable);
       return blocked;
     },
@@ -241,7 +245,7 @@ export function createRawComponentModel(options) {
       const writable = get(handle, ["future-writable"]);
       const { shared } = writable;
       if (shared.readerGone) return copyDropped;
-      shared.value = readElements(memory(), shared.codec, address, 1)[0];
+      shared.value = readElements(memory(), shared.codec, guestUnsigned(address), 1)[0];
       shared.written = true;
       shared.settle?.(shared.value);
       return copyCompleted;
@@ -250,8 +254,9 @@ export function createRawComponentModel(options) {
       const readable = get(handle, ["future-readable"]);
       const { shared } = readable;
       if (!shared.settled && shared.compute !== undefined) settleComputed(readable);
-      if (shared.settled) return lowerFutureValue(readable, address);
-      readable.pending = { address };
+      const start = guestUnsigned(address);
+      if (shared.settled) return lowerFutureValue(readable, start);
+      readable.pending = { address: start };
       return blocked;
     },
     cancelRead(handle) {
@@ -319,7 +324,7 @@ export function createRawComponentModel(options) {
   }
 
   function lowerFutureValue(readable, address) {
-    readable.shared.codec.lower(memory(), Number(address), readable.shared.value);
+    readable.shared.codec.lower(memory(), address, readable.shared.value);
     return copyCompleted;
   }
 
@@ -576,16 +581,16 @@ function part(chunk, start, end) {
   return chunk instanceof Uint8Array ? chunk.subarray(start, end) : chunk.slice(start, end);
 }
 
+// An address and count here are byte indexes the built-ins have read as unsigned.
 function readElements(memory, codec, address, count) {
-  const start = Number(address);
-  if (codec.bytes) return new Uint8Array(memory.buffer, start, count).slice();
+  if (codec.bytes) return new Uint8Array(memory.buffer, address, count).slice();
   const values = [];
-  for (let index = 0; index < count; index++) values.push(codec.lift(memory, start + index * codec.size));
+  for (let index = 0; index < count; index++) values.push(codec.lift(memory, address + index * codec.size));
   return values;
 }
 
 function writeElements(memory, codec, address, offset, values) {
-  const start = Number(address) + offset * codec.size;
+  const start = address + offset * codec.size;
   if (codec.bytes) {
     new Uint8Array(memory.buffer, start, values.length).set(values);
     return;

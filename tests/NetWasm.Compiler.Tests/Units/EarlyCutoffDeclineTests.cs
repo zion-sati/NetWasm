@@ -3,10 +3,13 @@
 
 using System.Collections.Frozen;
 using System.Collections.Immutable;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.Inputs;
+using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Symbols;
 using NetWasm.Compiler.Wasm.Units;
 using NetWasm.TestInfrastructure;
 
@@ -44,6 +47,23 @@ public sealed class EarlyCutoffDeclineTests
                 throw failure;
             }
         }
+        """;
+
+    // Kind holds back its equal arm until the program can make string's Type object, which only the whole program tells.
+    private const string Compares = """
+        public static class EntryPoint
+        {
+            public static int Run(int input) => Kind(input > 5 ? typeof(int) : typeof(long)) + input;
+
+            // A named type (typeof of a primitive is never held back) and an arm that calls, so the comparison keeps
+            // its branch (a conditional of two numbers becomes a select).
+            private static int Kind(System.Type type) => type == typeof(Marker) ? Named() : 2;
+
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+            private static int Named() => 1;
+        }
+
+        public sealed class Marker;
         """;
 
     private const string Filtered = """
@@ -255,10 +275,12 @@ public sealed class EarlyCutoffDeclineTests
         public static class EntryPoint
         {
             private static Shape First = null!;
+            private static System.Type Expected = null!;
 
             public static int Run(int input)
             {
                 First = new Square();
+                Expected = typeof(Square);
                 return Measure(input, null);
             }
 
@@ -267,7 +289,7 @@ public sealed class EarlyCutoffDeclineTests
                 var offset = input;
                 var total = First.Area() + offset;
                 if (input > 1000) total += never!.Size();
-                total += First.GetType() == typeof(Square) ? 1 : 0;
+                total += First.GetType() == Expected ? 1 : 0;
                 return total;
             }
         }
@@ -428,6 +450,8 @@ public sealed class EarlyCutoffDeclineTests
         { "contribution", Plain, Plain.Replace("Twice(input) + 1", "input + 1", StringComparison.Ordinal),
             $"{Run} changed what it adds to the program" },
         { "filter", Filtered, Filtered.Replace("input + 1", "input + 2", StringComparison.Ordinal), "has an exception filter" },
+        { "type switch", Compares, Compares.Replace("? Named() : 2", "? Named() : 3", StringComparison.Ordinal),
+            "[UnitCutoff]EntryPoint::0x06000002 compares a Type with typeof, which only a full compile decides" },
         { "groups", Siblings, Nested, "changed its exception groups" },
         // The same writes, to the other argument.
         { "effects", References, References.Replace("        first = 7;", "        second = 7;", StringComparison.Ordinal),
@@ -685,6 +709,104 @@ public sealed class EarlyCutoffDeclineTests
             report);
     }
 
+    // An edit that gives a method another number of lines takes other stack-trace symbols than the last compile
+    // numbered, which only a full compile numbers again.
+    [Fact]
+    public void AnEditThatAddsALineIsDeclined()
+    {
+        using var assets = TestAssets.Create();
+        var longer = Plain.Replace("private static int Twice(int value) => value * 2;",
+            "private static int Twice(int value)\n    {\n        var doubled = value * 2;\n        return doubled;\n    }",
+            StringComparison.Ordinal);
+        Assert.NotEqual(Plain, longer);
+
+        var report = Compile(assets, Plain, longer, _ => { }, options => options with { EmitStackTrace = true }, pdb: true);
+
+        Assert.True(report.Contains("early cutoff: declined (the stack-trace symbols changed)", StringComparison.Ordinal),
+            report);
+    }
+
+    // A compile whose stack-trace lines moved is served only where it can take the last compile's build ID again over
+    // the moved names: over both sidecars and the type names' digest the last compile kept (facts an earlier nwc kept
+    // hold no digest, and a sidecar written as null reads back empty), at the one place in its module that holds the
+    // ID. A program that reads a type name holds it, whether no body changed or one did.
+    public static TheoryData<string, string> Unrenamable => new()
+    {
+        { "no digest", "the last compile kept no sidecars or digest to take its build ID again" },
+        { "no method symbols", "the last compile kept no sidecars or digest to take its build ID again" },
+        { "short method symbols", "the last compile kept no sidecars or digest to take its build ID again" },
+        { "no type symbols", "the last compile kept no sidecars or digest to take its build ID again" },
+        { "short type symbols", "the last compile kept no sidecars or digest to take its build ID again" },
+        { "two IDs", "the last compile's build ID is not in its module once" },
+        { "two IDs, edited", "the last compile's build ID is not in its module once" },
+    };
+
+    [Theory]
+    [MemberData(nameof(Unrenamable))]
+    public void AMovedLineTheKeptCompileCannotNameAgainIsDeclined(string damage, string reason)
+    {
+        using var assets = TestAssets.Create();
+        var moved = ReadsItsName.Replace("    private static int Twice", "\n    private static int Twice", StringComparison.Ordinal);
+        if (damage == "two IDs, edited") moved = moved.Replace("value * 2", "value * 3", StringComparison.Ordinal);
+        Assert.NotEqual(ReadsItsName, moved);
+
+        var report = Compile(assets, ReadsItsName, moved, units =>
+        {
+            var path = Path.Combine(units, "facts.json");
+            var facts = KeptCompilationFacts.Read(File.ReadAllBytes(path))!;
+            string? missing = null;
+            switch (damage)
+            {
+                case "no digest":
+                    missing = nameof(KeptCompilationFacts.TypeSymbolsDigest);
+                    break;
+                case "no method symbols":
+                    missing = nameof(KeptCompilationFacts.MethodSymbols);
+                    break;
+                case "short method symbols":
+                    facts = facts with { MethodSymbols = [] };
+                    break;
+                case "no type symbols":
+                    missing = nameof(KeptCompilationFacts.TypeSymbols);
+                    break;
+                case "short type symbols":
+                    facts = facts with { TypeSymbols = [] };
+                    break;
+                default:
+                    // A custom section after the module's others holds the ID a second time.
+                    byte[] id = facts.MethodSymbols.AsSpan(8, SymbolSidecarWriter.BuildIdLength * sizeof(char)).ToArray();
+                    File.AppendAllBytes(Path.Combine(units, "module.wasm"), [0x00, (byte)(2 + id.Length), 0x01, (byte)'x', .. id]);
+                    break;
+            }
+            var written = JsonNode.Parse(KeptCompilationFacts.Write(facts))!.AsObject();
+            if (missing is not null) Assert.True(written.Remove(missing), missing);
+            File.WriteAllText(path, written.ToJsonString());
+        }, options => options with
+        {
+            // Reading a name loads the type-symbols sidecar over wasi:filesystem, which the platform world provides.
+            Exports = [new("run", "EntryPoint", "Run")],
+            WitPath = Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
+            WitWorld = "netwasm:platform/platform@1.0.0",
+            EmitStackTrace = true,
+            EmitTypeNames = true,
+        }, pdb: true);
+
+        Assert.True(report.Contains($"early cutoff: declined (the stack-trace lines moved", StringComparison.Ordinal) ||
+            damage.StartsWith("two IDs", StringComparison.Ordinal), $"{damage}: {report}");
+        Assert.True(report.Contains(reason, StringComparison.Ordinal), $"{damage}: {report}");
+    }
+
+    // Reads a type name, so in a world that can load the type-symbols sidecar its module holds the sidecar descriptor,
+    // and with it the build ID.
+    private const string ReadsItsName = """
+        public static class EntryPoint
+        {
+            public static int Run(int input) => Twice(input) + ((object)input).GetType().Name.Length;
+
+            private static int Twice(int value) => value * 2;
+        }
+        """;
+
     private const string ReadsItsTrace = """
         public static class EntryPoint
         {
@@ -806,7 +928,8 @@ public sealed class EarlyCutoffDeclineTests
         { "sites spread", Mixed, Mixed.Replace("var total = shape.Area();", "var total = shape.Area() + (offset ^ 3);",
             StringComparison.Ordinal) },
         // Sites the whole-program reducers rewrite from the flow (a virtual call no allocated type implements, GetType()
-        // of the one allocated type), moved: the served body takes the same rewrites a plain compile gives it.
+        // of the one allocated type), moved: the served body takes the same rewrites a plain compile gives it. GetType() is
+        // compared with a field, since a comparison with typeof declines the cutoff ("type switch").
         { "reduced sites moved", Reduced, Reduced.Replace("var offset = input;", "var offset = input * 7 + 2;",
             StringComparison.Ordinal) },
     };

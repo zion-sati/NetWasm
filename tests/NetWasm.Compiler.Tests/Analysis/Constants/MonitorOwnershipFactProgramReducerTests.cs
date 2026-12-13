@@ -62,7 +62,7 @@ public sealed class MonitorOwnershipFactProgramReducerTests
     {
         var types = new Types();
 
-        var changes = new MonitorOwnershipFactProgramReducer(types, new Methods(), new CountingSpecializer())
+        var changes = new MonitorOwnershipFactProgramReducer(types, new Methods(), new CountingSpecializer(), UnrecordedProgramFacts.Instance)
             .Reduce(Program(Using(OtherExit), Using(Exit)), ReachabilityRoots.Empty);
 
         Assert.Empty(changes);
@@ -111,16 +111,17 @@ public sealed class MonitorOwnershipFactProgramReducerTests
     [Fact]
     public void TheDependenciesAreRequired()
     {
-        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(null!, new Methods(), new CountingSpecializer()));
-        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), null!, new CountingSpecializer()));
-        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), null!));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(null!, new Methods(), new CountingSpecializer(), UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), null!, new CountingSpecializer(), UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), null!, UnrecordedProgramFacts.Instance));
+        Assert.Throws<ArgumentNullException>(() => new MonitorOwnershipFactProgramReducer(new Types(), new Methods(), new CountingSpecializer(), null!));
         var reducer = Reducer(new CountingSpecializer());
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(Program(Asking()), null!));
     }
 
     private static MonitorOwnershipFactProgramReducer Reducer(IMethodSpecializer specializer) =>
-        new(new Types(), new Methods(), specializer);
+        new(new Types(), new Methods(), specializer, UnrecordedProgramFacts.Instance);
 
     // Asks, then calls the namesakes, which are not the query.
     private static ManagedMethodBody Asking() => Body(0x06000010,

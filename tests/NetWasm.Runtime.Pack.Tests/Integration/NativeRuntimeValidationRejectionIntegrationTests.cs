@@ -52,7 +52,7 @@ public sealed class NativeRuntimeValidationRejectionIntegrationTests
             """;
         fixture.Produce(source, target, false);
 
-        var error = Assert.Throws<InvalidOperationException>(() => fixture.Materialize());
+        var error = Assert.ThrowsAny<InvalidOperationException>(() => fixture.Materialize());
 
         // An import outside the contract is named; only a module the project may
         // declare suggests NetWasmImportModule.
@@ -84,7 +84,7 @@ public sealed class NativeRuntimeValidationRejectionIntegrationTests
             int native_probe(void) { __attribute__((musttail)) return native_leaf(); }
             """, target, false, "-mtail-call");
 
-        var error = Assert.Throws<InvalidOperationException>(() => fixture.Materialize());
+        var error = Assert.Throws<InvalidTaskInputException>(() => fixture.Materialize());
 
         Assert.StartsWith("Native library 'probe' uses WebAssembly beyond NetWasm's static native profile (mvp, ", error.Message,
             StringComparison.Ordinal);
@@ -180,7 +180,7 @@ public sealed class NativeRuntimeValidationRejectionIntegrationTests
                 fixture.WriteReceipt("feature-" + name);
                 continue;
             }
-            var error = Assert.Throws<InvalidOperationException>(() => fixture.Materialize());
+            var error = Assert.Throws<InvalidTaskInputException>(() => fixture.Materialize());
             Assert.StartsWith("Native library 'probe' uses WebAssembly beyond NetWasm's static native profile (mvp, ",
                 error.Message, StringComparison.Ordinal);
             Assert.Contains(reason, error.Message, StringComparison.Ordinal);
@@ -200,7 +200,7 @@ public sealed class NativeRuntimeValidationRejectionIntegrationTests
         using var fixture = new Fixture(target, RuntimeWasmOptimization.None, lto ? "wrong-width-lto" : "wrong-width-object");
         fixture.Produce("int native_probe(void) { return 42; }", target == "wasm64" ? "wasm32" : "wasm64", lto);
 
-        var error = Assert.Throws<InvalidOperationException>(() => fixture.Materialize());
+        var error = Assert.Throws<RuntimeToolFailureException>(() => fixture.Materialize());
 
         Assert.Contains(") failed with exit code ", error.Message, StringComparison.Ordinal);
         fixture.AssertUnpublished();

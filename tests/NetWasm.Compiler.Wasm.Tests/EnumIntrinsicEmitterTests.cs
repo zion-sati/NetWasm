@@ -79,6 +79,36 @@ public sealed class EnumIntrinsicEmitterTests
         Assert.Contains(expectedGreaterThan, code.ToArray());
     }
 
+    // An enum over sbyte, byte, short or ushort answers with the difference of its two values, as their CompareTo does,
+    // whether the receiver is boxed or the constrained call's address.
+    [Theory]
+    [InlineData(true, 1, false, WasmOpcodes.I32Load8Signed)]
+    [InlineData(false, 1, false, WasmOpcodes.I32Load8Unsigned)]
+    [InlineData(true, 2, true, WasmOpcodes.I32Load16Signed)]
+    [InlineData(false, 2, true, WasmOpcodes.I32Load16Unsigned)]
+    public void ANarrowEnumComparesByItsDifference(bool isSigned, int bytes, bool constrained, byte load)
+    {
+        var program = new EnumProgram(isSigned, wide: false, narrowBytes: bytes);
+        var layouts = new EnumLayouts(program.UnderlyingType);
+        var code = new RecordingInstructionWriter();
+
+        ((IEnumCompareToEmitter)CreateCompareTo(program, layouts)).EmitCompareTo(
+            code,
+            constrained ? CliValueKind.ManagedAddress : CliValueKind.ManagedReference,
+            constrained ? StateType : null,
+            0,
+            1,
+            2,
+            4,
+            3, OptionalFunctionIndex.At(7));
+
+        var emitted = code.ToArray();
+        Assert.Contains(load, emitted);
+        Assert.Contains(WasmOpcodes.I32Subtract, emitted);
+        Assert.DoesNotContain(WasmOpcodes.I32LessThanSigned, emitted);
+        Assert.DoesNotContain(WasmOpcodes.I32LessThanUnsigned, emitted);
+    }
+
     [Theory]
     [InlineData(true, true, WasmOpcodes.I64LessThanSigned, WasmOpcodes.I64GreaterThanSigned)]
     [InlineData(false, true, WasmOpcodes.I64LessThanUnsigned, WasmOpcodes.I64GreaterThanUnsigned)]

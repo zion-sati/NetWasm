@@ -8,7 +8,7 @@ import test from "node:test";
 import {
   createBrowserComponentExportSession,
 } from "./browser-component-export-session.mjs";
-import { timeZoneContainer } from "./timezone-sidecar-zones.test.mjs";
+import { timeZoneContainer } from "./timezone-container-fixture.test.mjs";
 
 const encoder = new TextEncoder();
 const buildFingerprint = "1".repeat(64);

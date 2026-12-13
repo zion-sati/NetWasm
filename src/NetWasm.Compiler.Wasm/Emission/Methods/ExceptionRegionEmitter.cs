@@ -102,6 +102,11 @@ internal sealed class ExceptionRegionEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Block,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
+        var inside = context with
+        {
+            ActiveExceptionGroup = group,
+            ProtectedBlocks = context.ProtectedBlocks.Push(new ExceptionFrameRequest(method, group, context, exceptionMetadata)),
+        };
         foreach (var part in group.ProtectedParts)
         {
             switch (part)
@@ -109,7 +114,7 @@ internal sealed class ExceptionRegionEmitter(
                 case StructuredExceptionCode body:
                     emitSequence(
                         body.Body,
-                        context with { ActiveExceptionGroup = group },
+                        inside,
                         null,
                         null,
                         0);
@@ -119,7 +124,7 @@ internal sealed class ExceptionRegionEmitter(
                         code,
                         method,
                         new StructuredExceptionRegion(nested.Group, null),
-                        context with { ActiveExceptionGroup = group },
+                        inside,
                         exceptionMetadata,
                         emitSequence,
                         enclosingLeaveDepth: 0);

@@ -40,7 +40,7 @@ internal sealed class ClosedGenericConstraintValidator(
         ArgumentNullException.ThrowIfNull(type);
         if (type.Shape != CliTypeShape.GenericInstantiation || type.ContainsGenericParameters)
             return;
-        _validatedTypes.GetOrAdd(type, ValidateType);
+        _validatedTypes.GetOrAdd(type, static (type, self) => self.ValidateType(type), this);
     }
 
     private bool ValidateType(CliTypeIdentity type)

@@ -107,6 +107,7 @@ internal sealed class ReducibleControlFlowStructurer(
 
     private sealed class Analysis
     {
+        private readonly ValidatedControlFlowGraph _validated;
         private readonly View _view;
         private readonly ControlFlowGraph _graph;
         private readonly ICilConditionalBranchClassifier _conditionalBranches;
@@ -120,6 +121,7 @@ internal sealed class ReducibleControlFlowStructurer(
         private readonly Dictionary<int, PreTest> _preTested = [];
 
         private Analysis(
+            ValidatedControlFlowGraph validated,
             View view,
             ICilConditionalBranchClassifier conditionalBranches,
             IElseIfChainPolicy elseIfChains,
@@ -127,6 +129,7 @@ internal sealed class ReducibleControlFlowStructurer(
             Dictionary<int, int> dominators,
             Dictionary<int, HashSet<int>> loops)
         {
+            _validated = validated;
             _view = view;
             _graph = view.Graph;
             _conditionalBranches = conditionalBranches;
@@ -175,7 +178,7 @@ internal sealed class ReducibleControlFlowStructurer(
                     AddNaturalLoop(view, order, body, block);
                 }
             }
-            var analysis = new Analysis(view, conditionalBranches, elseIfChains, order, dominators, loops);
+            var analysis = new Analysis(validated, view, conditionalBranches, elseIfChains, order, dominators, loops);
             analysis.Place();
             analysis.SelectPreTests(validated);
             return analysis;
@@ -297,6 +300,17 @@ internal sealed class ReducibleControlFlowStructurer(
                     JoinArm(block, whenFalse, join)));
                 return null;
             }
+            // On a floating-point ordering comparison, the arm where the
+            // comparison holds goes in the if when the other arm has code of
+            // its own, in chains short enough to nest. Against a lone branch
+            // it does not: the branch stays a br_if, where nesting the arms
+            // lets Binaryen merge a chain's comparisons into one test that
+            // evaluates them all.
+            int? holds = OrderedComparisonArms.HoldsOnTrueArm(_validated, basicBlock) is { } holdsOnTrue &&
+                !IsLabelBranch(block, holdsOnTrue ? whenFalse : whenTrue) &&
+                OrderedComparisonArms.Nests(ChainLength(block))
+                ? holdsOnTrue ? whenTrue : whenFalse
+                : null;
             // Both arms end in a transfer, so one goes in the if and the other
             // follows it: a lone branch inside, the larger arm after.
             if (IsLabelBranch(block, whenFalse) && !IsLabelBranch(block, whenTrue))
@@ -312,9 +326,8 @@ internal sealed class ReducibleControlFlowStructurer(
             // The arm that goes in the if is the true one, unless that arm starts the next condition of an else-if
             // chain the policy flattens: then the false arm goes in and the chain continues in this sequence, as it
             // does when its false arms continue it, instead of nesting a level per condition.
-            var inside = ChainNext(block) == whenTrue && _elseIfChains.Flattens(ChainLength(block))
-                ? whenFalse
-                : whenTrue;
+            var inside = holds ??
+                (ChainNext(block) == whenTrue && _elseIfChains.Flattens(ChainLength(block)) ? whenFalse : whenTrue);
             var arm = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
             Expand(Branch(block, inside, arm), arm);
             var armSequence = new StructuredSequenceDraft(arm.ToImmutable());

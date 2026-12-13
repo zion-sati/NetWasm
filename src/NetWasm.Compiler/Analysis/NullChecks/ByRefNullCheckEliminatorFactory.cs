@@ -12,11 +12,13 @@ internal sealed class ByRefNullCheckEliminatorFactory : IByRefNullCheckEliminato
 {
     public IByRefNullCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks,
         IControlFlowDominanceAnalyzer dominance, ICalledMethodResolver calledMethods, IRuntimeIntrinsicRegistry intrinsics,
-        WasmOptimizationSettings settings)
+        WasmOptimizationSettings settings, int nativeIntegerSize)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return new ByRefNullCheckEliminator(graphs, stacks,
-            new ByRefNullCheckPlanner(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics),
+            new ByRefNullCheckPlanner(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics,
+                new IntegerRangeAnalysis(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
+                nativeIntegerSize),
             settings.ByRefNullCheckElimination != ByRefNullCheckEliminationPolicy.Disabled);
     }
 }

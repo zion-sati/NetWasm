@@ -12,4 +12,8 @@ public sealed record StaticFieldOwner(EntityKey Type, CliTypeIdentity? Instantia
         (Instantiation?.Shape != CliTypeShape.GenericInstantiation &&
             other.Instantiation?.Shape != CliTypeShape.GenericInstantiation ||
             Instantiation is not null && Instantiation.Equals(other.Instantiation));
+
+    // What Initializes compares, as a key: two owners initialize each other exactly when their keys are equal.
+    public (EntityKey Type, CliTypeIdentity? Instantiation) InitializationKey =>
+        (Type, Instantiation?.Shape == CliTypeShape.GenericInstantiation ? Instantiation : null);
 }

@@ -109,7 +109,7 @@ public sealed class PackOutputTransaction : IPackOutputTransaction
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException)
         {
             Rollback(staged);
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package output transaction could not be committed.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package output transaction could not be committed.", exception);
         }
         finally
         {
@@ -155,7 +155,7 @@ public sealed class PackOutputTransaction : IPackOutputTransaction
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package output path is invalid.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The package output path is invalid.", exception);
         }
     }
 

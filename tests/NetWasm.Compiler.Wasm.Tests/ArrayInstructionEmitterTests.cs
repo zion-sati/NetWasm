@@ -171,6 +171,23 @@ public sealed class ArrayInstructionEmitterTests
             ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions());
     }
 
+    // A length of an array the body's proof finds non-null (an earlier access or test of the same slot) checks nothing;
+    // a stale proof describes another snapshot of the body and proves nothing.
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void LengthOfAnArrayTheProofFindsNonNullChecksNothing(bool stale, bool checks)
+    {
+        var emitter = CreateEmitter(new RecordingLayoutProvider());
+        var request = WithNonNullProof(CreateRequest(CilOperation.LoadArrayLength, [CliValueKind.ManagedReference]), stale);
+
+        Emit((IInstructionCommandProvider)emitter, request);
+
+        Assert.Equal([CliValueKind.I4], request.Stack);
+        Assert.Equal(checks, ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions()
+            .Any(instruction => instruction.Opcode == WasmOpcodes.If));
+    }
+
     [Fact]
     public void ReferenceStorePerformsRuntimeAssignabilityCheck()
     {

@@ -177,7 +177,7 @@ public sealed class ManagedInliningResolverTests
             new UnusedMethodSpecializer(),
             new UnusedCalledMethodResolver(),
             new UnusedManagedInliningBodyValidator(),
-            ManagedMethodInliningPolicy.Disabled, new Fixture(), new Fixture(), 0, 0, 0);
+            ManagedMethodInliningPolicy.Disabled, new Fixture(), new Fixture(), NoAddresses, 0, 0, 0);
 
         Assert.Null(resolver.Resolve(new(
             ValidationTestData.Instance(),
@@ -190,6 +190,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(RejectedCandidate.Instance)]
     [InlineData(RejectedCandidate.NoBody)]
     [InlineData(RejectedCandidate.NoInlining)]
+    [InlineData(RejectedCandidate.NeedsJavaScriptHost)]
     [InlineData(RejectedCandidate.OpenLocal)]
     [InlineData(RejectedCandidate.Recursive)]
     [InlineData(RejectedCandidate.NotPriority)]
@@ -202,6 +203,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(RejectedCandidate.ValueTypeInstance)]
     [InlineData(RejectedCandidate.OverridableCallVirtual)]
     [InlineData(RejectedCandidate.AttributeQuery)]
+    [InlineData(RejectedCandidate.TypeTableScan)]
     public void PreservesCallsWithoutCompleteLeafProof(RejectedCandidate rejection)
     {
         var fixture = new Fixture(rejection: rejection);
@@ -566,6 +568,56 @@ public sealed class ManagedInliningResolverTests
         }
     }
 
+    // A call a whole-program reduction chose (FewCallSiteInliningProgramReducer) is taken outside the caller's loops
+    // whatever the callee's size, in a round that takes only small callees too, and as itself where its callee is a
+    // forwarder; inside a loop, and where it was not chosen, the size tiers decide (off here, so it stays a call).
+    [Theory]
+    [InlineData(true, false, false, false, true)]
+    [InlineData(true, false, true, false, true)]
+    [InlineData(true, false, false, true, true)]
+    [InlineData(true, true, false, false, false)]
+    [InlineData(false, false, false, false, false)]
+    public void AChosenCallIsTakenOutsideLoopsWhateverItsSize(bool chosen, bool inLoop, bool smallOnly, bool forwarder,
+        bool resolves)
+    {
+        var fixture = forwarder
+            ? new Fixture(byReferenceParameter: false, instructions:
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.Call, new CilOperand.None()),
+                new(2, 3, CilOperation.Return, new CilOperand.None()),
+            ])
+            {
+                CalleeShape = (true, 17, 1),
+            }
+            // A callee that branches and throws is no candidate of any tier, in a loop or not.
+            : new Fixture(byReferenceParameter: false, instructions:
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+                new(2, 3, CilOperation.LoadNull, new CilOperand.None()),
+                new(3, 4, CilOperation.Throw, new CilOperand.None()),
+                new(4, 5, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(5, 6, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var choices = new ProgramInliningChoices();
+        if (chosen)
+        {
+            Assert.True(choices.Choose(fixture.Caller.CanonicalName, fixture.Target.CanonicalName));
+        }
+
+        var plan = fixture.Resolver(choices).Resolve(fixture.Request() with { InLoop = inLoop, SmallOnly = smallOnly });
+
+        Assert.Equal(resolves, plan is not null);
+        if (plan is not null)
+        {
+            Assert.Equal(fixture.Target, plan.Method);
+        }
+        // Not chosen, the wrapper is not taken itself: a forwarder resolves as its callee, the other stays a call.
+        var unchosen = fixture.Request() with { InLoop = inLoop, SmallOnly = smallOnly };
+        Assert.Equal(forwarder ? "Callee" : null, fixture.Resolver().Resolve(unchosen)?.Method.Definition.Name);
+    }
+
     [Theory]
     [InlineData(false, ManagedInliningResolver.ByReferenceBodyILBytes - 1, -1, false, "nop", true)]
     [InlineData(false, ManagedInliningResolver.ByReferenceBodyILBytes, -1, false, "nop", false)]
@@ -817,6 +869,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(ManagedMethodInliningPolicy.Speed, "argument address", false)]
     [InlineData(ManagedMethodInliningPolicy.Speed, "static field address", true)]
     [InlineData(ManagedMethodInliningPolicy.Speed, "argument address in a loop", true)]
+    [InlineData(ManagedMethodInliningPolicy.Speed, "argument address before a join", false)]
     [InlineData(ManagedMethodInliningPolicy.Loops, "argument address", true)]
     public void AWrapperWhoseOwnBodyTakesAByReferenceCalleePastTheBudgetIsNotSmall(
         ManagedMethodInliningPolicy policy, string argument, bool resolves)
@@ -827,13 +880,25 @@ public sealed class ManagedInliningResolverTests
         // arguments, and a later round would leave it a call, so the wrapper is not small; the call is in the caller's
         // own body and in a loop, where only the size tiers decide. An address the wrapper does not own (a static
         // field's), a call in the wrapper's loop to a callee that loads nothing in a loop of its own, and the loop
-        // policy, which takes no callee for a local's address, leave the wrapper small.
+        // policy, which takes no callee for a local's address, leave the wrapper small. An address pushed before a
+        // conditional's join, which the call alone takes past it, is the argument's as well.
         var held = argument == "static field address";
         var loop = argument == "argument address in a loop";
+        var joined = argument == "argument address before a join";
         var address = held
             ? new CilInstruction(0, 1, CilOperation.LoadStaticFieldAddress, new CilOperand.Entity(new(new AssemblyIdentity("InliningTests"), 0x04000001)))
             : new CilInstruction(0, 1, CilOperation.LoadArgumentAddress, new CilOperand.Index(0));
-        ImmutableArray<CilInstruction> instructions = loop
+        ImmutableArray<CilInstruction> instructions = joined
+            ?
+            [
+                address,
+                new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                new(2, 3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4)),
+                new(3, 4, CilOperation.Nop, new CilOperand.None()),
+                new(4, 5, CilOperation.Call, new CilOperand.None()),
+                new(5, 6, CilOperation.Return, new CilOperand.None()),
+            ]
+            : loop
             ?
             [
                 address,
@@ -859,8 +924,21 @@ public sealed class ManagedInliningResolverTests
             stacks[3] = [];
             stacks[4] = [CliValueKind.I4];
         }
+        if (joined)
+        {
+            stacks[2] = [CliValueKind.ManagedAddress, CliValueKind.I4];
+            stacks[3] = [CliValueKind.ManagedAddress];
+            stacks[4] = [CliValueKind.ManagedAddress];
+            stacks[5] = [CliValueKind.I4];
+        }
         var fixture = new Fixture(byReferenceParameter: false, instructions: instructions)
         {
+            JoinedAddresses = joined
+                ? new JoinedLocalAddressesFactory(new GivenOrigins(new(
+                    [[], [], [], [], [0], []],
+                    ImmutableDictionary<int, ImmutableHashSet<int>>.Empty.Add(0, [4]),
+                    new HashSet<int>())))
+                : NoAddresses,
             Policy = policy,
             SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
             CalleeShape = (false, ManagedInliningResolver.ByReferenceBodyILBytes + 1, 1),
@@ -959,27 +1037,29 @@ public sealed class ManagedInliningResolverTests
         var fixture = new Fixture();
 
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            null!, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, 0, 0));
+            null!, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, null!, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, 0, 0));
+            fixture, null!, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, null!, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, 0, 0));
+            fixture, fixture, null!, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, null!, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, 0, 0));
+            fixture, fixture, fixture, null!, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, null!, fixture, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, null!, fixture, NoAddresses, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, null!, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, null!, NoAddresses, 0, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, null!, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, (ManagedMethodInliningPolicy)255, fixture, fixture, 0, 0, 0));
+            fixture, fixture, fixture, fixture, (ManagedMethodInliningPolicy)255, fixture, fixture, NoAddresses, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, -1, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, -1, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, -1, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, -1, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, 0, -1));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, 0, 0, 0, leafBodyILBytes: -1));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0, leafBodyILBytes: -1));
         Assert.Throws<ArgumentNullException>(() => fixture.Resolver().Resolve(null!));
     }
 
@@ -1519,6 +1599,8 @@ public sealed class ManagedInliningResolverTests
         Instance,
         NoBody,
         NoInlining,
+        // A method that needs the JavaScript host the program lacks (NW1023 names it at every level).
+        NeedsJavaScriptHost,
         OpenLocal,
         Recursive,
         NotPriority,
@@ -1533,6 +1615,8 @@ public sealed class ManagedInliningResolverTests
         OverridableCallVirtual,
         // A public attribute query (CustomAttributeExtensions.GetCustomAttribute), whose call the lowering reads.
         AttributeQuery,
+        // A scan of the type table (Type.FindByName), which reachability reads by the method reached.
+        TypeTableScan,
     }
 
     public enum AggregateWrapper
@@ -1547,6 +1631,18 @@ public sealed class ManagedInliningResolverTests
         NoCall,
         BadAddressIndex,
         BadReturnIndex,
+    }
+
+    // Origins that know no producer: the walk back alone finds an address.
+    private static readonly IJoinedLocalAddressesFactory NoAddresses = new JoinedLocalAddressesFactory(new GivenOrigins(null));
+
+    // The origins a fixture states, or none known.
+    private sealed class GivenOrigins(StackValueOrigins? origins) : IMethodBodyValueOriginAnalysis
+    {
+        public StackValueOrigins Analyze(CilMethodBody body) => origins ?? new(
+            [.. body.Instructions.Select(static _ => ImmutableArray<int>.Empty)],
+            ImmutableDictionary<int, ImmutableHashSet<int>>.Empty,
+            new HashSet<int>());
     }
 
     private sealed class Fixture :
@@ -1640,7 +1736,12 @@ public sealed class ManagedInliningResolverTests
             var definition = new MethodDefinitionModel(
                 new(Assembly, 0x06000002),
                 new(Assembly, 0x02000001),
-                rejection == RejectedCandidate.AttributeQuery ? "GetCustomAttribute" : "Leaf",
+                rejection switch
+                {
+                    RejectedCandidate.AttributeQuery => "GetCustomAttribute",
+                    RejectedCandidate.TypeTableScan => "FindByName",
+                    _ => "Leaf",
+                },
                 !isInstance,
                 MethodSignatureModel.Create(
                     returnType,
@@ -1650,6 +1751,7 @@ public sealed class ManagedInliningResolverTests
                 IsAggressiveInlining = aggressive,
                 IsIntrinsic = intrinsicAttribute,
                 IsNoInlining = rejection == RejectedCandidate.NoInlining,
+                RequiresJavaScriptHost = rejection == RejectedCandidate.NeedsJavaScriptHost,
                 GenericArity = constructed ? 1 : 0,
                 IsVirtual = isVirtual || rejection == RejectedCandidate.OverridableCallVirtual,
                 IsFinal = isFinal,
@@ -1659,9 +1761,13 @@ public sealed class ManagedInliningResolverTests
             };
             Target = new(
                 definition,
-                valueType ? Int32 : rejection == RejectedCandidate.AttributeQuery
-                    ? CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System.Reflection", "CustomAttributeExtensions", false)
-                    : Owner,
+                valueType ? Int32 : rejection switch
+                {
+                    RejectedCandidate.AttributeQuery =>
+                        CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System.Reflection", "CustomAttributeExtensions", false),
+                    RejectedCandidate.TypeTableScan => CliTypeIdentity.Named(new AssemblyIdentity("NetWasm.CoreLib"), "System", "Type", false),
+                    _ => Owner,
+                },
                 constructed ? [Int32] : [],
                 definition.Signature);
             Caller = rejection == RejectedCandidate.Recursive
@@ -1699,12 +1805,12 @@ public sealed class ManagedInliningResolverTests
         }
         public int BodyValidationCalls { get; private set; }
 
-        public ManagedInliningResolver Resolver() => new(
+        public ManagedInliningResolver Resolver(ProgramInliningChoices? programInlining = null) => new(
             this,
             this,
             this,
             this,
-            Policy, this, this, SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes);
+            Policy, this, this, JoinedAddresses, SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes, programInlining);
 
         // Another caller, in place of the fixture's own.
         public Func<MethodInstanceModel, MethodInstanceModel>? CallerOf { get; init; }
@@ -1812,6 +1918,8 @@ public sealed class ManagedInliningResolverTests
 
         // The entry stacks the validator reports, in place of a value only at each return.
         public ImmutableDictionary<int, ImmutableArray<CliValueKind>>? EntryStacks { get; init; }
+
+        public IJoinedLocalAddressesFactory JoinedAddresses { get; init; } = NoAddresses;
         public ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validate(
             CilMethodBody body)
         {

@@ -110,6 +110,7 @@ internal sealed class DirectValueLoadSelector(
                     case CilOperation.LoadInt64:
                     case CilOperation.LoadFloat32:
                     case CilOperation.LoadFloat64:
+                    case CilOperation.LoadVector128:
                     case CilOperation.LoadNull:
                         origins.Add(null);
                         break;

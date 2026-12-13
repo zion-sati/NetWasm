@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
+
 namespace NetWasm.Compiler.Tests.Correctness;
 
 public sealed class ImmutableQueueStackCompatibilityCorpusTests(CorrectnessTestRunner runner)
@@ -14,6 +16,22 @@ public sealed class ImmutableQueueStackCompatibilityCorpusTests(CorrectnessTestR
             [0, 1, 2, 3, 4, 5, 6])
         {
             ExecuteWasm64 = true,
+            ExecuteOptimizedWasm = true,
+        });
+
+    // At O3 an interface method's body inlined ImmutableQueue<int>.Enqueue, so the constant argument reducer saw only the
+    // call ImmutableQueue.Create(6) made, and specialized Enqueue to enqueue 6. A later round inlined the interface method
+    // where the queue was enqueued 7, leaving Enqueue a call there, and input 3 read 46. Every lane runs this at O3,
+    // whatever preset it gives the corpus.
+    [Fact]
+    public void ImmutableQueueMatchesDesktopAtO3() =>
+        runner.Run(new(
+            "ImmutableQueueStackCompatibilityCorpusO3",
+            "NetWasm.Correctness.ImmutableQueueStack",
+            Source,
+            [3])
+        {
+            Optimization = FinalWasmOptimization.O3,
             ExecuteOptimizedWasm = true,
         });
 

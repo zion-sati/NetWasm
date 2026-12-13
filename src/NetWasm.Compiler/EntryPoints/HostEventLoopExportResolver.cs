@@ -44,9 +44,10 @@ internal sealed class HostEventLoopExportResolver : ICompilationExportResolver
 
         CompilationExportCandidate Export(string name, string methodName, int parameterCount)
         {
-            var method = metadata.Methods.Single(candidate => members.Contains(candidate.Key) &&
+            var method = metadata.Methods.ContractMember(candidate => members.Contains(candidate.Key) &&
                 candidate.Name == methodName &&
-                candidate.Signature.ParameterSignatureTypes.Length == parameterCount);
+                candidate.Signature.ParameterSignatureTypes.Length == parameterCount,
+                $"{LoopNamespace}.{LoopType}", methodName, $"of {parameterCount} parameter(s)");
             return new(
                 new ProgramExport(name, method.Key),
                 DiagnosticCode.InvalidCommandLine,

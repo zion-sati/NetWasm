@@ -66,6 +66,10 @@ internal sealed record MethodEmissionContext(
 
     public TerminalBranchValueFramePlacement? TerminalBranchValueFramePlacement { get; init; }
 
+    // The protected blocks around the protected code being emitted, innermost first, each as its normal exit's frame step
+    // takes it: a suspension return (CilInstruction.Suspends) leaves them all, as their ends would.
+    public ImmutableStack<ExceptionFrameRequest> ProtectedBlocks { get; init; } = ImmutableStack<ExceptionFrameRequest>.Empty;
+
     // The protected blocks without catch clauses that keep their start's frame-arena marks in locals rather than in an
     // exception frame; any other block registers a frame.
     public ImmutableDictionary<StructuredExceptionGroupId, RegionMarkLocals> RegionMarkLocals { get; init; } =

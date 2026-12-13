@@ -120,8 +120,9 @@ public sealed class HostingBuildEnvironmentResolverTests
             new RecordingValidatorResolver(),
             new RecordingPackagePathResolver());
 
-        var exception = Assert.Throws<InvalidDataException>(() => resolver.Resolve(new(Root)));
+        var exception = Assert.Throws<HostToolCompatibilityException>(() => resolver.Resolve(new(Root)));
 
+        Assert.Equal(HostToolCompatibilityFailure.VersionMismatch, exception.Failure);
         Assert.Equal(
             "Native wasm-tools is version 1.255.0; the toolchain's wasm-tools is 1.256.0.",
             exception.Message);
@@ -155,7 +156,7 @@ public sealed class HostingBuildEnvironmentResolverTests
 
         Assert.Throws<ArgumentNullException>(() => resolver.Resolve(null!));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(new("")));
-        Assert.Throws<ArgumentException>(() => resolver.Resolve(new("relative")));
+        Assert.Throws<InvalidTaskInputException>(() => resolver.Resolve(new("relative")));
         Assert.Empty(executables.Requests);
     }
 
@@ -278,7 +279,7 @@ public sealed class HostingBuildEnvironmentResolverTests
             new RecordingValidatorResolver(), toolchain,
             new RecordingHostToolsPackageResolver(), new RecordingHostToolsChooser());
 
-        var exception = Assert.Throws<InvalidDataException>(() => resolver.Resolve(PackagedRequest()));
+        var exception = Assert.Throws<HostToolsPackageException>(() => resolver.Resolve(PackagedRequest()));
 
         Assert.Contains(HostToolIds.Node, exception.Message, StringComparison.Ordinal);
         Assert.Null(toolchain.PackageRoot);

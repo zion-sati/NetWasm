@@ -153,7 +153,7 @@ internal sealed class IdempotentLoopCollapser(
             switch (instruction.Operation)
             {
                 case CilOperation.Nop or CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or
-                    CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.LoadArgument or
+                    CilOperation.LoadFloat64 or CilOperation.LoadVector128 or CilOperation.LoadNull or CilOperation.LoadArgument or
                     CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.Add or
                     CilOperation.Subtract or CilOperation.Multiply or CilOperation.BitwiseAnd or CilOperation.BitwiseOr or
                     CilOperation.BitwiseXor or CilOperation.ShiftLeft or CilOperation.ShiftRightSigned or

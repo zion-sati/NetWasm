@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis;
@@ -14,13 +15,15 @@ namespace NetWasm.Compiler.Analysis;
 // definition is what DeclaringType returns for a nested type of a constructed generic, the open
 // definition of every constructed generic type, which GetGenericTypeDefinition returns, the
 // element of every array, pointer and by-reference type, which GetElementType returns, and the
-// interfaces every class, struct and interface declares, which GetInterfaces returns.
+// interfaces every class, struct and interface declares, which GetInterfaces returns, and every closed Nullable<T>'s T,
+// which IsAssignableFrom compares a Nullable<T> target's candidate with.
 internal sealed class RuntimeTypeFactsClosurePlanner(
     IBaseTypeResolver bases,
     ITypeDefinitionResolver definitions,
     ITypeIdentityResolver identities,
     IImplementedInterfaceResolver interfaces) : IRuntimeTypeFactsClosurePlanner
 {
+    private static readonly NullableTypeResolver s_nullableTypes = new();
     private readonly IImplementedInterfaceResolver _interfaces = interfaces ??
         throw new ArgumentNullException(nameof(interfaces));
     private readonly IBaseTypeResolver _bases = bases ?? throw new ArgumentNullException(nameof(bases));
@@ -63,6 +66,10 @@ internal sealed class RuntimeTypeFactsClosurePlanner(
             {
                 Require(type.ElementType!);
             }
+            if (reads.NullableUnderlyingTypes && NullableUnderlying(type) is { } underlying)
+            {
+                Require(underlying);
+            }
             if (reads.Interfaces && DeclaresInterfaces(type))
             {
                 foreach (var declared in _interfaces.GetInterfaces(type))
@@ -103,6 +110,9 @@ internal sealed class RuntimeTypeFactsClosurePlanner(
         bool CanExpand(CliTypeIdentity type) => !type.ContainsGenericParameters &&
             (type.Shape != CliTypeShape.Named || _definitions.ResolveTypeIdentity(type).GenericArity == 0);
     }
+
+    private static CliTypeIdentity? NullableUnderlying(CliTypeIdentity type) =>
+        type.ContainsGenericParameters ? null : s_nullableTypes.Resolve(type);
 
     private static bool HasElement(CliTypeIdentity type) => type.Shape is CliTypeShape.SzArray or CliTypeShape.Array or
         CliTypeShape.UnmanagedPointer or CliTypeShape.ManagedByReference;

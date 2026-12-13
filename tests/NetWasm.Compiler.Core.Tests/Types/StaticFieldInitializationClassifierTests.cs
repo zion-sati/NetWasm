@@ -39,7 +39,28 @@ public sealed class StaticFieldInitializationClassifierTests
         var access = Access(0, CilOperation.LoadStaticField, otherType ? OtherField : Field);
 
         Assert.Equal(expected, classifier.IsInitializedFor(
-            Method with { IsStatic = isStatic }, null, [access], access));
+            Method with { IsStatic = isStatic }, null, [access], null, access));
+    }
+
+    // Two owners have one initialization key exactly when either initializes the other: a type's key drops a
+    // non-generic identity and keeps a generic instantiation.
+    [Fact]
+    public void OwnersShareAnInitializationKeyExactlyWhenEitherInitializesTheOther()
+    {
+        StaticFieldOwner[] owners =
+        [
+            new(Type, null), new(Type, Owner), new(Type, OfInt), new(Type, OfLong), new(OtherType, null), new(OtherType, OfInt),
+        ];
+
+        foreach (var first in owners)
+        {
+            foreach (var second in owners)
+            {
+                Assert.Equal(first.Initializes(second), first.InitializationKey == second.InitializationKey);
+            }
+        }
+        Assert.Equal((Type, (CliTypeIdentity?)null), new StaticFieldOwner(Type, Owner).InitializationKey);
+        Assert.Equal((Type, (CliTypeIdentity?)OfInt), new StaticFieldOwner(Type, OfInt).InitializationKey);
     }
 
     [Fact]
@@ -50,10 +71,10 @@ public sealed class StaticFieldInitializationClassifierTests
         var ofLong = Access(0, CilOperation.LoadStaticField, Field, OfLong);
         var definition = Access(0, CilOperation.LoadStaticField, Field);
 
-        Assert.True(classifier.IsInitializedFor(Method, OfInt, [ofInt], ofInt));
-        Assert.False(classifier.IsInitializedFor(Method, OfInt, [ofLong], ofLong));
-        Assert.False(classifier.IsInitializedFor(Method, null, [ofInt], ofInt));
-        Assert.False(classifier.IsInitializedFor(Method, OfInt, [definition], definition));
+        Assert.True(classifier.IsInitializedFor(Method, OfInt, [ofInt], null, ofInt));
+        Assert.False(classifier.IsInitializedFor(Method, OfInt, [ofLong], null, ofLong));
+        Assert.False(classifier.IsInitializedFor(Method, null, [ofInt], null, ofInt));
+        Assert.False(classifier.IsInitializedFor(Method, OfInt, [definition], null, definition));
     }
 
     // An address taken and discarded at the body's entry checks its type
@@ -69,11 +90,11 @@ public sealed class StaticFieldInitializationClassifierTests
         var accessor = Method with { IsStatic = true };
         ImmutableArray<CilInstruction> body = [entry, new(1, 2, CilOperation.Pop, new CilOperand.None()), read, other];
 
-        Assert.True(classifier.IsInitializedFor(accessor, null, body, read));
-        Assert.False(classifier.IsInitializedFor(accessor, null, body, entry));
-        Assert.False(classifier.IsInitializedFor(accessor, null, body, other));
+        Assert.True(classifier.IsInitializedFor(accessor, null, body, null, read));
+        Assert.False(classifier.IsInitializedFor(accessor, null, body, null, entry));
+        Assert.False(classifier.IsInitializedFor(accessor, null, body, null, other));
         // A field address the body keeps is an ordinary access, not an entry check.
-        Assert.False(classifier.IsInitializedFor(accessor, null, [entry, read], read));
+        Assert.False(classifier.IsInitializedFor(accessor, null, [entry, read], null, read));
     }
 
     // Of two entry accesses to one type (the entry check a BeforeFieldInit type's
@@ -94,9 +115,27 @@ public sealed class StaticFieldInitializationClassifierTests
             read,
         ];
 
-        Assert.False(classifier.IsInitializedFor(accessor, null, body, first));
-        Assert.True(classifier.IsInitializedFor(accessor, null, body, second));
-        Assert.True(classifier.IsInitializedFor(accessor, null, body, read));
+        Assert.False(classifier.IsInitializedFor(accessor, null, body, null, first));
+        Assert.True(classifier.IsInitializedFor(accessor, null, body, null, second));
+        Assert.True(classifier.IsInitializedFor(accessor, null, body, null, read));
+    }
+
+    // A proof of the body names the accesses an earlier access of the same type covers; a proof of another snapshot of
+    // the body, or of an instruction that is not its own, proves nothing.
+    [Fact]
+    public void AnAccessTheBodysProofNamesFindsItsTypeInitialized()
+    {
+        var classifier = Classifier(isValueType: false, beforeFieldInit: true);
+        var first = Access(0, CilOperation.LoadStaticField, Field);
+        var second = Access(1, CilOperation.LoadStaticField, Field);
+        var accessor = Method with { IsStatic = true };
+        ImmutableArray<CilInstruction> body = [first, second];
+        var proof = new ArrayBoundsProof(body, [], [], []) { InitializedOffsets = [1] };
+
+        Assert.True(classifier.IsInitializedFor(accessor, null, body, proof, second));
+        Assert.False(classifier.IsInitializedFor(accessor, null, body, proof, first));
+        Assert.False(classifier.IsInitializedFor(accessor, null, [first, second], proof, second));
+        Assert.False(classifier.IsInitializedFor(accessor, null, body, proof, Access(1, CilOperation.LoadStaticField, Field)));
     }
 
     // Only a static field's load, store or address names a type to initialize;
@@ -109,7 +148,7 @@ public sealed class StaticFieldInitializationClassifierTests
         var byIndex = new CilInstruction(0, 1, CilOperation.LoadStaticField, new CilOperand.Index(0));
         var byEntity = new CilInstruction(0, 1, CilOperation.LoadStaticField, new CilOperand.Entity(Field.Key));
 
-        Assert.False(classifier.IsInitializedFor(Method, null, [instanceRead], instanceRead));
+        Assert.False(classifier.IsInitializedFor(Method, null, [instanceRead], null, instanceRead));
         Assert.False(StaticFieldInitializationClassifier.IsStaticFieldAccess(byIndex));
         Assert.True(StaticFieldInitializationClassifier.IsStaticFieldAccess(byEntity));
         Assert.Equal(Field.DeclaringType, StaticFieldInitializationClassifier.Owner(byEntity, new Fields()).Type);
@@ -124,8 +163,8 @@ public sealed class StaticFieldInitializationClassifierTests
         Assert.Throws<ArgumentNullException>(() => new StaticFieldInitializationClassifier(types, null!));
         var classifier = Classifier(isValueType: false, beforeFieldInit: false);
         var access = Access(0, CilOperation.LoadStaticField, Field);
-        Assert.Throws<ArgumentNullException>(() => classifier.IsInitializedFor(null!, null, [access], access));
-        Assert.Throws<ArgumentNullException>(() => classifier.IsInitializedFor(Method, null, [access], null!));
+        Assert.Throws<ArgumentNullException>(() => classifier.IsInitializedFor(null!, null, [access], null, access));
+        Assert.Throws<ArgumentNullException>(() => classifier.IsInitializedFor(Method, null, [access], null, null!));
     }
 
     private static CilInstruction Access(

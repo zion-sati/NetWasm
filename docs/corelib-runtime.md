@@ -117,9 +117,9 @@ application's static-data end determines the aligned runtime base, and the
 linked runtime footprint determines the heap base. The current policy uses a
 fixed 64 KiB native stack, a 64 KiB default initial heap, and 64 KiB
 linear-memory pages. The runtime manifest validates 4-byte wasm32 and 8-byte
-wasm64 pointers and selects the matching link machine; current maximum-memory
-policy is 2 GiB for wasm32 and 8 GiB for wasm64. These are policy limits, not
-pre-reserved runtime tiers.
+wasm64 pointers and selects the matching link machine; the default and largest
+maximum memory is 65,535 pages (4 GiB less 64 KiB) for wasm32 and 16 GiB for wasm64.
+These are limits, not pre-reserved runtime tiers.
 
 ## Static native interop
 

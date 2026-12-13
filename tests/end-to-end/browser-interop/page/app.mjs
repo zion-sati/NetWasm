@@ -148,6 +148,8 @@ try {
   check(await first.importBound() === "function:fmt::object",
     "JSHost.ImportAsync or JSHost.GlobalThis failed.");
   check(await first.shoutLater("ok") === "OK!", "Task<string> export result failed.");
+  check(await first.ownExports() === -807 && first.lengthNow(null) === -1 && await first.lengthLater("abcd") === 4,
+    "C#'s calls to its own exports failed.");
   const scaledLater = await first.scaleLater(Float64Array.of(1.5, -2));
   check(scaledLater instanceof Float64Array && scaledLater[0] === 3 && scaledLater[1] === -4,
     "ValueTask<double[]> export result failed.");

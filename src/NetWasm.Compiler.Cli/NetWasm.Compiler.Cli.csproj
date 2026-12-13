@@ -37,6 +37,17 @@
   <ItemGroup Condition="'$(PublishAot)' == 'true' AND $(RuntimeIdentifier.StartsWith('osx-'))">
     <LinkerArg Include="-Wl,-objc_stubs_small" />
   </ItemGroup>
+  <!-- Native AOT on Unix x64 finds a thread's return address in a method's epilogue by asking whether the epilogue's
+       jump leaves the method, so a fast tail call that jumps to the method's own entry reads as body code. A collection
+       that suspends a thread there writes its hijack into the caller's frame, 8 bytes up per register already popped,
+       and the caller later fails (dotnet/runtime#135912). The fix, dotnet/runtime#135990, is not in .NET 11.0.0 nor in
+       Satori's packages, so a Unix x64 nwc makes no fast tail calls. Windows x64's unwinder already takes a jump to the
+       method's own start for an epilogue; on arm64, Unix finds the epilogue by its register restores and Windows never
+       hijacks a method that tail calls. Remove this once the runtime and Satori packages nwc publishes with carry the
+       fix. -->
+  <ItemGroup Condition="'$(PublishAot)' == 'true' AND $(RuntimeIdentifier.EndsWith('-x64')) AND !$(RuntimeIdentifier.StartsWith('win-'))">
+    <IlcArg Include="--codegenopt:FastTailCalls=0" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../NetWasm.Compiler/NetWasm.Compiler.csproj" />
     <ProjectReference Include="../NetWasm.Compiler.ComponentModel/NetWasm.Compiler.ComponentModel.csproj" />

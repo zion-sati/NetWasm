@@ -34,6 +34,21 @@ public sealed class CilSwitchLowererTests
     }
 
     [Fact]
+    public void ACallKeepsItsSiteThroughTheExpansion()
+    {
+        var instructions = ImmutableArray.Create(
+            new CilInstruction(0, 5, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new CilInstruction(5, 18, CilOperation.Switch, new CilOperand.SwitchTargets([18, 18])),
+            new CilInstruction(18, 23, CilOperation.Call, new CilOperand.None()) { CallSite = CallSites.Decoded(18) },
+            new CilInstruction(23, 24, CilOperation.Return, new CilOperand.None()));
+
+        var lowered = ((ICilSwitchLowerer)new CilSwitchLowerer()).Lower(instructions, []);
+
+        Assert.Equal(CallSites.Decoded(18), Assert.Single(lowered.Instructions, instruction => instruction.CallSite != 0).CallSite);
+        Assert.Equal(CilOperation.Call, lowered.Instructions[^2].Operation);
+    }
+
+    [Fact]
     public void LoweredSwitchReservesTwoAdditionalEvaluationStackSlots()
     {
         var instructions = ImmutableArray.Create(

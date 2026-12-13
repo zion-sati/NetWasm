@@ -20,6 +20,13 @@ namespace System.Collections.Generic
 
         public void Sort(Span<T> keys, IComparer<T>? comparer)
         {
+            // NetWasm: an enum sorted by its default comparer sorts as its underlying integer (SortEnum).
+            if (typeof(T).IsEnum && (comparer == null || comparer == Comparer<T>.Default))
+            {
+                SortEnum(keys);
+                return;
+            }
+
             // Add a try block here to detect IComparers (or their
             // underlying IComparables, etc) that are bogus.
             try
@@ -36,6 +43,41 @@ namespace System.Collections.Generic
                 ThrowHelper.ThrowInvalidOperationException(ExceptionResource.InvalidOperation_IComparerFailed, e);
             }
         }
+
+        // NetWasm: keys in T's default order, as Default.Sort(keys, null) sorts them, an enum's by SortEnum directly, so
+        // a caller that knows the order reaches the enum's typed sort with no call through Default between them.
+        internal static void SortDefault(Span<T> keys)
+        {
+            if (typeof(T).IsEnum)
+            {
+                SortEnum(keys);
+                return;
+            }
+            Default.Sort(keys, null);
+        }
+
+        // NetWasm: an enum's keys in its default order, as its underlying integer with that type's typed sort.
+        // Comparer<T>.Default orders an enum by its underlying value, so the order is the same, and no comparer is
+        // called for each comparison. Each test names the type in full, so the compiler keeps only the enum's own arm
+        // (ClosedEnumUnderlyingTypeRewriter). An underlying type C# cannot declare (char, bool, nint, nuint) is sorted
+        // by the default comparer, which cannot fail, so it needs no try block of Sort's.
+        private static void SortEnum(Span<T> keys)
+        {
+            if (typeof(T).GetEnumUnderlyingType() == typeof(int)) { SortAs<int>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(uint)) { SortAs<uint>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(byte)) { SortAs<byte>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(sbyte)) { SortAs<sbyte>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(short)) { SortAs<short>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(ushort)) { SortAs<ushort>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(long)) { SortAs<long>(keys); return; }
+            if (typeof(T).GetEnumUnderlyingType() == typeof(ulong)) { SortAs<ulong>(keys); return; }
+            IntrospectiveSort(keys, Comparer<T>.Default.Compare);
+        }
+
+        // NetWasm: an enum's keys as its underlying integer type, sorted by that type's typed sort.
+        private static void SortAs<TUnderlying>(Span<T> keys) =>
+            ArraySortHelper<TUnderlying>.Default.Sort(
+                MemoryMarshal.CreateSpan(ref Unsafe.As<T, TUnderlying>(ref MemoryMarshal.GetReference(keys)), keys.Length), null);
 
         public int BinarySearch(T[] array, int index, int length, T value, IComparer<T>? comparer)
         {
@@ -56,6 +98,14 @@ namespace System.Collections.Generic
         internal static void Sort(Span<T> keys, Comparison<T> comparer)
         {
             Debug.Assert(comparer != null, "Check the arguments in the caller!");
+
+            // A comparison that orders T as Comparer<T>.Default does sorts as Sort() does: the typed sort makes the
+            // same moves, comparing with T's own operators instead of calling the comparison.
+            if (RuntimeHelpers.IsDefaultOrder(comparer))
+            {
+                SortDefault(keys);
+                return;
+            }
 
             // Add a try block here to detect bogus comparisons
             try
@@ -303,6 +353,12 @@ namespace System.Collections.Generic
                                 return;
                             }
                             keys = keys.Slice(nanLeft);
+                        }
+
+                        // NetWasm: 16-, 32- and 64-bit integer keys take the Wasm SIMD sort unless it leaves them here.
+                        if (WasmSimdSort.TrySort(keys))
+                        {
+                            return;
                         }
 
                         IntroSort(keys, 2 * (BitOperations.Log2((uint)keys.Length) + 1));
@@ -1152,6 +1208,13 @@ namespace System.Collections.Generic
         {
             Debug.Assert(comparer != null);
 
+            // A comparer that orders T as Comparer<T>.Default does sorts as Sort() does (ArraySortHelper<T>.Sort).
+            if (RuntimeHelpers.IsDefaultOrder<T, TComparer>(comparer))
+            {
+                ArraySortHelper<T>.SortDefault(keys);
+                return;
+            }
+
             // Add a try block here to detect bogus comparisons
             try
             {
@@ -1567,21 +1630,4 @@ namespace System.Collections.Generic
     #endregion
 
     #endregion
-
-    // NetWasm follows the dotnet/runtime NativeAOT default-helper shape. The
-    // CoreCLR partial selects GenericArraySortHelper through reflection-backed
-    // runtime type construction, which is outside the NetWasm profile.
-    internal sealed partial class ArraySortHelper<T>
-    {
-        private static readonly ArraySortHelper<T> s_defaultArraySortHelper = new();
-
-        public static ArraySortHelper<T> Default => s_defaultArraySortHelper;
-    }
-
-    internal sealed partial class ArraySortHelper<TKey, TValue>
-    {
-        private static readonly ArraySortHelper<TKey, TValue> s_defaultArraySortHelper = new();
-
-        public static ArraySortHelper<TKey, TValue> Default => s_defaultArraySortHelper;
-    }
 }

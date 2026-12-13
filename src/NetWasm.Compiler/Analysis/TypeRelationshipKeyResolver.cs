@@ -46,7 +46,9 @@ internal sealed class TypeRelationshipKeyResolver(
     public TypeRelationshipKeys Resolve(CliTypeIdentity type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return _keys.GetOrAdd(type, Compute);
+        // The state overload with a static lambda allocates no delegate per call, as a method group would; receiver
+        // flow asks for two types' keys at every pair it has not answered.
+        return _keys.GetOrAdd(type, static (type, self) => self.Compute(type), this);
     }
 
     private TypeRelationshipKeys Compute(CliTypeIdentity type)

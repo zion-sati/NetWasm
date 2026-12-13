@@ -7,18 +7,18 @@
 
 static void all_size_classes_fit(void)
 {
-    for (size_t stride = NWGC_ALIGNMENT; stride <= NWGC_SMALL_LIMIT; stride += NWGC_ALIGNMENT) {
+    for (size_t stride = NWGC_ALIGNMENT; stride <= NWGC_SMALL_LIMIT; stride += slot_alignment(stride + 1)) {
         size_t words, offset;
         size_t slots = block_slot_count(stride, &words, &offset);
         assert(slots > 0);
-        assert(offset % NWGC_ALIGNMENT == 0);
+        assert(offset % slot_alignment(stride) == 0);
         assert(words * NWGC_WORD_BITS >= slots);
         assert(offset >= sizeof(NetWasmGcBlock) + words * sizeof(uintptr_t) * 3);
         assert(offset + slots * stride <= NWGC_BLOCK_BYTES);
         size_t next_words = (slots + 1 + NWGC_WORD_BITS - 1) / NWGC_WORD_BITS;
         size_t next_offset;
         assert(align_size(sizeof(NetWasmGcBlock) + next_words * sizeof(uintptr_t) * 3,
-            NWGC_ALIGNMENT, &next_offset));
+            slot_alignment(stride), &next_offset));
         assert(next_offset + (slots + 1) * stride > NWGC_BLOCK_BYTES);
     }
 }

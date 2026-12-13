@@ -80,9 +80,7 @@ public sealed class HostingBuildEnvironmentResolver(
         ArgumentException.ThrowIfNullOrWhiteSpace(request.ToolchainPackageRoot);
         if (!Path.IsPathFullyQualified(request.ToolchainPackageRoot))
         {
-            throw new ArgumentException(
-                "The Toolchain package root must be absolute.",
-                nameof(request));
+            throw new InvalidTaskInputException("The Toolchain package root must be absolute.");
         }
 
         if (request.HostToolsPackageRoot is not null)
@@ -164,7 +162,9 @@ public sealed class HostingBuildEnvironmentResolver(
         if (!Version.TryParse(toolchain.WasmTools.WasmToolsVersion, out var expected) ||
             tool.Compatibility.Version != expected)
         {
-            throw new InvalidDataException(
+            throw new HostToolCompatibilityException(
+                tool.Executable.ToolId,
+                HostToolCompatibilityFailure.VersionMismatch,
                 $"Native wasm-tools is version {tool.Compatibility.Version}; the toolchain's wasm-tools is {toolchain.WasmTools.WasmToolsVersion}.");
         }
         return new(tool.Executable, tool.Compatibility);
@@ -235,7 +235,7 @@ public sealed class HostingBuildEnvironmentResolver(
             if (!Version.TryParse(expected, out var expectedVersion) ||
                 compatibility.Version != expectedVersion)
             {
-                throw new InvalidDataException(
+                throw new HostToolsPackageException(
                     $"Restored host tool '{executable.ToolId}' is version {compatibility.Version}; expected {exactPackageVersion}.");
             }
         }

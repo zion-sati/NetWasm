@@ -5,6 +5,7 @@ using System.Text;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Merging;
 using NetWasm.Compiler.Core;
+using static NetWasm.Compiler.ComponentModel.Tests.WasmModuleBytes;
 
 namespace NetWasm.Compiler.ComponentModel.Tests.Merging;
 
@@ -591,65 +592,6 @@ public sealed class WasmCoreModuleMergerTests
             [0xfd, 0, .. memory, 0x00, 0xfd, 12, .. new byte[16], 0xfd, 21, 0, 0xfd, 84, .. memory, 0x00, 0, 0xfd, 14],
             [0xfe, 0x10, .. memory, 0x00, 0xfe, 3, 0x00],
         ];
-    }
-
-    private static byte[] Module(params byte[][] sections) =>
-        [0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, .. sections.SelectMany(section => section)];
-
-    private static byte[] Section(byte id, byte[] payload) => [id, .. U((uint)payload.Length), .. payload];
-
-    private static byte[] Custom(string name, byte[] payload) => Section(0, [.. Name(name), .. payload]);
-
-    // A name section's function name subsection.
-    private static byte[] FunctionNames(params (uint Function, string Name)[] names) =>
-        Subsection(1, Vec([.. names.Select(entry => (byte[])[.. U(entry.Function), .. Name(entry.Name)])]));
-
-    private static byte[] Subsection(byte id, byte[] payload) => [id, .. U((uint)payload.Length), .. payload];
-
-    private static byte[] Vec(params byte[][] items) => [.. U((uint)items.Length), .. items.SelectMany(item => item)];
-
-    private static byte[] Bytes(ReadOnlySpan<byte> bytes) => [.. U((uint)bytes.Length), .. bytes];
-
-    private static byte[] Name(string name) => Bytes(Encoding.UTF8.GetBytes(name));
-
-    private static byte[] FuncType(byte[] parameters, byte[] results) =>
-        [0x60, .. U((uint)parameters.Length), .. parameters, .. U((uint)results.Length), .. results];
-
-    private static byte[] ImportFunction(string module, string name, uint type) => [.. Name(module), .. Name(name), 0, .. U(type)];
-
-    private static byte[] Export(string name, byte kind, uint index) => [.. Name(name), kind, .. U(index)];
-
-    // A function body: its locals vector (none when empty), its instructions and its end.
-    private static byte[] Body(byte[] locals, params byte[][] instructions)
-    {
-        byte[] content = [.. locals.Length == 0 ? new byte[] { 0 } : locals,
-            .. instructions.SelectMany(instruction => instruction), 0x0b];
-        return [.. U((uint)content.Length), .. content];
-    }
-
-    private static byte[] U(uint value)
-    {
-        var bytes = new List<byte>();
-        do
-        {
-            var next = (byte)(value & 0x7f);
-            value >>= 7;
-            bytes.Add(value == 0 ? next : (byte)(next | 0x80));
-        }
-        while (value != 0);
-        return [.. bytes];
-    }
-
-    private static byte[] S(uint value)
-    {
-        var bytes = new List<byte>();
-        while (value >= 0x40)
-        {
-            bytes.Add((byte)(value & 0x7f | 0x80));
-            value >>= 7;
-        }
-        bytes.Add((byte)value);
-        return [.. bytes];
     }
 
     private sealed class Files : IByteFileReader, IByteFileWriter

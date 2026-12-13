@@ -54,14 +54,14 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
         Validate(modulePath);
 
         var response = ReadResponse(responsePath);
-        var observations = RunNode(
+        var (observations, output) = RunNode(
             modulePath,
             inputsPath,
             hostPath,
             response,
             target,
             compilation.Fixture.Inputs);
-        return new(observations, modulePath, target);
+        return new(observations, modulePath, target) { StandardOutput = output, TypeNames = response.TypeNames };
     }
 
     private void WriteRequest(
@@ -148,7 +148,7 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
             "timezone facade compiler response was empty");
     }
 
-    private ImmutableDictionary<int, OracleObservation> RunNode(
+    private (ImmutableDictionary<int, OracleObservation> Observations, string Output) RunNode(
         string modulePath,
         string inputsPath,
         string hostPath,
@@ -171,7 +171,8 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
         if (!process.Succeeded)
         {
             throw new InvalidOperationException(
-                "timezone facade node execution failed");
+                $"timezone facade node execution failed ({process.Completion}, exit code {process.ExitCode}): " +
+                process.StandardError);
         }
 
         var raw = JsonSerializer.Deserialize<NodeObservation[]>(
@@ -195,7 +196,8 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
             var observation = raw[index];
             observations.Add(input, ConvertObservation(observation, response.TypeNames));
         }
-        return observations.ToImmutable();
+        // The oracle accumulates the program's output across the inputs it runs.
+        return (observations.ToImmutable(), raw.Length == 0 ? "" : raw[^1].Stdout ?? "");
     }
 
     private static OracleObservation ConvertObservation(
@@ -246,10 +248,16 @@ internal sealed class TimeZoneInfoFacadeExecutionHarness(
         string Kind,
         int? Value,
         int? ExceptionTypeId,
-        int Trace);
+        int Trace,
+        string? Stdout);
 }
 
 internal sealed record TimeZoneInfoFacadeExecution(
     ImmutableDictionary<int, OracleObservation> Observations,
     string ModulePath,
-    WasmTarget Target);
+    WasmTarget Target)
+{
+    internal string StandardOutput { get; init; } = "";
+
+    internal ImmutableDictionary<int, string> TypeNames { get; init; } = ImmutableDictionary<int, string>.Empty;
+}

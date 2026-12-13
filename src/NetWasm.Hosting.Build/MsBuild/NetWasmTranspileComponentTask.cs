@@ -82,7 +82,7 @@ public sealed class NetWasmTranspileComponentTask : Microsoft.Build.Utilities.Ta
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK045: {exception.Message}");
+            Log.LogError($"NWSDK045: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

@@ -376,6 +376,76 @@ public sealed class LocalsArgumentsEmitterTests
             : instruction.Opcode is WasmOpcodes.I32Constant ? 0u : instruction.Operand.Offset)));
     }
 
+    // A call's result stored whole into a value local writes its lanes, field by field and then the padding, into the
+    // local's frame copy; a local another store path owns, or one that holds no value, fails the method instead.
+    [Theory]
+    [InlineData("frame")]
+    [InlineData("argument")]
+    [InlineData("authoritative")]
+    [InlineData("transfer")]
+    [InlineData("filter")]
+    [InlineData("scalar")]
+    public void ACallResultStoredWholeWritesItsLanesIntoTheLocal(string owner)
+    {
+        var valueType = CreateValueType();
+        var shape = new StructResultShape(valueType,
+        [
+            new StructResultField(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4),
+            new StructResultField(8, 8, CliTypeIdentity.Primitive("i8", CliValueKind.I8), CliValueKind.I8),
+        ], 16);
+        var context = CreateContext() with
+        {
+            CallResultLanes = CallResultLanePlan.Empty with
+            {
+                WholeStores = ImmutableDictionary<int, StructResultShape>.Empty.Add(0, shape),
+            },
+            StructResultLocals = StructResultLocals.Sequential(7, [CliValueKind.I4, CliValueKind.I8]),
+        };
+        context = owner switch
+        {
+            "argument" => context with { StoredFieldArguments = ImmutableDictionary<int, int>.Empty.Add(0, 0) },
+            "authoritative" => context with
+            {
+                AuthoritativeRootSlots = ImmutableDictionary<RootSource, int>.Empty.Add(new(RootSourceKind.Local, 0), 1),
+            },
+            "transfer" => context with
+            {
+                TransientAggregatePromotions = new(TransientAggregatePromotionPlan.Empty with { LocalTransferOffsets = [0] },
+                    ImmutableDictionary<int, TransientAggregateScalarLocals>.Empty),
+            },
+            "filter" => context with
+            {
+                FilterEnvironment = new FilterEnvironmentLayout(8, 0, 0,
+                    ImmutableDictionary<CapturedSlot, FilterCapture>.Empty.Add(new CapturedSlot(false, 0),
+                        new FilterCapture(new CapturedSlot(false, 0), valueType, 16, []))),
+            },
+            _ => context,
+        };
+        var local = owner == "scalar" ? CliTypeIdentity.FromStackKind(CliValueKind.I8) : valueType;
+        var request = Request(CreateBody() with { LocalSignatureTypes = [local] }, CilOperation.StoreLocal, 0,
+            [CliValueKind.ValueType], context);
+        var code = new RecordingInstructionWriter();
+
+        if (owner != "frame")
+        {
+            var failure = Assert.Throws<InvalidOperationException>(() => Emit(CreateEmitter(valueType), request, code));
+            Assert.Contains("IL_0000 goes to local 0", failure.Message);
+            return;
+        }
+        Emit(CreateEmitter(valueType), request, code);
+
+        Assert.Empty(request.Stack);
+        var frame = (uint)context.LocalBase;
+        Assert.Equal(
+        [
+            (WasmOpcodes.LocalGet, frame), (WasmOpcodes.LocalGet, 7u), (WasmOpcodes.I32Store, 0u),
+            (WasmOpcodes.LocalGet, frame), (WasmOpcodes.LocalGet, 8u), (WasmOpcodes.I64Store, 8u),
+            (WasmOpcodes.LocalGet, frame), (WasmOpcodes.I32Constant, 0u), (WasmOpcodes.I32Store, 4u),
+        ], code.ToInstructions().Select(static instruction => (instruction.Opcode,
+            instruction.Opcode is WasmOpcodes.LocalGet ? instruction.Operand.UnsignedValue
+            : instruction.Opcode is WasmOpcodes.I32Constant ? 0u : instruction.Operand.Offset)));
+    }
+
     [Fact]
     public void ValueTypeArgumentStoreCopiesTheValueBlock()
     {

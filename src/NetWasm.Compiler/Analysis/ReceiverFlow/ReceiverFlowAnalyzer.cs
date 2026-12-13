@@ -46,6 +46,9 @@ internal sealed class ReceiverFlowAnalyzer(ReceiverFlowServices services) : IRec
         var everything = engine.Precision();
         return new(new ReceiverFlowReport(engine.MethodCount, flowReached, unreached, engine.Graph.NodeCount,
             engine.Graph.EdgeCount, (long)Stopwatch.GetElapsedTime(started).TotalMilliseconds, reachedOnlyMilliseconds,
-            reachedOnly, everything, listed, bounded, engine.Warnings()), precise);
+            reachedOnly, everything, listed, bounded, engine.Warnings())
+        {
+            ViewedLayouts = engine.ViewedLayouts(),
+        }, precise);
     }
 }

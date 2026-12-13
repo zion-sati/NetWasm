@@ -190,14 +190,14 @@ public sealed class NetWasmTestRuntimeProvider : ITestRuntimeProvider2
             }
             throw;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
             lock (_gate)
             {
                 _launching = false;
                 _pendingExit = null;
             }
-            Log(TestMessageLevel.Error, "The packaged NetWasm testhost could not be launched.");
+            Log(TestMessageLevel.Error, $"The packaged NetWasm testhost could not be launched: {exception}");
             return Task.FromResult(false);
         }
 

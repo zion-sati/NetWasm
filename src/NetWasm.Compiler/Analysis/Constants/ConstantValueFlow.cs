@@ -10,17 +10,23 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-// A constant a local holds: an int32 value, a null reference, or an array whose length is known (Value), as `new T[0]`
-// is: its ldlen is that length, so a loop over it, an inlined enumerator's included, runs its count of times.
-internal readonly record struct KnownConstant(bool IsNull, int Value, bool IsArray = false)
+// A constant a local holds: an int32 value, a null reference, an array whose length is known (Value), as `new T[0]`
+// is: its ldlen is that length, so a loop over it, an inlined enumerator's included, runs its count of times; or a
+// reference known only not to be null (IsObject): a literal, a new object of a class, an array of a length not known.
+internal readonly record struct KnownConstant(bool IsNull, int Value, bool IsArray = false, bool IsObject = false)
 {
     public static KnownConstant Null => new(true, 0);
+
+    public static KnownConstant NonNull => new(false, 0, IsObject: true);
 
     public static KnownConstant Int32(int value) => new(false, value);
 
     public static KnownConstant ArrayOfLength(int length) => new(false, length, IsArray: true);
 
-    public bool IsInt32 => !IsNull && !IsArray;
+    public bool IsInt32 => !IsNull && !IsArray && !IsObject;
+
+    // A reference that is not null: an array of a known length or any other reference known not to be null.
+    public bool IsNonNull => IsArray || IsObject;
 }
 
 // The constant each local load reads, whichever way control reaches it: a read-only view, by the load's offset.
@@ -46,9 +52,12 @@ internal interface IConstantValueFlow
 // leave a join to the paths it did. Only int32 and object-reference locals whose address is never taken are followed, so no store
 // through an address goes unseen, and none that a finally or fault handler stores: the graph takes a leave straight
 // to its target, past the finally that runs on the way. An instruction whose stack effect is unknown forgets the
-// evaluation stack, not the locals: nothing but a store or an address writes a local. The state from block to block
-// holds only the followed locals some block reads before it writes them; every other followed local is written before
-// it is read in each block that reads it, as each condition's local in Debug IL is, so its value lives within a block.
+// evaluation stack, not the locals: nothing but a store or an address writes a local. It forgets only the values it
+// may take: the stack is then the values pushed after it over a base of unknown depth, as a handler's is, so the
+// constants a block pushes after a stackalloc still reach the locals it stores them to, and the blocks it leads to. The
+// state from block to block holds only the followed locals some block reads before it writes them; every other
+// followed local is written before it is read in each block that reads it, as each condition's local in Debug IL is,
+// so its value lives within a block.
 // Holding every local at every block would take memory quadratic in a long else-if chain's length in Debug IL. Those
 // locals are a LocalValueTrie, which blocks share where they do not store: a loop's counter is a local of its own, so
 // an array of them all at every block grew with a method's loops squared.
@@ -82,7 +91,7 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         {
             if (IsUnknownEntry(index) && index != graph.Entry.Index)
             {
-                entries[index] = State.Unknown(locals.Crossing);
+                entries[index] = State.Start(locals.Crossing);
                 Enqueue(index);
             }
         }
@@ -206,8 +215,19 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
                 case CilOperation.LoadNull:
                     state.Push(KnownConstant.Null);
                     break;
+                case CilOperation.LoadString:
+                    state.Push(KnownConstant.NonNull);
+                    break;
                 case CilOperation.NewArray:
-                    state.Push(state.Pop() is { IsInt32: true, Value: >= 0 and var length } ? KnownConstant.ArrayOfLength(length) : null);
+                    state.Push(state.Pop() is { IsInt32: true, Value: >= 0 and var length }
+                        ? KnownConstant.ArrayOfLength(length)
+                        : KnownConstant.NonNull);
+                    break;
+                // A new object of a class is a reference that is not null; a value type's is a value.
+                case CilOperation.NewObject when instruction.Operand is CilOperand.MethodInstance { Value.DeclaringType: var type } &&
+                    _effects.Resolve(instruction) is var (arguments, _):
+                    for (var argument = 0; argument < arguments; argument++) state.Pop();
+                    state.Push(type.IsValueType ? null : KnownConstant.NonNull);
                     break;
                 case CilOperation.LoadArrayLength:
                     state.Push(state.Pop() is { IsArray: true, Value: var arrayLength } ? KnownConstant.Int32(arrayLength) : null);
@@ -234,7 +254,7 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
                 case CilOperation.Branch:
                     break;
                 case CilOperation.Leave:
-                    state.Empty();
+                    state.Forget();
                     break;
                 case CilOperation.Throw:
                     state.Pop();
@@ -264,22 +284,29 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         return state;
     }
 
-    // What a store leaves in a local of this kind: a null or an array in a reference local, an int32 in an int32 local.
+    // What a store leaves in a local of this kind: a null or a reference that is not null in a reference local, an int32
+    // in an int32 local.
     private static KnownConstant? Accepts(CliValueKind kind, KnownConstant? value) => value switch
     {
-        { IsNull: true } or { IsArray: true } when kind == CliValueKind.ManagedReference => value,
+        { IsNull: true } or { IsNonNull: true } when kind == CliValueKind.ManagedReference => value,
         { IsInt32: true } when kind == CliValueKind.I4 => value,
         _ => null,
     };
 
+    // The evaluation stack: the values pushed since the last instruction whose effect is unknown, or since the block's
+    // entry, over values below that are unknown; a pop past the known values reads one of those. Validated IL enters a
+    // block at one depth, so where two paths meet their known values line up from the top.
     private sealed class State
     {
+        // Two references that are not null meet as one that is not null, whatever else differs.
         private static readonly Func<KnownConstant?, KnownConstant?, KnownConstant?> MeetValue =
-            static (left, right) => left == right ? left : null;
+            static (left, right) => left == right ? left
+                : left is { IsNonNull: true } && right is { IsNonNull: true } ? KnownConstant.NonNull
+                : null;
 
-        private List<KnownConstant?>? _stack;
+        private readonly List<KnownConstant?> _stack;
 
-        private State(LocalValueTrie<KnownConstant?> locals, List<KnownConstant?>? stack)
+        private State(LocalValueTrie<KnownConstant?> locals, List<KnownConstant?> stack)
         {
             Locals = locals;
             _stack = stack;
@@ -288,51 +315,38 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         // Persistent: a copy shares it, and a store replaces it.
         internal LocalValueTrie<KnownConstant?> Locals { get; set; }
 
+        // The method's entry, and a handler's start, which knows nothing of the locals.
         internal static State Start(int locals) => new(LocalValueTrie<KnownConstant?>.Empty(locals), []);
 
-        // A handler's start: nothing known of the locals or of the stack.
-        internal static State Unknown(int locals) => new(LocalValueTrie<KnownConstant?>.Empty(locals), null);
+        internal State Copy() => new(Locals, [.. _stack]);
 
-        internal State Copy() => new(Locals, _stack is null ? null : [.. _stack]);
-
-        internal void Push(KnownConstant? value) => _stack?.Add(value);
+        internal void Push(KnownConstant? value) => _stack.Add(value);
 
         internal KnownConstant? Pop()
         {
-            if (_stack is null || _stack.Count == 0)
-            {
-                _stack = null;
-                return null;
-            }
+            if (_stack.Count == 0) return null;
             var value = _stack[^1];
             _stack.RemoveAt(_stack.Count - 1);
             return value;
         }
 
-        internal void Empty() => _stack = [];
-
-        internal void Forget() => _stack = null;
+        internal void Forget() => _stack.Clear();
 
         internal static State Meet(State left, State right)
         {
             var locals = left.Locals.Meet(right.Locals, MeetValue);
-            List<KnownConstant?>? stack = null;
-            if (left._stack is { } leftStack && right._stack is { } rightStack && leftStack.Count == rightStack.Count)
+            var count = Math.Min(left._stack.Count, right._stack.Count);
+            var stack = new List<KnownConstant?>(count);
+            for (var index = 0; index < count; index++)
             {
-                stack = new List<KnownConstant?>(leftStack.Count);
-                for (var index = 0; index < leftStack.Count; index++)
-                {
-                    stack.Add(leftStack[index] == rightStack[index] ? leftStack[index] : null);
-                }
+                stack.Add(MeetValue(left._stack[left._stack.Count - count + index], right._stack[right._stack.Count - count + index]));
             }
             return new State(locals, stack);
         }
 
         internal bool SameAs(State other)
         {
-            if (!Locals.SameAs(other.Locals)) return false;
-            if (_stack is null || other._stack is null) return _stack is null && other._stack is null;
-            // One block's states: validated IL enters it at one depth.
+            if (!Locals.SameAs(other.Locals) || _stack.Count != other._stack.Count) return false;
             for (var index = 0; index < _stack.Count; index++)
             {
                 if (_stack[index] != other._stack[index]) return false;

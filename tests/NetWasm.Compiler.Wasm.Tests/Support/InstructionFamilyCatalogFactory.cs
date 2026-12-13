@@ -52,6 +52,8 @@ internal static class InstructionFamilyCatalogFactory
                     CilOperation.Negate,
                     CilOperation.OnesComplement,
                     CilOperation.Select,
+                    CilOperation.ShuffleConstant,
+                    CilOperation.LoadVector128,
                     CilOperation.AddChecked,
                     CilOperation.AddCheckedUnsigned,
                     CilOperation.SubtractChecked,

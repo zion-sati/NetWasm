@@ -334,7 +334,10 @@ internal static class WasmRuntimeImports
         new(RuntimeImportSymbol.ArraySetValueShared, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeArraySetValueShared,
             WasmFunctionType.Create(CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.I4,
-                CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.NativeInt)))
+                CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.NativeInt))),
+        new(RuntimeImportSymbol.ReportDispatchMiss, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeReportDispatchMiss,
+            WasmFunctionType.Create(CliValueKind.Void)))
     ];
 
     private static RuntimeImportBinding[] CreateCoreBindings() =>

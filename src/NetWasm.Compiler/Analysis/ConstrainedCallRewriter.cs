@@ -240,7 +240,8 @@ internal sealed class ConstrainedCallRewriter(
         }
         var helper = types.FindType("System.Runtime.CompilerServices.RuntimeHelpers").Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == "ValueTypeToString" && method.GenericArity == 1);
+            .ContractMember(method => method.Name == "ValueTypeToString" && method.GenericArity == 1,
+                "System.Runtime.CompilerServices.RuntimeHelpers", "ValueTypeToString", "of 1 type parameter(s)");
         return ConstructedInstance(helper, [], [constrainedType]);
     }
 

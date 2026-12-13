@@ -11,6 +11,11 @@ internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
     // pages it would spend memory for nothing.
     internal const long MaximumGlobalBaseAlignmentBytes = 16 * 1024 * 1024;
 
+    // A wasm32 memory stops one page short of 4 GiB, which the application module's memory import declares: the
+    // compiler proves an address up to 64 KiB above one an access reached non-null, which holds while the memory ends
+    // 64 KiB or more below 2^32 (and a size of 4 GiB does not fit a 32-bit size_t).
+    internal const long Wasm32MaximumMemorySizeBytes = 4_294_967_296 - 65_536;
+
     public RuntimeMemoryPlan Build(RuntimeMemoryLayoutRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -32,13 +37,13 @@ internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
         var maximum = request.MaximumMemorySizeBytes ?? target.DefaultMaximumMemorySizeBytes;
         if (initialHeap < 0 || maximum <= 0 || maximum > target.MaximumMemorySizeBytes ||
             maximum % request.WasmPageSize != 0 || target.NativeStackSizeBytes > maximum ||
-            (pointerSize == 4 && maximum > 4_294_967_296))
-            throw new InvalidOperationException("The requested NetWasm memory limits are invalid.");
+            (pointerSize == 4 && maximum > Wasm32MaximumMemorySizeBytes))
+            throw new InvalidTaskInputException("The requested NetWasm memory limits are invalid.");
 
         var baseAlignment = Math.Max(target.Alignment, request.GlobalBaseAlignmentBytes);
         if (request.GlobalBaseAlignmentBytes < 0 || request.GlobalBaseAlignmentBytes > MaximumGlobalBaseAlignmentBytes ||
             (baseAlignment & (baseAlignment - 1)) != 0)
-            throw new InvalidOperationException(
+            throw new InvalidTaskInputException(
                 "NetWasmRuntimeGlobalBaseAlignment must be a power of two of at most 16 MiB.");
 
         try
@@ -50,13 +55,13 @@ internal sealed class RuntimeMemoryPlanBuilder : IRuntimeMemoryPlanBuilder
             if (globalBase > maximum && baseAlignment > target.Alignment)
                 return Build(request with { GlobalBaseAlignmentBytes = 0 });
             if (globalBase > maximum)
-                throw new InvalidOperationException("The requested NetWasm maximum memory is smaller than the application layout.");
+                throw new InvalidTaskInputException("The requested NetWasm maximum memory is smaller than the application layout.");
             return new(target.Target, pointerSize, request.WasmPageSize, target.Alignment,
                 request.ApplicationStaticDataEnd, globalBase, initialHeap, maximum, target.NativeStackSizeBytes);
         }
         catch (OverflowException exception)
         {
-            throw new InvalidOperationException("The requested NetWasm memory layout is too large.", exception);
+            throw new InvalidTaskInputException("The requested NetWasm memory layout is too large.", exception);
         }
     }
 }

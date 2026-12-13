@@ -841,6 +841,11 @@ public sealed record MethodDefinitionModel(
     // A JavaScript binding .NET's browser binding generator wrote for a library that NetWasm's interop does not take;
     // the method is ordinary code.
     public DeclinedJavaScriptBinding? DeclinedJavaScriptBinding { get; init; }
+    // Set only where no JavaScript host runs the program: the method throws PlatformNotSupportedException there, as a
+    // core library member marked [JavaScriptHostOnly], a library's generated JavaScript import (ordinary code there)
+    // or NetWasm's own JavaScript import (a throwing body). Each one the program reaches gets warning NW1023, and none
+    // is inlined, so the warnings are the same at every optimization level.
+    public bool RequiresJavaScriptHost { get; init; }
     public WitImportDeclaration? WitImport { get; init; }
     public WitExportDeclaration? WitExport { get; init; }
     public WitPostReturnDeclaration? WitPostReturn { get; init; }
@@ -903,12 +908,12 @@ public sealed record MethodDefinitionModel(
 
     // Physical metadata readers still use HasBody. Managed analysis may also
     // consume compiler-generated accessor wrappers and the runtime-provided
-    // delegate BeginInvoke/EndInvoke bodies, unbound native and JavaScript imports' throwing bodies and native
-    // marshalling stubs, which have no physical RVA.
+    // delegate BeginInvoke/EndInvoke bodies, unbound native imports' and host-less JavaScript imports' throwing bodies
+    // and native marshalling stubs, which have no physical RVA.
     public bool HasManagedBody =>
         HasBody || UnsafeAccessor is not null || IsDelegateAsynchronousCall || UnboundNativeImport is not null ||
-        UnboundJSImport is not null || NativeMarshallingStub is not null || RuntimeAsyncResumer is not null ||
-        RuntimeAsyncBodyOf is not null ||
+        RequiresJavaScriptHost || UnboundJSImport is not null ||
+        NativeMarshallingStub is not null || RuntimeAsyncResumer is not null || RuntimeAsyncBodyOf is not null ||
         ForwardsNativeImport is not null || LoopTwinOf is not null;
 
     public ImmutableArray<CliValueKind> WasmParameterTypes => IsStatic
@@ -940,8 +945,18 @@ public sealed record MethodInstanceModel(
         DeclaringType = original.DeclaringType;
         MethodArguments = original.MethodArguments;
         Signature = original.Signature;
+        KnownArguments = original.KnownArguments;
         _canonicalName = new();
     }
+
+    // A known-argument copy: the method compiled with these arguments fixed, which only the direct calls that pass them
+    // reach. Its definition stays the method's, so its frames, attributes and metadata are the method's own.
+    public KnownArgumentSet? KnownArguments { get; init; }
+
+    // The method a known-argument copy was made from, or this instance when it is no copy. What shows the method rather
+    // than compiles it (a stack frame's name and source locations) reads this, so a copy's frames are its method's. A
+    // method, not a property, since a record prints its properties and this one returns the instance itself.
+    public MethodInstanceModel WithoutKnownArguments() => KnownArguments is null ? this : this with { KnownArguments = null };
 
     // The compiler keys its tables by this name, so it is built once per instance.
     public string CanonicalName => _canonicalName.Get(
@@ -949,11 +964,12 @@ public sealed record MethodInstanceModel(
         static method => $"{method.DeclaringType.CanonicalName}::0x{method.Definition.Key.MetadataToken:x8}" +
             (method.MethodArguments.IsEmpty
                 ? ""
-                : $"<{string.Join(',', method.MethodArguments.Select(type => type.CanonicalName))}>"));
+                : $"<{string.Join(',', method.MethodArguments.Select(type => type.CanonicalName))}>") +
+            method.KnownArguments?.CanonicalText);
 
     public bool IsConstructed =>
         DeclaringType.Shape is CliTypeShape.GenericInstantiation or CliTypeShape.Array ||
-        !MethodArguments.IsEmpty;
+        !MethodArguments.IsEmpty || KnownArguments is not null;
 
     public bool HasEquivalentDescriptorFacts(MethodInstanceModel? other)
     {
@@ -998,6 +1014,7 @@ public sealed record MethodInstanceModel(
             HasEquivalentSignature(Definition.Signature, other.Definition.Signature) &
             DeclaringType.Equals(other.DeclaringType) &
             MethodArguments.AsSpan().SequenceEqual(other.MethodArguments.AsSpan()) &
+            Equals(KnownArguments, other.KnownArguments) &
             HasEquivalentSignature(Signature, other.Signature);
     }
 
@@ -1128,9 +1145,29 @@ public sealed record DispatchCallSiteModel(
     // receiver outside them is an analysis gap and throws, so no unchecked fallback serves it.
     public bool PreciseTargets { get; init; }
 
+    // The receiver flow found every receiver that reaches the call (PreciseTargets), and each runs the same method: the
+    // call runs that method directly, its receiver checked for null only (an audit build checks its type too).
+    public bool RunsOneMethod
+    {
+        get
+        {
+            if (!PreciseTargets || Targets.IsDefaultOrEmpty) return false;
+            var method = Targets[0].Method.CanonicalName;
+            foreach (var target in Targets)
+            {
+                if (!string.Equals(target.Method.CanonicalName, method, StringComparison.Ordinal)) return false;
+            }
+            return true;
+        }
+    }
+
     // The targets are those of the receivers the receiver flow admitted, some through a bound (a value it could not
     // follow, bounded by a declared type): dispatch serves a receiver outside them with its last case, unchecked.
     public bool BoundedTargets { get; init; }
+
+    // No type the program makes implements the call's slot use, whatever the receiver flow admitted: only a null
+    // receiver can reach the call. Targets the flow narrowed to none do not make a slot unimplemented.
+    public bool SlotUnimplemented { get; init; }
 
     // Qualification (the receiver flow audit): the receiver types the receiver flow analysis found reach the call. A
     // receiver of any other type fails with AuditMessage through AuditFailure; dispatch itself is unchanged.
@@ -1403,6 +1440,12 @@ public enum RuntimeIntrinsic
     // Array.InternalCreateSharedInstance: the shared array of a rank and boundedness with an element in its header
     // (SharedArrayShapes), ArrayCreateRectangularInstance's arguments; null without a shared array of that shape.
     ArrayCreateSharedInstance,
+    // DispatchMissRuntime.Report: the runtime's report of a call that met a target the analysis ruled out
+    // (RuntimeExceptionHelpers.ReportDispatchMiss), before managed.throw traps.
+    ReportDispatchMiss,
+    // StructureMarshallingRuntime.ObjectStart: a managed reference to the object's first byte, for structure
+    // marshalling's walk over a payload at the offsets its descriptor gives.
+    StructMarshallingObjectStart,
 }
 
 public static class RuntimeIntrinsicKinds

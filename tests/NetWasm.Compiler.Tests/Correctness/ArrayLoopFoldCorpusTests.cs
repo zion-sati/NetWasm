@@ -170,7 +170,7 @@ public sealed class ArrayLoopFoldCorpusTests(CorrectnessTestRunner runner)
         {
             int Locals(CompilationResult result) => result.Program.Methods.Values
                 .Single(method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.ArrayFolds.EntryPoint" &&
-                    method.Method.Definition.Name == name).Body.Locals.Length;
+                    method.Method.Definition.Name == name && method.Method.Definition.LoopTwinOf is null).Body.Locals.Length;
             return Locals(unrolled) - Locals(rolled);
         }
 

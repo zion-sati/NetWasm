@@ -17,11 +17,18 @@ internal interface IElseIfChainPolicy
 // Flat from a chain of the given number of conditions on.
 internal sealed class ElseIfChainPolicy(int minimumConditions) : IElseIfChainPolicy
 {
-    // A preset's chains, by its structuring size stance: the size-aware presets (Os, Oz) keep chains of two or three
-    // conditions nested, which wasm-opt shrinks further (flat, they grew Oz modules by 0.3 to 1.1%); the others flatten
-    // from two, which at O3 is both smaller and faster. Long chains flatten at every preset.
-    public static ElseIfChainPolicy For(BranchPrefixDuplicationPolicy duplication) =>
-        new(duplication == BranchPrefixDuplicationPolicy.SizeAware ? 4 : 2);
+    // A preset's chains (counted in links, each condition but the last), by its structuring size stance: the size-aware
+    // presets (Os, Oz) keep chains of up to three links nested, which wasm-opt shrinks further (flat, they grew Oz modules
+    // by 0.3 to 1.1%); the speed presets (O1-O3) keep two links nested, whose arms Binaryen turns into selects and
+    // fall-throughs (flat, Regula and Memory.Slice ran 5 to 8% more instructions and the O3 micro runner was 1.2 KB
+    // larger) and flatten from three, which is both smaller and faster; None and O0 flatten from two. Long chains flatten
+    // at every preset.
+    public static ElseIfChainPolicy For(BranchPrefixDuplicationPolicy duplication) => new(duplication switch
+    {
+        BranchPrefixDuplicationPolicy.SizeAware => 4,
+        BranchPrefixDuplicationPolicy.Speed => 3,
+        _ => 2,
+    });
 
     public bool Flattens(int conditions) => conditions >= minimumConditions;
 }

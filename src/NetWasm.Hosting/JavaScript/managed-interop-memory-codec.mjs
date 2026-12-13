@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { guestUnsigned } from "./guest-unsigned.mjs";
 import { NetWasmHostError } from "./managed-errors.mjs";
 
 const readKeys = ["memory", "reference", "target", "targetLayout"];
@@ -172,9 +173,10 @@ function memoryBuffer(memory) {
   return memory.buffer;
 }
 
-// The target was validated first.
+// The target was validated first. A wasm32 guest's address is an i32, a negative one at 2 GiB and above, so anything
+// but a number is not one.
 function bufferOffset(address, target, buffer) {
-  const value = target === "wasm32" ? address : Number(address);
+  const value = target === "wasm32" && typeof address !== "number" ? Number.NaN : guestUnsigned(address);
   if (!Number.isSafeInteger(value) || value < 0 || value + 4 > buffer.byteLength) {
     throw new NetWasmHostError("host result descriptor is outside linear memory");
   }

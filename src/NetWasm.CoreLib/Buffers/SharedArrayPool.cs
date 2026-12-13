@@ -9,6 +9,8 @@
 // NetWasm: every instantiation registers the one SharedArrayPoolTrimCallback.Trim rather than its own lambda, so the trim
 // adds one target to the dispatch of every delegate a Func<object, bool> converts to (Func<Product, bool> included,
 // through variance), not one per element type the program pools.
+// NetWasm: Rent casts the arrays it takes from the buckets to T[] where upstream uses Unsafe.As<T[]>, so the compiler's
+// receiver flow sees each is a T[] (it cannot follow the buckets' Array slots).
 
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -71,7 +73,10 @@ namespace System.Buffers
             SharedArrayPoolThreadLocalArray[]? tlsBuckets = t_tlsBuckets;
             if (tlsBuckets is not null && (uint)bucketIndex < (uint)tlsBuckets.Length)
             {
-                buffer = Unsafe.As<T[]>(tlsBuckets[bucketIndex].Array);
+                // NetWasm: a cast where upstream has Unsafe.As<T[]>. The slots hold every T's arrays, and the cast lets the
+                // compiler's receiver flow see that this one is a T[]; with Unsafe.As it views each array the slots may
+                // hold as a T[], costing precision and size in every program that rents. The cast always passes here.
+                buffer = (T[]?)tlsBuckets[bucketIndex].Array;
                 if (buffer is not null)
                 {
                     tlsBuckets[bucketIndex].Array = null;
@@ -90,7 +95,9 @@ namespace System.Buffers
                 SharedArrayPoolPartitions? b = perCoreBuckets[bucketIndex];
                 if (b is not null)
                 {
-                    buffer = Unsafe.As<T[]>(b.TryPop());
+                    // NetWasm: a cast where upstream has Unsafe.As<T[]>, as above: the partitions store their arrays as
+                    // Array, which the compiler's receiver flow cannot follow to the T[] each one is.
+                    buffer = (T[]?)b.TryPop();
                     if (buffer is not null)
                     {
                         if (log.IsEnabled())

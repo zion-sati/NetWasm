@@ -265,6 +265,27 @@ public sealed class CompilationInputsTests
         }
     }
 
+    // Bodies are written by token and contributions by name, whatever order their maps enumerate in, so the same inputs
+    // write the same bytes from one compile to the next.
+    [Fact]
+    public void TheSameInputsWriteTheSameBytes()
+    {
+        string[] names = ["App::Run", "App::Helper", "App::Main", "Lib::Area", "Lib::Perimeter", "App::Shape..ctor"];
+        static MethodContributionRecord Contribution(string name) =>
+            new("App", name.Length, new((ulong)name.Length, 1)) { FlowSites = [new(name.Length, name)] };
+        static CompilationInputs Inputs(IEnumerable<string> names, IEnumerable<int> tokens) =>
+            new([Assembly("App", 1, [.. tokens.Select(token => (token, (ulong)token))])])
+            {
+                Contributions = names.ToDictionary(name => name, Contribution).ToFrozenDictionary(StringComparer.Ordinal),
+            };
+        var forward = Inputs(names, Enumerable.Range(0x06000001, 12));
+        var backward = Inputs(names.Reverse(), Enumerable.Range(0x06000001, 12).Reverse());
+
+        Assert.NotEqual(forward.Contributions.Keys, backward.Contributions.Keys);
+        Assert.NotEqual(forward.Assemblies[0].Detail!.Bodies.Keys, backward.Assemblies[0].Detail!.Bodies.Keys);
+        Assert.Equal(CompilationInputsFormat.Write(forward), CompilationInputsFormat.Write(backward));
+    }
+
     // Inputs kept by another version, or damaged, read as none: the next compile reads all.
     [Theory]
     [InlineData("short")]

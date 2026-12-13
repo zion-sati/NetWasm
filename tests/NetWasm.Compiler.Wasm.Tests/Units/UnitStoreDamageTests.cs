@@ -151,15 +151,18 @@ public sealed class UnitStoreDamageTests
         Assert.NotNull(store.Find("Program::A"));
     }
 
-    [Fact]
-    public void ARecordWithNegativeCountsIsRefused()
+    // A negative relocation or call site count.
+    [Theory]
+    [InlineData(56)]
+    [InlineData(88)]
+    public void ARecordWithNegativeCountsIsRefused(int field)
     {
         var (segment, change) = Committed("Program::Run");
         using var read = UnitStore.Over(change.Manifest!, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
         var location = read.Find("Program::Run")!.Value;
         var damaged = Pinned(segment);
         var records = BinaryPrimitives.ReadInt64LittleEndian(damaged.AsSpan(56));
-        BinaryPrimitives.WriteInt32LittleEndian(damaged.AsSpan((int)records + location.Offset + 56), -1);
+        BinaryPrimitives.WriteInt32LittleEndian(damaged.AsSpan((int)records + location.Offset + field), -1);
         using var corrupt = UnitSegment.Over(1, new PinnedUnitSegmentMemory(damaged))!;
 
         Assert.Throws<InvalidDataException>(() => { _ = corrupt.Record(location.Offset); });

@@ -881,6 +881,60 @@ for target in wasm32 wasm64; do
     "${target_arguments[@]}"
 done
 
+# A program writes, reads and deletes a file in its working directory and in its temporary
+# directory under dotnet run: the host lets it open files inside the directories it preopens
+# on every host, Windows (backslash real paths) included.
+cat > "$app_root/Program.cs" <<'EOF'
+using System;
+using System.IO;
+
+internal static class Program
+{
+    public static int Main()
+    {
+        var status = 0;
+        foreach (var path in new[] { "file-access-probe.txt", Path.Combine(Path.GetTempPath(), "file-access-probe.txt") })
+        {
+            try
+            {
+                File.WriteAllText(path, "hello " + path);
+                File.AppendAllText(path, "!");
+                var read = File.ReadAllText(path);
+                File.Delete(path);
+                if (read != "hello " + path + "!" || File.Exists(path))
+                {
+                    Console.WriteLine($"FAIL {path}: read '{read}', exists after delete {File.Exists(path)}");
+                    status = 1;
+                }
+            }
+            catch (Exception exception)
+            {
+                Console.WriteLine($"FAIL {path}: {exception.GetType().Name}: {exception.Message}");
+                status = 1;
+            }
+        }
+        if (status == 0)
+        {
+            Console.WriteLine(42);
+        }
+        return status;
+    }
+}
+EOF
+for target in wasm32 wasm64; do
+  target_arguments=(-p:NetWasmTarget="$target")
+  if [[ "$target" = wasm64 ]]; then
+    target_arguments+=(-p:NetWasmRawWasm=true)
+  fi
+  rm -rf "${app_root:?}/obj" "${app_root:?}/bin"
+  run_log "$work_root/file-access-restore-$target.log" \
+    dotnet restore "$app_project" --configfile "$work_root/NuGet.Config" \
+      --disable-build-servers --nologo "${target_arguments[@]}"
+  assert_run_42 "$work_root/file-access-run-$target.log" \
+    --project "$app_project" -c Release --no-restore --disable-build-servers \
+    "${target_arguments[@]}"
+done
+
 # An HTTP client sends 3,000 requests, half with a body, in a 64 MB JavaScript heap: the
 # host releases each request's response, body streams, trailers and cancelled timeout once
 # the program is done with them, instead of keeping them for the rest of the run.
@@ -1670,9 +1724,16 @@ PY
     echo "Unexpected time zone output: $zone_output" >&2
     exit 1
   fi
-  expect_failure_contains "$work_root/zone-app-unselected.log" 'Asia/Tokyo' \
-    bash -c 'cd "$1" && dotnet run --project ZoneApp.csproj --no-build --disable-build-servers -e TZ=Asia/Tokyo' \
-      _ "$consumer_root/ZoneApp"
+  # A zone the build did not select has no data, so local time is UTC, as desktop .NET falls back when TZ names a
+  # zone it cannot find.
+  (cd "$consumer_root/ZoneApp" && run_log "$work_root/zone-app-unselected.log" \
+    dotnet run --project ZoneApp.csproj --no-build --disable-build-servers -e TZ=Asia/Tokyo)
+  zone_output="$(tr -d '\r' < "$work_root/zone-app-unselected.log" | tail -n 1)"
+  if [[ "$zone_output" != "UTC 2026-01-15 00:00" ]]; then
+    cat "$work_root/zone-app-unselected.log" >&2
+    echo "Unexpected time zone output for an unselected zone: $zone_output" >&2
+    exit 1
+  fi
 
   # A module initializer runs once, before Main, as on desktop .NET, and may wait as Main may: it
   # writes to the console and reads a type name from the program's sidecar. jco traps any wait while

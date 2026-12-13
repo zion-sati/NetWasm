@@ -8,6 +8,7 @@ using NetWasm.Compiler.ComponentModel.Node;
 using NetWasm.Runtime.Pack.Materialization;
 using NetWasm.Runtime.Pack.Planning;
 using NetWasm.Runtime.Pack.Tests.TestSupport;
+using NetWasm.Compiler.ComponentModel.Layout;
 
 namespace NetWasm.Runtime.Pack.Tests.Planning;
 
@@ -42,7 +43,11 @@ public sealed class OptimizationModePolicyIntegrationTests
             new SystemFileExistence(),
             new RecordingValidator(),
             new WasmCoreModuleInlineAnnotationEditor(
-                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmInlineAnnotationFilter())).Optimize(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmInlineAnnotationFilter()),
+            new WasmCoreModuleLoopBranchLayoutEditor(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmLoopBranchLayout()),
+            new WasmCoreModuleCommutativeOperandOrderEditor(
+                new SystemByteFileReader(), new SystemByteFileWriter(), new WasmCommutativeOperandOrder())).Optimize(
                 input,
                 output,
                 ComponentTarget.Wasm32Wasi02,
@@ -82,7 +87,7 @@ public sealed class OptimizationModePolicyIntegrationTests
 
     private sealed class RecordingValidator : IWasmCoreModuleValidator
     {
-        public void Validate(string path, ComponentTarget target)
+        public void Validate(string path, ComponentTarget target, bool functionReferences = false)
         {
             Assert.True(File.Exists(path));
             Assert.Equal(ComponentTarget.Wasm32Wasi02, target);

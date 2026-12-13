@@ -35,4 +35,17 @@ public sealed class RenumberedInstructionsTests
         Assert.Equal([0, 10, 10], spliced.Instructions.Select(instruction => instruction.SourceOffset));
         Assert.Equal([0, 20, 20], spliced.Instructions.Select(instruction => instruction.LineOffset));
     }
+
+    [Fact]
+    public void ASplicedInstructionAndAnEntryInstructionKeepTheirCallSites()
+    {
+        var method = new MethodDefinitionModel(new(new("splice"), 0x06000001), new(new("splice"), 0x02000001), "M", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var call = new CilInstruction(0, 1, CilOperation.Call, new CilOperand.None()) { CallSite = 7 };
+        var body = new CilMethodBody(method, 1, [], [call, new CilInstruction(1, 2, CilOperation.Return, new CilOperand.None())]);
+
+        var spliced = RenumberedInstructions.Splice(body, [[call, call], [body.Instructions[1]]], [call with { CallSite = 9 }]);
+
+        Assert.Equal([9, 7, 7, 0], spliced.Instructions.Select(instruction => instruction.CallSite));
+    }
 }

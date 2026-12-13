@@ -81,7 +81,7 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK043: {exception.Message}");
+            Log.LogError($"NWSDK043: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -91,7 +91,7 @@ public sealed class NetWasmWriteDeploymentTask : Microsoft.Build.Utilities.Task
         "component" => Hosting.Deployment.DeploymentKind.Component,
         "raw" => Hosting.Deployment.DeploymentKind.Raw,
         "browser" => Hosting.Deployment.DeploymentKind.Browser,
-        _ => throw new ArgumentException("DeploymentKind must be component, raw, or browser."),
+        _ => throw new InvalidTaskInputException("DeploymentKind must be component, raw, or browser."),
     };
 
     private static DeploymentArtifactSource CreateArtifact(ITaskItem item)

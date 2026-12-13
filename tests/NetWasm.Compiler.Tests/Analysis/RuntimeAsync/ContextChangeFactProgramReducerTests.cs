@@ -72,7 +72,8 @@ public sealed class ContextChangeFactProgramReducerTests
         var quiet = Body([I(0, CilOperation.Call, Call(Namesake)), I(1, CilOperation.Pop), I(2, CilOperation.Return)]);
         var writes = new Writes([]);
 
-        var changes = new ContextChangeFactProgramReducer(writes, new Types(), new Members(), new Members(), new CountingSpecializer())
+        var changes = new ContextChangeFactProgramReducer(writes, new Types(), new Members(), new Members(), new CountingSpecializer(),
+            UnrecordedProgramFacts.Instance)
             .Reduce(Program(quiet), ReachabilityRoots.Empty);
 
         Assert.Empty(changes);
@@ -80,7 +81,7 @@ public sealed class ContextChangeFactProgramReducerTests
     }
 
     private static ContextChangeFactProgramReducer Reducer(ImmutableHashSet<EntityKey> written, IMethodSpecializer specializer) =>
-        new(new Writes(written), new Types(), new Members(), new Members(), specializer);
+        new(new Writes(written), new Types(), new Members(), new Members(), specializer, UnrecordedProgramFacts.Instance);
 
     private static CilOperand.MethodInstance Call(MethodDefinitionModel method) => new(new MethodInstanceModel(method,
         CliTypeIdentity.Named(CoreLib, "", method.DeclaringType == RuntimeKey ? "RuntimeAsync" : "Other", false), [],

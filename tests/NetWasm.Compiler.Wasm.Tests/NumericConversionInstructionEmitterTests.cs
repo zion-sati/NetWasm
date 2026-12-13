@@ -234,7 +234,7 @@ public sealed class NumericConversionInstructionEmitterTests
     [Theory]
     [InlineData(CliValueKind.F4)]
     [InlineData(CliValueKind.F8)]
-    public void FiniteCheckPreservesValueAndEmitsArithmeticThrow(CliValueKind source)
+    public void FiniteCheckPreservesValueAndThrowsOverflowAsDesktopDoes(CliValueKind source)
     {
         var layouts = new RecordingLayoutProvider();
         var request = CreateRequest(
@@ -245,7 +245,12 @@ public sealed class NumericConversionInstructionEmitterTests
         CreateEmitter(layouts).Emit(request);
 
         Assert.Equal([source], request.Stack);
-        Assert.True(ContainsManagedThrow(GetCodeBytes(request)));
+        ReadOnlySpan<byte> overflow =
+        [
+            WasmOpcodes.I32Constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.Overflow),
+            WasmOpcodes.Call, ManagedThrowFunction, WasmOpcodes.Unreachable,
+        ];
+        Assert.Equal(1, GetCodeBytes(request).AsSpan().Count(overflow));
     }
 
     [Theory]

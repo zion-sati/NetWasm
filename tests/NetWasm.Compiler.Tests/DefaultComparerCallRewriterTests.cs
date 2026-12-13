@@ -117,6 +117,12 @@ public sealed class DefaultComparerCallRewriterTests
         Assert.Equal(keepsReceiver ? CilOperation.Call : CilOperation.LoadNull, rewritten.Instructions[0].Operation);
     }
 
+    [Fact]
+    public void TheSelectorRejectsAMissingMember() =>
+        Assert.Throws<ArgumentNullException>(() =>
+            new DefaultComparerSelector(new Fixture(true, "reference", false), new Fixture(true, "reference", false),
+                new Fixture(true, "reference", false), new Fixture(true, "reference", false)).Select(null!));
+
     private sealed class Fixture : ITypeDefinitionResolver, IMethodRepository, IMethodInstanceResolver,
         ITypeFinder, ICalledMethodResolver, ISymbolFormatter, ITypeRelationshipClassifier, IConstrainedCallTargetResolver,
         ICalleeMethodBodyReader
@@ -160,8 +166,8 @@ public sealed class DefaultComparerCallRewriterTests
         }
 
         public DefaultComparerCallRewriter Rewriter() => new(
-            this, this, this, this, this, this, this, this, new StackValueConsumerFinder(new StackEffectResolver(this)),
-            this, devirtualize: true);
+            new DefaultComparerSelector(this, this, this, this), this, this, this, this, this,
+            new StackValueConsumerFinder(new StackEffectResolver(this)), this, devirtualize: true);
         // A callee body only where a test gives one, so a devirtualized call keeps its receiver otherwise.
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)
         {

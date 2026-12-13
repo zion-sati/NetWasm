@@ -109,6 +109,8 @@ internal sealed record ReachabilityLedgerSnapshot(
 
     internal bool RequiresElementTypes { get; init; }
 
+    internal bool RequiresNullableUnderlyingTypes { get; init; }
+
     internal bool RequiresTypeAttributes { get; init; }
 
     internal bool RequiresInterfaces { get; init; }
@@ -198,6 +200,7 @@ internal sealed record ReachabilityLedgerSnapshot(
         RequiresGenericDefinitions = ledger.RequiresGenericDefinitions,
         RequiresAssemblies = ledger.RequiresAssemblies,
         RequiresElementTypes = ledger.RequiresElementTypes,
+        RequiresNullableUnderlyingTypes = ledger.RequiresNullableUnderlyingTypes,
         RequiresTypeAttributes = ledger.RequiresTypeAttributes,
         RequiresInterfaces = ledger.RequiresInterfaces,
         RequiresManifestResources = ledger.RequiresManifestResources,

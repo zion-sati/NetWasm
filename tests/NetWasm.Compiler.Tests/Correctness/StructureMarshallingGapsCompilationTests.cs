@@ -11,12 +11,14 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // failed conversion leaves: StructureToPtr clears the native structure and writes no field (a SafeHandle, a null
 // CriticalHandle, a short ByValArray, text that does not fit, the same in an embedded class or a later array
 // element), and PtrToStructure fills the fields before the one that fails. Each case returns a hash of what it saw,
-// or the kind of exception desktop throws.
+// or the kind of exception desktop throws. Some fields are read after the walk allocates (an ANSI character's
+// conversion, or the box of an element of an array inside an array's element), so under GC stress a collection runs
+// while the walk still reads the element's own box.
 public sealed class StructureMarshallingGapsCompilationTests(CorrectnessTestRunner runner)
 {
     [Fact]
     public void StructureMarshallingMatchesDesktopWhereItUsedToPart() =>
-        runner.Run(new("StructureMarshallingGaps", "NetWasm.Correctness.StructureGaps", Source, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+        runner.Run(new("StructureMarshallingGaps", "NetWasm.Correctness.StructureGaps", Source, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
         {
             AllowUnsafe = true,
             ExecuteWasm64 = true,
@@ -97,6 +99,11 @@ public sealed class StructureMarshallingGapsCompilationTests(CorrectnessTestRunn
         public struct Polygon { public int Count; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public Point[] Points; public int After; }
         public struct Flag { public bool On; public char C; }
         public struct Flags { [MarshalAs(UnmanagedType.ByValArray, SizeConst = 2)] public Flag[] Items; public byte After; }
+        public struct Lettered { public char C; public int Value; public string Name; }
+        public struct Letters { public int Tag; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public Lettered[] Items; public int After; }
+        public struct Leaf { public bool On; public int V; }
+        public struct Branch { [MarshalAs(UnmanagedType.ByValArray, SizeConst = 2)] public Leaf[] Leaves; public Action D; public int W; }
+        public struct Tree { public int Tag; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 2)] public Branch[] Branches; public int After; }
         public enum Shade : short { Light = 1, Dark = 300 }
         public struct Shades { public byte Tag; [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)] public Shade[] Items; public int After; }
 
@@ -227,6 +234,7 @@ public sealed class StructureMarshallingGapsCompilationTests(CorrectnessTestRunn
                     6 => AnsiCharacters(),
                     8 => FailedWrites(),
                     9 => FailedReads(),
+                    10 => FieldsAfterAnAllocation(),
                     _ => AnsiReads(),
                 };
                 _trace = hash;
@@ -476,6 +484,68 @@ public sealed class StructureMarshallingGapsCompilationTests(CorrectnessTestRunn
                             var back = Marshal.PtrToStructure<AnsiChar>(native);
                             hash = Mix(Mix(hash, back.C), back.After);
                         }));
+                    }
+                    return hash;
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(native);
+                }
+            }
+
+            // Each element's value and string follow its ANSI character, so they are read after the character's
+            // conversion allocates. The native strings are compared as text: their addresses differ by run.
+            private static int FieldsAfterAnAllocation()
+            {
+                var size = Marshal.SizeOf<Letters>();
+                var native = Native(size);
+                try
+                {
+                    var hash = 23;
+                    for (var round = 0; round < 3; round++)
+                    {
+                        var items = new Lettered[3];
+                        for (var index = 0; index < items.Length; index++)
+                            items[index] = new Lettered { C = (char)('a' + index), Value = round * 10 + index, Name = $"name {round}.{index}" };
+                        Marshal.StructureToPtr(new Letters { Tag = round, Items = items, After = 9 }, native, false);
+                        var back = Marshal.PtrToStructure<Letters>(native);
+                        hash = Mix(Mix(hash, back.Tag), back.After);
+                        foreach (var item in back.Items)
+                        {
+                            hash = Mix(Mix(hash, item.C), item.Value);
+                            foreach (var c in item.Name) hash = Mix(hash, c);
+                        }
+                        Marshal.DestroyStructure<Letters>(native);
+                    }
+                    return Mix(hash, Trees());
+                }
+                finally
+                {
+                    Marshal.FreeHGlobal(native);
+                }
+            }
+
+            // Checking a branch's delegate (null, so desktop writes a null function pointer) follows boxing each of
+            // its leaves. The size holds a pointer, so it is not hashed.
+            private static int Trees()
+            {
+                var size = Marshal.SizeOf<Tree>();
+                var native = Native(size);
+                try
+                {
+                    var hash = Failure(() =>
+                    {
+                        var branches = new Branch[2];
+                        for (var index = 0; index < branches.Length; index++)
+                            branches[index] = new Branch { Leaves = [new Leaf { On = true, V = index }, new Leaf { V = index + 5 }], W = 40 + index };
+                        Marshal.StructureToPtr(new Tree { Tag = 3, Branches = branches, After = 8 }, native, false);
+                    });
+                    var back = Marshal.PtrToStructure<Tree>(native);
+                    hash = Mix(Mix(hash, back.Tag), back.After);
+                    foreach (var branch in back.Branches)
+                    {
+                        hash = Mix(Mix(hash, branch.W), branch.D is null ? 1 : 2);
+                        foreach (var leaf in branch.Leaves) hash = Mix(Mix(hash, leaf.On ? 1 : 0), leaf.V);
                     }
                     return hash;
                 }

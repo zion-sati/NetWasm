@@ -35,9 +35,10 @@ public sealed class MetadataMethodBodyReaderFactory(
     private readonly ISymbolFormatterFactory _symbols =
         symbols ?? throw new ArgumentNullException(nameof(symbols));
 
-    public IMethodBodyReader Create(MetadataCompilationSnapshot snapshot, bool wholeProgramSuspension = false)
+    public IMethodBodyReader Create(MetadataCompilationSnapshot snapshot, RuntimeAsyncLowering? lowering = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
+        lowering ??= new RuntimeAsyncLowering();
         var materialized = _materializations.Create(snapshot);
         var availability = new MetadataAvailabilityValidator(new MetadataLifetime());
         var typeDefinitions = _definitions.Create(snapshot);
@@ -112,13 +113,13 @@ public sealed class MetadataMethodBodyReaderFactory(
                 new CilBodyLayout())));
         // A compile whose analysis stays within each method (the early cutoff's) lowers every await as one that may
         // suspend; any other knows which lowered methods cannot (RuntimeAsyncSuspensionFacts).
-        IRuntimeAsyncSuspensionFacts suspensions = wholeProgramSuspension
+        IRuntimeAsyncSuspensionFacts suspensions = lowering.WholeProgramSuspension
             ? new RuntimeAsyncSuspensionFacts(runtimeAsyncSources, runtimeAsyncMembers)
             : new AnyRuntimeAsyncMethodMaySuspend();
         var catches = new RuntimeAsyncCatchEmitter(runtimeAsyncMembers);
         // Bodies are separated where the whole-program facts fold the context question, as the suspension facts are, and
         // only in a program that refers to no API changing an ambient context, where the question folds to false.
-        IRuntimeAsyncBodyPlacement bodyPlacement = wholeProgramSuspension &&
+        IRuntimeAsyncBodyPlacement bodyPlacement = lowering.WholeProgramSuspension &&
             !new AmbientContextWriterFinder().Finds(snapshot)
                 ? new SeparateRuntimeAsyncBodies()
                 : new NoSeparateRuntimeAsyncBodies();
@@ -132,7 +133,7 @@ public sealed class MetadataMethodBodyReaderFactory(
             new DelegateAsynchronousCallBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new UnsafeIntrinsicBodyBuilder(),
             new UnboundNativeImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
-            new UnboundJSImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
+            new HostlessJavaScriptImportBodyBuilder(new MetadataTypeFinderFactory(_materializations), snapshot, methods),
             new NativeMarshallingStubBodyBuilder(methods, () => new NativeMarshallingClassifier(
                 typeDefinitions,
                 new MetadataBaseTypeIdentityResolver(typeDefinitions,
@@ -158,7 +159,8 @@ public sealed class MetadataMethodBodyReaderFactory(
                 suspensions,
                 new RuntimeAsyncActivationGuardSelector(new SelfGuardedActivation(runtimeAsyncMembers, catches),
                     new EntryGuardedBody()),
-                new RuntimeAsyncDirectSiteEmitter(runtimeAsyncMembers, methods, bodyPlacement)),
+                new RuntimeAsyncDirectSiteEmitter(runtimeAsyncMembers, methods, bodyPlacement),
+                lowering.MarksSuspendPaths),
             new RuntimeAsyncResumerBodyBuilder(methods),
             new RuntimeAsyncEntryBuilder(runtimeAsyncMembers, methods, new CilBodyLayout(), catches, symbols),
             runtimeAsyncSources,

@@ -5,6 +5,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Linking;
+using NetWasm.Compiler.ComponentModel.Optimization;
+using OptimizerCall = (string Input, string Output, NetWasm.Compiler.ComponentModel.FinalWasmOptimization Optimization,
+    bool Converge, bool LowMemoryUnused, bool MergeSimilarFunctions,
+    NetWasm.Compiler.ComponentModel.Optimization.LoopBranchLayoutPolicy LoopBranchLayout,
+    NetWasm.Compiler.ComponentModel.Optimization.CommutativeOperandOrderPolicy CommutativeOperandOrder);
 
 namespace NetWasm.Compiler.Tests.ComponentModel;
 
@@ -28,12 +33,16 @@ public sealed class ReportingComponentCoreModuleOptimizerTests
         var reporting = new ReportingComponentCoreModuleOptimizer(optimizer, logger, time);
 
         reporting.Optimize(directory.Path, "out.wasm", ComponentTarget.Wasm32Wasi02, optimization,
-            converge: true, lowMemoryUnused: true);
+            converge: true, lowMemoryUnused: true, mergeSimilarFunctions: true,
+            loopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
+            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
 
         Assert.Equal(
             [$"NetWasm: Optimizing the 2.5 MB module with wasm-opt -{optimization}...", "NetWasm: Optimized the module in 3.5s."],
             logger.Messages);
-        Assert.Equal((directory.Path, "out.wasm", optimization, true, true), Assert.Single(optimizer.Calls));
+        Assert.Equal((directory.Path, "out.wasm", optimization, true, true, true, LoopBranchLayoutPolicy.FallThrough,
+                CommutativeOperandOrderPolicy.ByLocal),
+            Assert.Single(optimizer.Calls));
     }
 
     // None and O0 run no wasm-opt passes, and a missing input is the optimizer's to report: nothing is logged.
@@ -52,7 +61,9 @@ public sealed class ReportingComponentCoreModuleOptimizerTests
             .Optimize(input, "out.wasm", ComponentTarget.Wasm32Wasi02, optimization);
 
         Assert.Empty(logger.Messages);
-        Assert.Equal((input, "out.wasm", optimization, false, false), Assert.Single(optimizer.Calls));
+        Assert.Equal((input, "out.wasm", optimization, false, false, false, LoopBranchLayoutPolicy.Disabled,
+                CommutativeOperandOrderPolicy.Disabled),
+            Assert.Single(optimizer.Calls));
     }
 
     [Fact]
@@ -68,12 +79,15 @@ public sealed class ReportingComponentCoreModuleOptimizerTests
 
     private sealed class RecordingOptimizer(Action whileRunning) : IComponentCoreModuleOptimizer
     {
-        public List<(string Input, string Output, FinalWasmOptimization Optimization, bool Converge, bool LowMemoryUnused)> Calls { get; } = [];
+        public List<OptimizerCall> Calls { get; } = [];
 
         public void Optimize(string inputPath, string outputPath, ComponentTarget target, FinalWasmOptimization optimization,
-            bool converge = false, bool lowMemoryUnused = false, bool keepNames = false)
+            bool converge = false, bool lowMemoryUnused = false, bool keepNames = false, bool mergeSimilarFunctions = false,
+            LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
+            CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled)
         {
-            Calls.Add((inputPath, outputPath, optimization, converge, lowMemoryUnused));
+            Calls.Add((inputPath, outputPath, optimization, converge, lowMemoryUnused, mergeSimilarFunctions,
+                loopBranchLayout, commutativeOperandOrder));
             whileRunning();
         }
     }

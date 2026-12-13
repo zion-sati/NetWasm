@@ -19,6 +19,11 @@ public sealed record ArrayBoundsProof(
     // produced or that is the proven-non-null this of a constructor.
     public ImmutableHashSet<int> NonNullOffsets { get; init; } = [];
 
+    // Static field accesses whose type an access that runs before them on every
+    // path already initialized: an earlier one in their block, or one in a block
+    // that dominates theirs.
+    public ImmutableHashSet<int> InitializedOffsets { get; init; } = [];
+
     // Dimensions of rectangular accesses whose index an earlier access of the
     // same array already checked against that dimension.
     public ImmutableHashSet<(int Offset, int Dimension)> CheckedDimensions { get; init; } = [];
@@ -31,6 +36,9 @@ public sealed record ArrayBoundsProof(
 
     // Whether the access cannot fail its null check.
     public bool ProvesNonNull(int offset) => AccessOffsets.Contains(offset) || NonNullOffsets.Contains(offset);
+
+    // Whether the static field access finds its type initialized.
+    public bool ProvesInitialized(int offset) => InitializedOffsets.Contains(offset);
 
     // Whether the rectangular access cannot fail its check of the dimension.
     public bool ProvesDimension(int offset, int dimension) => CheckedDimensions.Contains((offset, dimension));

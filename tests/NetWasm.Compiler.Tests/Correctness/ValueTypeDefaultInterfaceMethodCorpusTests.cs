@@ -48,7 +48,7 @@ public sealed class ValueTypeDefaultInterfaceMethodCorpusTests(CorrectnessTestRu
         foreach (var (name, arguments) in new[] { ("Twice", 0), ("Sum", 3) })
         {
             var body = result.Program.ConstructedMethods.Values.Single(method =>
-                method.Method.Definition.Name == name &&
+                method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == name &&
                 method.Method.MethodArguments is [{ FullName: "NetWasm.Correctness.ValueTypeDefaultMethods.Greeter" }]).Body;
             var operations = body.Instructions.Select(static instruction => instruction.Operation).ToArray();
             var box = Array.IndexOf(operations, CilOperation.Box);

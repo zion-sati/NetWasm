@@ -171,7 +171,7 @@ public sealed class CanonicalPackMsBuildTask : MsBuildTask
         {
             var code = exception is NetWasmPackException packException ? packException.Code : NetWasmPackErrorCode.NWPK014;
             var message = exception is NetWasmPackException safeException ? safeException.SafeMessage : "The SDK-owned pack operation failed.";
-            Log.LogError($"{code}: {message}");
+            Log.LogError(PackTaskErrorText.For(code, message, exception));
             diagnosticWriter.Write(DiagnosticOutputPath, code, message);
             return false;
         }

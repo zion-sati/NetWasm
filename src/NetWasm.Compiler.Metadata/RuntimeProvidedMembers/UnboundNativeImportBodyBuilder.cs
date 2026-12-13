@@ -23,7 +23,8 @@ internal sealed class UnboundNativeImportBodyBuilder(
         var exception = types.Create(snapshot).FindType("System.DllNotFoundException");
         var constructor = exception.Methods.Select(methods.GetMethod)
             .Where(static method => method.Name == ".ctor")
-            .Single(static method => method.Signature.ParameterSignatureTypes.SequenceEqual(MessageParameter));
+            .ContractMember(static method => method.Signature.ParameterSignatureTypes.SequenceEqual(MessageParameter),
+                exception.FullName, ".ctor", "taking a message");
         return new(constructor, CliTypeIdentity.FromDefinition(exception), [], constructor.Signature);
     });
 

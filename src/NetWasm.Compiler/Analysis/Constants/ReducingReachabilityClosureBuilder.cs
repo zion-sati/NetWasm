@@ -37,6 +37,13 @@ internal sealed class ReducingReachabilityClosureBuilder(
             var reduced = _steps.Record($"reduction {round}", () => _reducer.Reduce(program, roots));
             previous = _rounds.Observe(round, program, reduced.Count, previous);
             if (reduced.IsEmpty) return program;
+            // The next closure cuts the instance again, its cut body taking the rewrite's place, so the rounds would
+            // never end; or it compiles the instance, and the rewrite would throw where its code runs.
+            if (reduced.Values.FirstOrDefault(static body => body.GenericRecursion is not null) is { } cut)
+            {
+                throw new InvalidOperationException(
+                    $"A reduction rewrote the generic cycle cutoff's body of '{cut.GenericRecursion!.Method}'.");
+            }
             bodies = bodies.SetItems(reduced);
             // The next round rebuilds the closure, so this one's is garbage: the collector's committed memory goes
             // back before it, rather than accumulating across rounds.

@@ -217,7 +217,7 @@ public sealed class NetWasmResolveBuildEnvironmentTask : Microsoft.Build.Utiliti
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK040: {exception.Message}");
+            Log.LogError($"NWSDK040: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

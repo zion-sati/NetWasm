@@ -67,6 +67,19 @@ public sealed class StructConventionDifferentialTests(CorrectnessTestRunner runn
             Optimization = optimization,
         });
 
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public void CallResultsStoredWholeMatchDesktop(FinalWasmOptimization optimization, string cell) =>
+        runner.Run(new CorpusFixture(
+            "StructCallResultStores", "NetWasm.Correctness.StructCallResultStores", StoresSource, [0, 1, 2, 3])
+        {
+            CaseId = "values.struct-call-result-stores",
+            Matrix = new(CorpusMatrixProfile.Extended, cell, CorpusExecutionBackend.Linked),
+            OracleMode = OracleMode.SameSource,
+            SameSourceReason = "Compare call results stored whole into elements, fields, references and locals with desktop .NET.",
+            Optimization = optimization,
+        });
+
     private const string Source = """
         using System;
         using System.Collections.Generic;
@@ -493,6 +506,241 @@ public sealed class StructConventionDifferentialTests(CorrectnessTestRunner runn
             {
                 _trace = 17;
                 Mark(Generated(input));
+                return _trace;
+            }
+        }
+        """;
+
+    // Call results the next instruction stores whole, which NetWasm writes from the call's results field by field: into
+    // array elements, through references (a ref local, an out parameter), into fields of objects and of a struct
+    // through its this, and into locals kept in the frame (their addresses taken). The callees allocate the results'
+    // reference fields among other allocations, so collections run before and after each store. The array, object or
+    // reference is null, or the index out of range, only after the callee has run and marked the trace; a callee that
+    // throws leaves the destination as it was. The calls are direct, virtual, through an interface and through
+    // delegates; the values have reference fields, small signed fields, a Vector3 and a generic field. A store into a
+    // static field, which keeps its copy, sits among them.
+    private const string StoresSource = """
+        using System;
+        using System.Collections.Generic;
+        using System.Numerics;
+        using System.Runtime.CompilerServices;
+
+        namespace NetWasm.Correctness.StructCallResultStores;
+
+        public struct Pair { public string Name; public object Box; public int N; }
+        public struct Small { public short S; public sbyte B; public long L; }
+        public struct Placed { public Vector3 V; public int N; }
+        public struct Generic<T> { public T Value; public int N; }
+
+        public interface IMaker { Pair Make(int i); }
+
+        public class Maker : IMaker
+        {
+            public virtual Pair Make(int i) => EntryPoint.Make(i + 100);
+        }
+
+        public sealed class Doubled : Maker
+        {
+            public override Pair Make(int i) => EntryPoint.Make(i * 2);
+        }
+
+        public sealed class Holder
+        {
+            public Pair P;
+            public Small S;
+            public Placed V;
+            public Generic<string> G;
+            public int Tail;
+        }
+
+        public struct Outer
+        {
+            public Pair P;
+            public int X;
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public void Fill(int i) { P = EntryPoint.Make(i); X = i; }
+        }
+
+        public static class EntryPoint
+        {
+            private static int _trace = 17;
+            private static readonly List<object> Kept = new List<object>();
+            private static Pair s_pair;
+
+            private static void Mark(int value) => _trace = unchecked(_trace * 31 + value);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Pair Make(int i)
+            {
+                Kept.Add(new byte[64]);
+                var name = "n" + i;
+                Kept.Add(new byte[64]);
+                return new Pair { Name = name, Box = new int[] { i, i + 1 }, N = i };
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Pair Marked(int i)
+            {
+                Mark(1000 + i);
+                return Make(i);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Pair Throws(int i)
+            {
+                Mark(2000 + i);
+                throw new InvalidOperationException("t" + i);
+            }
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Small MakeSmall(int i) => new Small { S = (short)(-30000 - i), B = (sbyte)(-100 - i), L = -i * 1000000007L };
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Placed MakePlaced(int i) => new Placed { V = new Vector3(i, -i * 0.5f, i + 0.25f), N = -i };
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Vector3 MakeVector(int i) => new Vector3(i * 2f, i + 0.5f, -i);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Generic<T> MakeGeneric<T>(T value, int n) => new Generic<T> { Value = value, N = n };
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static void Out(int i, out Pair p) => p = Make(i + 7);
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Touch(ref Pair p)
+            {
+                p.N += 3;
+                return p.Name.Length;
+            }
+
+            private static int Hash(Pair p)
+            {
+                Kept.Add(new byte[32]);
+                return p.Name.Length * 7 + ((int[])p.Box)[1] * 3 + p.N;
+            }
+
+            private static int Elements(int input)
+            {
+                var pairs = new Pair[4];
+                var smalls = new Small[3];
+                var placed = new Placed[2];
+                var vectors = new Vector3[3];
+                var generics = new Generic<string>[2];
+                IMaker[] makers = { new Maker(), new Doubled() };
+                Func<int, Pair> making = Make;
+                var total = 0;
+                for (var i = 0; i < pairs.Length; i++)
+                {
+                    pairs[i] = Make(i + input);
+                    total += Hash(pairs[i]);
+                    pairs[i] = makers[i & 1].Make(i);
+                    total += Hash(pairs[i]);
+                    pairs[(i + 1) & 3] = making(i * 5 + input);
+                    total += Hash(pairs[(i + 1) & 3]);
+                }
+                for (var i = 0; i < smalls.Length; i++)
+                {
+                    smalls[i] = MakeSmall(i + input);
+                    total += smalls[i].S + smalls[i].B + (int)(smalls[i].L >> 7);
+                }
+                placed[1] = MakePlaced(input);
+                vectors[2] = MakeVector(input);
+                vectors[0] = MakeVector(input + 1);
+                total += (int)(placed[1].V.X * 4 + placed[1].V.Y * 8 + placed[1].V.Z * 16) + placed[1].N;
+                total += (int)(vectors[2].X + vectors[2].Y * 2 + vectors[0].Z * 3) + (int)vectors[1].Length();
+                generics[1] = MakeGeneric("g" + input, input);
+                total += generics[1].Value.Length + generics[1].N + (generics[0].Value is null ? 5 : 0);
+                // The callee runs and marks before the store finds the index out of range or the array null.
+                try { pairs[4 + input] = Marked(input); }
+                catch (IndexOutOfRangeException) { Mark(3); }
+                Pair[]? none = input > 10 ? pairs : null;
+                try { none![0] = Marked(input + 1); }
+                catch (NullReferenceException) { Mark(4); }
+                // A callee that throws leaves the element as it was.
+                try { pairs[0] = Throws(input); }
+                catch (InvalidOperationException e) { Mark(e.Message.Length); }
+                return total + Hash(pairs[0]) + Hash(pairs[3]);
+            }
+
+            private static int References(int input)
+            {
+                var pairs = new Pair[3];
+                ref var slot = ref pairs[input % 3];
+                slot = Make(input + 3);
+                Kept.Add(new byte[48]);
+                var total = Hash(pairs[input % 3]);
+                Out(input, out pairs[(input + 1) % 3]);
+                total += Hash(pairs[(input + 1) % 3]);
+                Out(input + 1, out var local);
+                total += Hash(local);
+                try
+                {
+                    ref var nothing = ref Unsafe.NullRef<Pair>();
+                    nothing = Marked(input + 2);
+                }
+                catch (NullReferenceException) { Mark(5); }
+                return total;
+            }
+
+            private static int Fields(int input)
+            {
+                var holder = new Holder { Tail = 77 };
+                holder.P = Make(input + 11);
+                holder.S = MakeSmall(input + 2);
+                holder.V = MakePlaced(input + 3);
+                holder.G = MakeGeneric("h" + input, -input);
+                Kept.Add(new byte[48]);
+                var total = Hash(holder.P) + holder.S.S + holder.S.B + (int)holder.S.L + (int)(holder.V.V.Y * 2) +
+                    holder.V.N + holder.G.Value.Length + holder.G.N + holder.Tail;
+                var outer = new Outer();
+                outer.Fill(input + 4);
+                total += Hash(outer.P) + outer.X;
+                Holder? missing = input > 10 ? holder : null;
+                try { missing!.P = Marked(input + 3); }
+                catch (NullReferenceException) { Mark(6); }
+                try { holder.P = Throws(input + 1); }
+                catch (InvalidOperationException) { Mark(7); }
+                s_pair = Make(input + 9);
+                return total + Hash(holder.P) + Hash(s_pair);
+            }
+
+            private static int Locals(int input)
+            {
+                var total = 0;
+                Pair kept = default;
+                for (var i = 0; i < 3; i++)
+                {
+                    var p = Make(i + input);
+                    total += Touch(ref p) + Hash(p);
+                    kept = Make(i * 3);
+                    Kept.Add(new byte[48]);
+                }
+                total += Touch(ref kept) + Hash(kept);
+                Small small;
+                small = MakeSmall(input + 5);
+                total += small.S + small.B + (int)(small.L >> 3);
+                var placed = MakePlaced(input);
+                ref var at = ref placed;
+                at.N += 9;
+                total += (int)placed.V.Z + placed.N;
+                Pair before = Make(50);
+                try { before = Throws(input + 2); }
+                catch (InvalidOperationException) { Mark(8); }
+                return total + Hash(before);
+            }
+
+            public static int Trace() => _trace;
+
+            public static int Run(int input)
+            {
+                _trace = 17;
+                Kept.Clear();
+                Mark(Elements(input));
+                Mark(References(input));
+                Mark(Fields(input));
+                Mark(Locals(input));
                 return _trace;
             }
         }

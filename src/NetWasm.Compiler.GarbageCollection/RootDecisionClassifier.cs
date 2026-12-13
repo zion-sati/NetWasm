@@ -144,7 +144,7 @@ public sealed class RootDecisionClassifier(
             _types.GetTypeDefinition(field.DeclaringType).Methods.Select(_methods.GetMethod)
                 .Any(static method => method.Name == ".cctor") &&
             !_initializedFields.IsInitializedFor(accessor.Method.Definition, accessor.Method.DeclaringType,
-                accessor.Body.Instructions, instruction);
+                accessor.Body.Instructions, accessor.Body.ArrayBoundsProof, instruction);
     }
 
     private bool IsAllocatingStaticInitialization(

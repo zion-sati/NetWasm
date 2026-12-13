@@ -199,6 +199,32 @@ internal sealed class UnitModelWriter
         Type(method.DeclaringType);
         Types(method.MethodArguments);
         Signature(method.Signature);
+        var known = method.KnownArguments?.Arguments ?? [];
+        Int(known.Length);
+        foreach (var argument in known)
+        {
+            Int(argument.Index);
+            KnownValue(argument.Value);
+        }
+    }
+
+    // A known-argument copy's value: its kind, then its parts.
+    private void KnownValue(KnownValue value)
+    {
+        Byte((byte)value.Kind);
+        switch (value)
+        {
+            case KnownExactObject exact:
+                Type(exact.Type);
+                break;
+            case KnownDelegateObject bound:
+                Type(bound.Type);
+                Method(bound.Method);
+                break;
+            case KnownInt32 constant:
+                Int(constant.Value);
+                break;
+        }
     }
 
     internal void Field(FieldInstanceModel field)
@@ -407,8 +433,28 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
         var definition = methods.GetMethod(Entity());
         var declaring = Required();
         var arguments = Types();
-        return new MethodInstanceModel(definition, declaring, arguments, Signature());
+        var signature = Signature();
+        var count = Int();
+        if (count == 0)
+        {
+            return new MethodInstanceModel(definition, declaring, arguments, signature);
+        }
+        var known = new KnownArgument[count];
+        for (var index = 0; index < count; index++)
+        {
+            known[index] = new(Int(), KnownValue());
+        }
+        return new MethodInstanceModel(definition, declaring, arguments, signature) { KnownArguments = KnownArgumentSet.Of(known) };
     }
+
+    private KnownValue KnownValue() => (KnownValueKind)Byte() switch
+    {
+        KnownValueKind.Null => KnownNull.Instance,
+        KnownValueKind.ExactObject => new KnownExactObject(Required()),
+        KnownValueKind.Delegate => new KnownDelegateObject(Required(), Method()),
+        KnownValueKind.Constant => new KnownInt32(Int()),
+        var kind => throw new InvalidDataException($"Unknown known-value kind {kind} in a compiled unit."),
+    };
 
     internal FieldInstanceModel Field()
     {

@@ -62,11 +62,11 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
             RuntimeIntrinsic.ArrayElementType or RuntimeIntrinsic.ArrayCreateInstance or
                 RuntimeIntrinsic.ArrayCreateRectangularInstance or RuntimeIntrinsic.ArrayCreateBoundedInstance or
                 RuntimeIntrinsic.ArrayCreateSharedInstance or
-                RuntimeIntrinsic.AllocateUninitializedObject => [OutOfMemory],
+                RuntimeIntrinsic.AllocateUninitializedObject or
+                RuntimeIntrinsic.StringAllocate => [OutOfMemory],
             // Throws nothing; it returns the OutOfMemoryException frozen in the image.
             RuntimeIntrinsic.PreallocatedOutOfMemoryException => [OutOfMemory],
 
-            RuntimeIntrinsic.StringAllocate or
             RuntimeIntrinsic.AllocateUninitializedArray => [Overflow, OutOfMemory],
 
             RuntimeIntrinsic.NullableGetUnderlyingType => [ArgumentNull],

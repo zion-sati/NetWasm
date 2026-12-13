@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Tests;
 // and Unsafe: an address dropped, stores the field's type converts, accesses
 // through a field or whole value of another type, a struct of declared size,
 // whole copies in and out of a loop that splits its locals, a byref field, a
-// struct argument, and the structs whose layout or fields keep them whole.
+// struct argument, a struct field split in a later round, by-reference locals
+// holding an address, and the structs whose layout or fields keep them whole.
 // StructScalarReplacementCompilationTests and SpanArgumentSplitCompilationTests
 // cover the shapes C# writes, against desktop .NET.
 public sealed class StructLocalScalarReplacerTests
@@ -37,6 +38,9 @@ public sealed class StructLocalScalarReplacerTests
     private static readonly Struct Holder = new("Holder", 10, ("P", Pair.Type), ("S", Sized.Type));
     // A type's statics: a literal, then a static field of the struct.
     private static readonly Struct Statics = new("Statics", 11, ("Literal", Int32), ("P", Pair.Type)) { StaticFields = true };
+    // A struct holding one that splits in its turn, as an enumerator holds its span.
+    private static readonly Struct Nest = new("Nest", 12, ("P", Pair.Type), ("C", Int32));
+    private static readonly CliTypeIdentity PairReference = CliTypeIdentity.ManagedByReference(Pair.Type);
 
     public static TheoryData<string> SplitShapes() =>
     [
@@ -48,8 +52,31 @@ public sealed class StructLocalScalarReplacerTests
         "byref field stored and read", "struct with a byref field cleared", "whole value stored into a field of its type",
         "whole value stored through an address of its type", "whole value loaded from a field of its type",
         "join of a cleared and a built value", "join of three paths", "static field copy reading one field",
-        "value read in a loop joined with a whole value",
+        "value read in a loop joined with a whole value", "nested field written and read through its address",
+        "nested struct cleared", "nested field cleared through its address", "nested field stored whole",
+        "nested field read whole", "nested field read whole through its address", "nested struct read whole outside its loop",
+        "local's address held by a by-reference local", "field's address held by a by-reference local",
+        "local's address held past a join by a by-reference local", "held address across a branch",
+        "element copied along a chain", "argument's address held beside a split local",
+        "mixed struct read whole outside its loop", "field stored at a join through its address",
+        "field added to at a join through a dup of its address", "field's address taken past a join",
+        "whole value stored through another local's address", "whole value stored at a join through another local's address",
+        "whole value stored through its own address",
     ];
+
+    // What the replacer keeps keeps its call sites; what it writes in place of a struct access names no call.
+    [Fact]
+    public void KeptInstructionsKeepTheirCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Shape("floats stored to their fields"));
+
+        var rewritten = Replacer().Rewrite(body);
+
+        var copies = Enumerable.Range(0, body.Instructions.Length).Select(index => CallSiteStamps.Copies(body, rewritten, index)).ToArray();
+        Assert.All(copies, count => Assert.InRange(count, 0, 1));
+        Assert.Equal(1, copies[^1]);
+        Assert.Contains(0, copies);
+    }
 
     [Theory]
     [MemberData(nameof(SplitShapes))]
@@ -96,6 +123,37 @@ public sealed class StructLocalScalarReplacerTests
             Assert.Contains(rewritten.Instructions, instruction => instruction is
             { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 2 } });
         }
+        // Both rounds leave no address of a local or a field: each access is to a scalar local.
+        if (shape is "nested field written and read through its address" or "nested struct cleared" or
+            "nested field cleared through its address" or "local's address held by a by-reference local" or
+            "field's address held by a by-reference local" or "local's address held past a join by a by-reference local" or
+            "held address across a branch" or "whole value stored through another local's address" or
+            "whole value stored at a join through another local's address")
+        {
+            Assert.DoesNotContain(rewritten.Instructions, instruction =>
+                instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadFieldAddress or CilOperation.InitializeObject);
+            Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
+            { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 0 or 1 } });
+        }
+        // The self copy moves each field onto itself, past local 0's lanes.
+        if (shape == "whole value stored through its own address")
+        {
+            Assert.DoesNotContain(rewritten.Instructions, static instruction =>
+                instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.StoreObject ||
+                instruction is { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 0 } });
+        }
+        // Each copy along the chain is field by field.
+        if (shape == "element copied along a chain")
+        {
+            Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
+            { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal, Operand: CilOperand.Index { Value: < 3 } });
+        }
+        // The argument's holder stays as it was beside the split local.
+        if (shape == "argument's address held beside a split local")
+        {
+            Assert.Contains(rewritten.Instructions, instruction => instruction is
+            { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: 1 } });
+        }
         if (shape.StartsWith("whole value", StringComparison.Ordinal))
         {
             Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
@@ -106,11 +164,16 @@ public sealed class StructLocalScalarReplacerTests
     public static TheoryData<string> WholeShapes() =>
     [
         "value popped", "field of another type", "field address of another type", "address stored to a native int field",
+        "whole value stored through an address at a join another value reaches",
         "clear of another type", "whole load of another type", "sized struct read whole", "sized struct copied",
         "volatile copy through a reference", "whole value's copy stored", "field address read at another width",
         "field address popped", "field address cleared as a struct", "field of its type read from a struct value",
         "volatile store into a field of its type", "sized struct stored into a field of its type",
-        "join whose target escapes",
+        "join whose target escapes", "nested field address cleared as another struct", "nested field read as another struct's field",
+        "field of another struct read through a field's address", "inner field address read at another width",
+        "held address stored twice", "held address joined", "held address passed on",
+        "address stored through on one path and popped on the other", "addresses of two locals meeting at a join",
+        "address stored through on one path and escaping on the other", "field's address stored through or popped",
     ];
 
     [Theory]
@@ -125,7 +188,8 @@ public sealed class StructLocalScalarReplacerTests
     public static TheoryData<string> WholeStructs() =>
     [
         "enum", "explicit layout", "inline array", "intrinsic vector", "numerics vector", "typed reference",
-        "struct field", "modified field", "nine fields", "only static and literal fields",
+        "struct field of declared size", "struct fields past the leaf limit", "modified struct field", "modified field",
+        "nine fields", "only static and literal fields",
     ];
 
     // A struct of these layouts or fields keeps its storage.
@@ -141,7 +205,12 @@ public sealed class StructLocalScalarReplacerTests
             "intrinsic vector" => Pair with { Namespace = "System.Runtime.Intrinsics", Name = "Vector128`1" },
             "numerics vector" => Pair with { Namespace = "System.Numerics", Name = "Vector2" },
             "typed reference" => Pair with { Namespace = "System", Name = "TypedReference" },
-            "struct field" => new Struct("Outer", 5, ("Inner", Pair.Type)),
+            "struct field of declared size" => new Struct("Outer", 5, ("Inner", Sized.Type), ("C", Int32)),
+            // Four pairs and an int: nine scalars.
+            "struct fields past the leaf limit" => new Struct("Wide", 5, ("P", Pair.Type), ("Q", Pair.Type), ("R", Pair.Type),
+                ("S", Pair.Type), ("C", Int32)),
+            "modified struct field" => new Struct("Outer", 5, ("Inner", CliTypeIdentity.Modified(Pair.Type,
+                CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "IsVolatile", isValueType: false), isRequired: true))),
             "modified field" => new Struct("Volatile", 6, ("A", CliTypeIdentity.Modified(Int32,
                 CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "IsVolatile", isValueType: false), isRequired: true))),
             "nine fields" => new Struct("Wide", 7, [.. Enumerable.Range(0, StructLocalScalarReplacer.MaximumFields + 1)
@@ -159,6 +228,87 @@ public sealed class StructLocalScalarReplacerTests
 
     private static CilMethodBody Shape(string shape) => shape switch
     {
+        // p.A = cond ? 1 : 2 with p's address pushed before the arms, as an inlined callee's branches leave it.
+        "field stored at a join through its address" => Body([Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Op(CilOperation.LoadInt32, 1).Branch(CilOperation.Branch, "join")
+            .Label("other").Op(CilOperation.LoadInt32, 2)
+            .Label("join").Op(CilOperation.StoreField, Field(Pair, 0)).Read(0, Pair, 0).Return()),
+        // p = q through p's address, as an inlined out parameter's store leaves it: a copy between two split locals.
+        "whole value stored through another local's address" => Body([Pair.Type, Pair.Type], code => code
+            .Store(1, Pair, 0, CilOperation.LoadInt32, 1).Store(1, Pair, 1, CilOperation.LoadInt32, 2)
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 1)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Pair.Type))
+            .Read(0, Pair, 1).Return()),
+        // p = p through p's address: a copy of each field onto itself.
+        "whole value stored through its own address" => Body([Pair.Type], code => code
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 0)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Pair.Type))
+            .Read(0, Pair, 1).Return()),
+        // p = cond ? r : q through p's address, q loaded just before the store and r arriving by the branch to it: the
+        // store takes either, so it is no copy of q.
+        "whole value stored through an address at a join another value reaches" => Body([Pair.Type, Pair.Type, Pair.Type], code => code
+            .Store(1, Pair, 0, CilOperation.LoadInt32, 1).Store(2, Pair, 0, CilOperation.LoadInt32, 2)
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 2)
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "join")
+            .Op(CilOperation.Pop).Local(CilOperation.LoadLocal, 1)
+            .Label("join").Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Pair.Type))
+            .Read(0, Pair, 0).Return()),
+        // The same store at the join of the arms that build q, p's address pushed before them, as an inlined
+        // TryGetSpan stores its span.
+        "whole value stored at a join through another local's address" => Body([Pair.Type, Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Store(1, Pair, 0, CilOperation.LoadInt32, 1).Store(1, Pair, 1, CilOperation.LoadInt32, 2)
+            .Branch(CilOperation.Branch, "join")
+            .Label("other").Local(CilOperation.LoadLocalAddress, 1)
+            .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Pair.Type))
+            .Label("join").Local(CilOperation.LoadLocal, 1).Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Pair.Type))
+            .Read(0, Pair, 1).Return()),
+        // p.A += cond ? 1 : 2: the dup's read is in its block and its store past the join.
+        "field added to at a join through a dup of its address" => Body([Pair.Type], code => code
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 3)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Duplicate).Op(CilOperation.LoadField, Field(Pair, 0))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Op(CilOperation.LoadInt32, 1).Branch(CilOperation.Branch, "join")
+            .Label("other").Op(CilOperation.LoadInt32, 2)
+            .Label("join").Op(CilOperation.Add).Op(CilOperation.StoreField, Field(Pair, 0)).Read(0, Pair, 0).Return()),
+        // p.B's address pushed before a conditional and stored through after it.
+        "field's address taken past a join" => Body([Pair.Type], code => code
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 3)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Pair, 1))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Op(CilOperation.LoadInt32, 1).Branch(CilOperation.Branch, "join")
+            .Label("other").Op(CilOperation.LoadInt32, 2)
+            .Label("join").Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)).Read(0, Pair, 1).Return()),
+        // The address is stored through on one path and dropped on the other: its consumers are not one access.
+        "address stored through on one path and popped on the other" => Body([Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0)).Branch(CilOperation.Branch, "end")
+            .Label("other").Op(CilOperation.Pop)
+            .Label("end").Read(0, Pair, 0).Return()),
+        // The address is stored through on one path and stored to the by-reference argument on the other, which no plan
+        // takes: the access is not all that takes it.
+        "address stored through on one path and escaping on the other" => Body([Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0)).Branch(CilOperation.Branch, "end")
+            .Label("other").Local(CilOperation.StoreArgument, 1)
+            .Label("end").Read(0, Pair, 0).Return()),
+        // p.B's address, pushed before a conditional, is stored through on one path and dropped on the other.
+        "field's address stored through or popped" => Body([Pair.Type], code => code
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 3)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Pair, 1))
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)).Branch(CilOperation.Branch, "end")
+            .Label("other").Op(CilOperation.Pop)
+            .Label("end").Read(0, Pair, 1).Return()),
+        // (cond ? ref p : ref q).A = 1: the store's address comes from either local.
+        "addresses of two locals meeting at a join" => Body([Pair.Type, Pair.Type], code => code
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Local(CilOperation.LoadLocalAddress, 0).Branch(CilOperation.Branch, "join")
+            .Label("other").Local(CilOperation.LoadLocalAddress, 1)
+            .Label("join").Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Read(0, Pair, 0).Read(1, Pair, 0).Op(CilOperation.Add).Return()),
         "address popped" => Body([Pair.Type], code => code
             .Store(0, Pair, 0, CilOperation.LoadInt32, 1)
             .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Pop)
@@ -323,6 +473,120 @@ public sealed class StructLocalScalarReplacerTests
             .Local(CilOperation.LoadLocalAddress, 1).Local(CilOperation.LoadLocal, 0)
             .Op(CilOperation.StoreField, Field(Holder, 1))
             .Read(0, Sized, 0).Return()),
+        "nested field written and read through its address" => Body([Nest.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        "nested struct cleared" => Body([Nest.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Nest.Type))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadField, Field(Pair, 1))
+            .Read(0, Nest, 1).Op(CilOperation.Add).Return()),
+        "nested field cleared through its address" => Body([Nest.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Pair.Type))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        // `outer.P = pair`, as an enumerator's constructor stores its span.
+        "nested field stored whole" => Body([Nest.Type, Pair.Type], code => code
+            .Store(1, Pair, 0, CilOperation.LoadInt32, 1)
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 1).Op(CilOperation.StoreField, Field(Nest, 0))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        "nested field read whole" => Body([Nest.Type, Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Read(0, Nest, 0).Local(CilOperation.StoreLocal, 1)
+            .Read(1, Pair, 0).Return()),
+        "nested field read whole through its address" => Body([Nest.Type, Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Pair.Type)).Local(CilOperation.StoreLocal, 1)
+            .Read(1, Pair, 0).Return()),
+        // Built whole in the first round's temporary, which the next round leaves whole.
+        "nested struct read whole outside its loop" => Body([Nest.Type, Int32], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Local(CilOperation.LoadLocal, 0).Op(CilOperation.Pop)
+            .Loop(1, inner => inner.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+                .Op(CilOperation.LoadField, Field(Pair, 0)).Op(CilOperation.Pop))
+            .Op(CilOperation.LoadInt32, 0).Return()),
+        // `ref var pair = ref local`, as an inlined call's spill of its receiver.
+        "local's address held by a by-reference local" => Body([Pair.Type, PairReference], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        // An inlined call's spill of its by-reference argument, `Set(ref local, elements != null ? 2 : 1)`: the address
+        // is pushed before the conditional's arms and stored to the by-reference local past their join.
+        "local's address held past a join by a by-reference local" => Body([Pair.Type, PairReference, Int32], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "two")
+            .Op(CilOperation.LoadInt32, 1).Branch(CilOperation.Branch, "join")
+            .Label("two").Op(CilOperation.LoadInt32, 2)
+            .Label("join").Local(CilOperation.StoreLocal, 2).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Local(CilOperation.LoadLocal, 2).Op(CilOperation.StoreField, Field(Pair, 0))
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        // `ref var pair = ref outer.P`, as an inlined indexer's spill of a span field: the first round leaves the
+        // by-reference local the field local's address, which the second takes.
+        "field's address held by a by-reference local" => Body([Nest.Type, PairReference], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 2).Op(CilOperation.StoreField, Field(Pair, 1))
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 1)).Return()),
+        // An element copied twice before one copy's field is read.
+        "element copied along a chain" => Body([Pair.Type, Pair.Type, Pair.Type], code => code
+            .Element(0)
+            .Local(CilOperation.LoadLocal, 0).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Local(CilOperation.StoreLocal, 2)
+            .Read(2, Pair, 1).Return()),
+        "argument's address held beside a split local" => Body([Pair.Type, PairReference], code => code
+            .Local(CilOperation.LoadArgument, 1).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 0)).Op(CilOperation.Pop)
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 1)
+            .Read(0, Pair, 0).Return()),
+        // Five scalars: more than a call takes from lanes.
+        "mixed struct read whole outside its loop" => Body([Mixed.Type, Int32], code => code
+            .Store(0, Mixed, 0, CilOperation.LoadFloat32, 1.5)
+            .Local(CilOperation.LoadLocal, 0).Op(CilOperation.Pop)
+            .Loop(1, inner => inner.Read(0, Mixed, 0).Op(CilOperation.Pop))
+            .Op(CilOperation.LoadInt32, 0).Return()),
+        "nested field address cleared as another struct" => Body([Nest.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Other.Type))
+            .Read(0, Nest, 1).Return()),
+        "nested field read as another struct's field" => Body([Nest.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadField, Field(Other, 0)).Return()),
+        "field of another struct read through a field's address" => Body([Pair.Type], code => code
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 1)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Pair, 0))
+            .Op(CilOperation.LoadField, Field(Other, 0)).Return()),
+        "inner field address read at another width" => Body([Nest.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Nest, 0))
+            .Op(CilOperation.LoadFieldAddress, Field(Pair, 0))
+            .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int64)).Op(CilOperation.ConvertInt32).Return()),
+        "held address stored twice" => Body([Pair.Type, PairReference], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        // One store of the address either path pushes, where the paths join.
+        "held address joined" => Body([Pair.Type, PairReference], code => code
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Local(CilOperation.LoadLocalAddress, 0).Branch(CilOperation.Branch, "join")
+            .Label("other").Local(CilOperation.LoadLocalAddress, 0)
+            .Label("join").Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        // The address pushed before a branch to the block its store lies within, which both paths reach with it.
+        "held address across a branch" => Body([Pair.Type, PairReference], code => code
+            .Local(CilOperation.LoadLocalAddress, 0)
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfFalse, "store")
+            .Label("store").Op(CilOperation.Nop).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadField, Field(Pair, 0)).Return()),
+        "held address passed on" => Body([Pair.Type, PairReference], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadLocal, 1).Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Other.Type))
+            .Read(0, Pair, 0).Return()),
         "value popped" => Body([Pair.Type], code => code
             .Store(0, Pair, 0, CilOperation.LoadInt32, 1)
             .Local(CilOperation.LoadLocal, 0).Op(CilOperation.Pop)
@@ -366,6 +630,87 @@ public sealed class StructLocalScalarReplacerTests
     // through its address: a span argument's Slice and Length, inlined.
     // A System.Numerics vector field is one value: read whole only as a vector of its width (not a narrower vector or
     // a scalar), and its lanes read by their field instances through its address.
+    // A copy between two split locals is field by field at its store, also with work between its load and its store that
+    // leaves the source alone, as span.BinarySearch(_value) reads the value after loading the span: here the elements'
+    // length, a division and another local's store. No whole value of the pair remains.
+    [Theory]
+    [InlineData("length")]
+    [InlineData("division")]
+    public void ACopySpanningWorkThatLeavesItsSourceIsFieldByField(string between)
+    {
+        var body = Body([Pair.Type, Pair.Type, Int32], code =>
+        {
+            code.Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+                .Local(CilOperation.LoadLocal, 0);
+            if (between == "length")
+            {
+                code.Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadArrayLength).Op(CilOperation.ConvertInt32);
+            }
+            else
+            {
+                code.Op(CilOperation.LoadInt32, 7).Op(CilOperation.LoadInt32, 2).Op(CilOperation.Divide);
+            }
+            return code.Local(CilOperation.StoreLocal, 2).Local(CilOperation.StoreLocal, 1).Read(1, Pair, 0).Return();
+        });
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } } &&
+            rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
+    }
+
+    // Work between that writes the source, through its address, through a by-reference local holding its address or a
+    // field's, or by a whole store, would change what a copy at the store reads, so the copy loads the source where the
+    // IL does.
+    [Theory]
+    [InlineData("field store")]
+    [InlineData("whole store")]
+    [InlineData("field store through a holder")]
+    [InlineData("clear through a holder")]
+    [InlineData("store through a field's holder")]
+    public void ACopySpanningAWriteToItsSourceLoadsItWhereTheILDoes(string write)
+    {
+        var body = Body([Pair.Type, Pair.Type, Pair.Type, PairReference, CliTypeIdentity.ManagedByReference(Int32)], code =>
+        {
+            code.Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+                .Store(2, Pair, 0, CilOperation.LoadInt32, 3).Store(2, Pair, 1, CilOperation.LoadInt32, 4);
+            // Local 3 holds local 0's address, local 4 its first field's.
+            if (write.EndsWith("a holder", StringComparison.Ordinal))
+            {
+                code.Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreLocal, 3);
+            }
+            if (write.EndsWith("field's holder", StringComparison.Ordinal))
+            {
+                code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Pair, 0))
+                    .Local(CilOperation.StoreLocal, 4);
+            }
+            code.Local(CilOperation.LoadLocal, 0);
+            _ = write switch
+            {
+                "field store" => code.Store(0, Pair, 0, CilOperation.LoadInt32, 5),
+                "whole store" => code.Local(CilOperation.LoadLocal, 2).Local(CilOperation.StoreLocal, 0),
+                "field store through a holder" => code.Local(CilOperation.LoadLocal, 3).Op(CilOperation.LoadInt32, 5)
+                    .Op(CilOperation.StoreField, Field(Pair, 0)),
+                "clear through a holder" => code.Local(CilOperation.LoadLocal, 3)
+                    .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Pair.Type)),
+                _ => code.Local(CilOperation.LoadLocal, 4).Op(CilOperation.LoadInt32, 5)
+                    .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)),
+            };
+            return code.Local(CilOperation.StoreLocal, 1).Read(1, Pair, 0).Return();
+        });
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        // The value the copy stores is the one loaded before the write: local 0 stays whole, or a whole load of its
+        // fields fills a temporary of the pair's type ahead of the write.
+        Assert.Contains(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } &&
+            rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
+    }
+
     [Fact]
     public void AVectorFieldIsReadWholeAtItsWidthAndByItsLanes()
     {
@@ -453,6 +798,62 @@ public sealed class StructLocalScalarReplacerTests
         Assert.Single(rewritten.Instructions, instruction => instruction.Operation == CilOperation.LoadArgumentAddress);
     }
 
+    // Of two struct arguments, only the one that splits is copied on entry; the other keeps its storage where it was.
+    [Fact]
+    public void OnlyAnArgumentThatSplitsIsCopiedOnEntry()
+    {
+        var signature = MethodSignatureModel.Create(Int32, Pair.Type, Pair.Type);
+        var method = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000100), "Run", true, signature, 1);
+        var body = new CilMethodBody(method, 8, [], new CilBuilder()
+            .Op(CilOperation.LoadArgumentAddress, new CilOperand.Index(1))
+            .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Other.Type))
+            .Op(CilOperation.LoadArgumentAddress, new CilOperand.Index(0)).Op(CilOperation.LoadField, Field(Pair, 0))
+            .Return().Build());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        // Argument 0's local, split into its two fields, and none for argument 1: the entry copy reads argument 0 through
+        // its address, and argument 1 is cleared through its own as before.
+        Assert.Equal([CliValueKind.ValueType, CliValueKind.I4, CliValueKind.I4], rewritten.Locals);
+        Assert.Equal([0, 1], rewritten.Instructions
+            .Where(static instruction => instruction.Operation == CilOperation.LoadArgumentAddress)
+            .Select(static instruction => ((CilOperand.Index)instruction.Operand).Value).Order());
+    }
+
+    [Fact]
+    public void RejectsAMissingOriginAnalysis()
+    {
+        var program = new Program([Pair]);
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var validator = Validator(program);
+
+        Assert.Throws<ArgumentNullException>(() => new StructLocalScalarReplacer(graphs, validator,
+            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), program, program,
+            new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
+            new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
+            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), null!, enabled: true));
+    }
+
+    // A whole value loaded before a join and read past it is the value the load saw, not the field's local, which the arm
+    // between writes: only an address is followed across a join.
+    [Fact]
+    public void AValueLoadedBeforeAJoinIsNotReadAsItsFieldPastIt()
+    {
+        var body = Body([Pair.Type], code => code
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+            .Local(CilOperation.LoadLocal, 0).Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "join")
+            .Store(0, Pair, 0, CilOperation.LoadInt32, 5)
+            .Label("join").Op(CilOperation.LoadField, Field(Pair, 0)).Return());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.Contains(rewritten.Instructions, static instruction => instruction is
+        { Operation: CilOperation.LoadField, Operand: CilOperand.FieldInstance { Value: var field } } &&
+            field.Definition.Name == "A");
+    }
+
     // An argument whose address escapes keeps its storage and needs no copy.
     [Fact]
     public void StructArgumentWhoseAddressEscapesIsUnchanged()
@@ -468,13 +869,15 @@ public sealed class StructLocalScalarReplacerTests
 
     private static StructLocalScalarReplacer Replacer(params Struct[] structs)
     {
-        var program = new Program([Pair, Other, Mixed, Sized, Span, Holder, Statics, .. structs]);
+        var program = new Program([Pair, Other, Mixed, Sized, Span, Holder, Statics, Nest, .. structs]);
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var validator = Validator(program);
         return new(graphs, validator,
             new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), program, program,
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
-            new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator), enabled: true);
+            new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
+            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), enabled: true);
     }
 
     private static ITypedStackValidator Validator(Program program) =>

@@ -136,6 +136,14 @@ internal static class EmitterTestSupport
         return proven;
     }
 
+    // The request with its instruction the call of the program as read at a site, writing to the same recorder.
+    internal static InstructionEmissionRequest WithCallSite(InstructionEmissionRequest request, long site)
+    {
+        var keyed = request with { Instruction = request.Instruction with { CallSite = site } };
+        RegisterInstructionWriter(keyed, (RecordingInstructionWriter)GetCodeWriter(request));
+        return keyed;
+    }
+
     internal static void RegisterInstructionWriter(
         InstructionEmissionRequest request,
         RecordingInstructionWriter writer)
@@ -583,6 +591,40 @@ internal static class EmitterTestSupport
         instructions[^1].Opcode == WasmOpcodes.Call &&
         instructions[^1].Operand.UnsignedValue == RecordReferenceWriteImport(request);
 
+    // A context whose instruction at offset 0 stores a call's result whole, and whose aggregate projection (address-taken
+    // or by-reference) owns that same store: a pairing the lane planner never makes.
+    internal static MethodEmissionContext CallResultStoredWholeThroughProjection(MethodEmissionContext context,
+        CliTypeIdentity valueType, bool addressTaken)
+    {
+        var shape = new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape(valueType,
+            [new(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4)], 4);
+        context = context with
+        {
+            CallResultLanes = CallResultLanePlan.Empty with
+            {
+                WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty
+                    .Add(0, shape),
+            },
+        };
+        return addressTaken
+            ? context with
+            {
+                AddressTakenAggregatePromotions = new(AddressTakenAggregatePromotionPlan.Empty with
+                {
+                    Projections = ImmutableDictionary<int, AddressTakenAggregateProjection>.Empty
+                        .Add(0, new(0, 0, 4, CliValueKind.I4)),
+                }, ImmutableDictionary<int, ImmutableArray<int>>.Empty),
+            }
+            : context with
+            {
+                ManagedByRefAggregatePromotions = new(ManagedByRefAggregatePromotionPlan.Empty with
+                {
+                    Projections = ImmutableDictionary<int, ManagedByRefAggregateProjection>.Empty
+                        .Add(0, new(0, 0, 4, CliValueKind.I4, false)),
+                }, ImmutableDictionary<int, ImmutableArray<int>>.Empty),
+            };
+    }
+
     internal static MethodEmissionContext CreateMethodEmissionContext(
         int maxStack = 3)
     {
@@ -741,6 +783,19 @@ internal static class EmitterTestSupport
                     RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
                     {
                         IncludeEphemeronHandles = true,
+                    },
+                },
+            };
+        }
+        else if (intrinsic == RuntimeIntrinsic.ReportDispatchMiss)
+        {
+            instruction = instruction with
+            {
+                Target = instruction.Target with
+                {
+                    RuntimeImportSelection = instruction.Target.RuntimeImportSelection with
+                    {
+                        IncludeDispatchMissReport = true,
                     },
                 },
             };

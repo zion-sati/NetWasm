@@ -22,7 +22,7 @@ internal sealed class EffectFreeEntryPaths(IControlFlowGraphBuilder graphs, IRun
     {
         CilOperation.Nop, CilOperation.LoadArgument, CilOperation.LoadArgumentAddress, CilOperation.LoadLocal,
         CilOperation.LoadLocalAddress, CilOperation.StoreLocal, CilOperation.LoadInt32, CilOperation.LoadInt64,
-        CilOperation.LoadFloat32, CilOperation.LoadFloat64, CilOperation.LoadNull, CilOperation.LoadString,
+        CilOperation.LoadFloat32, CilOperation.LoadFloat64, CilOperation.LoadVector128, CilOperation.LoadNull, CilOperation.LoadString,
         CilOperation.Duplicate, CilOperation.Pop, CilOperation.LoadField, CilOperation.LoadFieldAddress, CilOperation.LoadObject,
         CilOperation.SizeOf, CilOperation.DefaultValue, CilOperation.Add, CilOperation.Subtract, CilOperation.Multiply,
         CilOperation.BitwiseAnd, CilOperation.BitwiseOr, CilOperation.BitwiseXor, CilOperation.ShiftLeft,
@@ -43,7 +43,7 @@ internal sealed class EffectFreeEntryPaths(IControlFlowGraphBuilder graphs, IRun
         CilOperation.LoadArrayElement, CilOperation.LoadArrayElementReference, CilOperation.LoadArrayElementAddress,
         CilOperation.LoadRectangularArrayElement, CilOperation.LoadRectangularArrayElementAddress, CilOperation.CastClass,
         CilOperation.IsInstance, CilOperation.Unbox, CilOperation.UnboxAny, CilOperation.Volatile, CilOperation.Readonly,
-        CilOperation.Unaligned, CilOperation.Select, CilOperation.LoadStaticDataElement,
+        CilOperation.Unaligned, CilOperation.Select, CilOperation.ShuffleConstant, CilOperation.LoadStaticDataElement,
     }.ToFrozenSet();
 
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));

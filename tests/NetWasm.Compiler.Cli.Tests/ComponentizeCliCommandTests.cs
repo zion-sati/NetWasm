@@ -112,6 +112,20 @@ public sealed class ComponentizeCliCommandTests
         Assert.Equal(hints is null ? ManagedInliningHints.Auto : ManagedInliningHints.Preserve, overrides.ManagedInliningHints);
     }
 
+    [Fact]
+    public void MergesSimilarFunctionsOnlyWhenAsked()
+    {
+        var harness = new Harness("wasm32");
+
+        Assert.Equal(0, harness.Run(
+            "-coremodule:app.wasm", "-runtimemodule:runtime.wasm", "-wit:contract.wit", "-out:component.wasm",
+            "-manifest:component.json", "-optimize:Oz", "-mergesimilarfunctions"));
+
+        var overrides = harness.Packager.Request!.OptimizationOverrides!;
+        Assert.True(overrides.MergeSimilarFunctions);
+        Assert.False(overrides.Converge);
+    }
+
     [Theory]
     [InlineData("-lowmemoryunused-", false)]
     [InlineData("-lowmemoryunused", true)]

@@ -107,6 +107,74 @@ public sealed class RawModuleLinkInputValidatorTests
         Assert.Null(inputs.Request);
     }
 
+    // A lazily loaded piece (code splitting) needs both of its paths before any input is read.
+    [Fact]
+    public void RejectsAnIncompletePieceBeforeInputAccess()
+    {
+        var inputs = new RecordingInputs();
+        var validator = CreateValidator(inputs);
+        var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+        foreach (var pieces in new System.Collections.Immutable.ImmutableArray<RawModuleLinkPiece>[]
+        {
+            default, [null!], [new(" ", "piece.wasm")], [new("piece.core.wasm", "")],
+        }) Assert.Throws<CompilerException>(() => validator.Validate(request with { Pieces = pieces }));
+        Assert.Null(inputs.Request);
+    }
+
+    // No two of the application, runtime, output and piece paths may name the same file, so no write overwrites an input
+    // or another piece's output.
+    [Theory]
+    [InlineData("application", "piece.wasm")]
+    [InlineData("piece.core.wasm", "./OUTPUT")]
+    [InlineData("piece.core.wasm", "piece.core.wasm")]
+    [InlineData("piece.core.wasm", "other.wasm")]
+    public void RejectsAPiecePathThatCollidesBeforeInputAccess(string module, string output)
+    {
+        var inputs = new RecordingInputs();
+        var validator = CreateValidator(inputs);
+
+        Assert.Throws<CompilerException>(() => validator.Validate(
+            new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02)
+            {
+                Pieces = [new(module, output), new("other.core.wasm", "other.wasm")],
+            }));
+
+        Assert.Null(inputs.Request);
+    }
+
+    [Fact]
+    public void RejectsAMissingPieceBeforeDelegation()
+    {
+        var directory = Directory.CreateTempSubdirectory("netwasm-raw-pieces-");
+        try
+        {
+            var present = Path.Combine(directory.FullName, "present.core.wasm");
+            File.WriteAllBytes(present, []);
+            var missing = Path.Combine(directory.FullName, "missing.core.wasm");
+            var inputs = new RecordingInputs();
+            var validator = CreateValidator(inputs);
+            var request = new RawModuleLinkRequest("application", "runtime", "output", ComponentTarget.Wasm32Wasi02);
+
+            var failure = Assert.Throws<CompilerException>(() => validator.Validate(request with
+            {
+                Pieces =
+                [
+                    new(present, Path.Combine(directory.FullName, "present.wasm")),
+                    new(missing, Path.Combine(directory.FullName, "missing.wasm")),
+                ],
+            }));
+            Assert.Contains(missing, failure.Message, StringComparison.Ordinal);
+            Assert.Null(inputs.Request);
+
+            validator.Validate(request with { Pieces = [new(present, Path.Combine(directory.FullName, "present.wasm"))] });
+            Assert.Equal(new ComponentCoreModuleLinkRequest("application", "runtime", "output", request.Target), inputs.Request);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+    }
+
     private sealed class RecordingInputs : IComponentCoreModuleInputValidator
     {
         public ComponentCoreModuleLinkRequest? Request { get; private set; }

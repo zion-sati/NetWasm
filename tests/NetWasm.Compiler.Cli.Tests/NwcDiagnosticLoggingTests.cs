@@ -65,10 +65,40 @@ public sealed class NwcDiagnosticLoggingTests
         Assert.Equal(["error NW1011: unthrown"], console.Lines);
     }
 
-    private static void Report(RecordingConsole console, CompilerException exception)
+    // The native frames of a defect and of its cause follow its stack.
+    [Fact]
+    public void ADefectsNativeFramesFollowItsStack()
+    {
+        var console = new RecordingConsole();
+        var cause = Caught(ThrowCause);
+        var defect = Caught(() => ThrowDefect(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "broken"), cause));
+        var reader = new FakeNativeFrameReader(new() { [defect] = [new(0x5010, 0x5000)], [cause] = [new(0x5200, 0x5000)] });
+
+        Report(console, defect, reader);
+
+        var stack = Assert.Single(console.Lines[1..]).Split(Environment.NewLine);
+        Assert.Equal(
+            ["   native frames of NetWasm.Compiler.Core.CompilerException: image 0x5000 +0x10",
+             "   native frames of System.InvalidOperationException: image 0x5000 +0x200"],
+            stack[^2..]);
+        Assert.StartsWith("   at ", stack[^3], StringComparison.Ordinal);
+        Assert.Contains(stack[..^2], line => line.Contains(nameof(ThrowDefect), StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ReportRejectsAMissingReader()
+    {
+        using var provider = new NwcConsoleLoggerProvider(new RecordingConsole());
+        var logger = provider.CreateLogger("NetWasm.Compiler.Cli.CompilerCli");
+
+        Assert.Throws<ArgumentNullException>(() => logger.Report(
+            new CompilerException(new CompilerDiagnostic(DiagnosticCode.CompilerInvariant, "unthrown")), null!));
+    }
+
+    private static void Report(RecordingConsole console, CompilerException exception, INativeFrameReader? reader = null)
     {
         using var provider = new NwcConsoleLoggerProvider(console);
-        provider.CreateLogger("NetWasm.Compiler.Cli.CompilerCli").Report(exception);
+        provider.CreateLogger("NetWasm.Compiler.Cli.CompilerCli").Report(exception, reader ?? new StackTraceNativeFrameReader());
     }
 
     private static TException Caught<TException>(Func<TException> thrower)

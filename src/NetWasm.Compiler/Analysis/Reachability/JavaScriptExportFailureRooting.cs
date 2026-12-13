@@ -104,9 +104,10 @@ internal sealed class JavaScriptErrorConstructorRecorder(
             _resolved = true;
             _errorConstructor = types.FindType(JSExceptionType).Methods
                 .Select(methods.GetMethod)
-                .Single(candidate => candidate.Name == ".ctor" &&
+                .ContractMember(candidate => candidate.Name == ".ctor" &&
                     candidate.Signature.ParameterSignatureTypes is [var first, var second] &&
-                    first.CanonicalName == StringParameter && second.CanonicalName == HandleParameter)
+                    first.CanonicalName == StringParameter && second.CanonicalName == HandleParameter,
+                    JSExceptionType, ".ctor", "taking a message and a JavaScript handle")
                 .Key;
         }
         return method.Key == _errorConstructor;

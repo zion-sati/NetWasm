@@ -150,6 +150,34 @@ public sealed class CilExceptionRegionValidatorTests
             "return exits a protected exception region");
     }
 
+    // Only a lowered runtime-async method's suspension return (CilInstruction.Suspends) may leave a protected block,
+    // running none of its handlers. An ordinary return there stays invalid, as does a suspension return in a handler.
+    [Fact]
+    public void OnlyASuspensionReturnLeavesAProtectedBlock()
+    {
+        var valid = FinallyBody();
+        var suspends = valid with
+        {
+            Instructions = valid.Instructions.SetItem(1, I(1, CilOperation.Return) with { Suspends = true }),
+        };
+
+        CreateExceptionRegionValidator().Validate(suspends, suspends.Instructions[^1].NextOffset);
+        _ = CreateGraphBuilder().Build(suspends);
+
+        AssertDiagnostic(
+            () => ControlFlowGraphBuilder.Build(valid with
+            {
+                Instructions = valid.Instructions.SetItem(1, I(1, CilOperation.Return)),
+            }),
+            "return exits a protected exception region");
+        AssertDiagnostic(
+            () => ControlFlowGraphBuilder.Build(valid with
+            {
+                Instructions = valid.Instructions.SetItem(2, I(2, CilOperation.Return) with { Suspends = true }),
+            }),
+            "return exits a protected exception region");
+    }
+
     [Fact]
     public void RejectsRegionTerminatorsOutsideTheirRequiredHandler()
     {

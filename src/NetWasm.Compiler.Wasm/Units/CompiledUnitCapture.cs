@@ -295,6 +295,7 @@ internal sealed class CompiledUnitCapturer(
             MoreResults = emission.Function.Type.MoreResults,
             IsAggressiveInlining = emission.Function.IsAggressiveInlining,
             IsNoInlining = emission.Function.IsNoInlining,
+            CallSites = emission.Function.CallSites,
             EnvironmentKey = emission.EnvironmentKey,
             BlockEmissionCounts = emission.Record.Emission.OriginalBlockEmissionCounts,
             ExceptionGroups = groups,

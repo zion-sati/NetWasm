@@ -323,7 +323,7 @@ public sealed partial class PageEntryWriterTests
             Path.Combine(directory.Path, "App.mjs"), Path.Combine(directory.Path, "App.d.mts"),
             [new(name, [], "void", null)]);
 
-        Assert.Throws<ArgumentException>(() => new PageEntryWriter().WriteModule(request));
+        Assert.Throws<InvalidTaskInputException>(() => new PageEntryWriter().WriteModule(request));
         Assert.False(File.Exists(request.OutputPath));
     }
 
@@ -342,10 +342,6 @@ public sealed partial class PageEntryWriterTests
                      valid with { BuildFingerprint = "not-a-digest" },
                      valid with { ManifestSha256 = new string('A', 64) },
                      valid with { Exports = [] },
-                     valid with { Exports = [new("Add", [], "void", null), new("Add", [], "void", null)] },
-                     valid with { Exports = [new("Add", ["subscription"], "void", null)] },
-                     valid with { Exports = [new("Add", [], "i32", "promise")] },
-                     valid with { Exports = [new("Add", default, "i32", null)] },
                      valid with { OutputPath = "App.mjs" },
                      valid with { StartupLoad = new(default, []) },
                      valid with { StartupLoad = new([], default) },
@@ -359,6 +355,17 @@ public sealed partial class PageEntryWriterTests
                  })
         {
             Assert.Throws<ArgumentException>(() => writer.WriteModule(request));
+        }
+        // The application's exports are its own declarations, so a page that cannot host them is a deliberate error.
+        foreach (var request in new[]
+                 {
+                     valid with { Exports = [new("Add", [], "void", null), new("Add", [], "void", null)] },
+                     valid with { Exports = [new("Add", ["subscription"], "void", null)] },
+                     valid with { Exports = [new("Add", [], "i32", "promise")] },
+                     valid with { Exports = [new("Add", default, "i32", null)] },
+                 })
+        {
+            Assert.Throws<InvalidTaskInputException>(() => writer.WriteModule(request));
         }
         Assert.Throws<ArgumentNullException>(() => writer.WriteModule(null!));
     }

@@ -7,6 +7,7 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace NetWasm.Compiler.Metadata.Inputs;
@@ -169,7 +170,10 @@ public sealed record CompilationInputChanges(ImmutableArray<AssemblyInputDelta> 
     }
 }
 
-/// <summary>The binary form of a compile's inputs, kept beside its compiled units.</summary>
+/// <summary>
+/// The binary form of a compile's inputs, kept beside its compiled units. Bodies are written by token and contributions
+/// by method name (ordinal), so two compiles of the same inputs write the same bytes.
+/// </summary>
 public static class CompilationInputsFormat
 {
     private const uint Magic = 0x4E49574E; // "NWIN"
@@ -192,14 +196,14 @@ public static class CompilationInputsFormat
                 if (assembly.Detail is not { } detail) continue;
                 Write(writer, detail.Shape);
                 writer.Write(detail.Bodies.Count);
-                foreach (var (token, body) in detail.Bodies)
+                foreach (var (token, body) in detail.Bodies.OrderBy(static pair => pair.Key))
                 {
                     writer.Write(token);
                     Write(writer, body);
                 }
             }
             writer.Write(inputs.Contributions.Count);
-            foreach (var (name, contribution) in inputs.Contributions)
+            foreach (var (name, contribution) in inputs.Contributions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
             {
                 writer.Write(name);
                 writer.Write(contribution.Assembly);

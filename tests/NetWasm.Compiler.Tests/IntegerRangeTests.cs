@@ -20,16 +20,19 @@ public sealed class IntegerRangeTests
     private static readonly AssemblyIdentity Assembly = new("fixture");
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.FromStackKind(CliValueKind.I4);
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.FromStackKind(CliValueKind.I8);
-    private static readonly CliTypeIdentity Byte = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
     private static readonly CliTypeIdentity Object = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference);
 
-    // A store to a byte keeps the low byte: 256 stored is zero.
+    // A store to a byte keeps the low byte: 256 stored is zero. A bool is a byte and a char 16 bits alike.
     [Theory]
-    [InlineData(256, false)]
-    [InlineData(255, true)]
-    public void AStoreToASmallIntegerKeepsItsRange(int stored, bool nonZero)
+    [InlineData("u1", 256, false)]
+    [InlineData("u1", 255, true)]
+    [InlineData("bool", 256, false)]
+    [InlineData("bool", 2, true)]
+    [InlineData("char", 65536, false)]
+    [InlineData("char", 65535, true)]
+    public void AStoreToASmallIntegerKeepsItsRange(string type, int stored, bool nonZero)
     {
-        var proof = Prove([Int32], [Byte],
+        var proof = Prove([Int32], [CliTypeIdentity.Primitive(type, CliValueKind.I4)],
             I(CilOperation.LoadInt32, new CilOperand.ConstantI4(stored)), Local(CilOperation.StoreLocal, 0),
             Argument(0), Local(CilOperation.LoadLocal, 0), I(CilOperation.Divide), I(CilOperation.Return));
         Assert.Equal(nonZero, NonZero(proof, 4));
@@ -74,6 +77,18 @@ public sealed class IntegerRangeTests
             I(CilOperation.Divide), I(CilOperation.Return));
         Assert.True(NonOverflowing(proof, 2));
         Assert.False(NonZero(proof, 3));
+    }
+
+    // A 64-bit local keeps what is stored to it, signed or not: 7 stored divides without a zero check.
+    [Theory]
+    [InlineData("i8")]
+    [InlineData("u8")]
+    public void AStoreToASixtyFourBitIntegerKeepsItsValue(string type)
+    {
+        var proof = ProveBody([Int64], [CliTypeIdentity.Primitive(type, CliValueKind.I8)],
+            [I(CilOperation.LoadInt64, new CilOperand.ConstantI8(7)), Local(CilOperation.StoreLocal, 0),
+             Argument(0), Local(CilOperation.LoadLocal, 0), I(CilOperation.Divide), I(CilOperation.Return)], returns: Int64);
+        Assert.True(NonZero(proof, 4));
     }
 
     // A shift by a native int count is not followed.
@@ -504,7 +519,8 @@ public sealed class IntegerRangeTests
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [Int32]), 1),
             1, [.. Enumerable.Repeat(CliValueKind.I4, locals)], [.. code])));
 
-        var stacks = new IntegerRangeAnalysis(new StackEffectResolver(new Calls())).StacksAt(graph, new HashSet<int> { 1 });
+        var stacks = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
+            .StacksAt(graph, new HashSet<int> { 1 });
 
         Assert.Equal(blocks, graph.Graph.ReachableBlocks.Count);
         Assert.Equal(analyzed, stacks.ContainsKey(1));
@@ -513,7 +529,7 @@ public sealed class IntegerRangeTests
     [Fact]
     public void TheEliminatorAndAnalysisRequireTheirInputs()
     {
-        var ranges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()));
+        var ranges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
         var graph = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(new CilMethodBody(
             new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Empty", true,
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []), 1),
@@ -695,8 +711,9 @@ public sealed class IntegerRangeTests
             LocalSignatureTypes = [.. locals],
             ExceptionRegions = [.. regions ?? []],
         };
-        return new IntegerCheckEliminator(new ControlFlowGraphBuilderFactory().Create(), Validator(),
-            new IntegerRangeAnalysis(new StackEffectResolver(new Calls())), DivRems(), Guards(), true).Rewrite(body).IntegerCheckProof;
+        var kindRanges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        return new IntegerCheckEliminator(new ControlFlowGraphBuilderFactory().Create(), Validator(), kindRanges,
+            DivRems(), Guards(), true).Rewrite(body).IntegerCheckProof;
     }
 
     private static TypedStackValidator Validator() =>

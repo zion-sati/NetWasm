@@ -31,6 +31,7 @@ import { parseStrictJson } from "./strict-json-reader.mjs";
 import { createWasiFilesystem } from "./wasi-filesystem.mjs";
 import { createWasiPlatform } from "./wasi-platform.mjs";
 import { createNodeWasiTls } from "./wasi-tls-node.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 // dotnet run, dotnet test and NetWasm's test hosts start the launcher with this option and
 // their channels; any other invocation runs the deployment beside the launcher.
@@ -155,6 +156,7 @@ export async function runLocalNetWasmLauncher(createExecution, launcherPath) {
     if (forwardCommandResult) forward(result);
   } catch (error) {
     process.stderr.write(`NetWasm launcher failed: ${describeFailureCause(error)}\n`);
+    reportUnexpectedFailure("launcher", error);
     process.exitCode = 1;
   } finally {
     process.off("SIGINT", cancel);

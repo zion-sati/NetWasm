@@ -9,9 +9,11 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 
 namespace NetWasm.Compiler.Analysis;
 
+// TypeName is the exception the kind's getter allocates: null for a kind that stops the program
+// (RuntimeExceptionGetters.Stops), which allocates none.
 internal sealed record ReachabilityExceptionRequirement(
     ManagedExceptionKind Kind,
-    string TypeName);
+    string? TypeName);
 
 internal sealed record ReachabilityMethodReference(
     CilOperation Operation,
@@ -56,6 +58,8 @@ internal sealed record ReachabilityInstructionAnalysis(
 
     public bool RequiresElementTypes { get; init; }
 
+    public bool RequiresNullableUnderlyingTypes { get; init; }
+
     public bool RequiresTypeAttributes { get; init; }
 
     public bool RequiresInterfaces { get; init; }
@@ -64,6 +68,10 @@ internal sealed record ReachabilityInstructionAnalysis(
     public bool RequiresManifestResources { get; init; }
     public bool RequiresAssemblyNames { get; init; }
     public bool RequiresAssemblyEnumeration { get; init; }
+
+    // The facts of each group a partitioned request named, in group order (ReachabilityInstructionRequest.Groups); these
+    // facts are the part outside every group.
+    public ImmutableArray<ReachabilityInstructionAnalysis> Guarded { get; init; } = [];
 }
 
 internal sealed record ReachableMethodAnalysis(
@@ -85,6 +93,18 @@ internal sealed record ReachableMethodAnalysis(
     // allocation removed, say). They are not reached, but their required dependencies are validated, so a build
     // rejects at every optimization level what it rejects without optimization.
     public ImmutableArray<CliTypeIdentity> RequiredTypes { get; init; } = [];
+
+    // A body a whole-program reduction rewrote that the method optimizer ran over again: inlining renumbers its
+    // instructions and can put a callee's dispatched calls where the method's own were, so the receiver flow's later
+    // builds do not replay the first build's admissions into it (ClosureReceiverFlow.SiteAdmissions).
+    public bool OptimizedAgain { get; init; }
+
+    // The comparisons with typeof(X) the body makes, each with the facts of its typeof and of the code its equal edge
+    // guards, which the closure applies once X's Type object can exist (TypeSwitches.TypeSwitchPartition).
+    public ImmutableArray<TypeSwitches.TypeSwitchGroup> TypeSwitchGroups { get; init; } = [];
+
+    // The group of each instruction a comparison guards, by offset.
+    public ImmutableDictionary<int, int> TypeSwitchOffsets { get; init; } = ImmutableDictionary<int, int>.Empty;
 }
 
 internal sealed record ReachabilityImportAnalysis(

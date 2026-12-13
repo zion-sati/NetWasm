@@ -216,6 +216,40 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
             self.assertEqual(1, sum(item["exitCode"] != 0 for item in summary["shards"]))
             self.assertIn("simulated compiler-test failure", completed.stderr)
 
+    def test_fails_a_shard_whose_results_lack_a_test_its_plan_selects(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = self.create_source(root)
+            dotnet = self.create_fake_dotnet(root)
+            results = root / "results"
+            environment = os.environ.copy()
+            environment["SKIP_RESULT"] = "NetWasm.Compiler.Tests.GammaTests.Run"
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--source",
+                    str(source),
+                    "--results-directory",
+                    str(results),
+                    "--dotnet",
+                    str(dotnet),
+                    "--shard-count",
+                    "2",
+                ],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(1, completed.returncode)
+            summary = json.loads((results / "summary.json").read_text(encoding="utf-8"))
+            self.assertEqual(1, sum(item["exitCode"] != 0 for item in summary["shards"]))
+            self.assertIn("The shard did not run 1 of the tests its filter selects", completed.stderr)
+            self.assertIn("NetWasm.Compiler.Tests.GammaTests.Run", completed.stderr)
+
     def test_collects_isolated_coverage_and_merges_it_with_existing_coverage(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -269,7 +303,7 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
         source = root / "source"
         eng = source / "eng"
         eng.mkdir(parents=True)
-        for name in ("create-compiler-test-shard-filter.py", "merge-coverlet-reports.py"):
+        for name in ("create-compiler-test-shard-filter.py", "check-compiler-test-shard.py", "merge-coverlet-reports.py"):
             shutil.copy2(SCRIPT.parent / name, eng / name)
         methods = {
             f"NetWasm.Compiler.Tests.{class_name}Tests.{method_name}": {
@@ -419,6 +453,25 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                         encoding="utf-8",
                     )
                 time.sleep(0.05)
+                # The TRX the logger writes: a result for each test the filter selects, which the runner checks
+                # against the shard's plan.
+                logger = arguments[arguments.index("--logger") + 1]
+                trx = results / logger.split("LogFileName=", 1)[1]
+                namespace = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"
+                run = ElementTree.Element(f"{{{namespace}}}TestRun")
+                found = ElementTree.SubElement(run, f"{{{namespace}}}Results")
+                for name in (
+                    "NetWasm.Compiler.Tests.AlphaTests.First",
+                    "NetWasm.Compiler.Tests.AlphaTests.Second(value: 1)",
+                    "NetWasm.Compiler.Tests.BetaTests.Run",
+                    "NetWasm.Compiler.Tests.GammaTests.Run",
+                    "NetWasm.Compiler.Tests.DeltaTests.Run",
+                ):
+                    if name == os.environ.get("SKIP_RESULT"):
+                        continue
+                    if name.split("(", 1)[0] in selected or "." + name.split(".")[-2] + "." in selected:
+                        ElementTree.SubElement(found, f"{{{namespace}}}UnitTestResult", testName=name)
+                ElementTree.ElementTree(run).write(trx, encoding="utf-8", xml_declaration=True)
                 failed_class = os.environ.get("FAIL_CLASS")
                 if failed_class and failed_class in selected:
                     print("simulated compiler-test failure")

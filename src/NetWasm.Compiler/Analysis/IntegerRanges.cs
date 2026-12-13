@@ -60,7 +60,10 @@ internal interface IIntegerRangeAnalysis
     IReadOnlyDictionary<int, ImmutableArray<IntegerRange?>> StacksAt(ValidatedControlFlowGraph controlFlow, IReadOnlySet<int> offsets);
 }
 
-internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects) : IIntegerRangeAnalysis
+// With declared ranges, a load or call of a narrow integer type pushes that type's values rather than its kind's, a
+// load of a local or argument whose address the method takes among them.
+internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects, IDeclaredValueRanges declared)
+    : IIntegerRangeAnalysis
 {
     // Joins into a block's entry before its growing bounds widen, and the
     // widenings to another range's bound before they widen to their limits.
@@ -74,6 +77,7 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects) : IInte
     internal const long MaximumSlotRanges = 1 << 24;
 
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IDeclaredValueRanges _declared = declared ?? throw new ArgumentNullException(nameof(declared));
 
     // A stack value: its range when it is an integer, and the slot it was loaded from while the slot still holds it.
     // Test: what a comparison's result says of its operands, where the value is one.
@@ -189,9 +193,9 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects) : IInte
         "primitive:i4" or "primitive:u4" => IntegerRange.Int32,
         "primitive:i8" or "primitive:u8" => IntegerRange.Int64,
         "primitive:i1" => new(sbyte.MinValue, sbyte.MaxValue),
-        "primitive:u1" => new(byte.MinValue, byte.MaxValue),
+        "primitive:u1" or "primitive:bool" => new(byte.MinValue, byte.MaxValue),
         "primitive:i2" => new(short.MinValue, short.MaxValue),
-        "primitive:u2" => new(ushort.MinValue, ushort.MaxValue),
+        "primitive:u2" or "primitive:char" => new(ushort.MinValue, ushort.MaxValue),
         _ => null,
     };
 
@@ -303,7 +307,8 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects) : IInte
                 return;
             case CilOperation.LoadLocal or CilOperation.LoadArgument:
                 var loaded = Slot(instruction, arguments);
-                stack.Add(new(slots[loaded] ?? IntegerRange.Of(kind), loaded));
+                stack.Add(new(slots[loaded] ?? _declared.Of(controlFlow.Graph.MethodBody, instruction) ?? IntegerRange.Of(kind),
+                    loaded));
                 return;
             case CilOperation.StoreLocal or CilOperation.StoreArgument:
                 var stored = Slot(instruction, arguments);
@@ -343,7 +348,10 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects) : IInte
         if (_effects.Resolve(instruction) is { } effect)
         {
             stack.RemoveRange(stack.Count - effect.Pops, effect.Pops);
-            if (effect.Pushes > 0) stack.Add(new(IntegerRange.Of(kind), -1));
+            if (effect.Pushes > 0)
+            {
+                stack.Add(new(_declared.Of(controlFlow.Graph.MethodBody, instruction) ?? IntegerRange.Of(kind), -1));
+            }
             return;
         }
         stack.Clear();

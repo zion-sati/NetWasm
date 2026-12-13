@@ -220,6 +220,12 @@ internal sealed class LocalsArgumentsEmitter(
             request.Stack.RemoveAt(request.Stack.Count - 1);
             return;
         }
+        // A call's result stored whole: its lanes go straight into the local's frame slot.
+        if (request.Context.CallResultLanes.WholeStores.TryGetValue(request.Instruction.Offset, out var whole))
+        {
+            EmitStoreCallResult(request, code, localIndex, whole);
+            return;
+        }
         // An argument in place stored whole: its parameters go straight into the local's frame copy.
         if (request.Context.StoredFieldArguments.TryGetValue(request.Instruction.Offset, out var stored))
         {
@@ -361,6 +367,28 @@ internal sealed class LocalsArgumentsEmitter(
             ? request.Context.ArgumentLocal(source.Index) : request.Context.LocalBase + source.Index);
         PushLocal(request, code, CliValueKind.ManagedReference);
         return true;
+    }
+
+    private void EmitStoreCallResult(InstructionEmissionRequest request, IWasmInstructionWriter code, int localIndex,
+        StructResults.StructResultShape shape)
+    {
+        // The planner gives no such store to a local another store path owns.
+        if (request.Context.StoredFieldArguments.ContainsKey(request.Instruction.Offset) ||
+            request.Context.AuthoritativeRootSlots.ContainsKey(new(RootSourceKind.Local, localIndex)) ||
+            request.Context.TransientAggregatePromotions.Plan.LocalTransferOffsets.Contains(request.Instruction.Offset) ||
+            TryGetFilterCapture(request.Context, false, localIndex, out _) ||
+            request.Header.LocalSignatureTypes[localIndex].StackKind != CliValueKind.ValueType)
+        {
+            throw new InvalidOperationException(
+                $"the call result stored whole at IL_{request.Instruction.Offset:x4} goes to local {localIndex}, which another store path owns");
+        }
+        request.Stack.RemoveAt(request.Stack.Count - 1);
+        StructResults.StructFieldStoreEmitter.Emit(code, layouts.Target, shape, request.Context.StructResultLocals.For(shape),
+            writer => EmitLocalGet(writer, request.Context.LocalBase + localIndex), request.Context.VectorScratch);
+        if (request.Context.AddressTakenAggregatePromotions.Plan.PromotedLocals.ContainsKey(localIndex))
+        {
+            aggregateSynchronizations.Emit(request, code, localIndex, AddressTakenValueSynchronizationPhase.AfterCall);
+        }
     }
 
     private bool TryStoreAuthoritative(InstructionEmissionRequest request, IWasmInstructionWriter code, RootSource source)

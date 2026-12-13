@@ -56,7 +56,7 @@ public sealed class NativeLinkedMemoryLayoutIntegrationTests
         commands.Invoke(new(linker, archiveValidator.Build(new(targetName, archive,
             Path.Combine(cell, "archive-validation.o"))), Path.Combine(cell, "archive-validation.log")));
         var wrongTarget = targetName == "wasm32" ? "wasm64" : "wasm32";
-        Assert.Throws<InvalidOperationException>(() => commands.Invoke(new(linker,
+        Assert.Throws<RuntimeToolFailureException>(() => commands.Invoke(new(linker,
             archiveValidator.Build(new(wrongTarget, archive, Path.Combine(cell, "wrong-target-validation.o"))),
             Path.Combine(cell, "wrong-target-validation.log"))));
         var digest = new Sha256ArtifactDigestCalculator();

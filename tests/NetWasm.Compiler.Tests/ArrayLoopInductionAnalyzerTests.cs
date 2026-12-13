@@ -4,7 +4,10 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -52,7 +55,7 @@ public sealed class ArrayLoopInductionAnalyzerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O3));
-        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.Name == "Run");
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
         var proof = Assert.Single(new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance)
@@ -212,6 +215,86 @@ public sealed class ArrayLoopInductionAnalyzerTests
     {
         var fixture = Create(0, 1, expose: true);
         Assert.Empty(fixture.Analyzer.Analyze(fixture.Flow));
+    }
+
+    // The index's entry value is the one write outside the loop that reaches its guard: a write past the loop, such
+    // as a reduction fold's end on its way past it, or one that reaches it only through the initialization, as the
+    // next round of an outer loop does, changes nothing; of several writes in one block the last enters the loop.
+    [Theory]
+    [InlineData("""
+        var index = 0;
+        for (; index < values.Length; index++) result += values[index];
+        index = count;
+        result ^= index;
+        """, 0)]
+    [InlineData("""
+        for (var round = 0; round < count; round++)
+        {
+            var index = 0;
+            for (; index < values.Length; index++) result += values[index];
+            index = Side(round);
+            result ^= index;
+        }
+        """, 0)]
+    [InlineData("""
+        var index = Side(count);
+        result ^= index;
+        index = 2;
+        for (; index < values.Length; index++) result += values[index];
+        """, 2)]
+    public void WritesThatReachTheGuardOnlyThroughTheInitializationLeaveTheProof(string statements, int initial)
+    {
+        // The outer loop's round is an induction of its own, bounded by count's local.
+        var proof = Assert.Single(CompiledLoops(statements), static proof => proof.ArrayLocal >= 0);
+        Assert.Equal(initial, proof.Initial);
+    }
+
+    // A second write that reaches the guard without passing the first leaves the entry value unknown.
+    [Fact]
+    public void ASecondWriteThatReachesTheGuardPreventsTheProof() =>
+        Assert.DoesNotContain(CompiledLoops("""
+            var index = 0;
+            if (count > 3)
+            {
+                index = 2;
+                result = Side(result);
+            }
+            for (; index < values.Length; index++) result += values[index];
+            """), static proof => proof.ArrayLocal >= 0);
+
+    // Run(count)'s loops after the O3 pipeline, with unrolling, array idioms and vectorization off so each stays an
+    // ordinary element loop.
+    private static ImmutableArray<ArrayLoopInduction> CompiledLoops(string statements)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("InductionWritesFixture", $$"""
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                public static int Run(int count)
+                {
+                    var values = new int[count];
+                    var result = 0;
+            {{statements}}
+                    return result;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Side(int value) => value * 3 + 1;
+            }
+            """);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.O3,
+            OptimizationOverrides: new(
+                LoopUnrolling: ManagedLoopUnrolling.Disabled,
+                ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
+                LoopVectorization: ManagedLoopVectorization.Disabled)));
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
+        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        return new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance)
+            .Analyze(method.ControlFlow);
     }
 
     [Fact]

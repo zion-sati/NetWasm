@@ -63,9 +63,10 @@ public sealed class CompilationMetricsIntegrationTests
         var report = Assert.Single(observer.Reports);
         Assert.Equal(CompilerMetricsOutcome.Succeeded, report.Outcome);
         Assert.Null(report.FailedStage);
+        // A full compile: the early cutoff runs only when the last compile serves the edit.
         Assert.Equal(
             Enum.GetValues<CompilerMetricStage>().Where(stage =>
-                stage != CompilerMetricStage.FailureReporting),
+                stage is not CompilerMetricStage.FailureReporting and not CompilerMetricStage.EarlyCutoff),
             report.Stages.Select(stage => stage.Stage));
         Assert.Equal(
             report.StageDuration,
@@ -134,11 +135,68 @@ public sealed class CompilationMetricsIntegrationTests
         Assert.Equal(CompilerMetricStage.FailureReporting, report.Stages[^1].Stage);
     }
 
+    [Fact]
+    public void AnObserverThatFailsASucceededCompilationThrowsItsOwnException()
+    {
+        using var assets = TestAssets.Create();
+        var services = new ServiceCollection().AddNetWasmCompiler();
+        var progress = new RecordingProgressReporter();
+        services.AddSingleton<ICompilerProgressReporter>(progress);
+        using var provider = services.BuildServiceProvider();
+        var failure = new InvalidOperationException("observer failure");
+        var observer = new RecordingObserver { Exception = failure };
+        var options = CompilerTestSupport.Options(assets, []) with
+        {
+            MetricsObserver = observer,
+        };
+
+        Assert.Same(
+            failure,
+            Assert.Throws<InvalidOperationException>(() =>
+                provider.GetRequiredService<INetWasmCompiler>().Compile(options)));
+
+        Assert.Equal(CompilerMetricsOutcome.Succeeded, Assert.Single(observer.Reports).Outcome);
+        Assert.DoesNotContain(CompilerProgressStage.Failed, progress.Stages);
+    }
+
+    [Fact]
+    public void AnObserverThatFailsAFailedCompilationGoesBesideTheCompilationsFailure()
+    {
+        using var assets = TestAssets.Create();
+        using var provider = new ServiceCollection()
+            .AddNetWasmCompiler()
+            .BuildServiceProvider();
+        var failure = new InvalidOperationException("observer failure");
+        var observer = new RecordingObserver { Exception = failure };
+        var options = CompilerTestSupport.Options(assets, []) with
+        {
+            EntryTypeName = "Missing.Entry.Type",
+            MetricsObserver = observer,
+        };
+
+        var thrown = Assert.Throws<AggregateException>(() =>
+            provider.GetRequiredService<INetWasmCompiler>().Compile(options));
+
+        Assert.Equal(2, thrown.InnerExceptions.Count);
+        Assert.IsAssignableFrom<CompilerException>(thrown.InnerExceptions[0]);
+        Assert.Same(failure, thrown.InnerExceptions[1]);
+        Assert.Equal(CompilerMetricsOutcome.Failed, Assert.Single(observer.Reports).Outcome);
+    }
+
     private sealed class RecordingObserver : ICompilerMetricsObserver
     {
         public List<CompilerMetricsReport> Reports { get; } = [];
 
-        public void Report(CompilerMetricsReport report) => Reports.Add(report);
+        public Exception? Exception { get; init; }
+
+        public void Report(CompilerMetricsReport report)
+        {
+            Reports.Add(report);
+            if (Exception is not null)
+            {
+                throw Exception;
+            }
+        }
     }
 
     private sealed class RecordingProgressReporter : ICompilerProgressReporter

@@ -253,7 +253,7 @@ internal sealed class InterpolatedHexHoleRewriter(
     {
         var helper = _helpers.GetOrAdd(name, name => types.FindType(HelperType).Methods
             .Select(methods.GetMethod)
-            .Single(method => method.Name == name));
+            .ContractMember(method => method.Name == name, HelperType, name));
         return methodInstances.ResolveMethodInstance(
             helper.Key.Assembly,
             helper.Key.MetadataToken,

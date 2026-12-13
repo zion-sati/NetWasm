@@ -80,7 +80,7 @@ public sealed class RuntimeMemoryLayoutCalculatorTests
         long? initialHeap,
         long? maximumMemory)
     {
-        Assert.Throws<InvalidOperationException>(() => new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(
+        Assert.ThrowsAny<InvalidOperationException>(() => new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(
             RuntimePackTestData.Target("wasm32"),
             pageSize,
             staticDataEnd,
@@ -99,7 +99,7 @@ public sealed class RuntimeMemoryLayoutCalculatorTests
 
     [Fact]
     public void RejectsOverflowingLayout() =>
-        Assert.Throws<InvalidOperationException>(() => new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(
+        Assert.Throws<InvalidTaskInputException>(() => new RuntimeMemoryLayoutCalculator(new RuntimeMemoryPlanBuilder()).Calculate(new(
             RuntimePackTestData.Target("wasm64") with { MaximumMemorySizeBytes = long.MaxValue },
             65_536,
             long.MaxValue,

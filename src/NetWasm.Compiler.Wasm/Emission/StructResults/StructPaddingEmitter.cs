@@ -14,22 +14,23 @@ namespace NetWasm.Compiler.Wasm.Emission.StructResults;
 // a program that writes the value's bytes out (MemoryPack serializing an int?) shows them.
 internal static class StructPaddingEmitter
 {
+    // The value starts offset bytes past the address emitAddress pushes.
     public static void Emit(IWasmInstructionWriter code, WasmTargetLayout target, StructResultShape shape,
-        Action<IWasmInstructionWriter> emitAddress)
+        Action<IWasmInstructionWriter> emitAddress, int offset = 0)
     {
         ArgumentNullException.ThrowIfNull(code);
         ArgumentNullException.ThrowIfNull(shape);
         ArgumentNullException.ThrowIfNull(emitAddress);
-        foreach (var (offset, length) in shape.Padding())
+        foreach (var (start, length) in shape.Padding())
         {
-            for (var at = offset; at < offset + length;)
+            for (var at = start; at < start + length;)
             {
-                var size = Chunk(offset + length - at);
+                var size = Chunk(start + length - at);
                 emitAddress(code);
                 code.Write(size == 8
                     ? WasmInstruction.WithOperand(WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64(0))
                     : WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
-                ManagedMemoryEmitter.EmitStoreBySize(code, target, at, size);
+                ManagedMemoryEmitter.EmitStoreBySize(code, target, checked(offset + at), size);
                 at += size;
             }
         }

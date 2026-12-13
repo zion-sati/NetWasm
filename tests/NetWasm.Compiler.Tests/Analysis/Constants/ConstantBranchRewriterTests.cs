@@ -409,5 +409,171 @@ public sealed class ConstantBranchRewriterTests
         else Assert.Same(body, rewritten);
     }
 
+    // A literal is a reference that is not null: brtrue on it always jumps and brfalse never does, as an inlined
+    // callee's null test of the literal a caller passed.
+    [Theory]
+    [InlineData(CilOperation.BranchIfTrue, true)]
+    [InlineData(CilOperation.BranchIfFalse, false)]
+    public void FoldsBranchesOnALiteral(CilOperation branch, bool taken)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("lit")),
+            Instruction(1, branch, new CilOperand.BranchTarget(3)),
+            Instruction(2, CilOperation.Return),
+            Instruction(3, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
+        Assert.Equal(taken ? CilOperation.Branch : CilOperation.Nop, rewritten.Instructions[1].Operation);
+    }
+
+    // A local every path stored a reference that is not null to decides the branch on its load: a literal, a new object
+    // of a class, a new array of a length not known, or a literal on one path and an array of 3 on the other. A new
+    // value of a value type is no reference.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(4, true)]
+    public void FoldsABranchOnALocalHoldingANonNullReference(int producer, bool folds)
+    {
+        var literal = new[] { (CilOperation.LoadString, (CilOperand)new CilOperand.UserString("lit")), (CilOperation.Nop, new CilOperand.None()), (CilOperation.Nop, new CilOperand.None()) };
+        (CilOperation, CilOperand)[] produced = producer switch
+        {
+            0 or 4 => literal,
+            1 => [(CilOperation.LoadNull, new CilOperand.None()), (CilOperation.LoadNull, new CilOperand.None()),
+                (CilOperation.NewObject, new CilOperand.MethodInstance(Method(2)))],
+            2 => [(CilOperation.LoadNull, new CilOperand.None()), (CilOperation.LoadNull, new CilOperand.None()),
+                (CilOperation.NewObject, new CilOperand.MethodInstance(Method(2) with
+                {
+                    DeclaringType = CliTypeIdentity.Named(ConstantRewriteTestSupport.Assembly, "Fixture", "Pair", true),
+                }))],
+            _ => [(CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.LoadArrayLength, new CilOperand.None()),
+                (CilOperation.NewArray, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4)))],
+        };
+        (CilOperation, CilOperand)[] other = producer == 4
+            ? new[] { (CilOperation.LoadInt32, (CilOperand)new CilOperand.ConstantI4(3)),
+                (CilOperation.NewArray, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4))), (CilOperation.Nop, new CilOperand.None()) }
+            : produced;
+        var body = new CilMethodBody(Method().Definition, 4, [CliValueKind.ManagedReference], [
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
+            .. produced.Select(static (step, index) => Instruction(2 + index, step.Item1, step.Item2)),
+            Instruction(5, CilOperation.Branch, new CilOperand.BranchTarget(9)),
+            .. other.Select(static (step, index) => Instruction(6 + index, step.Item1, step.Item2)),
+            Instruction(9, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(10, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(11, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(14)),
+            Instruction(12, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(13, CilOperation.Return),
+            Instruction(14, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            Instruction(15, CilOperation.Return)]);
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal(folds ? CilOperation.Nop : CilOperation.LoadLocal, rewritten.Instructions[10].Operation);
+        Assert.Equal(folds ? CilOperation.Branch : CilOperation.BranchIfTrue, rewritten.Instructions[11].Operation);
+    }
+
+    // A reference that is not null is never a null: ceq says unequal and cgt.un puts the reference above the null, in
+    // either order.
+    [Theory]
+    [InlineData(CilOperation.CompareEqual, false, 0)]
+    [InlineData(CilOperation.CompareEqual, true, 0)]
+    [InlineData(CilOperation.CompareGreaterThanUnsigned, false, 1)]
+    [InlineData(CilOperation.CompareGreaterThanUnsigned, true, 0)]
+    public void ComparesANonNullReferenceWithANull(CilOperation comparison, bool nullFirst, int expected)
+    {
+        var body = Body(
+            nullFirst ? Instruction(0, CilOperation.LoadNull) : Instruction(0, CilOperation.LoadString, new CilOperand.UserString("lit")),
+            nullFirst ? Instruction(1, CilOperation.LoadString, new CilOperand.UserString("lit")) : Instruction(1, CilOperation.LoadNull),
+            Instruction(2, comparison),
+            Instruction(3, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal([CilOperation.Nop, CilOperation.Nop, CilOperation.LoadInt32],
+            rewritten.Instructions.Take(3).Select(static instruction => instruction.Operation));
+        Assert.Equal(expected, ((CilOperand.ConstantI4)rewritten.Instructions[2].Operand).Value);
+    }
+
+    [Theory]
+    [InlineData(CilOperation.BranchIfEqual, false)]
+    [InlineData(CilOperation.BranchIfNotEqual, true)]
+    public void BranchesOnANonNullReferenceAgainstANull(CilOperation branch, bool taken)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("lit")),
+            Instruction(1, CilOperation.LoadNull),
+            Instruction(2, branch, new CilOperand.BranchTarget(4)),
+            Instruction(3, CilOperation.Return),
+            Instruction(4, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal([CilOperation.Nop, CilOperation.Nop, taken ? CilOperation.Branch : CilOperation.Nop],
+            rewritten.Instructions.Take(3).Select(static instruction => instruction.Operation));
+    }
+
+    // Two references that are not null may or may not be the same (two equal literals are one string): nothing folds.
+    [Theory]
+    [InlineData(CilOperation.CompareEqual)]
+    [InlineData(CilOperation.CompareGreaterThanUnsigned)]
+    [InlineData(CilOperation.BranchIfEqual)]
+    [InlineData(CilOperation.BranchIfNotEqual)]
+    public void DoesNotCompareTwoNonNullReferences(CilOperation comparison)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("a")),
+            Instruction(1, CilOperation.LoadString, new CilOperand.UserString("a")),
+            Instruction(2, comparison, comparison is CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual
+                ? new CilOperand.BranchTarget(4)
+                : null),
+            Instruction(3, CilOperation.Return),
+            Instruction(4, CilOperation.Return));
+
+        Assert.Same(body, Rule(body).Rewrite(body));
+    }
+
+    // `literal ?? fallback`: the branch on the dup always jumps, and the literal it copied stays for the code after.
+    [Fact]
+    public void FoldsTheNullCoalescingBranchOnADuplicatedLiteral()
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("lit")),
+            Instruction(1, CilOperation.Duplicate),
+            Instruction(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)),
+            Instruction(3, CilOperation.Pop),
+            Instruction(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(5, CilOperation.Return));
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal([CilOperation.LoadString, CilOperation.Nop, CilOperation.Branch],
+            rewritten.Instructions.Take(3).Select(static instruction => instruction.Operation));
+    }
+
+    // A dup stored before the branch reads the literal it copied: the literal goes with the branch, and the dup reads it
+    // again for the store.
+    [Fact]
+    public void ADuplicatedLiteralStoredBeforeTheBranchReadsItAgain()
+    {
+        var body = new CilMethodBody(Method().Definition, 4, [CliValueKind.ManagedReference], [
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("lit")),
+            Instruction(1, CilOperation.Duplicate),
+            Instruction(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)),
+            Instruction(4, CilOperation.Return),
+            Instruction(5, CilOperation.Return)]);
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal([CilOperation.Nop, CilOperation.LoadString, CilOperation.StoreLocal, CilOperation.Branch],
+            rewritten.Instructions.Take(4).Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.UserString("lit"), rewritten.Instructions[1].Operand);
+    }
+
     internal static IMethodRewriteRule Rule(CilMethodBody body) => new ConstantBranchRewriter(Graph(body), Flow());
 }
