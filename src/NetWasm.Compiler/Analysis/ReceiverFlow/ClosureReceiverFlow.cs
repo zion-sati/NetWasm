@@ -106,6 +106,8 @@ internal interface IClosureReceiverFlowFactory
 // those cannot cover a call), and a bounded call expands its bounds again over each build's targets, which covers the
 // receivers a reduction that reaches new code adds (the IDynamicInterfaceCastable rewrite's helpers allocate the
 // exceptions their dispatch throws, which reach catch handlers the flow bounds).
+// A reduction that passes objects the first build never saw into code it had settled asks for a restart: the next
+// build runs the flow again and becomes the one replayed.
 // summaries: told each body's summary as the first build's engine applies it. renames: the calls a reduction renamed to
 // their one method, which a replay matches to the first build's calls.
 internal sealed class ClosureReceiverFlowFactory(
@@ -114,12 +116,14 @@ internal sealed class ClosureReceiverFlowFactory(
     bool failOnUnreachedBodies,
     IReceiverFlowSummaryObserver summaries,
     ReplayedExpansions expansions,
-    RenamedCalls renames) : IClosureReceiverFlowFactory
+    RenamedCalls renames,
+    ReceiverFlowRestart restart) : IClosureReceiverFlowFactory
 {
     private readonly ReceiverFlowServices _services = services ?? throw new ArgumentNullException(nameof(services));
     private readonly IReceiverFlowSummaryObserver _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
     private readonly ReplayedExpansions _expansions = expansions ?? throw new ArgumentNullException(nameof(expansions));
     private readonly RenamedCalls _renames = renames ?? throw new ArgumentNullException(nameof(renames));
+    private readonly ReceiverFlowRestart _restart = restart ?? throw new ArgumentNullException(nameof(restart));
     private ClosureReceiverFlow? _first;
     private ClosureReceiverFlow.Admissions? _admissions;
     // One graph answers every replay's within checks: what a type passes depends only on the compile's type
@@ -140,6 +144,11 @@ internal sealed class ClosureReceiverFlowFactory(
         if (_previous is not null) _optimizedEarlier.UnionWith(_previous.OptimizedAgain);
         if (_first is not null && _previous is not null) _closedInFirst = _previous.TypeSwitches.Waiting.Keys.ToHashSet();
         _previous = ledger;
+        if (_restart.Take())
+        {
+            _first = null;
+            _admissions = null;
+        }
         if (_first is null && _admissions is null)
             return _first = new ClosureReceiverFlow(_services, ledger, entryPoint, exports, roots, policy,
                 failOnUnreachedBodies, _summaries);

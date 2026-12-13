@@ -108,6 +108,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowEngine",
         "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowGraph",
         "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowReportingClosureBuilder",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowRestartingReducer",
         "NetWasm.Compiler.Analysis.ReceiverFlow.ReceiverFlowSummarizer",
         "NetWasm.Compiler.Analysis.ReceiverFlow.ReflectionObjectBounds",
         "NetWasm.Compiler.Analysis.ReceiverFlow.RuntimeWrittenFields",
