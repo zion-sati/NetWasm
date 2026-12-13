@@ -45,11 +45,12 @@ the rest) even without one. A zone the sidecar lacks is not found
 invalid (`InvalidTimeZoneException`), and `GetSystemTimeZones` lists only the
 zones it can read.
 
-One zone with daylight saving time is about 210 KB (about 51 KB with Brotli).
-Each alias is stored as another full copy of its zone, which Brotli removes
-almost entirely: `Australia/Melbourne` and `America/New_York` ship with three
-aliases (`Australia/Victoria`, `US/Eastern` and `EST5EDT`) as about 1 MB, or
-about 100 KB with Brotli. `Full` is about 40.7 MB, or 1.8 MB with Brotli. Static
+Each zone is its IANA TZif data, a few kilobytes: `Australia/Melbourne`, which
+ships with its alias `Australia/Victoria`, is about 4.5 KB (about 1 KB with
+Brotli). Each alias is stored as another full copy of its zone, which Brotli
+removes almost entirely: `Australia/Melbourne` and `America/New_York` ship with
+three aliases (`Australia/Victoria`, `US/Eastern` and `EST5EDT`) as about 15 KB,
+or about 2.5 KB with Brotli. `Full` is about 724 KB, or 65 KB with Brotli. Static
 hosts that cannot serve the Brotli form send the full size.
 
 ## Generate an asset directly
