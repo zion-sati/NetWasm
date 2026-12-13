@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 
 namespace NetWasm.Compiler.ControlFlow.Draft;
@@ -80,20 +81,24 @@ internal sealed class ExceptionRegionOwnershipProjectorDraft(
                 _ => part
             };
 
+        // A loop, not a query: this recurses once per nesting level (a dispatcher nests one per exit), and the
+        // browser compiler runs on the engine's stack, which a query's extra frames per level run out of.
         StructuredSequenceDraft ProjectSequence(
             StructuredSequenceDraft sequence,
-            StructuredExceptionGroupDraft? activeGroup) =>
-            sequence with
+            StructuredExceptionGroupDraft? activeGroup)
+        {
+            var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>(sequence.Regions.Length);
+            foreach (var region in sequence.Regions)
             {
-                Regions =
-                [
-                    .. sequence.Regions
-                        .Where(region =>
-                            region is not StructuredExceptionRegionDraft exception ||
-                            IsFormOf(parents.GetValueOrDefault(exception.Group), activeGroup))
-                        .Select(region => ProjectRegion(region, activeGroup))
-                ]
-            };
+                if (region is not StructuredExceptionRegionDraft exception ||
+                    IsFormOf(parents.GetValueOrDefault(exception.Group), activeGroup))
+                {
+                    regions.Add(ProjectRegion(region, activeGroup));
+                }
+            }
+
+            return sequence with { Regions = regions.DrainToImmutable() };
+        }
 
         StructuredRegionDraft ProjectRegion(
             StructuredRegionDraft region,

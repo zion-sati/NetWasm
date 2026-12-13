@@ -31,8 +31,18 @@ internal sealed class StructuredControlFlowOwnershipProjector : IStructuredContr
             ExceptionGroups = [.. method.ExceptionGroups.Select(Project)]
         };
 
-        private StructuredSequenceDraft Project(StructuredSequenceDraft sequence) =>
-            new([.. sequence.Regions.Select(Project)]);
+        // A loop, not a query: this recurses once per nesting level (a dispatcher nests one per exit), and the
+        // browser compiler runs on the engine's stack, which a query's extra frames per level run out of.
+        private StructuredSequenceDraft Project(StructuredSequenceDraft sequence)
+        {
+            var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>(sequence.Regions.Length);
+            foreach (var region in sequence.Regions)
+            {
+                regions.Add(Project(region));
+            }
+
+            return new(regions.MoveToImmutable());
+        }
 
         private StructuredExceptionGroupDraft Project(StructuredExceptionGroupDraft group)
         {
