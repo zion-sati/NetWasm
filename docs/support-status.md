@@ -305,6 +305,14 @@ delegate. `Expression.Invoke` of a
 lambda expression works, and of any other delegate-typed expression throws
 `PlatformNotSupportedException`.
 
+A delegate's `Method` (and `GetMethodInfo()`) is the `MethodInfo` of the method
+it calls, as on desktop: a lambda's is the method the C# compiler made for it
+(`<Main>b__0_0`), a virtual method's the override that runs, and a multicast
+delegate's its last delegate's. A program carries these, one for each method it
+can make a delegate of, only when it reads `Delegate.Method`. A delegate
+`Expression.Compile()` returned names the interpreter method it calls, where
+desktop names a `DynamicMethod`.
+
 ## Complete / supported package profiles
 
 ### `System.IO.Hashing` and `System.Formats.Cbor`
