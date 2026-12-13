@@ -98,6 +98,7 @@
   <Folder Name="/tools/">
     <Project Path="tools/NetWasm.Hosting.Generator/NetWasm.Hosting.Generator.csproj" />
     <Project Path="tools/NetWasm.TimeZones/NetWasm.TimeZones.csproj" />
+    <Project Path="tools/NetWasm.UpstreamTests/NetWasm.UpstreamTests.csproj" />
     <Project Path="tools/NetWasm.Wit.Bindings/NetWasm.Wit.Bindings.csproj" />
   </Folder>
   <Folder Name="/tests/">
@@ -120,6 +121,7 @@
     <Project Path="tests/NetWasm.Sdk.Pack.Tests/NetWasm.Sdk.Pack.Tests.csproj" />
     <Project Path="tests/NetWasm.Ref.Tests/NetWasm.Ref.Tests.csproj" />
     <Project Path="tests/NetWasm.TimeZones.Tests/NetWasm.TimeZones.Tests.csproj" />
+    <Project Path="tests/NetWasm.UpstreamTests.Tests/NetWasm.UpstreamTests.Tests.csproj" />
     <Project Path="tests/NetWasm.Wit.Bindings.Tests/NetWasm.Wit.Bindings.Tests.csproj" />
     <Project Path="tests/NetWasm.Testing.CompilerHost/NetWasm.Testing.CompilerHost.csproj" />
     <Project Path="tests/NetWasm.Testing.CompilerHost.Tests/NetWasm.Testing.CompilerHost.Tests.csproj" />

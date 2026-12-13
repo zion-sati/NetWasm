@@ -1,0 +1,34 @@
+<Project Sdk="NetWasm.Sdk">
+  <!-- dotnet/runtime's Regex functional tests, run as TUnit tests in both lanes. upstream/ holds the copied files,
+       generated/ their TUnit tests; both come from tools/NetWasm.UpstreamTests (see ../Common/Upstream/README.md). -->
+  <PropertyGroup>
+    <TargetFramework></TargetFramework>
+    <TargetFrameworks>net11.0;net10.0-netwasm</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <!-- Upstream's files carry nullable annotations but are checked against xUnit's annotations, not these shims. -->
+    <Nullable>annotations</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableNETAnalyzers>false</EnableNETAnalyzers>
+    <!-- Upstream's files name xUnit's Assert; TUnit's global usings would make it ambiguous. -->
+    <TUnitImplicitUsings>false</TUnitImplicitUsings>
+    <TUnitAssertionsImplicitUsings>false</TUnitAssertionsImplicitUsings>
+    <TUnitSourceGenerationMode>ClosedWorldCatalog</TUnitSourceGenerationMode>
+    <!-- Upstream's test build suppresses the obsolete formatter warnings its serialization tests raise. -->
+    <NoWarn>$(NoWarn);TUnit0034;TUnit0038;SYSLIB0011;SYSLIB0050;SYSLIB0051</NoWarn>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+    <CompilerGeneratedFilesOutputPath>$(BaseIntermediateOutputPath)generated</CompilerGeneratedFilesOutputPath>
+    <DisableImplicitFrameworkReferences Condition="'$(TargetFramework)' == 'net11.0'">false</DisableImplicitFrameworkReferences>
+    <NoStdLib Condition="'$(TargetFramework)' == 'net11.0'">false</NoStdLib>
+    <NoStandardLibraries Condition="'$(TargetFramework)' == 'net11.0'">false</NoStandardLibraries>
+    <NoCompilerStandardLib Condition="'$(TargetFramework)' == 'net11.0'">false</NoCompilerStandardLib>
+    <DisableStandardFrameworkResolution Condition="'$(TargetFramework)' == 'net11.0'">true</DisableStandardFrameworkResolution>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Remove="Xunit" />
+    <Compile Include="../Common/Upstream/*.cs" LinkBase="Common/Upstream" />
+    <PackageReference Include="NetWasm.TUnit" Version="[$(NetWasmTUnitPackageVersion)]" />
+  </ItemGroup>
+</Project>

@@ -1,3 +1,5 @@
+| tests/NetWasm.UpstreamTests.Tests/** | MIT |
+| tools/NetWasm.UpstreamTests/** | MIT |
 # NetWasm license map
 
 This map covers every source, build, test, WIT, and distribution input in the

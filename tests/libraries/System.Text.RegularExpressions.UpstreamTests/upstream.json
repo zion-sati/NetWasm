@@ -1,0 +1,244 @@
+{
+  "repository": "https://github.com/dotnet/runtime",
+  "commit": "ee358105ac01d75539f3b08a5afd8230664af4ff",
+  "sources": [
+    {
+      "from": "src/libraries/System.Text.RegularExpressions/tests/FunctionalTests",
+      "to": "",
+      "files": [
+        "AttRegexTests.cs",
+        "CaptureCollectionTests.cs",
+        "CaptureCollectionTests2.cs",
+        "CustomDerivedRegexScenarioTest.cs",
+        "GB18030/RegexTests.cs",
+        "GroupCollectionReadOnlyDictionaryTests.cs",
+        "GroupCollectionTests.cs",
+        "GroupCollectionTests2.cs",
+        "MatchCollectionTests.cs",
+        "MatchCollectionTests2.cs",
+        "MonoRegexTests.cs",
+        "PrecompiledRegexScenarioTest.cs",
+        "Regex.Cache.Tests.cs",
+        "Regex.Count.Tests.cs",
+        "Regex.Ctor.Tests.cs",
+        "Regex.EnumerateMatches.Tests.cs",
+        "Regex.EnumerateSplits.Tests.cs",
+        "Regex.EscapeUnescape.Tests.cs",
+        "Regex.Examples.cs",
+        "Regex.GetGroupNames.Tests.cs",
+        "Regex.Groups.Tests.cs",
+        "Regex.KnownPattern.Tests.cs",
+        "Regex.Match.Tests.cs",
+        "Regex.MultipleMatches.Tests.cs",
+        "Regex.Replace.Tests.cs",
+        "Regex.Split.Tests.cs",
+        "Regex.Tests.Common.cs",
+        "Regex.UnicodeChar.Tests.cs",
+        "RegexAssert.netcoreapp.cs",
+        "RegexCharacterSetTests.cs",
+        "RegexCultureTests.cs",
+        "RegexGroupNameTests.cs",
+        "RegexIgnoreCaseTests.cs",
+        "RegexMatchTimeoutExceptionTests.cs",
+        "RegexNimTests.cs",
+        "RegexParserTests.cs",
+        "RegexParserTests.netcoreapp.cs",
+        "RegexPcreTests.cs",
+        "RegexRe2Tests.cs",
+        "RegexRunnerTests.cs",
+        "RegexRustTests.cs"
+      ]
+    },
+    {
+      "from": "src/libraries/Common/tests/TestUtilities/System",
+      "to": "Common",
+      "files": [
+        "LineEndingsHelper.cs",
+        "ThreadCultureChange.cs"
+      ]
+    }
+  ],
+  "replacements": [
+    {
+      "file": "Regex.KnownPattern.Tests.cs",
+      "old": "sampleMatchesMI.CreateDelegate<Func<Regex, int, int, IEnumerable<string>>>()",
+      "new": "(Func<Regex, int, int, IEnumerable<string>>)sampleMatchesMI.CreateDelegate(typeof(Func<Regex, int, int, IEnumerable<string>>))",
+      "reason": "NetWasm's MethodInfo has no generic CreateDelegate<T>(); the test is an outer-loop one that needs 64-bit memory and doesn't run."
+    }
+  ],
+  "skips": [
+    {
+      "test": "RegexKnownPatternTests.PatternsDataSet_ConstructRegexForAll",
+      "platform": "all",
+      "reason": "Reads Regex_RealWorldPatterns.json from the System.Text.RegularExpressions.TestData package, which dotnet publishes only to its own feeds."
+    },
+    {
+      "test": "RegexIgnoreCaseTests.SourceGenerator_Supports_All_Cultures",
+      "platform": "all",
+      "reason": "Runs the Regex source generator at run time for every culture, which these lanes don't do. Outer loop only."
+    }
+  ],
+  "expectedFailures": [
+    {
+      "test": "CustomDerivedRegexScenarioTest.CallProtectedScanMethodFromCustomDerivedRegex",
+      "platform": "netwasm",
+      "rows": [],
+      "reason": "Reads RegexRunner members through private reflection, which NetWasm does not deploy."
+    },
+    {
+      "test": "RegexCultureTests.CharactersComparedOneByOne_Invariant",
+      "platform": "netwasm",
+      "rows": [],
+      "reason": "NetWasm globalization is invariant, so StringComparison.InvariantCulture compares ordinally and does not ignore the zero-width joiner."
+    },
+    {
+      "test": "RegexCultureTests.Match_In_Different_Cultures",
+      "platform": "netwasm",
+      "rows": [
+        2,
+        3,
+        4,
+        6,
+        7,
+        11,
+        12,
+        13,
+        15,
+        16,
+        17,
+        20,
+        21,
+        22,
+        24,
+        25,
+        29,
+        30,
+        31,
+        33,
+        34,
+        35,
+        38,
+        39,
+        40,
+        42,
+        43,
+        47,
+        48,
+        49,
+        51,
+        52,
+        53,
+        56,
+        57,
+        58,
+        60,
+        61,
+        65,
+        66,
+        67,
+        69,
+        70,
+        71,
+        74,
+        75,
+        76,
+        78,
+        79,
+        83,
+        84,
+        85,
+        87,
+        88,
+        89,
+        95,
+        96,
+        97
+      ],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexCultureTests.Match_In_Different_Cultures_CriticalCases",
+      "platform": "netwasm",
+      "rows": [
+        5,
+        6,
+        7,
+        13,
+        14,
+        15
+      ],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexCultureTests.TurkishI_Is_Differently_LowerUpperCased_In_Turkish_Culture",
+      "platform": "netwasm",
+      "rows": [],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexCultureTests.TurkishI_Is_Differently_LowerUpperCased_In_Turkish_Culture_NonBacktracking",
+      "platform": "netwasm",
+      "rows": [],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexGroupTests.Groups",
+      "platform": "netwasm",
+      "rows": [
+        120,
+        635,
+        636,
+        641,
+        642,
+        643,
+        644,
+        765,
+        1280,
+        1281,
+        1286,
+        1287,
+        1288,
+        1289,
+        1403,
+        1804,
+        1805,
+        1810,
+        1811,
+        1812,
+        1813
+      ],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexIgnoreCaseTests.Characters_With_Common_Lowercase_Match",
+      "platform": "netwasm",
+      "rows": [
+        24,
+        25,
+        26
+      ],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexIgnoreCaseTests.Characters_With_Common_Lowercase_Match_Backreference",
+      "platform": "netwasm",
+      "rows": [
+        16,
+        17
+      ],
+      "reason": "NetWasm globalization is invariant: a named culture is the invariant culture here, so Turkish and other culture-specific case mappings differ."
+    },
+    {
+      "test": "RegexRunnerTests.EnginesThrowNotImplementedForGoAndFFC",
+      "platform": "netwasm",
+      "rows": [],
+      "reason": "Reads RegexRunner members through private reflection, which NetWasm does not deploy."
+    },
+    {
+      "test": "RegexRunnerTests.EnsureRunmatchValueIsNulledAfterIsMatch",
+      "platform": "netwasm",
+      "rows": [],
+      "reason": "Reads RegexRunner members through private reflection, which NetWasm does not deploy."
+    }
+  ]
+}
