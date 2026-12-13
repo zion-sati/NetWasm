@@ -123,9 +123,7 @@ internal sealed class ExceptionGroupStructurer(
             var parts = ImmutableArray.CreateBuilder<StructuredExceptionPartDraft>();
             var protectedCodeAsOneRange = _nestedFlows.Classify(state, source, protectedChildren);
             if (protectedCodeAsOneRange) reachedBySequence.UnionWith(protectedChildren);
-            var builtChildren = children.ToDictionary(
-                child => child,
-                child => Build(child, FindChildContinuationBoundary(child)));
+            var builtChildren = BuildChildren(children);
             if (protectedCodeAsOneRange)
             {
                 foreach (var child in protectedChildren)
@@ -178,6 +176,9 @@ internal sealed class ExceptionGroupStructurer(
                 _exceptionScopes.Find(parent, source)!.Value.Kind ==
                 ExceptionScopeKind.Protected &&
                 !reachedBySequence.Contains(source);
+            // The scope its parent holds it in. A leave from it to a target in that scope runs on in the scope: code
+            // after the scope is reached only by leaving the parent, which the parent's own continuations do.
+            var ownScope = parents.TryGetValue(source, out var holder) ? _exceptionScopes.Find(holder, source) : null;
             var continuationEnds = new Dictionary<int, int>();
             var continuations = leaveTargets.Select((target, index) =>
             {
@@ -244,8 +245,11 @@ internal sealed class ExceptionGroupStructurer(
             {
                 if (!continuationEnds.TryGetValue(target, out var end))
                 {
+                    var outerEnd = ownScope is { } scope && target >= scope.Start && target < scope.End
+                        ? scope.End
+                        : methodEnd;
                     continuationEnds[target] = end =
-                        _continuationExtents.End(state.Graph, [target], source.Extent, continuationBoundary, methodEnd);
+                        _continuationExtents.End(state.Graph, [target], source.Extent, continuationBoundary, outerEnd);
                 }
                 return end;
             }
@@ -301,6 +305,33 @@ internal sealed class ExceptionGroupStructurer(
                 region.Kind is CilExceptionRegionKind.Finally or CilExceptionRegionKind.Fault
                     ? EndFinallyPlacement.EndLast(body)
                     : body;
+
+            // The children, the last first: a child's continuation that runs past the next child in its scope (a leave
+            // to the condition of a loop that holds the next child) reaches that child's try, which it places as the
+            // child's group, as the parent's own range does. Each built child's try entry names its group while the
+            // earlier ones are built, and none once they are.
+            Dictionary<ExceptionGroupSource, StructuredExceptionGroupDraft> BuildChildren(ExceptionGroupSource[] ordered)
+            {
+                var built = new Dictionary<ExceptionGroupSource, StructuredExceptionGroupDraft>(ordered.Length);
+                var entries = new List<int>(ordered.Length);
+                try
+                {
+                    for (var index = ordered.Length - 1; index >= 0; index--)
+                    {
+                        var child = ordered[index];
+                        var group = Build(child, FindChildContinuationBoundary(child));
+                        built.Add(child, group);
+                        var entry = state.Graph.GetBlockAtOffset(child.TryOffset).Index;
+                        state.ExceptionGroupsByEntry.Add(entry, group);
+                        entries.Add(entry);
+                    }
+                }
+                finally
+                {
+                    foreach (var entry in entries) state.ExceptionGroupsByEntry.Remove(entry);
+                }
+                return built;
+            }
 
             // The next child in the same scope (children are in try order), or the scope's end.
             int FindChildContinuationBoundary(ExceptionGroupSource child)
