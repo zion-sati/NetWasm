@@ -1362,7 +1362,38 @@ var splitHostValues = splitPieces === null ? {} : {
 var compiledSplitPieces = splitPieces === null || hostConfiguration.splitPiecesLinked === false
   ? []
   : await Promise.all(splitPieces.map(async path => WebAssembly.compile(await readFile(path))));
+// The interop imports CoreLib's own [JSImport]s bring, such as RuntimeHelpers.EnsureSufficientExecutionStack's. The
+// oracle holds no JavaScript values, and its host imports never fail, so none of them is called but the stack's.
+var unusedInterop = name => () => { throw new Error(`the oracle holds no JavaScript values: ${name}`); };
+var coreLibInteropValues = Object.fromEntries([
+  "interop_string_length", "interop_copy_string_utf16", "interop_release_handle", "error_offer_export",
+  "error_pending_managed", "error_pending_message", "error_same", "error_take", "value_copy", "value_release",
+].map(name => [name, unusedInterop(name)]));
+// As NetWasm's JavaScript hosts answer it (Hosting's engine-stack.mjs), without its smaller grants near the limit: the
+// further checks 320 KiB of the engine's stack vouches for (256), none when only 64 KiB is left, or -1 when less is.
+// Frames of 4,096 arguments (32 KiB) are nested, the list made on the first check.
+var stackFrameArguments = null;
+var stackFramesLeft = 0;
+function nestStackFrame() {
+  return --stackFramesLeft <= 0 ? 1 : Reflect.apply(nestStackFrame, undefined, stackFrameArguments) + 1;
+}
+function stackFits(frames) {
+  stackFrameArguments ??= new Array(4096).fill(0);
+  stackFramesLeft = frames;
+  try {
+    return Reflect.apply(nestStackFrame, undefined, stackFrameArguments) === frames;
+  } catch (error) {
+    if (error instanceof RangeError) return false;
+    throw error;
+  }
+}
+function stackHeadroomChecks() {
+  if (stackFits(10)) return 256;
+  return stackFits(2) ? 0 : -1;
+}
 var host = createDeclaredOracleImports("netwasm.host.v1", {
+  ...coreLibInteropValues,
+  stack_headroom_checks: stackHeadroomChecks,
   ...splitHostValues,
   write_i32: zero,
   // Report through the oracle observation, not an ignored host callback.

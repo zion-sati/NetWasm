@@ -86,6 +86,7 @@
     <Compile Include="Runtime/CompilerServices/AsyncHelpers.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeAsync.cs" />
     <Compile Include="Runtime/CompilerServices/RuntimeCustomAttributes.cs" />
+    <Compile Include="Runtime/CompilerServices/EngineStack.cs" />
     <Compile Include="Runtime/CompilerServices/ConditionalWeakTableRuntime.cs" />
     <Compile Include="Runtime/CompilerServices/ConditionalWeakTable.cs" />
     <Compile Include="Reflection/CustomAttributeFormatException.cs" />

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { resolveGlobalJavaScriptImport } from "./javascript-import-resolver.mjs";
+import { stackHeadroomChecks } from "./engine-stack.mjs";
 import { createLazyPieceServices } from "./lazy-piece-loader.mjs";
 import { ManagedMemoryView } from "./managed-memory-view.mjs";
 import { writeString } from "./managed-interop-memory-codec.mjs";
@@ -85,6 +86,8 @@ function createGeneratedHostServices(modules) {
     // completes with.
     host_global_this: () => globalThis,
     host_module: name => Object.hasOwn(modules, name) ? modules[name] : null,
+    // RuntimeHelpers.TryEnsureSufficientExecutionStack: how many checks the engine's stack has room for.
+    stack_headroom_checks: stackHeadroomChecks,
     object_has_property: (self, name) => name in self,
     object_type_of_property: (self, name) => typeof self[name],
     object_get_boolean: getProperty,

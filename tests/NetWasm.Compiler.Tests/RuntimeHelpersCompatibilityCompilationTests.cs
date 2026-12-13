@@ -43,6 +43,14 @@ public sealed class RuntimeHelpersCompatibilityCompilationTests
         public static class EntryPoint
         {
             private static int state;
+            private static int depth;
+
+            private static void Recurse()
+            {
+                RuntimeHelpers.EnsureSufficientExecutionStack();
+                depth++;
+                Recurse();
+            }
 
             private static void RunCode(object? userData)
             {
@@ -63,6 +71,19 @@ public sealed class RuntimeHelpersCompatibilityCompilationTests
                 RuntimeHelpers.ProbeForSufficientStack();
                 RuntimeHelpers.EnsureSufficientExecutionStack();
                 if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return -4;
+                // The host answers for the engine's stack, which Wasm code can't read: recursion that checks it at
+                // every level is refused while the stack still has room, so the exception can be caught.
+                depth = 0;
+                try
+                {
+                    Recurse();
+                    return -5;
+                }
+                catch (InsufficientExecutionStackException)
+                {
+                    if (depth < 1000) return -6;
+                }
+                if (!RuntimeHelpers.TryEnsureSufficientExecutionStack()) return -7;
                 if (!RuntimeHelpers.Equals(RuntimeHelpers.GetObjectValue(input), input)) return -3;
                 try
                 {

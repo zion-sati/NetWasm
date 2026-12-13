@@ -482,13 +482,18 @@ namespace System.Runtime.CompilerServices
         {
         }
 
-        // NetWasm has no engine-stack capacity to report, so both checks succeed; upstream compares
-        // the current position with the thread's stack limit.
+        // Upstream compares the current position with the thread's stack limit. Wasm code can't read the engine's
+        // stack, so a JavaScript host answers (EngineStack); a component has no such import and both checks succeed.
         public static void EnsureSufficientExecutionStack()
         {
+            if (!TryEnsureSufficientExecutionStack())
+            {
+                throw new InsufficientExecutionStackException();
+            }
         }
 
-        public static bool TryEnsureSufficientExecutionStack() => true;
+        public static bool TryEnsureSufficientExecutionStack() =>
+            !System.Runtime.InteropServices.NetWasmHost.IsJavaScriptHost || EngineStack.HasHeadroom();
 
         // Upstream's NativeAOT and Mono bodies: NetWasm unloads no type, so the memory is never freed.
         /// <summary>Allocates memory that's associated with the <paramref name="type" /> and is freed if and when the <see cref="Type" /> is unloaded.</summary>
