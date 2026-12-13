@@ -299,9 +299,10 @@ expression tree's `x => x.Name` does, and a delegate type's `Invoke` signature
 for a delegate type the program names. So `Delegate.DynamicInvoke` works on a
 value of its own delegate type (`Func<int, int> f; f.DynamicInvoke(1)`). On a
 value typed `Delegate` or `MulticastDelegate`, whose type only the run knows,
-it runs a parameterless `Action`, or a parameterless `Func<T>` whose `T` is a
-reference type, and throws `PlatformNotSupportedException` for any other
-delegate. `Expression.Invoke` of a
+it runs the `Invoke` of the delegate's own type, found among the delegate types
+the program creates; a program carries those `Invoke`s only when it calls
+`DynamicInvoke` that way. A delegate whose signature has a `Nullable<T>`
+parameter throws `NotSupportedException` either way. `Expression.Invoke` of a
 lambda expression works, and of any other delegate-typed expression throws
 `PlatformNotSupportedException`.
 
@@ -311,7 +312,9 @@ it calls, as on desktop: a lambda's is the method the C# compiler made for it
 delegate's its last delegate's. A program carries these, one for each method it
 can make a delegate of, only when it reads `Delegate.Method`. A delegate
 `Expression.Compile()` returned names the interpreter method it calls, where
-desktop names a `DynamicMethod`.
+desktop names a `DynamicMethod`. Its parameters give their types, and answer
+whether they carry `ParamArrayAttribute` (a `params` array); any other attribute
+query on them throws `PlatformNotSupportedException`.
 
 ## Complete / supported package profiles
 
