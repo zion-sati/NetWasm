@@ -102,13 +102,18 @@ public abstract partial class MethodBase : MemberInfo
     private static PlatformNotSupportedException UnsupportedMetadata() => new(
         "Runtime method metadata is unavailable because its compiler descriptor was not deployed.");
 
-    internal static unsafe ParameterInfo[] CreateParameters(nint typeIds, int count)
+    // A descriptor's parameters: their types, and whether the last is a params array, as its
+    // ParamArrayAttribute reports.
+    internal static unsafe ParameterInfo[] CreateParameters(nint typeIds, int count, int flags)
     {
         var parameters = new ParameterInfo[count];
         var ids = (int*)typeIds;
         for (var index = 0; index < count; index++)
         {
-            parameters[index] = new RuntimeParameterInfo(ids[index]);
+            parameters[index] = new RuntimeParameterInfo(ids[index])
+            {
+                IsParamArray = index == count - 1 && (flags & RuntimeMemberFlags.ParamArray) != 0,
+            };
         }
         return parameters;
     }
@@ -218,6 +223,7 @@ internal static class RuntimeMemberFlags
     internal const int GenericMethodDefinition = 1 << 5;
     internal const int ContainsGenericParameters = 1 << 6;
     internal const int ExpressionExecutable = 1 << 7;
+    internal const int ParamArray = 1 << 8;
 }
 
 internal sealed class RuntimeMethodInfo : MethodInfo
@@ -249,7 +255,7 @@ internal sealed class RuntimeMethodInfo : MethodInfo
     public override bool IsPublic => (Flags & RuntimeMemberFlags.Public) != 0;
 
     public override ParameterInfo[] GetParameters() =>
-        CreateParameters(ParameterTypeIds, ParameterCount);
+        CreateParameters(ParameterTypeIds, ParameterCount, Flags);
 
     public override Type ReturnType => Type.GetTypeFromSemanticId(ReturnTypeId);
 
@@ -295,7 +301,7 @@ internal sealed class RuntimeConstructorInfo : ConstructorInfo
     public override bool IsPublic => (Flags & RuntimeMemberFlags.Public) != 0;
 
     public override ParameterInfo[] GetParameters() =>
-        CreateParameters(ParameterTypeIds, ParameterCount);
+        CreateParameters(ParameterTypeIds, ParameterCount, Flags);
 
     internal override bool IsExpressionExecutable =>
         (Flags & RuntimeMemberFlags.ExpressionExecutable) != 0;
@@ -372,6 +378,7 @@ internal sealed class RuntimePropertyInfo : PropertyInfo
 internal sealed class RuntimeParameterInfo(int parameterTypeId) : ParameterInfo
 {
     internal int ParameterTypeId = parameterTypeId;
+    internal bool IsParamArray;
 
     public override Type ParameterType => Type.GetTypeFromSemanticId(ParameterTypeId);
     public override ParameterAttributes Attributes => throw MissingMetadata();
@@ -379,10 +386,12 @@ internal sealed class RuntimeParameterInfo(int parameterTypeId) : ParameterInfo
     public override string? Name => throw MissingMetadata();
     public override int Position => throw MissingMetadata();
     public override int MetadataToken => throw MissingMetadata();
+    // The one parameter attribute a descriptor records is ParamArrayAttribute, which binders such as
+    // Jint's ask about each parameter; any other is unknown here.
     public override bool IsDefined(Type attributeType, bool inherit)
     {
         ArgumentNullException.ThrowIfNull(attributeType);
-        throw MissingMetadata();
+        return attributeType == typeof(ParamArrayAttribute) ? IsParamArray : throw MissingMetadata();
     }
     public override object[] GetCustomAttributes(bool inherit) => throw MissingMetadata();
     public override object[] GetCustomAttributes(Type attributeType, bool inherit)

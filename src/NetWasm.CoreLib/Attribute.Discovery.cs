@@ -177,6 +177,11 @@ public abstract partial class Attribute
     {
         ArgumentNullException.ThrowIfNull(element);
         ArgumentNullException.ThrowIfNull(attributeType);
+        // A descriptor's parameter answers ParamArrayAttribute (RuntimeParameterInfo.IsDefined).
+        if (element is Reflection.RuntimeParameterInfo parameter && attributeType == typeof(ParamArrayAttribute))
+        {
+            return parameter.IsDefined(attributeType, inherit);
+        }
         throw new PlatformNotSupportedException("Custom attribute discovery on ParameterInfo is not supported.");
     }
 

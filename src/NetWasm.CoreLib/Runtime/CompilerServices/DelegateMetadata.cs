@@ -43,6 +43,16 @@ namespace System.Runtime.CompilerServices
         [MethodImpl(MethodImplOptions.InternalCall)]
         private static extern MethodInfo? MethodOf(int methodId);
 
+        // The Invoke of a delegate's own type, for DynamicInvoke through Delegate: the compiler emits
+        // this as a search of the program's delegate types by type id, each case that type's Invoke
+        // whose signature the DynamicInvoke profile runs; null for any other. Its presence is what
+        // gives each delegate type's Invoke a MethodInfo.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern MethodInfo? InvokeMethodOf(Delegate target);
+
+        internal static NotSupportedException UnsupportedDynamicInvoke() => new(
+            "The delegate signature is outside the executable DynamicInvoke profile.");
+
         // What InvokeMethodHandle becomes for a type argument that is not a concrete delegate type.
         internal static RuntimeMethodHandle ThrowNotDelegate() =>
             throw new ArgumentException("The type must be a concrete delegate type.");

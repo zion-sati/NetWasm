@@ -50,7 +50,8 @@ public sealed class DelegateMethodCompilationTests
     // lambda (its closure class's method), an instance and a virtual method (ldvirtftn: the override), a generic
     // method's instantiation and a multicast delegate (its last delegate's), each the same MethodInfo every time.
     // A compiled expression's delegate calls the runtime's interpreter, whose method it names where desktop names a
-    // DynamicMethod; both return the lambda's result type.
+    // DynamicMethod; both return the lambda's result type. A params array parameter reports ParamArrayAttribute, as
+    // Jint's binder asks of each parameter.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
@@ -80,6 +81,10 @@ public sealed class DelegateMethodCompilationTests
         public sealed class Dog : Animal
         {
             public override string Speak() => "woof";
+        }
+        public static class Numbers
+        {
+            public static int Sum(int first, params int[] rest) => first + rest.Sum();
         }
         public sealed class Registry
         {
@@ -125,7 +130,12 @@ public sealed class DelegateMethodCompilationTests
                 var compiled = increment.Compile();
                 registry.Register(compiled);
                 if (registry.Read().ReturnType == typeof(int) && compiled(1) == 2) checks |= 256;
-                return checks == 511 ? input + 1 : -checks;
+                registry.Register(new Func<int, int[], int>(Numbers.Sum));
+                var sum = registry.Read().GetParameters();
+                if (sum.Length == 2 && !Attribute.IsDefined(sum[0], typeof(ParamArrayAttribute)) &&
+                    Attribute.IsDefined(sum[1], typeof(ParamArrayAttribute)) && sum[1].IsDefined(typeof(ParamArrayAttribute), false) &&
+                    !lambda.GetParameters()[0].IsDefined(typeof(ParamArrayAttribute))) checks |= 512;
+                return checks == 1023 ? input + 1 : -checks;
             }
         }
         """;

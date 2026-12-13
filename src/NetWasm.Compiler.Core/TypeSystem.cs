@@ -828,6 +828,8 @@ public sealed record MethodDefinitionModel(
     public bool IsSynchronized { get; init; }
     // StackTraceHiddenAttribute on the method or its declaring type.
     public bool IsStackTraceHidden { get; init; }
+    // ParamArrayAttribute on the last parameter (C# params T[]), which a method descriptor's parameters report.
+    public bool HasParamArray { get; init; }
     // IntrinsicAttribute on a core library method. .NET's JIT expands the intrinsics it recognizes in place, so where
     // this compiler keeps the managed body, a small one is inlined as AggressiveInlining asks; a large body is a
     // software fallback, which the JIT calls.
@@ -992,6 +994,7 @@ public sealed record MethodInstanceModel(
             Definition.IsNoInlining == other.Definition.IsNoInlining &
             Definition.IsSynchronized == other.Definition.IsSynchronized &
             Definition.IsStackTraceHidden == other.Definition.IsStackTraceHidden &
+            Definition.HasParamArray == other.Definition.HasParamArray &
             Definition.IsIntrinsic == other.Definition.IsIntrinsic &
             Definition.UnsafeAccessor == other.Definition.UnsafeAccessor &
             Definition.NativeImport == other.Definition.NativeImport &
@@ -1449,6 +1452,9 @@ public enum RuntimeIntrinsic
     // DelegateMetadata.MethodOf: the MethodInfo of the method whose function index a delegate's method ID holds, or
     // null for an index no possible delegate target has. Reaching it gives every possible target a MethodInfo.
     DelegateMethodOf,
+    // DelegateMetadata.InvokeMethodOf: the MethodInfo of a delegate's type's Invoke, or null for a type that has none in
+    // the program. Reaching it gives every allocated delegate type's Invoke a MethodInfo.
+    DelegateInvokeMethodOf,
 }
 
 public static class RuntimeIntrinsicKinds

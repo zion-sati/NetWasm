@@ -495,7 +495,10 @@ internal sealed class WholeProgramAnalyzerFactory(
                         typeDefinitions),
                     dispatchTargetResolver,
                     new DispatchTargetBodyClassifier(intrinsics),
-                    intrinsics),
+                    new DelegateMetadataReachability(
+                        intrinsics,
+                        delegateTypeRecognizer,
+                        new DelegateInvokeMethods(typeDefinitions, methodRepository, methodInstances, symbols))),
                 new TypeFactsReachabilityExpander(typeFactsClosure, typeIdentities, verifiesRoundReuse),
                 steps),
             programBuilder,

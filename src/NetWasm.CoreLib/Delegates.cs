@@ -28,33 +28,15 @@ namespace System
             DelegateRuntime.Clone(this) ?? throw new OutOfMemoryException();
 
         // The compiler calls DelegateMetadata.DynamicInvoke when the call site names the delegate's
-        // type. Through Delegate the type is known only at run time, so only what one fixed signature
-        // runs is supported: a parameterless Action, and a parameterless Func whose result is a
-        // reference, which variance makes a Func<object?>. Any other needs its type's Invoke metadata.
-        protected virtual object? DynamicInvokeImpl(object?[]? args)
-        {
-            if (this is not Action and not Func<object?>)
-            {
-                throw Runtime.CompilerServices.DelegateMetadata.UnknownDelegateType();
-            }
-            if (args is { Length: not 0 })
-            {
-                throw new Reflection.TargetParameterCountException("Parameter count mismatch.");
-            }
-            try
-            {
-                if (this is Action action)
-                {
-                    action();
-                    return null;
-                }
-                return ((Func<object?>)this)();
-            }
-            catch (Exception exception)
-            {
-                throw new Reflection.TargetInvocationException(exception);
-            }
-        }
+        // type. Through Delegate the type is known only at run time: its Invoke is looked up by the
+        // delegate's type among the delegate types the program creates (DelegateMetadata.InvokeMethodOf)
+        // and run as a named type's is, within the same DynamicInvoke profile.
+        protected virtual object? DynamicInvokeImpl(object?[]? args) =>
+            Runtime.CompilerServices.RuntimeMemberExecution.InvokeDelegate(
+                Runtime.CompilerServices.DelegateMetadata.InvokeMethodOf(this) ??
+                    throw Runtime.CompilerServices.DelegateMetadata.UnsupportedDynamicInvoke(),
+                this,
+                args);
 
         public object? DynamicInvoke(params object?[]? args) => DynamicInvokeImpl(args);
 

@@ -159,6 +159,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<ObjectArrayDelegateAdapterIntrinsicEmitter>();
         services.AddSingleton<MemberExecutionIntrinsicEmitter>();
         services.AddSingleton<DelegateMethodOfIntrinsicEmitter>();
+        services.AddSingleton<DelegateInvokeMethodOfIntrinsicEmitter>();
         services.AddSingleton<MemberExecution.IMemberExecutionPlanValidator, MemberExecution.MemberExecutionPlanValidator>();
         services.AddSingleton<MemberExecution.IMemberReferenceCheckEmitter, MemberExecution.MemberReferenceCheckEmitter>();
         services.AddSingleton<MemberExecution.IBoxPayloadAddressEmitter, MemberExecution.BoxPayloadAddressEmitter>();
@@ -492,6 +493,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
             services, RuntimeIntrinsic.DelegateDynamicInvoke);
         AddRegistration<DelegateMethodOfIntrinsicEmitter>(
             services, RuntimeIntrinsic.DelegateMethodOf);
+        AddRegistration<DelegateInvokeMethodOfIntrinsicEmitter>(
+            services, RuntimeIntrinsic.DelegateInvokeMethodOf);
         AddRegistration<MemberExecutionIntrinsicEmitter>(
             services, RuntimeIntrinsic.MemberReadField);
         AddRegistration<MemberExecutionIntrinsicEmitter>(

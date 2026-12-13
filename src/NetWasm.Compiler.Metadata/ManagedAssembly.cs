@@ -413,6 +413,7 @@ public sealed class ManagedAssembly : IDisposable
                         IsFinal = (method.Attributes & MethodAttributes.Final) != 0,
                         IsAbstract = (method.Attributes & MethodAttributes.Abstract) != 0,
                         PreservesBaseOverrides = HasPreserveBaseOverridesAttribute(method),
+                        HasParamArray = HasParamArrayAttribute(method, methodSignature.ParameterTypes.Length),
                         IsAggressiveInlining = (method.ImplAttributes & MethodImplAttributes.AggressiveInlining) != 0,
                         IsNoInlining = (method.ImplAttributes & MethodImplAttributes.NoInlining) != 0,
                         IsSynchronized = (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0,
@@ -702,6 +703,22 @@ public sealed class ManagedAssembly : IDisposable
             .Select(handle => Reader.GetCustomAttribute(handle))
             .Any(attribute => GetAttributeTypeName(attribute.Constructor) ==
                 "System.Runtime.CompilerServices.PreserveBaseOverridesAttribute");
+
+    // ParamArrayAttribute on the last parameter, which C# puts on a params array.
+    private bool HasParamArrayAttribute(MethodDefinition method, int parameterCount)
+    {
+        foreach (var handle in method.GetParameters())
+        {
+            var parameter = Reader.GetParameter(handle);
+            if (parameter.SequenceNumber == parameterCount && parameterCount != 0 &&
+                parameter.GetCustomAttributes().Any(attribute =>
+                    GetAttributeTypeName(Reader.GetCustomAttribute(attribute).Constructor) == "System.ParamArrayAttribute"))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // [FeatureSwitchDefinition(featureName)]: its one constructor argument, a string.
     private string? FeatureSwitchName(PropertyDefinition property)

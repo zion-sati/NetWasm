@@ -87,13 +87,14 @@ public sealed class DelegateDynamicInvokeCompilationTests
             assets.Directory, 41, target, result.StaticDataEnd));
     }
 
-    // Through Delegate the delegate's type is known only at run time: a parameterless Action, or a
-    // parameterless Func of a reference (a Func<object?> by variance), runs as on .NET, with its
-    // argument count checked and its exceptions wrapped; any other delegate has no Invoke metadata.
+    // Through Delegate the delegate's type is known only at run time: its Invoke is found by the delegate's type
+    // (DelegateMetadata.InvokeMethodOf) and runs as on .NET, with its argument count and types checked and its
+    // exceptions wrapped. A signature outside the DynamicInvoke profile, as a nullable parameter, throws
+    // NotSupportedException where .NET runs it.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
     [InlineData(WasmTarget.Wasm64)]
-    public void DynamicInvokeThroughDelegateRunsOnlyWhatOneSignatureCovers(WasmTarget target)
+    public void DynamicInvokeThroughDelegateRunsTheDelegatesOwnInvoke(WasmTarget target)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("DynamicInvokeUnknownType", """
@@ -120,9 +121,13 @@ public sealed class DelegateDynamicInvokeCompilationTests
                     {
                         return 3;
                     }
-                    catch (PlatformNotSupportedException)
+                    catch (ArgumentException)
                     {
                         return 4;
+                    }
+                    catch (NotSupportedException)
+                    {
+                        return 5;
                     }
                 }
 
@@ -136,11 +141,13 @@ public sealed class DelegateDynamicInvokeCompilationTests
                         Outcome(count + count, null, result => result is null && _calls == 3),
                         Outcome(new Func<string>(() => throw new InvalidOperationException()), null, _ => false),
                         Outcome(count, [input], _ => false),
-                        Outcome(new Func<int>(() => input), null, _ => false),
-                        Outcome(new Factory(() => "value"), null, _ => false),
-                        Outcome(new Func<int, int>(value => value), [input], _ => false),
+                        Outcome(new Func<int>(() => input), null, result => result is int value && value == input),
+                        Outcome(new Factory(() => "value"), null, result => (string?)result == "value"),
+                        Outcome(new Func<int, int>(value => value + 1), [input], result => result is 42),
+                        Outcome(new Func<int, int>(value => value), ["text"], _ => false),
+                        Outcome(new Func<int?, int>(value => value ?? 0), [input], _ => false),
                     };
-                    var expected = new[] { 1, 1, 1, 2, 3, 4, 4, 4 };
+                    var expected = new[] { 1, 1, 1, 2, 3, 1, 1, 1, 4, 5 };
                     var passed = 0;
                     for (var index = 0; index < outcomes.Length; index++)
                     {
@@ -152,7 +159,7 @@ public sealed class DelegateDynamicInvokeCompilationTests
             """);
         var result = NetWasmCompiler.Compile(new(assembly, [assets.CoreLib], "EntryPoint", "Run", [], target));
 
-        Assert.Equal(255, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule,
+        Assert.Equal(1023, CompilerTestSupport.ExecuteWithStandardWasiNode(result.ApplicationModule,
             assets.Directory, 41, target, result.StaticDataEnd));
     }
 

@@ -23,6 +23,8 @@ internal enum RuntimeMemberDescriptorFlags
     GenericMethodDefinition = 1 << 5,
     ContainsGenericParameters = 1 << 6,
     ExpressionExecutable = 1 << 7,
+    // The last parameter is a params array (ParamArrayAttribute).
+    ParamArray = 1 << 8,
 }
 
 internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
@@ -336,6 +338,10 @@ internal sealed class MemberDescriptorDataBuilder : IMemberDescriptorDataBuilder
         if (_program.MemberExecution.Methods.ContainsKey(method.CanonicalName))
         {
             flags |= RuntimeMemberDescriptorFlags.ExpressionExecutable;
+        }
+        if (method.Definition.HasParamArray)
+        {
+            flags |= RuntimeMemberDescriptorFlags.ParamArray;
         }
         return flags;
     }

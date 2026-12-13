@@ -437,6 +437,8 @@ NetWasm.Compiler.Tests.DefaultComparerCallRewriterTests
 NetWasm.Compiler.Tests.DelegateAsynchronousProgrammingModelCompilationTests
 NetWasm.Compiler.Tests.DelegateBindingConversionCompilationTests
 NetWasm.Compiler.Tests.DelegateDynamicInvokeCallRewriterTests
+NetWasm.Compiler.Tests.DelegateDynamicInvokeCompilationTests
+NetWasm.Compiler.Tests.DelegateInvokeMethodsTests
 NetWasm.Compiler.Tests.DelegateMethodCompilationTests
 NetWasm.Compiler.Tests.Diagnostics.AnalysisStepRecorderTests
 NetWasm.Compiler.Tests.Diagnostics.CompilerMemoryWatchTests

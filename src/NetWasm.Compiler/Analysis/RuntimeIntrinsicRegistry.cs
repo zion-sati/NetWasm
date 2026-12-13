@@ -114,6 +114,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 ("System.DelegateRuntime", "Clone") => RuntimeIntrinsic.DelegateClone,
                 ("System.Runtime.CompilerServices.DelegateMetadata", "MethodOf") =>
                     RuntimeIntrinsic.DelegateMethodOf,
+                ("System.Runtime.CompilerServices.DelegateMetadata", "InvokeMethodOf") =>
+                    RuntimeIntrinsic.DelegateInvokeMethodOf,
                 ("System.Runtime.CompilerServices.RuntimeHelpersRuntime", "RunClassConstructor") =>
                     RuntimeIntrinsic.RunClassConstructor,
                 ("System.Runtime.CompilerServices.RuntimeHelpersRuntime", "AllocateUninitializedObject") =>

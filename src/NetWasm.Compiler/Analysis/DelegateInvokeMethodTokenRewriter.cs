@@ -24,6 +24,7 @@ internal sealed class DelegateInvokeMethodTokenRewriter(
     {
         ArgumentNullException.ThrowIfNull(body);
         var instructions = body.Instructions.ToBuilder();
+        DelegateInvokeMethods? invokeMethods = null;
         var changed = false;
         for (var index = 0; index < instructions.Count; index++)
         {
@@ -35,34 +36,13 @@ internal sealed class DelegateInvokeMethodTokenRewriter(
             {
                 continue;
             }
-            instructions[index] = InvokeMethod(delegateType) is { } invoke
+            invokeMethods ??= new(typeDefinitions, methods, methodInstances, symbols);
+            instructions[index] = invokeMethods.Resolve(delegateType) is { } invoke
                 ? call with { Operation = CilOperation.LoadMethodToken, Operand = new CilOperand.MethodInstance(invoke) }
                 : call with { Operand = new CilOperand.MethodInstance(Thrower(target)) };
             changed = true;
         }
         return changed ? body with { Instructions = instructions.ToImmutable() } : body;
-    }
-
-    private MethodInstanceModel? InvokeMethod(CliTypeIdentity type)
-    {
-        if (type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation) ||
-            type.ContainsGenericParameters)
-        {
-            return null;
-        }
-        var definition = typeDefinitions.ResolveTypeIdentity(type);
-        if (definition.FullName is "System.Delegate" or "System.MulticastDelegate" ||
-            definition.Methods.Select(methods.GetMethod)
-                .Where(method => method.Name == "Invoke" && !method.IsStatic).Take(2).ToArray() is not [var invoke])
-        {
-            return null;
-        }
-        return methodInstances.ResolveMethodInstance(
-            invoke.Key.Assembly,
-            invoke.Key.MetadataToken,
-            symbols.Format(invoke),
-            0,
-            new CliGenericContext(type.Shape == CliTypeShape.GenericInstantiation ? type.TypeArguments : [], []));
     }
 
     private MethodInstanceModel Thrower(MethodInstanceModel handle)
