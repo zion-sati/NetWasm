@@ -271,6 +271,15 @@ try {
   check(first.nest(31) === 31, "Re-entrant calls at the depth limit failed.");
   check(first.nest(32) === -1, "Re-entry past the depth limit was not refused.");
 
+  // The host tells managed code when the engine's stack runs low, which Wasm code can't tell for itself.
+  document.body.dataset.testCase = "stack";
+  check(first.recurseUntilRefused() > 1000, "Deep recursion was not refused before the engine's stack ran out.");
+  check(first.recurseUntilRefused() > 1000, "The engine's stack was not usable again after a refusal.");
+  // Whether 2,000 nested groups fit depends on the browser's stack; either answer is right, ending the program is not.
+  check(["match", "insufficient stack"].includes(first.deepNonBacktracking(2000)),
+    "Deeply nested NonBacktracking Regex neither matched nor was refused.");
+  check(first.deepNonBacktracking(100) === "match", "Shallow NonBacktracking Regex did not match.");
+
   document.body.dataset.testCase = "options";
   check(first.variable("MODE") === "page", "Environment override was lost.");
   // A long crosses as a bigint.

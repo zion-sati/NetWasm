@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -596,4 +599,49 @@ public static partial class PageExports
 
     [JSExport("print")]
     public static void Print(string text) => Console.WriteLine(text);
+
+    private static int _stackDepth;
+
+    // Recursion that checks the engine's stack at every level is stopped with InsufficientExecutionStackException
+    // while the stack still has room, so the exception can be caught; the depth it reached comes back.
+    [JSExport("recurseUntilRefused")]
+    public static int RecurseUntilRefused()
+    {
+        _stackDepth = 0;
+        try
+        {
+            Recurse();
+            return -1;
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            return _stackDepth;
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void Recurse()
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        _stackDepth++;
+        Recurse();
+    }
+
+    // Upstream's RegexMatchTests.StressTestDeepNestingOfConcat: NonBacktracking 2,000 groups deep. Where the engine's
+    // stack is too small, Regex's own checks stop it with InsufficientExecutionStackException.
+    [JSExport("deepNonBacktracking")]
+    public static string DeepNonBacktracking(int depth)
+    {
+        string pattern = string.Concat(Enumerable.Repeat("([a-e]*", depth)) + new string(')', depth) + "$";
+        AppContext.SetData("REGEX_NONBACKTRACKING_MAX_AUTOMATA_SIZE", 10_005);
+        try
+        {
+            return new Regex(pattern, RegexOptions.NonBacktracking)
+                .IsMatch(string.Concat(Enumerable.Repeat("abcde", 20))) ? "match" : "no match";
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            return "insufficient stack";
+        }
+    }
 }
