@@ -27,6 +27,12 @@ public interface IFieldAttributeDescriptorReader
     ImmutableArray<CustomAttributeDescriptor> Read(EntityKey field, string attributeFullName);
 }
 
+// Every attribute a property declares, its types read in the generic context of the property's declaring type.
+public interface IPropertyAttributeDescriptorReader
+{
+    ImmutableArray<CustomAttributeDescriptor> Read(EntityKey declaration, CliGenericContext context);
+}
+
 public interface IAssemblyAttributeDescriptorReader
 {
     // The attributes the assembly declares on itself of the named type (with generic ones, whose type has no name), or
