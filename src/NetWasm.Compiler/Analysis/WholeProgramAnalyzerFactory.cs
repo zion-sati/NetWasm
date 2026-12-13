@@ -172,6 +172,26 @@ internal sealed class WholeProgramAnalyzerFactory(
         var types = parts.Types;
         IMethodRewriteRule ConstantCalls() => parts.ConstantCalls();
         var constantCallFolding = parts.ConstantCallFolding;
+        IReachableProgramReducer RuntimeTypeMethodLookups()
+        {
+            var typeMethods = typeFinder.FindType("System.Type").Methods.Select(methodRepository.GetMethod);
+            var baseType = typeMethods.Single(method => method.Name == "get_BaseType" && !method.IsStatic);
+            var nullReference = typeFinder.FindType("System.NullReferenceException").Methods.Select(methodRepository.GetMethod)
+                .Single(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.Length == 0);
+            var notSupported = typeFinder.FindType("System.PlatformNotSupportedException").Methods
+                .Select(methodRepository.GetMethod)
+                .Single(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.Length == 1);
+            var graphs = new ControlFlowGraphBuilderFactory().Create();
+            return new MethodLookups.RuntimeTypeMethodLookupReducer(calls, graphs,
+                new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
+                    .Create(typeRepository, fieldRepository, methodRepository),
+                baseTypes, typeDefinitions, methodRepository, methodInstances, symbols, new AttributeQueryBodyRewriter(),
+                methodInstances.ResolveMethodInstance(baseType.Key.Assembly, baseType.Key.MetadataToken, baseType.Name, 0),
+                methodInstances.ResolveMethodInstance(nullReference.Key.Assembly, nullReference.Key.MetadataToken,
+                    nullReference.Name, 0),
+                methodInstances.ResolveMethodInstance(notSupported.Key.Assembly, notSupported.Key.MetadataToken,
+                    notSupported.Name, 0));
+        }
         var reducers = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
         // The calls the one-method rewrite renames, which the receiver flow's replays match to the first build's.
         var renamedCalls = new ReceiverFlow.RenamedCalls();
@@ -191,6 +211,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // follows the reductions' rewrites, which can change the program's run-time types: each round lowers the query
         // again.
         growing.Add(parts.RuntimeTypeAttributeQueries);
+        // Correctness too: Type.GetMethod with a constant name and parameter types answers on a Type known only at run
+        // time from the classes that declare such a method, which the reductions' rewrites can add.
+        growing.Add(RuntimeTypeMethodLookups());
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,
