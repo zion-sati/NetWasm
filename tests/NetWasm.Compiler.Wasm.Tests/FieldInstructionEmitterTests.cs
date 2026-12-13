@@ -16,6 +16,7 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 public sealed class FieldInstructionEmitterTests
 {
@@ -33,6 +34,27 @@ public sealed class FieldInstructionEmitterTests
         Assert.Same(GetCodeWriter(request), projection.Writer);
         Assert.Empty(GetCodeBytes(request));
         Assert.Equal(stackSize, request.Stack.Count);
+    }
+
+    // The lane planner gives no call result stored whole to a field store an aggregate projection owns; one that did
+    // fails the method rather than write the lanes past the projection.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallResultStoredWholeThroughAProjectionFailsLoudly(bool addressTaken)
+    {
+        var valueType = CreateValueType();
+        var request = CreateRequest(
+            CilOperation.StoreField,
+            [CliValueKind.ManagedReference, CliValueKind.ValueType],
+            new CilOperand.FieldInstance(new FieldInstanceModel(
+                CreateField(valueType), CliTypeIdentity.Named(Assembly, "Test", "Owner", false), valueType)),
+            CallResultStoredWholeThroughProjection(CreateMethodEmissionContext(), valueType, addressTaken));
+
+        var failure = Assert.Throws<InvalidOperationException>(() => Emit(CreateEmitter(), request));
+
+        Assert.Contains("IL_0000 goes through an aggregate projection", failure.Message);
+        Assert.Empty(GetCodeBytes(request));
     }
 
     private sealed class SelectedProjection : IAddressTakenAggregateProjectionEmitter
@@ -215,6 +237,38 @@ public sealed class FieldInstructionEmitterTests
         Assert.Equal((uint)(40 + elementIndex), instructions[0].Operand.UnsignedValue);
         Assert.DoesNotContain(instructions, instruction =>
             instruction.Opcode is WasmOpcodes.I64Load or WasmOpcodes.I64Store);
+    }
+
+    // A field load of a local the method returns in lanes reads the field's lane: the local's address pushed nothing to
+    // read through, and the field's value takes the receiver's place on the stack.
+    [Fact]
+    public void LoadsAFieldOfALocalReturnedInLanesFromItsLane()
+    {
+        var shape = new StructResultShape(CreateValueType(),
+        [
+            new StructResultField(0, 4, CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliValueKind.I4),
+            new StructResultField(8, 8, CliTypeIdentity.Primitive("i8", CliValueKind.I8), CliValueKind.I8),
+        ], 16);
+        var locals = StructResultLocals.Sequential(40, [CliValueKind.I4, CliValueKind.I8]);
+        var context = CreateMethodEmissionContext() with
+        {
+            ReturnLanes = new ReturnLanePlan([], [], [], shape, [], ImmutableDictionary<int, int>.Empty,
+                ImmutableDictionary<int, int>.Empty.Add(0, 1), []),
+            StructResultLocals = locals,
+        };
+        var fieldType = CliTypeIdentity.Primitive("i8", CliValueKind.I8);
+        var request = CreateRequest(
+            CilOperation.LoadField,
+            [CliValueKind.ManagedReference],
+            new CilOperand.FieldInstance(new FieldInstanceModel(CreateField(fieldType), CreateValueType(), fieldType)),
+            context);
+
+        Emit(CreateEmitter(), request);
+
+        var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        Assert.Equal(CliValueKind.I8, Assert.Single(request.Stack));
+        Assert.Equal([WasmOpcodes.LocalGet, WasmOpcodes.LocalSet], instructions.Select(static instruction => instruction.Opcode));
+        Assert.Equal((uint)locals.For(shape)[1], instructions[0].Operand.UnsignedValue);
     }
 
     [Fact]

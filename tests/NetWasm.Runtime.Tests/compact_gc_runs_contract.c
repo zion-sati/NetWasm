@@ -22,10 +22,15 @@ static size_t fail_bytes;
 static const size_t reference_offsets[] = {0};
 static const NetWasmGcDescriptor reference = {reference_offsets, 1};
 
+/* The host's memory in use, and a limit on it when not zero. */
+static size_t host_bytes, host_limit;
+
 static void *allocate_memory(size_t bytes, size_t alignment)
 {
     assert(alignment <= ALIGNMENT);
     if (fail_allocation || (fail_bytes != 0 && bytes == fail_bytes)) return NULL;
+    if (host_limit != 0 && bytes > host_limit - host_bytes) return NULL;
+    host_bytes += bytes;
     allocations++;
     void *result = malloc(bytes);
     /* Backing memory is not assumed to be zero. */
@@ -35,8 +40,8 @@ static void *allocate_memory(size_t bytes, size_t alignment)
 
 static void release_memory(void *address, size_t bytes, size_t alignment)
 {
-    (void)bytes;
     (void)alignment;
+    host_bytes -= bytes;
     releases++;
     free(address);
 }
@@ -407,6 +412,49 @@ static void refused_memory_is_reported(void)
     netwasm_gc_destroy(gc);
 }
 
+
+/* As on desktop .NET, a heap that one size of object exhausted serves any size
+ * once those objects die: a program that catches the OutOfMemoryException,
+ * drops what it built and collects can allocate smaller, larger and large
+ * objects again from the memory the host already gave. */
+static void an_exhausted_heap_serves_other_sizes_after_a_collection(void)
+{
+    uintptr_t head = 0;
+    Roots roots = {&head, 1};
+    host_limit = 4u * 1024u * 1024u;
+    NetWasmGc *gc = create(&roots, 64 * 1024);
+    size_t built = 0;
+    for (;;) {
+        uintptr_t *node = (uintptr_t *)bump(gc, 3, sizeof(uintptr_t), &reference);
+        if (node == NULL) {
+            void *result = NULL;
+            NetWasmGcResult status = test_allocate(gc, 3, sizeof(uintptr_t), &reference, &result);
+            if (status != NETWASM_GC_OK) {
+                assert(status == NETWASM_GC_OUT_OF_MEMORY);
+                break;
+            }
+            node = result;
+        }
+        node[0] = head;
+        head = (uintptr_t)node;
+        built++;
+    }
+    assert(built > 10000);
+    head = 0;
+    netwasm_gc_collect(gc);
+    assert(netwasm_gc_object_count(gc) == 0);
+    for (size_t index = 0; index < 100; index++) {
+        unsigned char *small = allocate(gc, 2000, 1, NULL);
+        assert(zeroed(small, 2000));
+        unsigned char *tiny = allocate(gc, 8, 1, NULL);
+        assert(zeroed(tiny, 8));
+    }
+    unsigned char *large = allocate(gc, 100000, 1, NULL);
+    assert(zeroed(large, 100000));
+    netwasm_gc_destroy(gc);
+    host_limit = 0;
+}
+
 #endif
 
 /* Every size from one byte to past the small limit has a slot of its own:
@@ -599,6 +647,7 @@ int main(void)
     a_full_area_table_is_reported();
     the_rescan_traces_large_objects();
     empty_chunks_go_back_to_the_host();
+    an_exhausted_heap_serves_other_sizes_after_a_collection();
 #endif
     every_size_keeps_its_slot();
     seeded_graphs();

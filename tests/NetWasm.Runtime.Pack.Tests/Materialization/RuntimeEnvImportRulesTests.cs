@@ -43,7 +43,7 @@ public sealed class RuntimeEnvImportRulesTests
     public void RejectsWhatTheJavaScriptCannotSupply(string imports, bool rawWasmOutput, string message)
     {
         var parsed = imports.Split(';').Select(import => import.Split('=')).Select(parts => new RuntimeEnvImport(parts[0], parts[1]));
-        var error = Assert.Throws<InvalidOperationException>(() =>
+        var error = Assert.Throws<InvalidTaskInputException>(() =>
             RuntimeEnvImportRules.Validate([.. parsed], rawWasmOutput, Modules, Runtime));
 
         Assert.Contains(message, error.Message, StringComparison.Ordinal);
@@ -52,7 +52,7 @@ public sealed class RuntimeEnvImportRulesTests
     [Fact]
     public void RequiresDeclaredModulesAndTheRuntimesFunctions()
     {
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidTaskInputException>(() =>
             RuntimeEnvImportRules.Validate([new("glClear", "webgl")], true, null, Runtime));
         Assert.Throws<ArgumentNullException>(() =>
             RuntimeEnvImportRules.Validate([new("glClear", "webgl")], true, Modules, null!));

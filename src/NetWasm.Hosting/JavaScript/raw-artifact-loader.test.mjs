@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
+import { isContractError } from "./contract-error.mjs";
 import {
   loadRawArtifacts,
   projectRawModuleInventory,
@@ -106,13 +107,13 @@ test("rejects integrity and transport failures before loading executable content
     hashBytes: async bytes => bytes[0] === application[0] ? "f".repeat(64) : sha256(bytes),
     compileModule: async () => { calls.push("compile"); return {}; },
     importModule: async () => { calls.push("import"); return {}; },
-  })), /integrity/);
+  })), error => isContractError(error) && /integrity check failed/.test(error.message));
   assert.deepEqual(calls, []);
 
   for (const invalidDigest of [null, "", "A".repeat(64), "a".repeat(63), "g".repeat(64)]) {
     await assert.rejects(() => loadRawArtifacts(createRequest({
       hashBytes: async () => invalidDigest,
-    })), /hasher/);
+    })), error => !isContractError(error) && /hasher/.test(error.message));
   }
   for (const bytes of [null, new ArrayBuffer(2), [1, 2], "bytes"]) {
     await assert.rejects(() => loadRawArtifacts(createRequest({

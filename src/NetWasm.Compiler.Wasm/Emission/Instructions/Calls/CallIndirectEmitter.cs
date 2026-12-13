@@ -15,8 +15,9 @@ using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 
-// A managed calli calls the static method of its signature whose address the pointer holds, found by searching the
-// methods' addresses; a pointer to no such method throws InvalidCastException.
+// A managed calli calls the static method whose address the pointer holds, found by searching the addresses of the
+// methods its signature admits (CallIndirectTargetSignature); a pointer to no such method stops the program
+// (ManagedExceptionKind.DispatchMiss).
 internal sealed class CallIndirectEmitter(
     ITargetLayout layouts,
     IKeyedDispatchEmitter keyedDispatch,
@@ -68,7 +69,7 @@ internal sealed class CallIndirectEmitter(
         var functionSlot = argumentBase + signature.ParameterTypes.Length;
         var compatible = request.Target.CallableMethods.Read().Values
             .Where(target => target.Definition.IsStatic &&
-                DelegateSignatureComparer.AreEqual(target.Signature, signature))
+                CallIndirectTargetSignature.Admits(target.Signature, signature))
             .Select(target => (Address: functionIndices.Resolve(new FunctionAddress(target)), Target: target))
             .DistinctBy(entry => entry.Address)
             .OrderBy(entry => entry.Address)
@@ -78,7 +79,7 @@ internal sealed class CallIndirectEmitter(
             layouts.Target.UsesMemory64,
             [.. compatible.Select(entry => new KeyRange(entry.Address, entry.Address))],
             index => EmitTargetCall(compatible[index].Target),
-            () => exceptions.Emit(code, ManagedExceptionKind.InvalidCast, request.Context.ManagedThrowFunction)));
+            () => exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, request.Context.ManagedThrowFunction)));
 
         void EmitTargetCall(MethodInstanceModel target)
         {

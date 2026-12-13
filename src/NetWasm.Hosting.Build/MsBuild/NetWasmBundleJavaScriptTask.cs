@@ -71,7 +71,7 @@ public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK041: {exception.Message}");
+            Log.LogError($"NWSDK041: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -82,7 +82,7 @@ public sealed class NetWasmBundleJavaScriptTask : Microsoft.Build.Utilities.Task
         if (RuntimeUrlPrefix != "./" && !RuntimeUrlPrefix.Split('/')[..^1].All(segment => segment == "..")
             || !RuntimeUrlPrefix.EndsWith('/'))
         {
-            throw new ArgumentException("The JavaScript runtime URL prefix must be ./ or a sequence of ../.");
+            throw new InvalidTaskInputException("The JavaScript runtime URL prefix must be ./ or a sequence of ../.");
         }
         var manifestPath = Path.GetFullPath(RuntimeManifestPath);
         var modules = JavaScriptRuntimeManifest.Read(manifestPath);

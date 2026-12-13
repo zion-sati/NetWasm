@@ -243,7 +243,13 @@ internal sealed class PointerWalkVersioner(
                 indices[target] is var destination && destination >= walk.Head && destination <= walk.Back
                 ? RenumberedInstructions.Local(positions[destination])
                 : instruction.Operand;
-            list.Add(new CilInstruction(0, 1, instruction.Operation, operand) { SequencePointOffset = instruction.SequencePointOffset });
+            // Each copied instruction reports its own line, not that of the entry branch the copy is spliced in for.
+            list.Add(new CilInstruction(0, 1, instruction.Operation, operand)
+            {
+                SequencePointOffset = instruction.LineOffset,
+                CallSite = instruction.CallSite,
+                Suspends = instruction.Suspends,
+            });
             if (walk.Addresses.Contains(index)) Add(CilOperation.Call, nonZero);
         }
         Add(CilOperation.Branch, new CilOperand.BranchTarget(instructions[walk.Back].NextOffset));

@@ -75,7 +75,10 @@ public sealed class RawModuleLinkExecution(
                 settings.BackendPreset,
                 settings.Converge,
                 settings.LowMemoryUnused,
-                request.DebugInformation is not null);
+                request.DebugInformation is not null,
+                settings.MergeSimilarFunctions,
+                settings.LoopBranchLayout,
+                settings.CommutativeOperandOrder);
             _files.Move(workspace.LinkedModulePath, request.OutputPath);
             for (var index = 0; index < request.Pieces.Length; index++)
             {
@@ -88,7 +91,9 @@ public sealed class RawModuleLinkExecution(
                     settings.BackendPreset,
                     settings.Converge,
                     settings.LowMemoryUnused,
-                    request.DebugInformation is not null);
+                    request.DebugInformation is not null,
+                    loopBranchLayout: settings.LoopBranchLayout,
+                    commutativeOperandOrder: settings.CommutativeOperandOrder);
                 _files.Move(optimized, piece.OutputPath);
             }
         }

@@ -31,10 +31,11 @@ internal sealed class StackTraceReachabilityRootProvider :
         var exception = types.FindType("System.Exception");
         var stackTrace = exception.Fields
             .Select(fields.GetField)
-            .Single(field => field.Name == "_stackTrace");
+            .ContractMember(field => field.Name == "_stackTrace", "System.Exception", "_stackTrace");
         var @string = types.FindType("System.String");
         var sidecars = types.FindType("System.Runtime.InteropServices.ProgramSidecars");
-        var loader = sidecars.Methods.Single(method => methods.GetMethod(method).Name == "LoadMethodSymbols");
+        var loader = sidecars.Methods.ContractMember(method => methods.GetMethod(method).Name == "LoadMethodSymbols",
+            "System.Runtime.InteropServices.ProgramSidecars", "LoadMethodSymbols");
         return new([exception.Key, @string.Key], [stackTrace.Key], [loader]);
     }
 }

@@ -13,7 +13,9 @@ namespace NetWasm.Compiler.Tests;
 
 // An interface call with many targets calls one shared dispatch function per declaration (SharedVirtualDispatch):
 // 40 implementations, classes and structs, through an interface whose methods take arguments and return a scalar or
-// a struct, give each implementation's result; with few implementations the call dispatches in place.
+// a struct, give each implementation's result, as does a constrained call through a type parameter instantiated over
+// the interface itself (a reference type, so the receiver is the reference its address holds); with few
+// implementations the call dispatches in place.
 public sealed partial class SharedVirtualDispatchCompilationTests
 {
     private const int Implementations = 40;
@@ -98,6 +100,13 @@ public sealed partial class SharedVirtualDispatchCompilationTests
         source.AppendLine(CultureInfo.InvariantCulture, $$"""
             public static class EntryPoint
             {
+                static int Areas<T>(T[] items, int scale) where T : IShape
+                {
+                    var sum = 0;
+                    foreach (var item in items) sum += item.Area(scale);
+                    return sum;
+                }
+
                 public static int Run(int input)
                 {
                     IShape[] shapes = [{{shapes}}];
@@ -116,7 +125,7 @@ public sealed partial class SharedVirtualDispatchCompilationTests
                         boundsB += bounds.B;
                         names += shape.Name().Length;
                     }
-                    return area == {{area}} && boundsA == {{boundsA}}L && boundsB == {{boundsB}} && names == {{nameLength}} &&
+                    return area == {{area}} && Areas<IShape>(shapes, 2) == {{area}} && boundsA == {{boundsA}}L && boundsB == {{boundsB}} && names == {{nameLength}} &&
                         spread == {{spread}}
                         ? input + 1 : 0;
                 }

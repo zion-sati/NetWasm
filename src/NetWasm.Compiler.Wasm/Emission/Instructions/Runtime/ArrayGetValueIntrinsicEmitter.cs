@@ -27,7 +27,7 @@ internal sealed class ArrayGetValueIntrinsicEmitter(
     {
         var array = request.Local(0, CliValueKind.ManagedReference);
         var result = request.Local(0, CliValueKind.ManagedReference);
-        receivers.Validate(code, array, request.Instruction.Context.ManagedThrowFunction);
+        receivers.Validate(request, code, array);
         var elementId = request.Instruction.Context.NumericTemporaryI4;
         var underlying = request.Instruction.Context.NumericTemporaryI4Second;
         var payloadOffset = request.Instruction.Context.ObjectTemporary;

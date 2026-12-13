@@ -27,6 +27,7 @@ public sealed class ConstantReturnTests
     [InlineData("local", CliValueKind.I4, false, 3)]
     [InlineData("both paths", CliValueKind.I4, false, 1)]
     [InlineData("past nops", CliValueKind.ManagedReference, true, 0)]
+    [InlineData("dead branches", CliValueKind.ManagedReference, true, 0)]
     public void EveryReturnOfOneConstantIsThatConstant(string shape, CliValueKind kind, bool isNull, int value)
     {
         var body = Callee(kind, Returning(shape));
@@ -249,6 +250,13 @@ public sealed class ConstantReturnTests
             I(0, CilOperation.Nop), I(0, CilOperation.Return),
         ],
         "nothing before" => [I(0, CilOperation.Nop), I(0, CilOperation.Return)],
+        // A fold's leftovers past the null's ret: branches that nothing reaches, one into a ret, enter nothing.
+        "dead branches" =>
+        [
+            I(0, CilOperation.LoadNull), I(0, CilOperation.Return), I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(0, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)), I(0, CilOperation.Nop), I(0, CilOperation.Return),
+            I(0, CilOperation.Nop), I(0, CilOperation.Branch, new CilOperand.BranchTarget(2)),
+        ],
         _ => throw new ArgumentOutOfRangeException(nameof(shape)),
     };
 

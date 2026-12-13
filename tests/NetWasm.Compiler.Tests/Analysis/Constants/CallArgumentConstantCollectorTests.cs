@@ -32,7 +32,7 @@ public sealed class CallArgumentConstantCollectorTests
     [Fact]
     public void RejectsMissingResolverAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants()));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(null!, NonNullCalls.None));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(Managed(), null!));
     }
@@ -200,6 +200,63 @@ public sealed class CallArgumentConstantCollectorTests
         Assert.Equal(returnsNoNull ? new ScalarConstant.NonNull() : null, Assert.Single(calls[1].Arguments));
     }
 
+    // The address of a local, argument, static, array element (of either kind) or field, or of a box's value, is never
+    // null, whatever the instruction popped to make it; one loaded from a local, or offset from such an address, may be.
+    [Theory]
+    [InlineData("local", true)]
+    [InlineData("argument", true)]
+    [InlineData("static", true)]
+    [InlineData("field", true)]
+    [InlineData("element", true)]
+    [InlineData("rectangular", true)]
+    [InlineData("unbox", true)]
+    [InlineData("loaded", false)]
+    [InlineData("offset", false)]
+    public void AnAddressNoInstructionCanMakeNullIsPassedNonNull(string shape, bool nonNull)
+    {
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedAddress);
+        var target = Method(2) with { Signature = signature };
+        target = target with { Definition = target.Definition with { Signature = signature } };
+        var caller = Method();
+        CilOperation[] address = shape switch
+        {
+            "local" => [CilOperation.LoadLocalAddress],
+            "argument" => [CilOperation.LoadArgumentAddress],
+            "static" => [CilOperation.LoadStaticFieldAddress],
+            "field" => [CilOperation.LoadNull, CilOperation.LoadFieldAddress],
+            "element" => [CilOperation.LoadNull, CilOperation.LoadInt32, CilOperation.LoadArrayElementAddress],
+            "rectangular" => [CilOperation.LoadNull, CilOperation.LoadInt32, CilOperation.LoadInt32,
+                CilOperation.LoadRectangularArrayElementAddress],
+            "unbox" => [CilOperation.LoadNull, CilOperation.Unbox],
+            "loaded" => [CilOperation.LoadLocal],
+            _ => [CilOperation.LoadLocalAddress, CilOperation.LoadInt32, CilOperation.Add],
+        };
+        CilOperand Operand(CilOperation operation) => operation switch
+        {
+            CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress or CilOperation.LoadLocal => new CilOperand.Index(0),
+            CilOperation.LoadInt32 => new CilOperand.ConstantI4(1),
+            _ => new CilOperand.None(),
+        };
+        var body = Body([
+            .. address.Select((operation, offset) => Instruction(offset, operation, Operand(operation))),
+            Instruction(address.Length, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(address.Length + 1, CilOperation.Return)]) with
+        { Method = caller.Definition, MethodInstance = caller };
+        // Each push of the address's operands deepens the stack by one; the address's own instruction leaves one.
+        int[] depths = shape switch
+        {
+            "field" or "unbox" => [0, 1, 1, 1],
+            "element" => [0, 1, 2, 1, 1],
+            "rectangular" => [0, 1, 2, 3, 1, 1],
+            "offset" => [0, 1, 2, 1, 1],
+            _ => [0, 1, 1],
+        };
+
+        var calls = AsCollector(Collector()).Collect(Managed(caller, body, depths), NonNullCalls.None);
+
+        Assert.Equal(nonNull ? new ScalarConstant.NonNull() : null, Assert.Single(Assert.Single(calls).Arguments));
+    }
+
     // A void call pushes nothing, whatever is said of it.
     [Fact]
     public void AVoidCallPassesNothingOn()
@@ -322,7 +379,9 @@ public sealed class CallArgumentConstantCollectorTests
 
     private static ICallArgumentConstantCollector AsCollector(ICallArgumentConstantCollector collector) => collector;
 
-    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow());
+    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants());
+
+    private static ConstantValueFlow Constants() => new(new StackEffectResolver(new MethodFacts()));
 
     private static NonNullValueFlow Flow() => new(new MethodFacts(), new StackEffectResolver(new MethodFacts()));
 }

@@ -94,15 +94,16 @@ internal sealed class NativeMarshallingMembers
     {
         var type = _types.Value.FindType(typeName);
         var method = type.Methods.Select(_methods.GetMethod)
-            .Single(method => method.Name == name && (genericArity is null || method.GenericArity == genericArity) &&
-                (parameterCount is null || method.Signature.ParameterTypes.Length == parameterCount));
+            .ContractMember(method => method.Name == name && (genericArity is null || method.GenericArity == genericArity) &&
+                (parameterCount is null || method.Signature.ParameterTypes.Length == parameterCount), typeName, name);
         return new(method, CliTypeIdentity.FromDefinition(type), [], method.Signature);
     }
 
     private FieldInstanceModel Field(string typeName, string name)
     {
         var type = _types.Value.FindType(typeName);
-        var field = type.Fields.Select(_fields.GetField).Single(field => field.Name == name && !field.IsStatic);
+        var field = type.Fields.Select(_fields.GetField)
+            .ContractMember(field => field.Name == name && !field.IsStatic, typeName, name, "as an instance field");
         return new(field, CliTypeIdentity.FromDefinition(type), field.SignatureType);
     }
 }

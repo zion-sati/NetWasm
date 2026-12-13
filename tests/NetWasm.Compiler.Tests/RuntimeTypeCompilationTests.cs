@@ -1107,8 +1107,14 @@ public sealed class RuntimeTypeCompilationTests
     [InlineData("input.GetType().Assembly == typeof(string).Assembly", false, false, false, true, false)]
     [InlineData("input.GetType().GetElementType() == null", false, false, false, false, true)]
     [InlineData("input.GetType().IsPublic", false, false, false, false, false, true)]
+    // Run-time IsAssignableFrom reads a Nullable<T>'s underlying type, and its shared array arm, there only in a program
+    // that can make a shared array type, reads generic arguments, definitions and element types.
+    [InlineData("typeof(int?).IsAssignableFrom(input.GetType())", false, false, false, false, false, false, true)]
+    [InlineData("typeof(object[]).IsAssignableFrom(System.Array.CreateInstance(input > 0 ? typeof(string) : typeof(System.Uri), 1).GetType())",
+        true, false, true, false, true, false, true)]
     public void TheTypeTableCarriesOnlyTheSectionsAProgramCanQuery(
-        string query, bool generic, bool declaring, bool definitions, bool assemblies, bool elements, bool attributes = false)
+        string query, bool generic, bool declaring, bool definitions, bool assemblies, bool elements, bool attributes = false,
+        bool nullable = false)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileSource("TypeTableSections", $$"""
@@ -1126,8 +1132,9 @@ public sealed class RuntimeTypeCompilationTests
         Assert.Equal(42, ExecuteWithStandardWasiNode(
             compilation.ApplicationModule, assets.Directory, 41, WasmTarget.Wasm32, compilation.StaticDataEnd));
         Assert.Equal(generic, table.Header(17) != 0);
-        Assert.Equal(declaring || elements, table.Header(19) != 0);
+        Assert.Equal(declaring || elements || nullable, table.Header(19) != 0);
         Assert.Equal(elements, compilation.Program.RequiresElementTypes);
+        Assert.Equal(nullable, compilation.Program.RequiresNullableUnderlyingTypes);
         Assert.Equal(attributes, compilation.Program.RequiresTypeAttributes);
         Assert.Equal(attributes, table.Header(5) > NetWasm.Compiler.Layout.RuntimeTypeTableEncoder.HeaderFields * 32 + 32 * table.Header(4));
         Assert.Equal(definitions, table.DefinitionBits != 0);

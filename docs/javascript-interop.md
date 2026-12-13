@@ -228,7 +228,10 @@ function and the module: a component imports host functions through
 `<NetWasmRawWasm>true</NetWasmRawWasm>` for an executable.
 
 For an ordinary browser application rather than a worker, reachable
-`[JSImport]` declarations require `<NetWasmRawWasm>true</NetWasmRawWasm>`.
+`[JSImport]` declarations require `<NetWasmRawWasm>true</NetWasmRawWasm>`. In a
+WASI component, which has no JavaScript host, each one the program reaches
+throws `PlatformNotSupportedException` when called and the build warns
+`NW1023`.
 The same `NetWasmJavaScriptModule` item supplies page-owned modules; in
 that boundary the module runs in the page realm and may access the DOM. Follow
 the [output-kind walkthrough](sdk-quickstart.md#choose-the-output-kind)
@@ -280,7 +283,7 @@ const request = {
   schemaVersion: 1,
   buildFingerprint: manifest.buildFingerprint,
   deploymentManifestSha256: sha256,
-  arguments: [],
+  arguments: ["App"],
   environment: [],
   grants: {
     environment: [], preopens: [], network: "denyAll",
@@ -298,6 +301,12 @@ if (result.primaryFailure !== null || result.exitCode !== 0) {
   throw new Error(JSON.stringify(result));
 }
 ```
+
+`arguments` is the command line as WASI passes it: the program name first,
+then the arguments `Main` receives. `Environment.GetCommandLineArgs()` returns
+all of it, as on desktop .NET, and the generated `run()` helper passes the
+assembly name as the program name. `arguments: ["App", "--verbose"]` gives
+`Main` the one argument `--verbose`.
 
 A failed result names a stable `code` and `message` in `primaryFailure`. When
 the host caught an error, the failure also carries `detail`: that error's name
@@ -525,7 +534,9 @@ describes. `JSHost.DotnetInstance` and .NET's generated binding types
 component, `JSHost.GlobalThis`, `JSHost.ImportAsync`, `JSObject`'s property
 members and every `[JSImport]` throw `PlatformNotSupportedException` too, as on
 .NET's platforms without a browser, so a component can reach them without
-importing anything from the JavaScript host.
+importing anything from the JavaScript host. The build warns `NW1023` once for
+each such member or import the program reaches;
+`NetWasmJavaScriptInteropAsError=true` makes it an error.
 
 ### Libraries built for the browser
 
@@ -540,8 +551,8 @@ stays an ordinary method, and the build warns `NW1018`: JavaScript cannot call
 that export, and such an import throws `PlatformNotSupportedException`.
 Without a JavaScript host, as in a WASI component, the library's imports keep
 the generator's bodies, whose binding throws `PlatformNotSupportedException`
-as on .NET's platforms without a browser, and its exports are ordinary
-methods. Page code reaches a browser library's exports through `open()`, not
+as on .NET's platforms without a browser, with warning `NW1023` for each one
+the program reaches, and its exports are ordinary methods. Page code reaches a browser library's exports through `open()`, not
 .NET's `getAssemblyExports`.
 
 Such a library usually ships its JavaScript as static web assets, files in

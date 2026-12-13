@@ -123,6 +123,7 @@ internal enum RuntimeImportSymbol
     IsAssignableShared,
     ArrayCopyShared,
     ArraySetValueShared,
+    ReportDispatchMiss,
 }
 
 internal readonly record struct RuntimeImportBinding(
@@ -208,5 +209,6 @@ internal sealed class RuntimeImportCatalog : IRuntimeImportResolver
             IncludeUnhandledExceptionHint: true,
             IncludeObjectClone: true,
             IncludeUninitializedArrays: true,
-            IncludeSharedArrays: true);
+            IncludeSharedArrays: true,
+            IncludeDispatchMissReport: true);
 }

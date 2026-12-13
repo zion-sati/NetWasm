@@ -45,13 +45,43 @@ test("a command owns the terminal result after entry", async () => {
   assert.equal(result.exitCode, 23);
 });
 
-test("maps invocation failure without exposing exception details", async () => {
+test("maps invocation failure without exposing exception details", async t => {
+  t.mock.method(console, "error", () => {});
   const result = await executeCommand({
     run() { throw new Error("private command detail"); },
   });
   assert.equal(result.completionKind, "hostFailure");
   assert.equal(result.primaryFailure.code, "host.command-invoke");
   assert.doesNotMatch(JSON.stringify(result), /private/);
+});
+
+test("an invocation failure gives its whole error to the diagnostic stream once", async t => {
+  const reports = t.mock.method(console, "error", () => {});
+  const trap = new WebAssembly.RuntimeError("memory access out of bounds");
+
+  const result = await executeCommand({ run() { throw trap; } });
+
+  assert.equal(result.primaryFailure.code, "host.command-invoke");
+  assert.equal(reports.mock.callCount(), 1);
+  assert.equal(reports.mock.calls[0].arguments[1], trap);
+});
+
+test("an exit, a managed failure, a cancellation or a bad exit code reports nothing", async t => {
+  const reports = t.mock.method(console, "error", () => {});
+  const controller = new AbortController();
+  controller.abort();
+  const sink = Object.freeze({ write() {} });
+  const { imports } = createWasiPlatform(Object.freeze({ initialDirectory: null, network: null }))(Object.freeze({
+    arguments: [], environment: [], filesystem: null, grants: { network: "denyAll" },
+    signal: null, stderr: sink, stdin: null, stdout: sink,
+  }));
+
+  assert.equal((await executeCommand({ run: () => imports["wasi:cli/exit@0.3.2"].exitWithCode(3) })).exitCode, 3);
+  await executeCommand({ run() { throw new NetWasmManagedError("run", { managedType: 7 }); } });
+  await executeCommand({ run: () => 0, signal: controller.signal });
+  await executeCommand({ run: () => 1.5 });
+
+  assert.equal(reports.mock.callCount(), 0);
 });
 
 test("classifies only branded terminal evidence as a managed failure", async () => {

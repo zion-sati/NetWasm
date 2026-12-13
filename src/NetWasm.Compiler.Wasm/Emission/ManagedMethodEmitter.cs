@@ -28,7 +28,11 @@ namespace NetWasm.Compiler.Wasm.Emission;
 internal sealed record ManagedMethodEmission(
     byte[] Body,
     FilterEnvironmentLayout FilterEnvironment,
-    int WasmInstructionCount);
+    int WasmInstructionCount)
+{
+    // The call of the program as read each of the body's calls makes (IEmittedCallSiteReader).
+    public ImmutableArray<long> CallSites { get; init; } = [];
+}
 
 internal sealed class ManagedMethodEmitter(
     ITargetLayout layouts,
@@ -55,6 +59,7 @@ internal sealed class ManagedMethodEmitter(
     IRootSlotAllocator rootSlots,
     IExceptionFrameStrategySelector frameStrategies,
     ILandingPadRestorePlanner landingPadRestores,
+    IEmittedCallSiteReader callSites,
     IStructResultScratchPlanner? structResultScratch = null,
     IStructResultClassifier? structResults = null,
     IFieldArgumentPlanner? fieldArgumentPlanner = null,
@@ -107,7 +112,13 @@ internal sealed class ManagedMethodEmitter(
             .Where(storage => storage.Kind == ManagedAggregateStorageKind.Local)
             .Select(storage => storage.Index)
             .ToHashSet() ?? [];
-        var lanes = structLanePlanner?.Plan(emissionStructure, rootMap, returnShape, promotedLocals) ?? StructLanePlan.Empty;
+        // An address-taken or by-reference aggregate's projection, and a scalar-replaced aggregate's access (emitted
+        // ahead of the instruction's own emitter), emit their own stores.
+        var projectedStores = (addressTakenAggregatePromotions?.Projections.Keys ?? [])
+            .Concat(managedByRefAggregatePromotions?.Projections.Keys ?? [])
+            .Concat(managedAggregateValues?.Accesses.Keys ?? []).ToHashSet();
+        var lanes = structLanePlanner?.Plan(emissionStructure, rootMap, returnShape, promotedLocals, projectedStores) ??
+            StructLanePlan.Empty;
         var returnLanes = lanes.Return;
         var callResultLanes = lanes.CallResults;
         var argumentLanes = lanes.Arguments;
@@ -312,10 +323,14 @@ internal sealed class ManagedMethodEmitter(
         emitBody(code, emissionStructure, context);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        var body = output.Snapshots.Read();
         return new ManagedMethodEmission(
-            output.Snapshots.Read(),
+            body,
             filterEnvironment,
-            code.InstructionCount);
+            code.InstructionCount)
+        {
+            CallSites = callSites.Read(body, code.Calls),
+        };
     }
 
     // Without struct arguments passed by their fields: each argument is one parameter, after a return buffer's.

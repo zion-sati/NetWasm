@@ -50,8 +50,14 @@ internal sealed class WasmModuleEmitter(
     IStaticInitializerFunctionAppender staticInitializers,
     IRuntimeInitializerFunctionAppender runtimeInitializer,
     ICompiledUnitSymbolBinder unitSymbols,
-    ICompiledUnitPublisher units) : IWasmModuleEmitter
+    ICompiledUnitPublisher units,
+    ImplicitThrows.IImplicitThrowFolder implicitThrows,
+    Outlining.IWasmFunctionOutliner outliner,
+    Outlining.IWasmOutlineRegionSelectorProvider outlineSelectors) : IWasmModuleEmitter
 {
+    private readonly ImplicitThrows.IImplicitThrowFolder _implicitThrows = implicitThrows;
+    private readonly Outlining.IWasmFunctionOutliner _outliner = outliner;
+    private readonly Outlining.IWasmOutlineRegionSelectorProvider _outlineSelectors = outlineSelectors;
     private readonly IMethodRepository _methods =
         methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly ISymbolFormatter _symbols =
@@ -362,6 +368,17 @@ internal sealed class WasmModuleEmitter(
                 .Order(StringComparer.Ordinal)];
         }
 
+        // The regions' functions follow every other function, so they move no index. Before the fold, which takes each
+        // failed check for a throw of its own: a region's checks fold in the region's function.
+        if (request.OutlineSuspendPaths && _outlineSelectors.Create(functions, imports.Length) is { } selector)
+        {
+            _outliner.Outline(functions, imports.Length, selector);
+        }
+        // Last, so that the kinds' throw functions follow every other function and move no index.
+        if (request.FoldImplicitThrows)
+        {
+            _implicitThrows.Fold(functions, imports.Length, plan.FunctionIndices.ManagedThrowFunctionIndex);
+        }
         _moduleExportValidator.Validate(exports, nativeCallbackIndices);
         _boundaryPlans.Validate(functions, exports, imports.Length, boundaryEntries);
         units.Publish();

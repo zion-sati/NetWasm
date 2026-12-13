@@ -36,7 +36,7 @@ public sealed class NativeLibraryItemReaderTests
     {
         var reader = Assert.IsAssignableFrom<INativeLibraryItemReader>(new NativeLibraryItemReader());
 
-        var error = Assert.Throws<InvalidOperationException>(() => reader.Read([Item(library, target, path)]));
+        var error = Assert.Throws<InvalidTaskInputException>(() => reader.Read([Item(library, target, path)]));
 
         Assert.Contains("requires NetWasmLibraryName", error.Message, StringComparison.Ordinal);
     }
@@ -46,10 +46,10 @@ public sealed class NativeLibraryItemReaderTests
     {
         var reader = Assert.IsAssignableFrom<INativeLibraryItemReader>(new NativeLibraryItemReader());
         Assert.Throws<ArgumentNullException>(() => reader.Read(null!));
-        Assert.Throws<InvalidOperationException>(() => reader.Read([null!]));
+        Assert.Throws<InvalidTaskInputException>(() => reader.Read([null!]));
         var item = Item("mule", "wasm32", "/native/libmule.a");
         item.ItemSpec = " ";
-        Assert.Throws<InvalidOperationException>(() => reader.Read([item]));
+        Assert.Throws<InvalidTaskInputException>(() => reader.Read([item]));
     }
 
     private static ItemStub Item(string library, string target, string path) => new()

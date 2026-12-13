@@ -275,7 +275,7 @@ measurements, the tradeoffs and diagnostics.
 
 **C# 15** · **runtime async** · **JavaScript modules and Web Workers** · **native archives** · **WIT/WASI 0.3** ·
 **HTTP/JSON/XML/Regex** · **TLS and HTTP/2** · **expression trees** · **reflection-free DI** ·
-**TUnit/VSTest** · **Avalonia** · **wasm64** · **four garbage collectors**
+**TUnit/VSTest** · **Avalonia** · **code splitting** · **wasm64** · **four garbage collectors**
 
 - Build, run, publish and test with the ordinary `dotnet` CLI, `dotnet test`
   included, with TUnit or VSTest.
@@ -285,6 +285,8 @@ measurements, the tradeoffs and diagnostics.
 - Link the [native archives](docs/static-native-interop.md) packages built by
   Emscripten ship, and marshal handles, strings and structs to native code as
   desktop .NET does.
+- [Split a page's code](docs/code-splitting.md) into pieces the browser fetches
+  the first time they run, as `import()` does in JavaScript frameworks.
 - [Generate C# from WIT](docs/wit-bindings.md) and build components for any
   WASI 0.3 host.
 - Use LINQ, HTTP, JSON, XML and regular expressions from the framework, with
@@ -362,6 +364,7 @@ contract, and production diagnostics with broader host qualification.
 
 | Version | What's new |
 | --- | --- |
+| [0.17.0](docs/releases/0.17.0.md) | Code splitting: a page fetches parts of a program the first time they run; sorts and calls specialized for the arguments they are given; time zones as desktop .NET on Linux; JavaScript interop that compiles without a JavaScript host; almost 4 GiB of memory for `wasm32`; faster and smaller programs. |
 | [0.16.1](docs/releases/0.16.1.md) | Large applications compile faster; a library's JavaScript modules reach every program that references it; .NET 11's `System.Text.Json` and primitive types; smaller programs. |
 | [0.16.0](docs/releases/0.16.0.md) | Runtime async in WebAssembly, faster than desktop .NET on async workloads; debugging by C# line; calls that dispatch only to the types that reach them; large applications compile in less memory. |
 | [0.15.2](docs/releases/0.15.2.md) | HTTP service handlers that finish under the JavaScript host. |

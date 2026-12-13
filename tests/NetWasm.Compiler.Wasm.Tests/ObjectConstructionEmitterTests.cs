@@ -490,6 +490,30 @@ public sealed class ObjectConstructionEmitterTests
             instruction.Operand == WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
     }
 
+    // The constructor's call is the newobj's call of the program as read, of a reference or a value; the allocation's
+    // runtime calls are none.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheConstructorCallMakesTheNewObjectsCall(bool valueType)
+    {
+        var request = WithCallSite(CreateInstructionRequest(
+            CilOperation.NewObject,
+            operand: new CilOperand.Entity(ConstructorKey),
+            context: valueType ? CreateValueContext(0) : null), 9);
+
+        Emit(
+            (IInstructionCommandProvider)CreateEmitter(new RecordingLayoutProvider(), (_, _, _) => { },
+                types: valueType ? new ValueTypeResolver(CliTypeIdentity.Named(Assembly, "Test", "Value", isValueType: true)) : null),
+            request,
+            CreateFunctionIndexResolver(new FakeProgram()));
+
+        var calls = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions()
+            .Where(static instruction => instruction.Opcode == WasmOpcodes.Call).ToArray();
+        Assert.Equal(9, calls[^1].CallSite);
+        Assert.Single(calls, static call => call.CallSite != 0);
+    }
+
     [Fact]
     public void ConstructedValueTypeUsesItsOffsetAndConstructorInstance()
     {

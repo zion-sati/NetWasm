@@ -48,3 +48,14 @@ test("views every element type CoreLib numbers and rejects what it does not", ()
     assert.throws(() => new ManagedMemoryView(readMemory, 0, length, kind, release), /invalid/);
   }
 });
+
+// A wasm32 guest passes an address at 2 GiB or above as a negative i32; memories reach 4 GiB.
+const high = 0x8000_0100;
+const signed = address => address | 0;
+
+test("views a segment at a wasm32 guest's address at 2 GiB and above", () => {
+  const memory = new WebAssembly.Memory({ initial: 32_769 });
+  new Int32Array(memory.buffer, high, 2).set([7, 8]);
+  const view = new ManagedMemoryView(() => memory, signed(high), 2, 4, () => {});
+  assert.deepEqual([...view.slice()], [7, 8]);
+});

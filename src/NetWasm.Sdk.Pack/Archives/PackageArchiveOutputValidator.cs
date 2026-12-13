@@ -66,7 +66,7 @@ public sealed class PackageArchiveOutputValidator : IArchiveOutputValidator
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The written package archive could not be reopened for validation.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK014, "The written package archive could not be reopened for validation.", exception);
         }
     }
 

@@ -97,7 +97,9 @@ public sealed class JavaScriptModuleSupplyTaskTests : IDisposable
 
         Assert.False(task.Execute());
 
-        Assert.Equal("NWSDK060: invalid interop manifest", Assert.Single(build.Errors));
+        var error = Assert.Single(build.Errors);
+        Assert.StartsWith("NWSDK060: System.InvalidOperationException: invalid interop manifest", error, StringComparison.Ordinal);
+        Assert.Contains("   at ", error, StringComparison.Ordinal);
     }
 
     [Fact]

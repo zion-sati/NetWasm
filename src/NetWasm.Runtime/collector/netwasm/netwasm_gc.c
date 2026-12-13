@@ -31,6 +31,27 @@
  * ones. */
 #define NWGC_INLINE_ZERO_BYTES 512u
 #define NWGC_ALIGNMENT alignof(max_align_t)
+/* An object past the runs the runtime bumps (NETWASM_ALLOCATION_RUN_LIMIT bytes and up) starts on 16 bytes, in a
+ * slot of a multiple of 16 or as a large object, so the elements of an array long enough for a vector loop, a
+ * multiple of 16 bytes into it (NETWASM_ARRAY_INLINE_DATA_OFFSET), take 16-byte loads and stores that never
+ * straddle a 64-byte cache line. On 8 bytes (wasm32's max_align_t), one such access in four splits across two
+ * lines, which a copy, fill or search over the array pays on every line. The backing allocations of arenas and
+ * large objects are only NWGC_ALIGNMENT aligned, so they ask for the difference more and start where they align.
+ * A contract on a host whose max_align_t is already 16 raises it to reach that offset. */
+#ifndef NWGC_VECTOR_ALIGNMENT
+#define NWGC_VECTOR_ALIGNMENT 16u
+#endif
+_Static_assert(NWGC_VECTOR_ALIGNMENT % NWGC_ALIGNMENT == 0 && NETWASM_ALLOCATION_RUN_LIMIT % NWGC_VECTOR_ALIGNMENT == 0,
+               "vector alignment is a multiple of an allocation's, and the runs end on it");
+/* A large object starts on a 64-byte cache line, so the elements of every large array start at the same offset in
+ * their line (NETWASM_ARRAY_INLINE_DATA_OFFSET). A bulk copy between two of them (memory.copy, which Wasmtime runs
+ * as the host's memmove) then reads and writes at congruent addresses, the case the host's copy runs fastest: on
+ * x64 glibc, a 12,000-byte copy takes about 144 cycles with source and destination congruent mod 64 and 211 to 275
+ * otherwise, and a 4,096-byte one about 58 against 77 to 100. A large object asks for up to 56 bytes more. */
+#ifndef NWGC_LARGE_ALIGNMENT
+#define NWGC_LARGE_ALIGNMENT 64u
+#endif
+_Static_assert(NWGC_LARGE_ALIGNMENT % NWGC_VECTOR_ALIGNMENT == 0, "a large object's alignment is a multiple of the vector one");
 #define NWGC_WORD_BITS (sizeof(uintptr_t) * CHAR_BIT)
 #define NWGC_CLASS_COUNT (NWGC_SMALL_LIMIT / NWGC_ALIGNMENT)
 #if UINTPTR_MAX <= UINT32_MAX
@@ -109,19 +130,24 @@ struct NetWasmGcLarge {
     /* With generations: allocated since the last collection, and a store set a card over it since. */
     bool young;
     bool written;
+    /* The backing allocation and its size: the header starts up to NWGC_LARGE_ALIGNMENT - NWGC_ALIGNMENT bytes
+     * into it, where the object after it lands on NWGC_LARGE_ALIGNMENT. */
+    void *allocation;
     size_t allocation_bytes;
     size_t payload_bytes;
-    /* The object follows, aligned like any allocation. */
-    max_align_t object[];
+    /* The object follows, on NWGC_LARGE_ALIGNMENT. */
+    _Alignas(NWGC_LARGE_ALIGNMENT) unsigned char object[];
 };
 
 struct NetWasmGcArena {
     NetWasmGcArena *next;
+    /* The backing allocation and its size: the arena starts up to NWGC_VECTOR_ALIGNMENT - NWGC_ALIGNMENT bytes into
+     * it, where its blocks land on NWGC_VECTOR_ALIGNMENT. */
+    void *allocation;
     size_t allocation_bytes;
     size_t capacity;
     size_t used;
-    max_align_t alignment;
-    unsigned char data[];
+    _Alignas(NWGC_VECTOR_ALIGNMENT) unsigned char data[];
 };
 
 typedef struct {
@@ -273,11 +299,26 @@ static NetWasmGcClass *block_class(NetWasmGc *gc, const NetWasmGcBlock *block)
     return &gc->classes[block->traced][block_class_index(block)];
 }
 
+/* The alignment of a class's slots and of its first slot: NWGC_VECTOR_ALIGNMENT past the runs the runtime bumps,
+ * whose sizes it computes itself (NETWASM_ALLOCATION_SLOT). */
+static inline size_t slot_alignment(size_t slot_bytes)
+{
+    return slot_bytes > NETWASM_ALLOCATION_RUN_LIMIT ? NWGC_VECTOR_ALIGNMENT : NWGC_ALIGNMENT;
+}
+
 /* A slot always extends past its object, so an object's end is never another
  * object's start and a one-past-end reference names exactly one object. */
-static bool slot_size(size_t bytes, size_t *slot_bytes)
+static inline bool slot_size(size_t bytes, size_t *slot_bytes)
 {
-    return bytes != SIZE_MAX && align_size(bytes + 1, NWGC_ALIGNMENT, slot_bytes);
+    return bytes != SIZE_MAX && align_size(bytes + 1, NWGC_ALIGNMENT, slot_bytes) &&
+        align_size(*slot_bytes, slot_alignment(*slot_bytes), slot_bytes);
+}
+
+/* The first boundary of a power-of-two alignment in a backing allocation, at most that alignment less
+ * NWGC_ALIGNMENT bytes into it. */
+static void *aligned_in(unsigned char *allocation, size_t alignment)
+{
+    return allocation + (((uintptr_t)0 - (uintptr_t)allocation) & (alignment - 1));
 }
 
 /* An object's size from its layout. */
@@ -491,14 +532,14 @@ static size_t block_slot_count(size_t slot_bytes, size_t *words, size_t *slots_o
         size_t bitmap_bytes = bitmap_words * sizeof(uintptr_t) * 3;
         size_t offset;
         if (add_overflow(sizeof(NetWasmGcBlock), bitmap_bytes, &offset) ||
-            !align_size(offset, NWGC_ALIGNMENT, &offset)) return 0;
+            !align_size(offset, slot_alignment(slot_bytes), &offset)) return 0;
         if (offset <= NWGC_BLOCK_BYTES && slots <= (NWGC_BLOCK_BYTES - offset) / slot_bytes)
             lower = slots;
         else upper = slots - 1;
     }
     *words = (lower + NWGC_WORD_BITS - 1) / NWGC_WORD_BITS;
     if (!align_size(sizeof(NetWasmGcBlock) + *words * sizeof(uintptr_t) * 3,
-            NWGC_ALIGNMENT, slots_offset)) return 0;
+            slot_alignment(slot_bytes), slots_offset)) return 0;
     return lower;
 }
 
@@ -511,12 +552,15 @@ static NetWasmGcResult acquire_block_storage(NetWasmGc *gc, NetWasmGcBlock **res
         size_t allocation_bytes;
         if (multiply_overflow(blocks, NWGC_BLOCK_BYTES, &payload_bytes) ||
             add_overflow(sizeof(NetWasmGcArena), payload_bytes, &allocation_bytes) ||
+            add_overflow(allocation_bytes, NWGC_VECTOR_ALIGNMENT - NWGC_ALIGNMENT, &allocation_bytes) ||
             gc->backing_bytes > SIZE_MAX - allocation_bytes)
             return NETWASM_GC_SIZE_OVERFLOW;
-        arena = gc->allocate(allocation_bytes, NWGC_ALIGNMENT);
-        if (arena == NULL) return NETWASM_GC_OUT_OF_MEMORY;
+        unsigned char *allocation = gc->allocate(allocation_bytes, NWGC_ALIGNMENT);
+        if (allocation == NULL) return NETWASM_GC_OUT_OF_MEMORY;
+        arena = aligned_in(allocation, NWGC_VECTOR_ALIGNMENT);
         *arena = (NetWasmGcArena){
             .next = gc->arenas,
+            .allocation = allocation,
             .allocation_bytes = allocation_bytes,
             .capacity = payload_bytes,
         };
@@ -812,33 +856,36 @@ static inline __attribute__((always_inline)) NetWasmGcResult allocate_large(
 {
     size_t stored_payload = payload_bytes == 0 ? 1 : payload_bytes;
     size_t allocation_bytes;
-    if (add_overflow(sizeof(NetWasmGcLarge), stored_payload, &allocation_bytes))
+    if (add_overflow(sizeof(NetWasmGcLarge), stored_payload, &allocation_bytes) ||
+        add_overflow(allocation_bytes, NWGC_LARGE_ALIGNMENT - NWGC_ALIGNMENT, &allocation_bytes))
         return NETWASM_GC_SIZE_OVERFLOW;
     if (collection_due(gc, allocation_bytes) &&
         gc->occupied_bytes != 0 && !gc->collecting) generations_collect_due(gc);
     if (gc->occupied_bytes > SIZE_MAX - allocation_bytes ||
         gc->live_bytes > SIZE_MAX - payload_bytes ||
         gc->backing_bytes > SIZE_MAX - allocation_bytes) return NETWASM_GC_SIZE_OVERFLOW;
-    NetWasmGcLarge *large = gc->allocate(allocation_bytes, NWGC_ALIGNMENT);
-    if (large == NULL && gc->occupied_bytes != 0 && !gc->collecting) {
+    unsigned char *allocation = gc->allocate(allocation_bytes, NWGC_ALIGNMENT);
+    if (allocation == NULL && gc->occupied_bytes != 0 && !gc->collecting) {
         /* No memory before a collection was due: collect once, which releases dead large objects. */
         netwasm_gc_collect(gc);
-        large = gc->allocate(allocation_bytes, NWGC_ALIGNMENT);
+        allocation = gc->allocate(allocation_bytes, NWGC_ALIGNMENT);
     }
-    if (large == NULL) return NETWASM_GC_OUT_OF_MEMORY;
-    memset(large, 0, zero ? allocation_bytes : sizeof(NetWasmGcLarge));
+    if (allocation == NULL) return NETWASM_GC_OUT_OF_MEMORY;
+    NetWasmGcLarge *large = aligned_in(allocation, NWGC_LARGE_ALIGNMENT);
+    memset(large, 0, zero ? (size_t)(allocation + allocation_bytes - (unsigned char *)large) : sizeof(NetWasmGcLarge));
     large->region = (NetWasmGcRegion){
         .start = (uintptr_t)large,
-        .end = (uintptr_t)large + allocation_bytes,
+        .end = (uintptr_t)allocation + allocation_bytes,
         .kind = NWGC_REGION_LARGE,
     };
+    large->allocation = allocation;
     large->allocation_bytes = allocation_bytes;
     large->payload_bytes = payload_bytes;
     large->traced = traced;
     generations_note_large(large);
     NetWasmGcResult registration = register_region(gc, &large->region, traced);
     if (registration != NETWASM_GC_OK) {
-        gc->release(large, allocation_bytes, NWGC_ALIGNMENT);
+        gc->release(allocation, allocation_bytes, NWGC_ALIGNMENT);
         return registration;
     }
     large->next = gc->large_objects;
@@ -1152,7 +1199,7 @@ static void sweep(NetWasmGc *gc)
             *link = large->next;
             unregister_region(gc, &large->region);
             gc->backing_bytes -= large->allocation_bytes;
-            gc->release(large, large->allocation_bytes, NWGC_ALIGNMENT);
+            gc->release(large->allocation, large->allocation_bytes, NWGC_ALIGNMENT);
             continue;
         }
         large->marked = generations_keep_marks;
@@ -1224,9 +1271,8 @@ void netwasm_gc_set_mark_completion(NetWasmGc *gc, NetWasmGcCompleteMark complet
 NWGC_CROSS_UNIT_INLINE void *netwasm_gc_try_allocate_available(
     NetWasmGc *gc, size_t bytes, bool contains_references)
 {
-    if (gc == NULL || bytes >= NWGC_SMALL_LIMIT) return NULL;
-    /* The slot of slot_size: at least one byte past the object, aligned. */
-    size_t slot_bytes = (bytes + NWGC_ALIGNMENT) & ~(size_t)(NWGC_ALIGNMENT - 1);
+    size_t slot_bytes;
+    if (gc == NULL || bytes >= NWGC_SMALL_LIMIT || !slot_size(bytes, &slot_bytes)) return NULL;
     NetWasmGcRun *run = &gc->runs[slot_bytes / NWGC_ALIGNMENT - 1][contains_references];
     unsigned char *object = run->cursor;
     if (object == run->end) return NULL;
@@ -1511,13 +1557,13 @@ void netwasm_gc_destroy(NetWasmGc *gc)
     NetWasmGcLarge *large = gc->large_objects;
     while (large != NULL) {
         NetWasmGcLarge *next = large->next;
-        gc->release(large, large->allocation_bytes, NWGC_ALIGNMENT);
+        gc->release(large->allocation, large->allocation_bytes, NWGC_ALIGNMENT);
         large = next;
     }
     NetWasmGcArena *arena = gc->arenas;
     while (arena != NULL) {
         NetWasmGcArena *next = arena->next;
-        gc->release(arena, arena->allocation_bytes, NWGC_ALIGNMENT);
+        gc->release(arena->allocation, arena->allocation_bytes, NWGC_ALIGNMENT);
         arena = next;
     }
     NetWasmGcDirectoryAllocation *directory = gc->directory_allocations;

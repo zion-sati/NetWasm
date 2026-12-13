@@ -13,7 +13,6 @@ internal sealed class ExceptionTypeNameResolver : IExceptionTypeNameResolver
         ManagedExceptionKind.NullReference => "System.NullReferenceException",
         ManagedExceptionKind.IndexOutOfRange => "System.IndexOutOfRangeException",
         ManagedExceptionKind.DivideByZero => "System.DivideByZeroException",
-        ManagedExceptionKind.Arithmetic => "System.ArithmeticException",
         ManagedExceptionKind.Overflow => "System.OverflowException",
         ManagedExceptionKind.InvalidCast => "System.InvalidCastException",
         ManagedExceptionKind.OutOfMemory => "System.OutOfMemoryException",

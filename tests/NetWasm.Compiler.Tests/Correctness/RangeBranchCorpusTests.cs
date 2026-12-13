@@ -232,7 +232,8 @@ public sealed class RangeBranchCorpusTests(CorrectnessTestRunner runner)
             new WasmOptimizationOverrides(RangeBranchFolding: ManagedRangeBranchFolding.Disabled));
 
         Assert.Equal(0, BackEdges(folded, "Fallback"));
-        Assert.Equal(1, BackEdges(kept, "Fallback"));
+        // Without the fold the loop stays: once, or twice where loop versioning copies it behind a test of its slots.
+        Assert.InRange(BackEdges(kept, "Fallback"), 1, 2);
         foreach (var input in Enumerable.Range(0, 15))
         {
             Assert.Equal(
@@ -244,7 +245,7 @@ public sealed class RangeBranchCorpusTests(CorrectnessTestRunner runner)
     private static int BackEdges(CompilationResult result, string name) =>
         result.Program.Methods.Values
             .Single(method => method.Method.DeclaringType.FullName == "NetWasm.Correctness.RangeBranches.EntryPoint" &&
-                method.Method.Definition.Name == name)
+                method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == name)
             .Body.Instructions
             .Count(static instruction => instruction.Operand is CilOperand.BranchTarget { Offset: var target } &&
                 target <= instruction.Offset && instruction.Operation != CilOperation.Leave);

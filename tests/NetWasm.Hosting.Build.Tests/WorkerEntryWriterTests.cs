@@ -276,11 +276,11 @@ public sealed class WorkerEntryWriterTests
             Path.Combine(directory.Path, "client.d.mts"),
             [new("add", ["i32", "i32"], "i32", null)]);
 
-        Assert.Throws<ArgumentException>(() => new WorkerEntryWriter().WriteClient(
+        Assert.Throws<InvalidTaskInputException>(() => new WorkerEntryWriter().WriteClient(
             valid with { Exports = [new("then", [], "void", null)] }));
         Assert.Throws<JavaScriptExportRealmException>(() => new WorkerEntryWriter().WriteClient(
             valid with { Exports = [new("read", [], "object", null)] }));
-        Assert.Throws<ArgumentException>(() => new WorkerEntryWriter().WriteHost(new(
+        Assert.Throws<InvalidTaskInputException>(() => new WorkerEntryWriter().WriteHost(new(
             Path.Combine(directory.Path, "hosting"),
             Path.Combine(directory.Path, "host.mjs"),
             [new("wasi:cli/run@0.2.11", Path.Combine(directory.Path, "provider.mjs"), ["run"])],

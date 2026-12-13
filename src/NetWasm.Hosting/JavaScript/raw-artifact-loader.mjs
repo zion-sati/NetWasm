@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { createContractError } from "./contract-error.mjs";
 import { createRawArtifactPlan } from "./raw-artifact-plan.mjs";
 import { registerLazyPieceSource, selectLazyPieceArtifacts } from "./lazy-piece-loader.mjs";
 import { runtimeFeatureIds } from "./runtime-feature-ids.mjs";
@@ -98,7 +99,9 @@ export async function loadRawArtifacts(request = {}) {
       throw new TypeError("raw artifact hasher returned an invalid digest");
     }
     if (actualDigest !== artifact.sha256) {
-      throw new Error("raw artifact integrity check failed");
+      // A deployment input that fails its digest is a deliberate rejection, as a contract error: its message is the
+      // whole report, with no stack for the diagnostic stream.
+      throw createContractError("raw artifact integrity check failed");
     }
     return Object.freeze({ artifact, bytes });
   };

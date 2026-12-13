@@ -4,7 +4,10 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Globalization;
 using NetWasm.Compiler.ComponentModel.Inlining;
+using NetWasm.Compiler.ComponentModel.Layout;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ComponentModel.Node;
 
 namespace NetWasm.Compiler.ComponentModel;
@@ -14,7 +17,11 @@ public interface IComponentCoreModuleOptimizer
     // Converging repeats the preset until the module stops shrinking. With low memory unused,
     // wasm-opt folds constant address adds into load and store offsets, which is valid only
     // while nothing lives in the first KiB of memory. Keeping names keeps the module's name
-    // section, which a debug build's debugger and trap backtraces read.
+    // section, which a debug build's debugger and trap backtraces read. Merging similar functions
+    // makes functions that differ only in constants and call targets one function, which calls
+    // through typed function references. The commutative operand order and then the loop branch
+    // layout run on the result of the last wasm-opt pass (WasmCommutativeOperandOrder,
+    // WasmLoopBranchLayout).
     void Optimize(
         string inputPath,
         string outputPath,
@@ -22,14 +29,19 @@ public interface IComponentCoreModuleOptimizer
         FinalWasmOptimization optimization,
         bool converge = false,
         bool lowMemoryUnused = false,
-        bool keepNames = false);
+        bool keepNames = false,
+        bool mergeSimilarFunctions = false,
+        LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled);
 }
 
 public sealed class ComponentCoreModuleOptimizer(
     IBinaryenToolRunner tools,
     IFileExistence files,
     IWasmCoreModuleValidator validator,
-    IWasmCoreModuleInlineAnnotationEditor inlineAnnotations) : IComponentCoreModuleOptimizer
+    IWasmCoreModuleInlineAnnotationEditor inlineAnnotations,
+    IWasmCoreModuleLoopBranchLayoutEditor loopBranchLayout,
+    IWasmCoreModuleCommutativeOperandOrderEditor commutativeOperandOrder) : IComponentCoreModuleOptimizer
 {
     private static readonly FrozenDictionary<FinalWasmOptimization, string>
         OptimizationFlags = new Dictionary<FinalWasmOptimization, string>
@@ -41,10 +53,8 @@ public sealed class ComponentCoreModuleOptimizer(
             [FinalWasmOptimization.Oz] = "-Oz",
         }.ToFrozenDictionary();
 
-    // In Binaryen's size measure, the expressions of a function's body. At 1,000 a routine of a few hundred
-    // instructions, such as an image encoder's row filter, still joins its one caller, where it ran faster; the
-    // decoder and encoder loops this limit is for are larger, and a limit of 2,000 gave back half of their gain.
-    internal const string OneCallerInlineMaxFunctionSize = "1000";
+    internal static readonly string OneCallerInlineMaxFunctionSize =
+        BinaryenInliningLimits.OneCallerMaxFunctionSize.ToString(CultureInfo.InvariantCulture);
 
     private readonly IBinaryenToolRunner _tools = tools ??
         throw new ArgumentNullException(nameof(tools));
@@ -54,6 +64,10 @@ public sealed class ComponentCoreModuleOptimizer(
         throw new ArgumentNullException(nameof(validator));
     private readonly IWasmCoreModuleInlineAnnotationEditor _inlineAnnotations = inlineAnnotations ??
         throw new ArgumentNullException(nameof(inlineAnnotations));
+    private readonly IWasmCoreModuleLoopBranchLayoutEditor _loopBranchLayout = loopBranchLayout ??
+        throw new ArgumentNullException(nameof(loopBranchLayout));
+    private readonly IWasmCoreModuleCommutativeOperandOrderEditor _commutativeOperandOrder = commutativeOperandOrder ??
+        throw new ArgumentNullException(nameof(commutativeOperandOrder));
 
     public void Optimize(
         string inputPath,
@@ -62,7 +76,10 @@ public sealed class ComponentCoreModuleOptimizer(
         FinalWasmOptimization optimization,
         bool converge = false,
         bool lowMemoryUnused = false,
-        bool keepNames = false)
+        bool keepNames = false,
+        bool mergeSimilarFunctions = false,
+        LoopBranchLayoutPolicy loopBranchLayout = LoopBranchLayoutPolicy.Disabled,
+        CommutativeOperandOrderPolicy commutativeOperandOrder = CommutativeOperandOrderPolicy.Disabled)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(inputPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
@@ -75,6 +92,14 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             throw new ArgumentOutOfRangeException(nameof(optimization));
         }
+        if (!Enum.IsDefined(loopBranchLayout))
+        {
+            throw new ArgumentOutOfRangeException(nameof(loopBranchLayout));
+        }
+        if (!Enum.IsDefined(commutativeOperandOrder))
+        {
+            throw new ArgumentOutOfRangeException(nameof(commutativeOperandOrder));
+        }
         RequireFile(inputPath);
         // O0 builds for speed and does not care about size, so like None it runs no
         // Binaryen passes: removing unused elements rewrote the whole module to drop a few.
@@ -82,6 +107,10 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             _validator.Validate(inputPath, target);
             _inlineAnnotations.Rewrite(inputPath, outputPath, WasmInlineAnnotationSelection.Remove);
+            if (EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder))
+            {
+                _validator.Validate(outputPath, target);
+            }
             return;
         }
         var arguments = new List<string>
@@ -123,17 +152,47 @@ public sealed class ComponentCoreModuleOptimizer(
         {
             arguments.Add("--low-memory-unused");
         }
+        if (mergeSimilarFunctions)
+        {
+            // Binaryen allows typed function references, which a merged function calls through, only with its GC
+            // feature. The merge adds no GC types, and the module is validated with function references and no GC,
+            // so anything else the feature let in stops the build. Oz's passes already merge; the others are asked to.
+            arguments.Add("--enable-gc");
+            if (optimization != FinalWasmOptimization.Oz)
+            {
+                arguments.Add("--merge-similar-functions");
+            }
+        }
         arguments.Add("--output");
         arguments.Add(outputPath);
         var result = _tools.Run(BinaryenToolIds.WasmOpt, [.. arguments]);
         if (result.ExitCode == 0)
         {
             _inlineAnnotations.Rewrite(outputPath, outputPath, WasmInlineAnnotationSelection.Remove);
-            _validator.Validate(outputPath, target);
+            // After the last wasm-opt pass, which would undo the order and the layout.
+            EditFinalModule(outputPath, loopBranchLayout, commutativeOperandOrder);
+            _validator.Validate(outputPath, target, functionReferences: mergeSimilarFunctions);
             return;
         }
         throw ComponentException.Tool(
             "wasm-opt failed to optimize the component core module: " + result.FailureDescription);
+    }
+
+    // Orders the commutative operands and then lays out the loops of the final module at path, as the policies say;
+    // returns whether either ran.
+    private bool EditFinalModule(
+        string path, LoopBranchLayoutPolicy loopBranchLayout, CommutativeOperandOrderPolicy commutativeOperandOrder)
+    {
+        if (commutativeOperandOrder == CommutativeOperandOrderPolicy.ByLocal)
+        {
+            _commutativeOperandOrder.Order(path, path);
+        }
+        if (loopBranchLayout == LoopBranchLayoutPolicy.FallThrough)
+        {
+            _loopBranchLayout.LayOut(path, path);
+        }
+        return commutativeOperandOrder == CommutativeOperandOrderPolicy.ByLocal ||
+            loopBranchLayout == LoopBranchLayoutPolicy.FallThrough;
     }
 
     private void RequireFile(string path)

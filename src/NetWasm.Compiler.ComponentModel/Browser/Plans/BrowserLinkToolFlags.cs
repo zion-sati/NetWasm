@@ -12,7 +12,7 @@ internal static class BrowserLinkToolFlags
     {
         "--enable-multimemory", "--enable-exception-handling", "--enable-reference-types", "--enable-multivalue",
         "--enable-bulk-memory", "--enable-nontrapping-float-to-int", "--enable-memory64",
-        "--enable-simd",
+        "--enable-simd", "--enable-gc",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     internal static readonly FrozenSet<string> Optimization = new[]
@@ -23,6 +23,7 @@ internal static class BrowserLinkToolFlags
     internal static readonly FrozenSet<string> Passes = new[]
     {
         "--converge", "--low-memory-unused", "--remove-unused-module-elements", "--strip-debug",
+        "--merge-similar-functions",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     // Options followed by a count, such as the size of a function Binaryen still inlines into its one caller.

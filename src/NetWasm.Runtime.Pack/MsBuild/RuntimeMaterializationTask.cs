@@ -131,7 +131,7 @@ public sealed class RuntimeMaterializationTask : Task
         {
             var garbageCollector = GarbageCollector.Length == 0 ? null : GarbageCollector;
             if (garbageCollector is not null && !RuntimeGarbageCollectors.IsSupported(garbageCollector))
-                throw new InvalidOperationException(RuntimeGarbageCollectors.ValidationMessage);
+                throw new InvalidTaskInputException(RuntimeGarbageCollectors.ValidationMessage);
             var materialization = _materializer.Materialize(new(
                 ManifestPath,
                 RuntimeLayoutPath,
@@ -175,7 +175,7 @@ public sealed class RuntimeMaterializationTask : Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWPACK001: {exception.Message}");
+            Log.LogError($"NWPACK001: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -189,7 +189,7 @@ public sealed class RuntimeMaterializationTask : Task
         "O3" => RuntimeWasmOptimization.O3,
         "Os" => RuntimeWasmOptimization.Os,
         "Oz" => RuntimeWasmOptimization.Oz,
-        _ => throw new InvalidOperationException("The NetWasm optimization property is invalid."),
+        _ => throw new InvalidTaskInputException("The NetWasm optimization property is invalid."),
     };
 
     private static long? ParseOptionalSize(string value)
@@ -201,7 +201,7 @@ public sealed class RuntimeMaterializationTask : Task
 
         if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var size) || size < 0)
         {
-            throw new InvalidOperationException("A NetWasm memory size property is invalid.");
+            throw new InvalidTaskInputException("A NetWasm memory size property is invalid.");
         }
 
         return size;

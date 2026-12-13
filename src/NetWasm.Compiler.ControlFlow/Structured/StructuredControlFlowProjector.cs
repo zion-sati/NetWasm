@@ -41,13 +41,23 @@ internal sealed class StructuredControlFlowProjector : IStructuredControlFlowPro
             _ => throw new InvalidOperationException("Unknown legacy exception part."),
         };
 
+    // A loop, not a query: this recurses once per nesting level (a dispatcher nests one per exit), and the
+    // browser compiler runs on the engine's stack, which a query's extra frames per level run out of.
     private static StructuredSequence ProjectSequence(
         Draft.StructuredSequenceDraft sequence,
         Draft.StructuredMethodDraft method,
         ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition> definitions,
         ImmutableDictionary<Draft.StructuredExceptionGroupDraft, StructuredExceptionGroupId> groupIds,
-        Draft.StructuredExceptionGroupDraft? activeGroup) => new(
-        sequence.Regions.Select(region => ProjectRegion(region, method, definitions, groupIds, activeGroup)).ToImmutableArray());
+        Draft.StructuredExceptionGroupDraft? activeGroup)
+    {
+        var regions = ImmutableArray.CreateBuilder<StructuredRegion>(sequence.Regions.Length);
+        foreach (var region in sequence.Regions)
+        {
+            regions.Add(ProjectRegion(region, method, definitions, groupIds, activeGroup));
+        }
+
+        return new(regions.MoveToImmutable());
+    }
 
     private static StructuredRegion ProjectRegion(
         Draft.StructuredRegionDraft region,

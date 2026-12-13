@@ -54,12 +54,14 @@ public sealed class ElseIfChainStructuringTests
     }
 
     // The policy counts a chain's links, each condition but the last. The size-aware presets (Os, Oz) keep chains of
-    // up to four conditions nested and flatten from five; the others flatten from three.
+    // up to four conditions nested and flatten from five; the speed presets (O1-O3) keep three nested and flatten from
+    // four; None and O0 flatten from three.
     [Theory]
     [InlineData(BranchPrefixDuplicationPolicy.SizeAware, 4, false)]
     [InlineData(BranchPrefixDuplicationPolicy.SizeAware, 5, true)]
-    [InlineData(BranchPrefixDuplicationPolicy.Speed, 2, false)]
-    [InlineData(BranchPrefixDuplicationPolicy.Speed, 3, true)]
+    [InlineData(BranchPrefixDuplicationPolicy.Speed, 3, false)]
+    [InlineData(BranchPrefixDuplicationPolicy.Speed, 4, true)]
+    [InlineData(BranchPrefixDuplicationPolicy.Disabled, 2, false)]
     [InlineData(BranchPrefixDuplicationPolicy.Disabled, 3, true)]
     public void APresetsChainsFlattenFromItsMinimum(BranchPrefixDuplicationPolicy duplication, int conditions, bool flat)
     {
@@ -94,21 +96,21 @@ public sealed class ElseIfChainStructuringTests
             il.Label($"a{arm}");
             il.Emit(CilOperation.LoadInt32, arm * 3);
             il.Emit(CilOperation.StoreLocal, new CilOperand.Index(0));
-            // The third arm jumps into the fourth's.
-            il.Emit(CilOperation.Branch, arm == 2 ? "a3" : "join");
+            // The fourth arm jumps into the fifth's.
+            il.Emit(CilOperation.Branch, arm == 3 ? "a4" : "join");
         }
         il.Label("else");
         il.Emit(CilOperation.LoadInt32, -1);
         il.Emit(CilOperation.StoreLocal, new CilOperand.Index(0));
         Join(il);
 
-        // The speed presets' minimum: a chain of two links flattens.
+        // The speed presets' minimum: a chain of three links flattens.
         var method = new ValidatedStructuredMethodBuilderFactory().Create(BranchPrefixDuplicationPolicy.Speed).Build(Validate(il.Body()));
 
-        // Two links, then the third condition's if, structured as before with the rest nested inside it.
+        // Three links, then the fourth condition's if, structured as before with the rest nested inside it.
         var chain = Assert.Single(Descendants(method.Body).OfType<StructuredLabeledBlock>());
-        Assert.Equal(3, chain.Body.Regions.OfType<StructuredIf>().Count());
-        Assert.Equal(2, chain.Body.Regions.OfType<StructuredIf>()
+        Assert.Equal(4, chain.Body.Regions.OfType<StructuredIf>().Count());
+        Assert.Equal(3, chain.Body.Regions.OfType<StructuredIf>()
             .Count(conditional => Descendants(conditional.WhenTrue).Concat(Descendants(conditional.WhenFalse))
                 .OfType<StructuredLabelBranch>().Any()));
     }

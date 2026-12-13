@@ -64,7 +64,9 @@ public sealed class WholeProgramReductionOptionsCompilationTests
                 {
                     OptimizationOverrides = new(
                         ConstantArgumentPropagation: constants ? ManagedConstantArgumentPropagation.Enabled : ManagedConstantArgumentPropagation.Disabled,
-                        StaticArrayPopulationElimination: population ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled),
+                        StaticArrayPopulationElimination: population ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled,
+                        // Copies off: a copy of Choose for its null format would decide IsDefault and drop Slow too.
+                        KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
                 };
                 var first = NetWasmCompiler.Compile(selected);
                 var warm = NetWasmCompiler.Compile(selected);

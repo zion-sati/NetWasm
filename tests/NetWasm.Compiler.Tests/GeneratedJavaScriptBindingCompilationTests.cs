@@ -4,8 +4,12 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.GenericConstraints;
+using NetWasm.Compiler.Interop;
+using NetWasm.Compiler.Metadata;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -243,6 +247,113 @@ public sealed class GeneratedJavaScriptBindingCompilationTests
     }
 
     // NetWasm's own export, which no generator wrapped, still has to take a shape NetWasm's interop takes.
+    // Where the program exports them, a program may still call its own exports from C#: the call to a Task-returning
+    // one is an ordinary call (it used to be emitted as an async import call and stop the build with NW1008), and at
+    // O1 the calls passing null reach copies, which are not exported again.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, false)]
+    [InlineData(FinalWasmOptimization.O1, true)]
+    public void AProgramCallsItsOwnExportsFromCSharp(FinalWasmOptimization optimization, bool copies)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("OwnExports", """
+            using System.Runtime.InteropServices.JavaScript;
+            using System.Threading.Tasks;
+
+            public static partial class EntryPoint
+            {
+                [JSExport]
+                public static int Describe(string? text) => text == null ? -1 : text.Length;
+
+                [JSExport]
+                public static Task<int> Ready(string? text) => Task.FromResult(text == null ? -1 : text.Length);
+
+                public static int Run(int input) => Describe(null) + Ready(null).Result + input;
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Run") with
+        {
+            UseJavaScriptExportBoundary = true,
+            Optimization = optimization,
+        };
+
+        var (result, _) = Compile(options);
+
+        Assert.Equal(["Describe", "Ready"], result.InteropManifest.Exports.Select(export => export.Name).Order(StringComparer.Ordinal));
+        // The copies of the two exports; CoreLib's methods may get copies of their own.
+        Assert.Equal(copies ? 2 : 0, result.Program.ConstructedMethods.Values.Count(body =>
+            body.Method.KnownArguments is not null && body.Method.DeclaringType.FullName == "EntryPoint"));
+    }
+
+    // A known-argument copy of an export is reached only by the C# calls that pass its values: reachability asks about it
+    // as neither an outward boundary nor the entry point, while the export itself stays one.
+    [Fact]
+    public void ACopyOfAnExportIsNoBoundary()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("OwnExports", """
+            using System.Runtime.InteropServices.JavaScript;
+
+            public static partial class EntryPoint
+            {
+                [JSExport]
+                public static int Describe(string? text) => text == null ? -1 : text.Length;
+
+                public static int Run(int input) => Describe(null) + input;
+            }
+            """);
+        var options = CompilerTestSupport.CreateReactorOptions(assets, assembly, "EntryPoint", "Run") with
+        {
+            UseJavaScriptExportBoundary = true,
+            Optimization = FinalWasmOptimization.O1,
+        };
+        var requests = new ConcurrentQueue<ReachabilityImportRequest>();
+        using var services = new ServiceCollection().AddNetWasmCompiler()
+            .AddSingleton<IReachabilityImportClassifierFactory>(provider => new RecordingImportClassifiers(
+                ActivatorUtilities.CreateInstance<ReachabilityImportClassifierFactory>(provider), requests))
+            .BuildServiceProvider();
+
+        services.GetRequiredService<INetWasmCompiler>().Compile(options);
+
+        var describe = requests.Where(request => request.Method.Definition.Name == "Describe").ToArray();
+        Assert.Contains(describe, request => request.Method.KnownArguments is null && request.IsOutwardBoundary);
+        var copy = Assert.Single(describe, request => request.Method.KnownArguments is not null);
+        Assert.False(copy.IsOutwardBoundary);
+        Assert.False(copy.IsProcessEntryPoint);
+    }
+
+    private sealed class RecordingImportClassifiers(
+        IReachabilityImportClassifierFactory inner,
+        ConcurrentQueue<ReachabilityImportRequest> requests)
+        : IReachabilityImportClassifierFactory
+    {
+        public IReachabilityImportClassifier Create(
+            ITypeFinder types,
+            ITypeDefinitionResolver typeDefinitions,
+            IMethodRepository methods,
+            IDelegateTypeRecognizer delegateTypes,
+            IJavaScriptAsyncBindingResolver javaScriptAsyncBindings,
+            IJavaScriptConversionResolver conversions,
+            IRuntimeIntrinsicRegistry intrinsics,
+            ISymbolFormatter symbols,
+            IClosedGenericConstraintValidator constraints) =>
+            new Recording(inner.Create(types, typeDefinitions, methods, delegateTypes, javaScriptAsyncBindings, conversions,
+                intrinsics, symbols, constraints), requests);
+
+        private sealed class Recording(
+            IReachabilityImportClassifier inner,
+            ConcurrentQueue<ReachabilityImportRequest> requests)
+            : IReachabilityImportClassifier
+        {
+            public ReachabilityImportAnalysis Classify(
+                ReachabilityImportRequest request)
+            {
+                requests.Enqueue(request);
+                return inner.Classify(request);
+            }
+        }
+    }
+
     [Fact]
     public void AnExportOfNetWasmsOwnWithADelegateParameterStillStopsTheBuild()
     {

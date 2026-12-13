@@ -47,9 +47,15 @@ and round to round, and each runtime keeps its fastest time for each case over
 two rounds. `timing.log` records each chunk's time and the machine's load.
 
 `exclusions.txt` lists the benchmark sources no runtime builds, with the
-reason. Five cases never use what they compute, and Mono AOT's LLVM removes
-their work: `mono-removed.txt` lists them, and `table.py` marks them with a
-dagger and leaves them out of the NetWasm / Mono AOT means.
+reason. Some cases never use what they compute, and Mono AOT's LLVM removes
+their work. `Benchstone.BenchF`'s `NewtE`, `Simpsn` and `Trap` returned a
+constant: `workloads/BenchFResults.cs` replaces them under the same names, each
+folding every iteration's result into the value it returns. Two `LowLevelPerf`
+cases drop each delegate they create, so desktop .NET and NetWasm time an empty
+loop too: `mono-removed.txt` lists them, `table.py` marks them with a dagger and
+leaves them out of the NetWasm / Mono AOT mean, and
+`PerfLabTests.LowLevelPerfKept` (`workloads/DelegateCreation.cs`) times them
+keeping each delegate.
 
 `workloads/` holds NetWasm's own workloads: issue #166's prime search, the
 timed regions of the [runtime-performance](../runtime-performance/README.md)

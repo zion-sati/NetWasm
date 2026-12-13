@@ -63,7 +63,7 @@ internal sealed record RawBrowserHostCapabilities(
         var missing = modules.FirstOrDefault(module => !provided.Contains(module));
         if (missing is not null)
         {
-            throw new ArgumentException($"Required WASI interface '{missing}' has no hosting platform provider.");
+            throw new InvalidTaskInputException($"Required WASI interface '{missing}' has no hosting platform provider.");
         }
         catalog["providers"] = selected;
         return catalog.ToJsonString();

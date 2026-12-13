@@ -127,10 +127,14 @@ for (const { environment, earlyAllocation } of startupCases) {
   instance.exports.report_unobserved_task_exception();
   instance.exports.report_unobserved_task_exception();
   instance.exports.report_unhandled_exception();
+  instance.exports.report_dispatch_miss();
   assert.equal(stderrReads, 1);
   assert.equal(output.join(''),
     'NetWasm: an unobserved managed Task exception was finalized\n'.repeat(2) +
     'NetWasm: unhandled exception. Build with NetWasmStructuredDiagnostics set to true ' +
-    'to report its type, message and stack trace.\n');
+    'to report its type, message and stack trace.\n' +
+    'Process terminated. A call reached an object, delegate or function pointer whose type does not match the type ' +
+    'the program declared for it, which only unsafe code outside its documented contract causes (such as ' +
+    'Unsafe.As<T>(o) where (T)o would fail).\n');
 }
 console.log(JSON.stringify({ target, collectionMode, passed: startupCases.length, failed: 0 }));

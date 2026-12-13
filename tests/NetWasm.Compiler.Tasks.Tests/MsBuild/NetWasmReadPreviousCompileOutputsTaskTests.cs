@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using Microsoft.Build.Framework;
 using NetWasm.Compiler.Tasks.Artifacts;
 using NetWasm.Compiler.Tasks.MsBuild;
 
@@ -75,6 +76,7 @@ public sealed class NetWasmReadPreviousCompileOutputsTaskTests
         string manifestPath,
         string callbackPath) => new(new CompilerArtifactManifestReader())
         {
+            BuildEngine = new SilentBuildEngine(),
             ArtifactManifestPath = manifestPath,
             NativeCallbackObjectPath = callbackPath,
         };
@@ -129,5 +131,22 @@ public sealed class NetWasmReadPreviousCompileOutputsTaskTests
         }
 
         public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    private sealed class SilentBuildEngine : IBuildEngine
+    {
+        public bool ContinueOnError => false;
+        public int LineNumberOfTaskNode => 0;
+        public int ColumnNumberOfTaskNode => 0;
+        public string ProjectFileOfTaskNode => string.Empty;
+        public void LogErrorEvent(BuildErrorEventArgs e) { }
+        public void LogWarningEvent(BuildWarningEventArgs e) { }
+        public void LogMessageEvent(BuildMessageEventArgs e) { }
+        public void LogCustomEvent(CustomBuildEventArgs e) { }
+        public bool BuildProjectFile(
+            string projectFileName,
+            string[] targetNames,
+            System.Collections.IDictionary globalProperties,
+            System.Collections.IDictionary targetOutputs) => true;
     }
 }

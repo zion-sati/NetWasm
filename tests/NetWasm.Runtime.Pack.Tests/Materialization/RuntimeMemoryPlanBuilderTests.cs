@@ -47,7 +47,7 @@ public sealed class RuntimeMemoryPlanBuilderTests
     [InlineData(65_535)]
     [InlineData(33_554_432)]
     public void AGlobalBaseAlignmentIsAPowerOfTwoOfAtMost16MiB(long alignment) =>
-        Assert.Contains("NetWasmRuntimeGlobalBaseAlignment", Assert.Throws<InvalidOperationException>(() =>
+        Assert.Contains("NetWasmRuntimeGlobalBaseAlignment", Assert.Throws<InvalidTaskInputException>(() =>
             new RuntimeMemoryPlanBuilder().Build(Request("wasm32") with { GlobalBaseAlignmentBytes = alignment })).Message);
 
     // The alignment only spares a relink: a maximum memory it does not fit gets the layout
@@ -62,7 +62,7 @@ public sealed class RuntimeMemoryPlanBuilderTests
             GlobalBaseAlignmentBytes = 16_777_216,
         };
         Assert.Equal(65_552, new RuntimeMemoryPlanBuilder().Build(request).RuntimeGlobalBase);
-        Assert.Throws<InvalidOperationException>(() =>
+        Assert.Throws<InvalidTaskInputException>(() =>
             new RuntimeMemoryPlanBuilder().Build(request with { ApplicationStaticDataEnd = 196_608 }));
     }
 
@@ -80,15 +80,15 @@ public sealed class RuntimeMemoryPlanBuilderTests
     }
 
     [Fact]
-    public void SupportsTheEntireWasm32AddressSpaceWhenTheTargetAllowsIt()
+    public void SupportsTheWasm32AddressSpaceButItsLastPageWhenTheTargetAllowsIt()
     {
         var request = Request("wasm32");
         var plan = new RuntimeMemoryPlanBuilder().Build(request with
         {
             Target = request.Target with { MaximumMemorySizeBytes = 4_294_967_296 },
-            MaximumMemorySizeBytes = 4_294_967_296,
+            MaximumMemorySizeBytes = 4_294_901_760,
         });
-        Assert.Equal(4_294_967_296, plan.MaximumMemorySizeBytes);
+        Assert.Equal(4_294_901_760, plan.MaximumMemorySizeBytes);
     }
 
     [Theory]
@@ -107,6 +107,7 @@ public sealed class RuntimeMemoryPlanBuilderTests
     [InlineData("stack-beyond-maximum")]
     [InlineData("application-beyond-maximum")]
     [InlineData("wasm32-address-overflow")]
+    [InlineData("wasm32-last-page")]
     public void RejectsInvalidRequestPolicy(string invalid)
     {
         var request = Request("wasm32");
@@ -127,15 +128,16 @@ public sealed class RuntimeMemoryPlanBuilderTests
             "stack-beyond-maximum" => request with { Target = request.Target with { NativeStackSizeBytes = 131_072 }, MaximumMemorySizeBytes = 65_536 },
             "application-beyond-maximum" => request with { ApplicationStaticDataEnd = 65_537, MaximumMemorySizeBytes = 65_536 },
             "wasm32-address-overflow" => request with { Target = request.Target with { MaximumMemorySizeBytes = 8_589_934_592 }, MaximumMemorySizeBytes = 8_589_934_592 },
+            "wasm32-last-page" => request with { Target = request.Target with { MaximumMemorySizeBytes = 4_294_967_296 }, MaximumMemorySizeBytes = 4_294_967_296 },
             _ => throw new ArgumentOutOfRangeException(nameof(invalid)),
         };
-        Assert.Throws<InvalidOperationException>(() => new RuntimeMemoryPlanBuilder().Build(request));
+        Assert.ThrowsAny<InvalidOperationException>(() => new RuntimeMemoryPlanBuilder().Build(request));
     }
 
     [Fact]
     public void RejectsAlignmentOverflowWithItsCause()
     {
-        var exception = Assert.Throws<InvalidOperationException>(() => new RuntimeMemoryPlanBuilder().Build(
+        var exception = Assert.Throws<InvalidTaskInputException>(() => new RuntimeMemoryPlanBuilder().Build(
             Request("wasm64") with { ApplicationStaticDataEnd = long.MaxValue }));
         Assert.IsType<OverflowException>(exception.InnerException);
     }

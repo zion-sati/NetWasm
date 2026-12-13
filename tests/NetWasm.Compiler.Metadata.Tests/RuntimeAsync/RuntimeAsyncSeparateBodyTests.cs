@@ -67,7 +67,8 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
         var names = Names(instructions);
         Assert.Equal(isVirtual ? "TakeVirtualCallMode" : "TakeCallMode", names[0]);
         Assert.Equal(isVirtual, names.Contains("ContextsMayChange"));
-        Assert.Contains("ClearDirect", names);
+        // The handler drops what the throw interrupted before anything else.
+        Assert.Equal("DropInterrupted", Names(HandlerOf(region, instructions))[0]);
         Assert.Contains("Fault", names);
         // Each body call passes every argument, `this` first where there is one, then the mode.
         var arguments = (isStatic ? 0 : 1) + method.Signature.ParameterSignatureTypes.Length;
@@ -114,6 +115,34 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
             instruction.Operation == CilOperation.LoadArgument && instruction.Operand == new CilOperand.Index(1));
         Assert.IsType<EntryGuardedBody>(Selector().Select(bodyInstance));
         Assert.IsType<SelfGuardedActivation>(Selector().Select(method));
+    }
+
+    // A body that suspends has no catch of its own, so a throw from its suspension code (after a callee suspended, while
+    // the body's own suspension is half built) reaches its entry's catch, which drops the half-built suspension first.
+    [Fact]
+    public void ASuspendingBodyLeavesItsEntryToDropWhatAThrowInterrupted()
+    {
+        var (method, body) = Pair(0x06000005, true, []);
+        var methods = new Repository(method.Definition, body);
+        var bodyInstance = RuntimeAsyncBodies.For(methods, method);
+        var source = new CilMethodBody(method.Definition, 1, [],
+        [
+            new(0, 1, CilOperation.Call, new CilOperand.MethodInstance(CompletedTask())),
+            new(1, 2, CilOperation.Call, new CilOperand.MethodInstance(AwaitTask())),
+            new(2, 3, CilOperation.Return, new CilOperand.None()),
+        ])
+        { MethodInstance = method };
+
+        var lowered = Builder(methods).Build(bodyInstance, source);
+        var entry = new RuntimeAsyncEntryBuilder(() => _members, methods, new CilBodyLayout(),
+            new RuntimeAsyncCatchEmitter(() => _members), new Symbols()).Build(method);
+
+        Assert.Empty(lowered.ExceptionRegions);
+        Assert.Contains("SuspendOn", Names(lowered.Instructions));
+        Assert.DoesNotContain("DropInterrupted", Names(lowered.Instructions));
+        var region = Assert.Single(entry.ExceptionRegions);
+        Assert.True(Inside(region, Assert.Single(entry.Instructions, instruction => Calls(instruction, body.Key)).Offset));
+        Assert.Equal("DropInterrupted", Names(HandlerOf(region, entry.Instructions))[0]);
     }
 
     [Theory]
@@ -194,6 +223,10 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
 
     private static bool Inside(CilExceptionRegion region, int offset) =>
         offset >= region.TryOffset && offset < region.TryOffset + region.TryLength;
+
+    private static IEnumerable<CilInstruction> HandlerOf(CilExceptionRegion region, IEnumerable<CilInstruction> instructions) =>
+        instructions.Where(instruction =>
+            instruction.Offset >= region.HandlerOffset && instruction.Offset < region.HandlerOffset + region.HandlerLength);
 
     private static string[] Names(IEnumerable<CilInstruction> instructions) => [.. instructions
         .Where(instruction => instruction.Operation == CilOperation.Call)

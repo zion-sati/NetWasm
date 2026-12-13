@@ -9,5 +9,12 @@ namespace System.Runtime.InteropServices.TimeZones
             TimeZoneDefinition zone,
             long ticks,
             LocalTimeBasis basis);
+
+        // Whether a local time is ambiguous, and its two offsets (seconds), the lower one first.
+        bool TryGetAmbiguousOffsets(
+            TimeZoneDefinition zone,
+            long localTicks,
+            out int lowerOffsetSeconds,
+            out int higherOffsetSeconds);
     }
 }

@@ -93,7 +93,8 @@ internal sealed class WasmModulePlanner(
             calledIntrinsics.Contains(RuntimeIntrinsic.GcObjectGeneration),
             calledIntrinsics.Overlaps(EventLoopCollectionIntrinsics),
             calledIntrinsics.Contains(RuntimeIntrinsic.GcCollectYoung),
-            request.SharedArrays is not null);
+            request.SharedArrays is not null,
+            calledIntrinsics.Contains(RuntimeIntrinsic.ReportDispatchMiss));
         var selectedRuntimeImports = runtimeImports.Resolve(runtimeImportSelection);
         var runtimeImportCount = selectedRuntimeImports.Length;
         var interopImports = interopImportPlanner.Build(request, runtimeImportCount);
@@ -176,16 +177,32 @@ internal sealed class WasmModulePlanner(
         var orderedConstructedMethodKeys = orderedConstructedMethods
             .Select(identity => identity.CanonicalName)
             .ToImmutableArray();
-        var stackTraceConstructedMethods = request.EmitStackTrace
-            ? orderedConstructedMethodKeys
-                .Select(name => new StackTraceConstructedMethod(
-                    name,
-                    request.MethodInstances[name].Definition.Key))
-                .ToImmutableArray()
+        // A known-argument copy's frames are its method's (MethodInstanceModel.WithoutKnownArguments), which has a frame even
+        // when every call reaches a copy.
+        var constructedInstances = request.EmitStackTrace
+            ? orderedConstructedMethodKeys.Select(name => request.MethodInstances[name]).ToImmutableArray()
             : [];
+        var copiedMethods = constructedInstances
+            .Where(static method => method.KnownArguments is not null)
+            .Select(static method => method.WithoutKnownArguments())
+            .ToImmutableArray();
+        var stackTraceConstructedMethods = constructedInstances
+            .Where(static method => method.KnownArguments is null)
+            .Concat(copiedMethods.Where(static method => method.IsConstructed))
+            .Select(static method => new StackTraceConstructedMethod(method.CanonicalName, method.Definition.Key))
+            .DistinctBy(static method => method.Name, StringComparer.Ordinal)
+            .OrderBy(static method => method.Name, StringComparer.Ordinal)
+            .ToImmutableArray();
+        var stackTraceDirectMethods = orderedMethodKeys
+            .Concat(copiedMethods
+                .Where(static method => !method.IsConstructed)
+                .OrderBy(static method => method.CanonicalName, StringComparer.Ordinal)
+                .Select(static method => method.Definition.Key))
+            .Distinct()
+            .ToImmutableArray();
         var stackTracePlan = stackTraceMethods.Build(
             request.EmitStackTrace,
-            orderedMethodKeys,
+            stackTraceDirectMethods,
             stackTraceConstructedMethods,
             request.SourceLocations);
         var functionIndices = orderedMethodKeys

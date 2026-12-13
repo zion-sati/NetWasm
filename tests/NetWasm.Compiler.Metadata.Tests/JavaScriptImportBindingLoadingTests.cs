@@ -46,6 +46,7 @@ public sealed class JavaScriptImportBindingLoadingTests
         var mismatched = assembly.Methods.Values.Single(method => method.Name == "Mismatched");
 
         Assert.Equal((true, 0, null), (add.JSImport is not null, add.RelativeVirtualAddress, add.DeclinedJavaScriptBinding));
+        Assert.False(add.RequiresJavaScriptHost || mismatched.RequiresJavaScriptHost);
         Assert.Null(mismatched.JSImport);
         Assert.NotEqual(0, mismatched.RelativeVirtualAddress);
         Assert.Equal("JSImport", mismatched.DeclinedJavaScriptBinding!.Attribute);
@@ -60,7 +61,8 @@ public sealed class JavaScriptImportBindingLoadingTests
             javaScriptBinding: JavaScriptImportBinding.NoHost);
 
         Assert.All(assembly.Methods.Values.Where(method => method.Name is "Add" or "Mismatched"), method =>
-            Assert.Equal((null, true, null), (method.JSImport, method.RelativeVirtualAddress != 0, method.DeclinedJavaScriptBinding)));
+            Assert.Equal((null, true, null, true), (method.JSImport, method.RelativeVirtualAddress != 0,
+                method.DeclinedJavaScriptBinding, method.RequiresJavaScriptHost)));
     }
 
     [Fact]

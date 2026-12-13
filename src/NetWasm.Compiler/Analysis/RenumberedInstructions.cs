@@ -60,6 +60,8 @@ internal static class RenumberedInstructions
             rewritten.Add(new CilInstruction(rewritten.Count, rewritten.Count + 1, instruction.Operation, instruction.Operand)
             {
                 OriginalOffset = body.Instructions[0].SourceOffset,
+                CallSite = instruction.CallSite,
+                Suspends = instruction.Suspends,
             });
         }
         for (var index = 0; index < body.Instructions.Length; index++)
@@ -77,6 +79,8 @@ internal static class RenumberedInstructions
                 {
                     OriginalOffset = source,
                     SequencePointOffset = instruction.SequencePointOffset ?? line,
+                    CallSite = instruction.CallSite,
+                    Suspends = instruction.Suspends,
                 });
             }
         }

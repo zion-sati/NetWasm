@@ -92,6 +92,11 @@ public sealed record CompilerOptions(
     // when it first compiles such a method, and the compile warns NW1016 for it.
     public bool MissingApiAsError { get; init; }
 
+    // A program no JavaScript host runs fails the compile if it reaches JavaScript interop (NW1023), naming every such
+    // method. Otherwise each throws PlatformNotSupportedException when called, as .NET's does off the browser, and the
+    // compile warns NW1023 for it.
+    public bool JavaScriptInteropAsError { get; init; }
+
     // Qualification: dispatch sites whose receivers the receiver flow analysis follows precisely check each receiver
     // against its set and fail fast outside it (RECEIVER_TYPE_FLOW_DESIGN.md, step B). Dispatch is unchanged.
     public bool ReceiverFlowAudit { get; init; }
@@ -157,4 +162,10 @@ public sealed record CodeSplittingPiece(string Name, int Number, byte[] Module, 
 {
     /// <summary>The methods the piece took, by name, in order: what a build reports a piece holds.</summary>
     public ImmutableArray<string> Methods { get; init; } = [];
+
+    /// <summary>
+    /// How many functions of the piece's methods stayed in the main module because they cannot move: they use a
+    /// table, take a function reference or use a segment. The compiler's debug log names each and why.
+    /// </summary>
+    public int KeptFunctionCount { get; init; }
 }

@@ -120,6 +120,32 @@ public sealed class StructResultClassifierTests
         Assert.Equal(1, fixture.TypeRequests.Count(request => request.Equals(type)));
     }
 
+    // Asked again, a classification reads the layouts the first one read, in the same order, so every method's compiled
+    // unit records them, whichever method classified the type first: a shape's field layouts and then its value
+    // layout; for a value that keeps the buffer, the field layouts read before that was decided.
+    [Fact]
+    public void AClassificationAskedAgainReadsTheSameLayouts()
+    {
+        var fixture = new Fixture(WasmTarget.Wasm32);
+        var inner = fixture.Add([(Int32, 0), (Int32, 4)]);
+        var shaped = fixture.Add([(inner, 0), (Object, 8)]);
+        var overlapping = fixture.Add([(Int32, 0), (Int32, 2)]);
+        var classifier = fixture.Classifier();
+
+        foreach (var (type, reads) in new[] { (shaped, 5), (overlapping, 2) })
+        {
+            fixture.LayoutRequests.Clear();
+            var first = classifier.Classify(type);
+            var asked = fixture.LayoutRequests.ToArray();
+            fixture.LayoutRequests.Clear();
+
+            Assert.Same(first, classifier.Classify(type));
+            Assert.Equal(reads, asked.Length);
+            Assert.Equal(first is not null, asked[^1].Equals(type));
+            Assert.Equal(asked, fixture.LayoutRequests);
+        }
+    }
+
     // A shape knows the value's size, so the bytes its fields leave (between them, and after the last up to the size)
     // are its padding: an int?'s three after its bool, and the four after an int that follows a long.
     [Fact]
@@ -151,6 +177,8 @@ public sealed class StructResultClassifierTests
         private int _next = 1;
         public Dictionary<CliTypeIdentity, ValueLayout> Values { get; } = [];
         public List<CliTypeIdentity> TypeRequests { get; } = [];
+        // The layouts asked for, in order: a field's key, or a value's type.
+        public List<object> LayoutRequests { get; } = [];
 
         public IStructResultClassifier Classifier() =>
             Assert.IsAssignableFrom<IStructResultClassifier>(new StructResultClassifier(this, this, this, this));
@@ -193,13 +221,22 @@ public sealed class StructResultClassifierTests
 
         public FieldDefinitionModel GetField(EntityKey key) => _fields[key];
 
-        public FieldLayout GetFieldLayout(FieldInstanceModel field) =>
-            new(_offsets[field.Definition.Key]) { Type = field.FieldType, Size = Size(field.FieldType) };
+        public FieldLayout GetFieldLayout(FieldInstanceModel field)
+        {
+            LayoutRequests.Add(field.Definition.Key);
+            return new(_offsets[field.Definition.Key]) { Type = field.FieldType, Size = Size(field.FieldType) };
+        }
 
         public FieldLayout GetFieldLayout(EntityKey field) => new(_offsets[field]);
 
-        // A value's size: the one it was added with, or where its last instance field ends.
         public ValueLayout GetValueLayout(CliTypeIdentity type)
+        {
+            LayoutRequests.Add(type);
+            return Layout(type);
+        }
+
+        // A value's size: the one it was added with, or where its last instance field ends.
+        private ValueLayout Layout(CliTypeIdentity type)
         {
             if (Values.TryGetValue(type, out var known)) return known;
             if (_valueSizes.TryGetValue(type, out var declared)) return new(type, declared, 1, []);
@@ -209,7 +246,7 @@ public sealed class StructResultClassifierTests
                 var field = _fields[key];
                 if (field.IsStatic) continue;
                 var fieldType = field.SignatureType!;
-                var size = _types.ContainsKey(fieldType) ? GetValueLayout(fieldType).Size : Size(fieldType);
+                var size = _types.ContainsKey(fieldType) ? Layout(fieldType).Size : Size(fieldType);
                 end = System.Math.Max(end, _offsets[key] + size);
             }
             return new(type, end, 1, []);

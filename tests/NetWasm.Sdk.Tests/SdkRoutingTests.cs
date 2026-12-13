@@ -642,6 +642,44 @@ public sealed class SdkRoutingTests
         Assert.Contains("importModules=host_gl,host_ui", project.Items("NetWasmCompilationIdentityLine"));
     }
 
+    // The compilation identity names nwc's own files, the executable and every assembly beside it (a framework-dependent
+    // nwc rebuilt in place may rewrite only the compiler's libraries), and the CoreLib; the compile also takes nwc's
+    // files as inputs. So another nwc at the same version, or one built from source again in place
+    // (NetWasmCompilerPath), compiles the program again rather than leaving the last module.
+    [Fact]
+    public void CompilationIdentityNamesTheCompilerAndTheCoreLib()
+    {
+        using var project = EvaluationProject.Create("""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <DesignTimeBuild>true</DesignTimeBuild>
+            <NetWasmCompilerPath>$(MSBuildProjectDirectory)/nwc/nwc</NetWasmCompilerPath>
+            <NetWasmRuntimeCoreLibPath>$(MSBuildProjectDirectory)/corelib/NetWasm.CoreLib.dll</NetWasmRuntimeCoreLibPath>
+            """,
+            includeCompilerTargets: true,
+            files: new Dictionary<string, string>
+            {
+                ["nwc/nwc"] = "",
+                ["nwc/nwc.dll"] = "",
+                ["nwc/NetWasm.Compiler.dll"] = "",
+                ["nwc/nwc.deps.json"] = "",
+            },
+            probeTargets: "NetWasmWriteCompilationIdentity");
+        var compiler = System.IO.Path.Combine(project.ProjectDirectory, "nwc");
+
+        var lines = project.Items("NetWasmCompilationIdentityLine");
+        Assert.Contains($"compilerInput={System.IO.Path.Combine(compiler, "nwc")}", lines);
+        Assert.Contains($"compilerInput={System.IO.Path.Combine(compiler, "nwc.dll")}", lines);
+        Assert.Contains($"compilerInput={System.IO.Path.Combine(compiler, "NetWasm.Compiler.dll")}", lines);
+        Assert.DoesNotContain(lines, static line => line.EndsWith("nwc.deps.json", StringComparison.Ordinal));
+        Assert.Contains($"coreLib={project.ProjectDirectory}/corelib/NetWasm.CoreLib.dll", lines);
+        var compile = XDocument.Load(System.IO.Path.Combine(FindRepositoryRoot(),
+                "src/NetWasm.Compiler.Tasks/buildTransitive/NetWasm.Compiler.Tasks.targets"))
+            .Descendants(XName.Get("Target", "http://schemas.microsoft.com/developer/msbuild/2003"))
+            .Single(target => (string?)target.Attribute("Name") == "NetWasmCompileCoreModule");
+        Assert.Contains("@(_NetWasmCompilerExecutableInput)", ((string?)compile.Attribute("Inputs"))!.Split(';'));
+    }
+
     private static string RepositoryRoot()
     {
         var root = Directory.GetCurrentDirectory();
@@ -1172,6 +1210,8 @@ public sealed class SdkRoutingTests
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedInliningHints"));
         // wasm-opt runs each preset once unless a project converges it.
         Assert.Equal("false", defaultPolicy.Property("NetWasmOptimizerConverge"));
+        // Nor does it merge similar functions unless a project asks.
+        Assert.Equal("false", defaultPolicy.Property("NetWasmOptimizerMergeSimilarFunctions"));
         Assert.Equal("Auto", defaultPolicy.Property(
             "NetWasmManagedLoopInvariantFieldHoisting"));
         Assert.Equal("Auto", defaultPolicy.Property(
@@ -1186,6 +1226,7 @@ public sealed class SdkRoutingTests
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedStaticArrayPopulationElimination"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedConstantCallFolding"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedSwitchBitTests"));
+        Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedKnownArgumentSpecialization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedDevirtualization"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedAllocationElimination"));
         Assert.Equal("Auto", defaultPolicy.Property("NetWasmManagedLoopRotation"));
@@ -1230,6 +1271,7 @@ public sealed class SdkRoutingTests
     [InlineData("NetWasmManagedStaticArrayPopulationElimination")]
     [InlineData("NetWasmManagedConstantCallFolding")]
     [InlineData("NetWasmManagedSwitchBitTests")]
+    [InlineData("NetWasmManagedKnownArgumentSpecialization")]
     [InlineData("NetWasmManagedDevirtualization")]
     [InlineData("NetWasmManagedAllocationElimination")]
     [InlineData("NetWasmManagedLoopRotation")]
@@ -1297,6 +1339,7 @@ public sealed class SdkRoutingTests
                      "$(NetWasmManagedStaticArrayPopulationElimination)",
                      "$(NetWasmManagedConstantCallFolding)",
                      "$(NetWasmManagedSwitchBitTests)",
+                     "$(NetWasmManagedKnownArgumentSpecialization)",
                      "$(NetWasmManagedDevirtualization)",
                      "$(NetWasmManagedAllocationElimination)",
                      "$(NetWasmManagedLoopRotation)",
@@ -1345,6 +1388,7 @@ public sealed class SdkRoutingTests
         Assert.Equal("$(NetWasmManagedStaticArrayPopulationElimination)", (string?)compilation.Attribute("ManagedStaticArrayPopulationElimination"));
         Assert.Equal("$(NetWasmManagedConstantCallFolding)", (string?)compilation.Attribute("ManagedConstantCallFolding"));
         Assert.Equal("$(NetWasmManagedSwitchBitTests)", (string?)compilation.Attribute("ManagedSwitchBitTests"));
+        Assert.Equal("$(NetWasmManagedKnownArgumentSpecialization)", (string?)compilation.Attribute("ManagedKnownArgumentSpecialization"));
         Assert.Equal("$(NetWasmManagedDevirtualization)", (string?)compilation.Attribute("ManagedDevirtualization"));
         Assert.Equal("$(NetWasmManagedAllocationElimination)", (string?)compilation.Attribute("ManagedAllocationElimination"));
         Assert.Equal("$(NetWasmManagedLoopRotation)", (string?)compilation.Attribute("ManagedLoopRotation"));
@@ -1381,6 +1425,7 @@ public sealed class SdkRoutingTests
                      "packagingPolicyRevision=4",
                      "$(NetWasmManagedInliningHints)",
                      "$(NetWasmOptimizerConverge)",
+                     "$(NetWasmOptimizerMergeSimilarFunctions)",
                      "$(NetWasmOptimizerLowMemoryUnused)",
                      "$(NetWasmTarget)",
                      "$(NetWasmWorld)",
@@ -1838,6 +1883,7 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmOptimization=$(NetWasmOptimization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedInliningHints=$(NetWasmManagedInliningHints)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmOptimizerConverge=$(NetWasmOptimizerConverge)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmOptimizerMergeSimilarFunctions=$(NetWasmOptimizerMergeSimilarFunctions)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedLoopInvariantFieldHoisting=$(NetWasmManagedLoopInvariantFieldHoisting)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStaticDataViewElimination=$(NetWasmManagedStaticDataViewElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedBranchPrefixDuplication=$(NetWasmManagedBranchPrefixDuplication)" />
@@ -1848,6 +1894,7 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedStaticArrayPopulationElimination=$(NetWasmManagedStaticArrayPopulationElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedConstantCallFolding=$(NetWasmManagedConstantCallFolding)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedSwitchBitTests=$(NetWasmManagedSwitchBitTests)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedKnownArgumentSpecialization=$(NetWasmManagedKnownArgumentSpecialization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedDevirtualization=$(NetWasmManagedDevirtualization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedAllocationElimination=$(NetWasmManagedAllocationElimination)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedLoopRotation=$(NetWasmManagedLoopRotation)" />

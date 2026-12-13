@@ -10,6 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <NetWasmJavaScriptModule Include="page-host.mjs" Module="app.host" />
+    <Compile Include="../shared/Slice.cs" />
     <Content Include="index.html;app.mjs" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

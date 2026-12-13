@@ -1,14 +1,16 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/TimeZoneInfo.TransitionTime.cs
 
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.Serialization;
 
 namespace System
 {
     public sealed partial class TimeZoneInfo
     {
         [Serializable]
-        public readonly struct TransitionTime : IEquatable<TransitionTime>
+        public readonly struct TransitionTime : IEquatable<TransitionTime>, ISerializable, IDeserializationCallback
         {
             private readonly DateTime _timeOfDay;
             private readonly byte _month;
@@ -71,49 +73,82 @@ namespace System
             {
                 if (timeOfDay.Kind != DateTimeKind.Unspecified)
                 {
-                    throw new ArgumentException(
-                        "The DateTime.Kind property of the timeOfDay parameter must be DateTimeKind.Unspecified.",
-                        nameof(timeOfDay));
+                    throw new ArgumentException(SR.Argument_DateTimeKindMustBeUnspecified, nameof(timeOfDay));
                 }
 
                 // Month range 1-12
                 if (month < 1 || month > 12)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(month),
-                        "The month parameter must be between 1 and 12.");
+                    throw new ArgumentOutOfRangeException(nameof(month), SR.ArgumentOutOfRange_MonthParam);
                 }
 
                 // Day range 1-31
                 if (day < 1 || day > 31)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(day),
-                        "The day parameter must be between 1 and 31.");
+                    throw new ArgumentOutOfRangeException(nameof(day), SR.ArgumentOutOfRange_DayParam);
                 }
 
                 // Week range 1-5
                 if (week < 1 || week > 5)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(week),
-                        "The week parameter must be between 1 and 5.");
+                    throw new ArgumentOutOfRangeException(nameof(week), SR.ArgumentOutOfRange_Week);
                 }
 
                 // DayOfWeek range 0-6
                 if ((int)dayOfWeek < 0 || (int)dayOfWeek > 6)
                 {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(dayOfWeek),
-                        "The dayOfWeek parameter must be between Sunday and Saturday.");
+                    throw new ArgumentOutOfRangeException(nameof(dayOfWeek), SR.ArgumentOutOfRange_DayOfWeek);
                 }
 
                 if (timeOfDay.Ticks >= TimeSpan.TicksPerDay || (ulong)timeOfDay.Ticks % TimeSpan.TicksPerMillisecond != 0)
                 {
-                    throw new ArgumentException(
-                        "The timeOfDay parameter cannot contain ticks smaller than a millisecond.",
-                        nameof(timeOfDay));
+                    throw new ArgumentException(SR.Argument_DateTimeHasTicks, nameof(timeOfDay));
                 }
+            }
+
+            void IDeserializationCallback.OnDeserialization(object? sender)
+            {
+                // OnDeserialization is called after each instance of this class is deserialized.
+                // This callback method performs TransitionTime validation after being deserialized.
+
+                // On Unix, TimeZoneInfos are created with empty/default TransitionTimes, since
+                // TransitionTimes are not used on Unix. When deserializing TransitionTimes, only
+                // validate it if it isn't an empty/default instance.
+                if (this != default)
+                {
+                    try
+                    {
+                        ValidateTransitionTime(_timeOfDay, _month, _week, _day, _dayOfWeek);
+                    }
+                    catch (ArgumentException e)
+                    {
+                        throw new SerializationException(SR.Serialization_InvalidData, e);
+                    }
+                }
+            }
+
+            void ISerializable.GetObjectData(SerializationInfo info, StreamingContext context)
+            {
+                ArgumentNullException.ThrowIfNull(info);
+
+                info.AddValue("TimeOfDay", _timeOfDay); // Do not rename (binary serialization)
+                info.AddValue("Month", _month); // Do not rename (binary serialization)
+                info.AddValue("Week", _week); // Do not rename (binary serialization)
+                info.AddValue("Day", _day); // Do not rename (binary serialization)
+                info.AddValue("DayOfWeek", _dayOfWeek); // Do not rename (binary serialization)
+                info.AddValue("IsFixedDateRule", _isFixedDateRule); // Do not rename (binary serialization)
+            }
+
+            private TransitionTime(SerializationInfo info, StreamingContext context)
+            {
+                ArgumentNullException.ThrowIfNull(info);
+
+                _timeOfDay = (DateTime)info.GetValue("TimeOfDay", typeof(DateTime))!; // Do not rename (binary serialization)
+                _month = (byte)info.GetValue("Month", typeof(byte))!; // Do not rename (binary serialization)
+                _week = (byte)info.GetValue("Week", typeof(byte))!; // Do not rename (binary serialization)
+                _day = (byte)info.GetValue("Day", typeof(byte))!; // Do not rename (binary serialization)
+                _dayOfWeek = (DayOfWeek)info.GetValue("DayOfWeek", typeof(DayOfWeek))!; // Do not rename (binary serialization)
+                _isFixedDateRule = (bool)info.GetValue("IsFixedDateRule", typeof(bool))!; // Do not rename (binary serialization)
             }
         }
     }

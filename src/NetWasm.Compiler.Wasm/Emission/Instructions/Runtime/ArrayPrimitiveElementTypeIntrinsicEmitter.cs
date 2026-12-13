@@ -30,7 +30,7 @@ internal sealed class ArrayPrimitiveElementTypeIntrinsicEmitter(
         var array = request.Local(0, CliValueKind.ManagedReference);
         var element = request.Instruction.Context.NumericTemporaryI4;
         var result = request.Local(0, CliValueKind.I4);
-        receivers.Validate(code, array, request.Instruction.Context.ManagedThrowFunction);
+        receivers.Validate(request, code, array);
         Get(code, array);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load,
             WasmInstructionOperand.Memory(2, (uint)objects.ArrayElementTypeIdOffset)));

@@ -120,12 +120,16 @@ test("keeps deferred readers available during exactly-once close", () => {
       closes++;
       assert.deepEqual(readers.readInstance(), { id: 1 });
       assert.deepEqual(readers.readMemory(), {});
+      assert.equal(readers.isClosed(), true);
       closeInteropExecution({ preparation });
     },
   });
+  assert.equal(readers.isClosed(), false);
   bindInteropExecutionInstance({ preparation, instance: { id: 1 } });
+  assert.equal(readers.isClosed(), false);
   closeInteropExecution({ preparation });
   assert.equal(closes, 1);
+  assert.equal(readers.isClosed(), true);
 });
 
 test("revokes deferred readers even when close fails", () => {

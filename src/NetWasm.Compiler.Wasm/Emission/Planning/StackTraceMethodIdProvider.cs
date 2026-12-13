@@ -16,6 +16,8 @@ internal sealed class StackTraceMethodIdProvider : IStackTraceMethodIdProvider
         ArgumentNullException.ThrowIfNull(lookups);
         ArgumentNullException.ThrowIfNull(method);
 
+        // A known-argument copy's frame is its method's.
+        methodInstance = methodInstance?.WithoutKnownArguments();
         // A loop twin records its locations in its method's frame, under its method's id.
         if (method.LoopTwinOf is { } original)
         {

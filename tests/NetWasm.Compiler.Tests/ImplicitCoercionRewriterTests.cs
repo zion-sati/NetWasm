@@ -11,7 +11,9 @@ namespace NetWasm.Compiler.Tests;
 // conversion: after its producer when the consumer's block pushed it (the top copy a dup
 // pushed included), or else just before the consumer, a call's later arguments, calli's
 // function pointer among them, held in new locals of their declared types meanwhile. A
-// body without coercions comes back as it is.
+// value found to need narrowing is converted the same way, before the consumer's prefixes
+// where it precedes the consumer, and in place of a native int's conversion. A body
+// without coercions comes back as it is.
 public sealed class ImplicitCoercionRewriterTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
@@ -28,9 +30,10 @@ public sealed class ImplicitCoercionRewriterTests
     {
         var validator = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
             .Create(new Program(), new Program(), new Program());
-        Assert.Throws<ArgumentNullException>(() => new ImplicitCoercionRewriter(null!, validator));
-        Assert.Throws<ArgumentNullException>(() =>
-            new ImplicitCoercionRewriter(new ControlFlowGraphBuilderFactory().Create(), null!));
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        Assert.Throws<ArgumentNullException>(() => new ImplicitCoercionRewriter(null!, validator, new Narrowings([])));
+        Assert.Throws<ArgumentNullException>(() => new ImplicitCoercionRewriter(graphs, null!, new Narrowings([])));
+        Assert.Throws<ArgumentNullException>(() => new ImplicitCoercionRewriter(graphs, validator, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -154,6 +157,79 @@ public sealed class ImplicitCoercionRewriterTests
         Assert.Equal(body.Locals, rewritten.Locals);
     }
 
+    private static readonly CliTypeIdentity Byte = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
+    private static readonly CilOperand.NumericConversion ToByte = new(8, true, false, false, false);
+
+    // A float32 added to a float64 widens after its producer.
+    [Fact]
+    public void WidensAFloat32BesideAFloat64AfterItsProducer()
+    {
+        CliTypeIdentity[] locals = [CliTypeIdentity.FromStackKind(CliValueKind.F4), CliTypeIdentity.FromStackKind(CliValueKind.F8)];
+        var body = Body(code => code.Local(CilOperation.LoadLocal, 0).Local(CilOperation.LoadLocal, 1).Op(CilOperation.Add)
+            .Local(CilOperation.StoreLocal, 1).Return()) with
+        {
+            Locals = [.. locals.Select(static local => local.StackKind)],
+            LocalSignatureTypes = [.. locals],
+        };
+
+        Assert.Equal(
+            [Load(0), (CilOperation.ConvertFloat64, None), Load(1), (CilOperation.Add, None), Store(1), (CilOperation.Return, None)],
+            Code(Rewriter().Rewrite(body)));
+    }
+
+    [Fact]
+    public void ANarrowingConversionFollowsItsProducer()
+    {
+        var body = Body(code => code.Local(CilOperation.LoadArgument, 0).Local(CilOperation.StoreLocal, 1).Return());
+
+        var rewritten = Rewriter(new NarrowingCoercion(body.Instructions[1].Offset, 0, ToByte)).Rewrite(body);
+
+        Assert.Equal(
+            [(CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.ConvertNumeric, ToByte), Store(1),
+                (CilOperation.Return, None)],
+            Code(rewritten));
+    }
+
+    // The native int stored to an int32 local needs only the narrowing conversion.
+    [Fact]
+    public void ANarrowingConversionTakesANativeIntToTheNarrowTypeAlone()
+    {
+        var body = Body(code => code.Local(CilOperation.LoadLocal, 0).Local(CilOperation.StoreLocal, 1).Return());
+
+        var rewritten = Rewriter(new NarrowingCoercion(body.Instructions[1].Offset, 0, ToByte)).Rewrite(body);
+
+        Assert.Equal([Load(0), (CilOperation.ConvertNumeric, ToByte), Store(1), (CilOperation.Return, None)], Code(rewritten));
+    }
+
+    // The narrow argument comes from either of two paths, below an int32 argument; the call has a constrained. prefix,
+    // which the conversion and the held argument precede.
+    [Fact]
+    public void ANarrowingConversionAtTheConsumerPrecedesItsPrefixes()
+    {
+        var signature = new MethodSignatureModel(Int32, [Byte, Int32]);
+        var narrow = new CilOperand.MethodInstance(new MethodInstanceModel(
+            new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000002), "Narrow", true, signature, 1),
+            CliTypeIdentity.Named(Assembly, "Fixture", "Owner", isValueType: false), [], signature));
+        var prefix = new CilOperand.TypeIdentity(Int32);
+        var body = Body(code => code.Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "other")
+            .Local(CilOperation.LoadLocal, 1).Branch(CilOperation.Branch, "join")
+            .Label("other").Local(CilOperation.LoadLocal, 1)
+            .Label("join").Local(CilOperation.LoadLocal, 1).Op(CilOperation.Constrained, prefix).Op(CilOperation.Call, narrow)
+            .Op(CilOperation.Pop).Return());
+
+        var rewritten = Rewriter(new NarrowingCoercion(body.Instructions[7].Offset, 0, ToByte)).Rewrite(body);
+
+        Assert.Equal(
+            [
+                (CilOperation.LoadArgument, new CilOperand.Index(0)), (CilOperation.BranchIfTrue, Target(4)),
+                Load(1), (CilOperation.Branch, Target(5)), Load(1),
+                Load(1), Store(3), (CilOperation.ConvertNumeric, ToByte), Load(3),
+                (CilOperation.Constrained, prefix), (CilOperation.Call, narrow), (CilOperation.Pop, None), (CilOperation.Return, None),
+            ],
+            Code(rewritten));
+        Assert.Equal([NativeInt, Int32, Pair, Int32], rewritten.LocalSignatureTypes);
+    }
+
     private static readonly CilOperand None = new CilOperand.None();
 
     private static (CilOperation, CilOperand) Load(int local) => (CilOperation.LoadLocal, new CilOperand.Index(local));
@@ -165,11 +241,17 @@ public sealed class ImplicitCoercionRewriterTests
     private static (CilOperation, CilOperand)[] Code(CilMethodBody body) =>
         [.. body.Instructions.Select(static instruction => (instruction.Operation, instruction.Operand))];
 
-    private static ImplicitCoercionRewriter Rewriter()
+    private static ImplicitCoercionRewriter Rewriter(params NarrowingCoercion[] narrowings)
     {
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program));
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
+            new Narrowings(narrowings));
+    }
+
+    private sealed class Narrowings(IReadOnlyList<NarrowingCoercion> found) : INarrowingCoercionFinder
+    {
+        public IReadOnlyList<NarrowingCoercion> Find(ValidatedControlFlowGraph validated) => found;
     }
 
     // Locals: a native int, an int32 and a struct; one int32 argument.

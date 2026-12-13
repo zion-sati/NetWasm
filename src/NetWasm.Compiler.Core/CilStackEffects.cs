@@ -3,17 +3,19 @@
 
 namespace NetWasm.Compiler.Core;
 
-// How many values an instruction pops and pushes, for the instructions whose operation alone decides it; null for
-// the others, among them calls and newobj, whose effect depends on the method they name.
+// How many values an instruction pops and pushes, for the instructions whose operation (and, for an array's members or
+// a member's materialization, its operand) decides it; null for the others: calls and newobj, whose effect depends on
+// the method they name, and the instructions that end a block.
 public static class CilStackEffects
 {
     public static (int Pops, int Pushes)? Of(CilInstruction instruction) => instruction.Operation switch
     {
-        CilOperation.Nop or CilOperation.Constrained or CilOperation.Readonly or CilOperation.Volatile or CilOperation.Unaligned => (0, 0),
+        CilOperation.Nop or CilOperation.Break or CilOperation.Constrained or CilOperation.Readonly or CilOperation.Volatile or
+            CilOperation.Unaligned => (0, 0),
         CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.LoadLocal or CilOperation.LoadLocalAddress or
             CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or
             CilOperation.LoadNull or CilOperation.LoadString or CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or
-            CilOperation.SizeOf => (0, 1),
+            CilOperation.SizeOf or CilOperation.LoadVector128 => (0, 1),
         CilOperation.StoreArgument or CilOperation.StoreLocal or CilOperation.Pop or CilOperation.StoreStaticField or
             CilOperation.InitializeObject or CilOperation.BranchIfTrue or CilOperation.BranchIfFalse => (1, 0),
         CilOperation.Duplicate => (1, 2),
@@ -35,6 +37,7 @@ public static class CilStackEffects
             CilOperation.LoadArrayElementAddress or CilOperation.LoadArrayElementReference => (2, 1),
         CilOperation.StoreArrayElement or CilOperation.StoreArrayElementReference => (3, 0),
         CilOperation.Select => (3, 1),
+        CilOperation.ShuffleConstant => (1, 1),
         // A rectangular array's members take one index per dimension, and its bounded constructor a lower bound and a
         // length per dimension; the operand is the array type.
         CilOperation.LoadRectangularArrayElement or CilOperation.LoadRectangularArrayElementAddress
@@ -42,6 +45,23 @@ public static class CilStackEffects
         CilOperation.StoreRectangularArrayElement when Rank(instruction) is { } rank => (rank + 2, 0),
         CilOperation.NewRectangularArray when Rank(instruction) is { } rank => (rank, 1),
         CilOperation.NewBoundedRectangularArray when Rank(instruction) is { } rank => (2 * rank, 1),
+        CilOperation.CopyObject => (2, 0),
+        CilOperation.CompareExchange => (3, 1),
+        CilOperation.LoadFunction or CilOperation.DefaultValue => (0, 1),
+        CilOperation.LoadVirtualFunction => (1, 1),
+        // The compiler's own instructions, as the typed stack validator pops and pushes for them: a token's handle, a
+        // type's facts and a span over data come from nothing; a stack allocation takes its size, an element of static
+        // data its index, a type's materialization its type's number and an object's type the object; a member's
+        // materialization takes its handle, and its declaring type's number too where its operand says two; an array's
+        // fill takes the array, and a block copy or fill its two addresses or address and value, and size.
+        CilOperation.LoadTypeToken or CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or
+            CilOperation.GetTypeFacts or CilOperation.CreateReadOnlySpanFromRva => (0, 1),
+        CilOperation.LocalAllocate or CilOperation.LoadStaticDataElement or CilOperation.MaterializeType or
+            CilOperation.GetObjectType => (1, 1),
+        CilOperation.MaterializeMethod or CilOperation.MaterializeField =>
+            instruction.Operand is CilOperand.Index { Value: 2 } ? (2, 1) : (1, 1),
+        CilOperation.InitializeArrayData => (1, 0),
+        CilOperation.CopyBlock or CilOperation.InitializeBlock => (3, 0),
         _ => null,
     };
 

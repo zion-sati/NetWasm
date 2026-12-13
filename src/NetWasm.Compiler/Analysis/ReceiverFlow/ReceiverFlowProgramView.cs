@@ -36,6 +36,33 @@ internal interface IReceiverFlowProgramView
     // Methods whose address the program takes: those not seen made into a delegate the engine follows are boundaries.
     IEnumerable<MethodInstanceModel> Callables { get; }
 
+    // The structures Marshal's structure members convert, nested ones included: PtrToStructure writes their reference
+    // fields through memory no body shows.
+    IEnumerable<CliTypeIdentity> MarshalledStructures { get; }
+
+    // The comparisons with typeof whose guarded code the flow holds until their groups open.
+    ReceiverFlowGuards Guards { get; }
+}
+
+// The comparisons with typeof in a closure's bodies, as the receiver flow reads them (TypeSwitches.TypeSwitchLedger): the
+// group of each instruction they guard, whether each group has opened, and the groups opened so far, in order. A finished
+// program has none: its bodies hold no code of a group that did not open.
+internal sealed class ReceiverFlowGuards
+{
+    private readonly TypeSwitches.TypeSwitchLedger? _switches;
+
+    internal ReceiverFlowGuards(TypeSwitches.TypeSwitchLedger? switches) => _switches = switches;
+
+    public static ReceiverFlowGuards None { get; } = new(null);
+
+    // The group of each instruction a comparison in the method guards, by offset; null for a method without one.
+    internal IReadOnlyDictionary<int, int>? Offsets(string method) =>
+        _switches is not null && _switches.Methods.TryGetValue(method, out var found) ? found.Analysis.TypeSwitchOffsets : null;
+
+    // Only guarded code asks, and a finished program's view (None) gives no method a group (Offsets).
+    internal bool IsOpen(string method, int group) => _switches!.Methods[method].Open[group];
+
+    internal IReadOnlyList<(string Method, int Group)> Opened => _switches?.Opened ?? [];
 }
 
 // A dispatched call's target list: the identity calls sharing the list share, and its targets.
@@ -96,6 +123,10 @@ internal sealed class ReachableProgramFlowView : IReceiverFlowProgramView
         _program.StaticInitializers.Concat(_program.ModuleInitializers), _program.ConstructedStaticInitializers);
 
     public IEnumerable<MethodInstanceModel> Callables => _program.CallableMethods.Values;
+
+    public IEnumerable<CliTypeIdentity> MarshalledStructures => _program.StructMarshallingTypes;
+
+    public ReceiverFlowGuards Guards => ReceiverFlowGuards.None;
 
 
     private sealed class Sites(ReachableProgram program) : IMembership<string>

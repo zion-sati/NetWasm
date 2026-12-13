@@ -226,6 +226,9 @@ public sealed class TypedStackValidator(
             case CilOperation.LoadFloat64:
                 stack.Add(CliValueKind.F8);
                 return;
+            case CilOperation.LoadVector128:
+                stack.Add(CliValueKind.V128);
+                return;
             case CilOperation.LoadNull:
             case CilOperation.LoadString:
                 stack.Add(CliValueKind.ManagedReference);
@@ -411,6 +414,13 @@ public sealed class TypedStackValidator(
                 return;
             case CilOperation.Select:
                 stack.Add(PopSelect(body, instruction, stack));
+                return;
+            case CilOperation.ShuffleConstant:
+                if (Pop(body, instruction, stack) != CliValueKind.V128)
+                {
+                    throw Invalid(body, instruction, "a constant shuffle takes a vector");
+                }
+                stack.Add(CliValueKind.V128);
                 return;
             case CilOperation.BitwiseAnd:
             case CilOperation.BitwiseOr:

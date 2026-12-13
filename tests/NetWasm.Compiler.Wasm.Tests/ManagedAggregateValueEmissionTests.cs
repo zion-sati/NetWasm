@@ -91,6 +91,35 @@ public sealed class ManagedAggregateValueEmissionTests
         Assert.Equal(CliValueKind.ManagedAddress, Assert.Single(request.Stack));
     }
 
+    // The lane planner gives no call result stored whole to a scalar-replaced aggregate's access, which reads the value
+    // from its stack local; one that did fails the method before writing anything.
+    [Fact]
+    public void ACallResultStoredWholeThroughAnAccessFailsLoudly()
+    {
+        var shape = new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape(
+            CliTypeIdentity.FromStackKind(CliValueKind.ValueType),
+            [new(0, 4, CliTypeIdentity.FromStackKind(CliValueKind.I4), CliValueKind.I4)], 4);
+        var context = Context(Plan(withOperations: true)) with
+        {
+            CallResultLanes = CallResultLanePlan.Empty with
+            {
+                WholeStores = ImmutableDictionary<int, NetWasm.Compiler.Wasm.Emission.StructResults.StructResultShape>.Empty
+                    .Add(20, shape),
+            },
+        };
+        var request = new InstructionEmissionRequest(Header(), I(20, CilOperation.StoreObject),
+            [CliValueKind.ManagedAddress, CliValueKind.I4], context, CreateInstructionModuleTarget());
+        var writer = new RecordingInstructionWriter();
+        var addresses = new RecordingValueFrameAddressEmitter();
+        var emitter = new ManagedAggregateValueInstructionEmitter(new RecordingLayoutProvider(), addresses);
+
+        var failure = Assert.Throws<InvalidOperationException>(() => emitter.TryEmit(request, writer));
+
+        Assert.Contains("IL_0014 goes through a scalar-replaced aggregate's access", failure.Message);
+        Assert.Empty(writer.ToInstructions());
+        Assert.Empty(addresses.Offsets);
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, false)]
     [InlineData(WasmTarget.Wasm64, false)]

@@ -9,7 +9,9 @@ Both builds print the same results. The split build's deployment holds one file 
 piece, and Node reads a piece only when the program first uses it: a run that uses
 no piece passes with every piece file deleted, a run that uses only "reports" passes
 without the editor's, and a run whose piece is missing reports the failure and can
-try again. The browser half is browser-interop's "split" kind.
+try again. The same command built as a WASI command stops with NW1024. The same code also runs as a Node.js JavaScript module (OutputType JsModule,
+module/), which module/check.mjs drives through open(). The browser hosts are
+browser-interop's "split", "command" and "worker" kinds.
 """
 
 import argparse
@@ -22,7 +24,7 @@ import sys
 from xml.sax.saxutils import escape
 
 FIXTURE = Path(__file__).resolve().parent
-SHARED = FIXTURE.parent / 'browser-interop' / 'split' / 'Slice.cs'
+SHARED = FIXTURE.parent / 'browser-interop' / 'shared' / 'Slice.cs'
 TOOL_ENVIRONMENT = ['EMSDK', 'EMSDK_ROOT', 'EMSDK_NODE', 'NETWASM_EMSDK_ROOT', 'NETWASM_NODE_MODULES_ROOT',
                     'NETWASM_NODE_PATH', 'NETWASM_WASM_LD_PATH', 'NETWASM_WASM_OPT_PATH', 'NETWASM_WASM_MERGE_PATH']
 
@@ -33,6 +35,7 @@ def main():
     parser.add_argument('--version', required=True, help='NetWasm package version to consume')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--configuration', default='Release', choices=['Debug', 'Release'])
+    parser.add_argument('--node', default=shutil.which('node'), help='Node.js, for the JavaScript module check')
     args = parser.parse_args()
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
@@ -44,10 +47,11 @@ def main():
                                  capture_output=True, text=True).stdout.strip()
     summary = {'candidate': args.version, 'cells': {}}
     outputs = {}
-    for variant, split in [('split', 'true'), ('unsplit', 'false')]:
+
+    def prepare(variant):
         cell = root / variant / 'code-splitting'
         shutil.copytree(FIXTURE, cell, ignore=shutil.ignore_patterns('*.py', 'bin', 'obj'))
-        shared = root / variant / 'browser-interop' / 'split'
+        shared = root / variant / 'browser-interop' / 'shared'
         shared.mkdir(parents=True)
         shutil.copyfile(SHARED, shared / SHARED.name)
         (cell / 'global.json').write_text(json.dumps({
@@ -57,6 +61,23 @@ def main():
             f'<add key="candidate" value="{escape(str(args.packages.resolve()), {chr(34): "&quot;"})}"/>'
             '<add key="nuget.org" value="https://api.nuget.org/v3/index.json"/>'
             '</packageSources></configuration>')
+        return cell
+
+    # The same command as a WASI command, which has no host to load pieces: the build stops with NW1024. The SDK passes
+    # NetWasmCodeSplitting to nwc for every kind of project, and the compiler alone decides which hosts can split.
+    cell = prepare('wasi')
+    wasi = ['-p:NetWasmCodeSplitting=true', '-p:NetWasmRawWasm=false']
+    restore = subprocess.run(['dotnet', 'restore', 'App.csproj', '--configfile', 'NuGet.Config', *wasi], cwd=cell,
+                             env=env, capture_output=True, text=True)
+    assert restore.returncode == 0, restore.stdout[-4000:]
+    build = subprocess.run(['dotnet', 'build', 'App.csproj', '-c', args.configuration, '--no-restore',
+                            '--disable-build-servers', *wasi], cwd=cell, env=env, capture_output=True, text=True)
+    (cell / 'build.stdout').write_text(build.stdout)
+    summary['cells']['wasi'] = {'build': build.returncode, 'NW1024': 'NW1024' in build.stdout}
+    assert build.returncode != 0 and 'NW1024' in build.stdout, build.stdout[-4000:]
+
+    for variant, split in [('split', 'true'), ('unsplit', 'false')]:
+        cell = prepare(variant)
         properties = ['-p:NetWasmCodeSplitting=' + split]
         row = summary['cells'][variant] = {}
 
@@ -94,6 +115,12 @@ def main():
             assert program('main-only', 'main')[1:] == outputs[variant][:1]
             missing = program('missing', 'missing')[2:]
             assert len(missing) == 2 and all(line.startswith('attempt ') for line in missing), missing
+        # The Node.js JavaScript module host: the same code through open().
+        run('module-restore', ['dotnet', 'restore', 'module/App.csproj', '--configfile', 'NuGet.Config', *properties])
+        run('module-publish', ['dotnet', 'publish', 'module/App.csproj', '-c', args.configuration, '--no-restore',
+                               '--disable-build-servers', *properties])
+        published = next((cell / 'module' / 'bin' / args.configuration).glob('*/publish'))
+        assert run('module-check', [args.node, 'module/check.mjs', str(published), split]) == ['passed']
     summary['sameOutput'] = outputs['split'] == outputs['unsplit']
     summary['output'] = outputs['split']
     (root / 'summary.json').write_text(json.dumps(summary, indent=2))

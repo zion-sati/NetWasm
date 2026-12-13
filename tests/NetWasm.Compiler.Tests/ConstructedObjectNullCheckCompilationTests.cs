@@ -260,7 +260,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
 
     private static ManagedMethodBody Method(ReachableProgram program, string type, string name) =>
         program.Methods.Values.Concat(program.ConstructedMethods.Values).Single(method =>
-            method.Method.Definition.Name == name && method.Method.DeclaringType.CanonicalName.EndsWith(type, StringComparison.Ordinal));
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == name && method.Method.DeclaringType.CanonicalName.EndsWith(type, StringComparison.Ordinal));
 
     // Each field access and callvirt, with + where its object is proven non-null.
     private static string Describe(CilMethodBody body) => string.Join(" ", body.Instructions

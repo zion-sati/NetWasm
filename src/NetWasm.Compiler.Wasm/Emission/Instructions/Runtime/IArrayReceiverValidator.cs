@@ -8,8 +8,10 @@ namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
 
 internal interface IArrayReceiverValidator
 {
+    // Throws NullReferenceException when the reference in the local is null, unless analysis proved the reference the
+    // intrinsic's call dereferences non-null.
     void Validate(
+        RuntimeIntrinsicEmissionRequest request,
         IWasmInstructionWriter code,
-        int receiverLocal,
-        OptionalFunctionIndex throwFunction);
+        int receiverLocal);
 }

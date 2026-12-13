@@ -25,5 +25,13 @@ internal interface IMethodSpecializerFactory
         IRuntimeIntrinsicRegistry intrinsics,
         PlatformWorldCapabilities world,
         ITypeIdentityResolver typeIdentities,
-        CompositeFormats.IToStringOnlyTypeClassifier toStringOnlyTypes);
+        CompositeFormats.IToStringOnlyTypeClassifier toStringOnlyTypes,
+        IClosedGenericConstraintClassifier constraints,
+        IDispatchTargetResolver dispatchTargets,
+        IDelegateMethodClassifier delegateMethods,
+        INestedTypeResolver nestedTypes,
+        IUnsafeAccessorFieldExposure accessorFields,
+        // Whether an ordinal comparison with a short literal calls the unrolled helpers. Constant folding reads callees
+        // without them: the helpers' chunk arguments are constants it does not represent.
+        bool unrollsLiteralComparisons);
 }

@@ -27,6 +27,7 @@ internal static class ComponentModelServiceCollectionExtensions
         services.AddCompilerComponentModelLinking();
         services.AddCompilerRawModuleLinking();
         services.AddCompilerRawBindings();
+        services.AddSingleton<ComponentModel.Splitting.IWasmModuleSplitter, ComponentModel.Splitting.WasmModuleSplitter>();
         services.AddSingleton<Functions.IWitCanonicalFunctionBuilder, Functions.WitCanonicalFunctionBuilder>();
         services.AddSingleton<IWitDocumentJsonReader, WitDocumentJsonReader>();
         services.AddSingleton<IWitCoreBindingResolver, WitCoreBindingResolver>();

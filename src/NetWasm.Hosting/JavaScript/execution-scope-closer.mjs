@@ -6,6 +6,7 @@ import {
   assertExecutionResult,
   executionFailure,
 } from "./execution-result.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 export function createExecutionScopeCloser(releaseActions = []) {
   if (!Array.isArray(releaseActions)) {
@@ -24,7 +25,10 @@ export function createExecutionScopeCloser(releaseActions = []) {
     }
     return Object.freeze({
       release: action.release,
-      fail: cause => executionFailure(phase, action.code, action.message, cause),
+      fail: cause => {
+        reportUnexpectedFailure(action.code, cause);
+        return executionFailure(phase, action.code, action.message, cause);
+      },
     });
   });
 

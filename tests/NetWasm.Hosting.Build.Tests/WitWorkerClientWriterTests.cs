@@ -85,11 +85,11 @@ public sealed class WitWorkerClientWriterTests
             request with { BuildFingerprint = "a" }, request with { BuildFingerprint = new string('G', 64) }, request with { ManifestSha256 = new string('g', 64) },
             request with { BuildFingerprint = new string('0', 64), ManifestSha256 = "short" } })
             Assert.Throws<ArgumentException>(() => writer.Write(invalid));
-        Assert.Throws<NotSupportedException>(() => new WitWorkerClientWriter(reader, planner,
+        Assert.Throws<InvalidTaskInputException>(() => new WitWorkerClientWriter(reader, planner,
             System.Collections.Immutable.ImmutableDictionary<string, IWitWorkerValueSourceWriter>.Empty).Write(request));
         var json = JsonNode.Parse(request.ContractJson.Span)!.AsObject(); json["types"]![0]!["kind"] = "resource";
         json["exports"]![0]!["kind"] = JsonNode.Parse("{\"name\":\"constructor\",\"resourceType\":42}");
-        Assert.Throws<NotSupportedException>(() => writer.Write(request with { ContractJson = Encoding.UTF8.GetBytes(json.ToJsonString()) }));
+        Assert.Throws<InvalidTaskInputException>(() => writer.Write(request with { ContractJson = Encoding.UTF8.GetBytes(json.ToJsonString()) }));
     }
 
     internal static WitWorkerClientRequest Request() => new(Encoding.UTF8.GetBytes("""
@@ -154,7 +154,7 @@ public sealed class WitWorkerRecordValueSourceWriterTests
         var source = new WitWorkerRecordValueSourceWriter().Write(request);
         Assert.Contains("[\"urlValue\"]: copystring(property(fields, \"urlValue\", false))", source.JavaScript, StringComparison.Ordinal);
         Assert.Contains("\"maybe\"?: Referenced", source.TypeScript, StringComparison.Ordinal);
-        Assert.Throws<InvalidDataException>(() => new WitWorkerRecordValueSourceWriter().Write(
+        Assert.Throws<InvalidTaskInputException>(() => new WitWorkerRecordValueSourceWriter().Write(
             WitWorkerValueSourceFixture.Request("record", "{\"fields\":[{\"name\":\"URL\",\"type\":\"u8\"},{\"name\":\"url\",\"type\":\"u8\"}]}")));
     }
 }
@@ -205,7 +205,7 @@ public sealed class WitWorkerFlagsValueSourceWriterTests
         var source = new WitWorkerFlagsValueSourceWriter().Write(WitWorkerValueSourceFixture.Request("flags", "{\"flags\":[{\"name\":\"HTTP-status\"}]}"));
         Assert.Equal("{ \"httpStatus\"?: boolean }", source.TypeScript);
         Assert.Contains("optionalBool(property(fields, \"httpStatus\", true))", source.JavaScript, StringComparison.Ordinal);
-        Assert.Throws<InvalidDataException>(() => new WitWorkerFlagsValueSourceWriter().Write(
+        Assert.Throws<InvalidTaskInputException>(() => new WitWorkerFlagsValueSourceWriter().Write(
             WitWorkerValueSourceFixture.Request("flags", "{\"flags\":[{\"name\":\"URL\"},{\"name\":\"url\"}]}")));
     }
 }

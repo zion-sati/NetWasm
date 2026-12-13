@@ -367,6 +367,20 @@ test("preserves host/managed errors and wraps ordinary sync and async failures",
     && error.cause === ordinary);
 });
 
+test("throws the JavaScript error the export's catch offered in place of the managed failure", () => {
+  const offered = new TypeError("offered by JavaScript");
+  for (const cause of [new NetWasmHostError("host"), new Error("ordinary")]) {
+    const failures = [{ value: offered }];
+    const invoke = createManagedInteropExport(request({
+      instance: { exports: { run() { throw cause; }, exception_get_active: () => 0 } },
+      takeExportFailure: () => failures.shift() ?? null,
+    }));
+    assert.throws(() => invoke(), error => error === offered);
+    // Once taken, the offer is gone: the next failure is the export's own.
+    assert.throws(() => invoke(), error => error === cause || error.cause === cause);
+  }
+});
+
 test("observes every managed async completion state and completes once", async () => {
   for (const state of ["success", "void", "cancelled", "failed", "trap", "ordinary"]) {
     let polls = 0;

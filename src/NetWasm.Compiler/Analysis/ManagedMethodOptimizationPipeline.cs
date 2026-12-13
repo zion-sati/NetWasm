@@ -50,11 +50,15 @@ internal sealed class ManagedMethodOptimizationPipeline(
     IByRefLoopVersioner loopVersions,
     IAddressInductionRewriter addressInduction,
     IWholeLocalBlockCopyFolder blockCopies,
-    IConstructedObjectNullCheckEliminator constructedObjects,
+    IObjectNullCheckEliminator constructedObjects,
     IByRefNullCheckEliminator byRefNullChecks,
     IRangeBranchRewriter rangeBranches,
     ILoopArgumentLocalizer loopArguments,
-    IBlockLocalSlotSharer localSlots) : IManagedMethodOptimizer
+    IBlockLocalSlotSharer localSlots,
+    IMethodSpecializer constantVectors,
+    INextIndexLoopNormalizer nextIndexLoops,
+    IInitializedStaticAccessProver initializedAccesses,
+    ILoopInvariantSlotVersioner invariantSlots) : IManagedMethodOptimizer
 {
     private readonly IManagedMethodOptimizer _staticDataViews = staticDataViews ??
         throw new ArgumentNullException(nameof(staticDataViews));
@@ -73,6 +77,10 @@ internal sealed class ManagedMethodOptimizationPipeline(
         }
         return false;
     }
+
+    // The entry stack of each of a body's instructions.
+    private ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validated(CilMethodBody body) =>
+        _stackValidator.Validate(_graphBuilder.Build(body)).InstructionEntryStacks;
 
     private readonly IManagedMethodInliner _inliner = inliner ??
         throw new ArgumentNullException(nameof(inliner));
@@ -112,7 +120,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     private readonly IAddressInductionRewriter _addressInduction = addressInduction ??
         throw new ArgumentNullException(nameof(addressInduction));
     private readonly IWholeLocalBlockCopyFolder _blockCopies = blockCopies ?? throw new ArgumentNullException(nameof(blockCopies));
-    private readonly IConstructedObjectNullCheckEliminator _constructedObjects = constructedObjects ??
+    private readonly IObjectNullCheckEliminator _constructedObjects = constructedObjects ??
         throw new ArgumentNullException(nameof(constructedObjects));
     private readonly IByRefNullCheckEliminator _byRefNullChecks = byRefNullChecks ??
         throw new ArgumentNullException(nameof(byRefNullChecks));
@@ -123,6 +131,10 @@ internal sealed class ManagedMethodOptimizationPipeline(
     private readonly IIntegerCheckEliminator _integerChecks = integerChecks ?? throw new ArgumentNullException(nameof(integerChecks));
     private readonly IBeforeFieldInitEntryInitializer _entryInitialization = entryInitialization ??
         throw new ArgumentNullException(nameof(entryInitialization));
+    private readonly IInitializedStaticAccessProver _initializedAccesses = initializedAccesses ??
+        throw new ArgumentNullException(nameof(initializedAccesses));
+    private readonly ILoopInvariantSlotVersioner _invariantSlots = invariantSlots ??
+        throw new ArgumentNullException(nameof(invariantSlots));
     private readonly IEmptyFinallyRemover _emptyFinallies = emptyFinallies ??
         throw new ArgumentNullException(nameof(emptyFinallies));
     private readonly IFinallyCloner _finallyClones = finallyClones ?? throw new ArgumentNullException(nameof(finallyClones));
@@ -130,7 +142,11 @@ internal sealed class ManagedMethodOptimizationPipeline(
         throw new ArgumentNullException(nameof(structLocals));
     private readonly ILoopArgumentLocalizer _loopArguments = loopArguments ??
         throw new ArgumentNullException(nameof(loopArguments));
+    private readonly INextIndexLoopNormalizer _nextIndexLoops = nextIndexLoops ??
+        throw new ArgumentNullException(nameof(nextIndexLoops));
     private readonly IBlockLocalSlotSharer _localSlots = localSlots ?? throw new ArgumentNullException(nameof(localSlots));
+    private readonly IMethodSpecializer _constantVectors = constantVectors ??
+        throw new ArgumentNullException(nameof(constantVectors));
     private readonly Allocations.INonEscapingAllocationReplacer _objects = objects ??
         throw new ArgumentNullException(nameof(objects));
 
@@ -177,24 +193,20 @@ internal sealed class ManagedMethodOptimizationPipeline(
                 optimized = folded;
                 entryStacks = ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
             }
-            // A direct call keeps the stack shape of the virtual call it replaces.
+            // The inliner reads each call's entry stack, as it inlines a value-type method or forwards an
+            // address, so a body a rewrite above changed is validated again. A direct call keeps the stack
+            // shape of the virtual call it replaces.
+            entryStacks = entryStacks.IsEmpty ? Validated(optimized) : entryStacks;
             optimized = _devirtualizer.Rewrite(optimized, entryStacks);
             // A struct constructed and stored through a local's address is stored to the local, before
             // inlining puts the constructor's branches between the address and the store.
             if (HasConstructedStore(optimized))
             {
-                var stacks = entryStacks.IsEmpty
-                    ? _stackValidator.Validate(_graphBuilder.Build(optimized)).InstructionEntryStacks
-                    : entryStacks;
-                var stored = AddressTakenValues.ConstructedLocalStoreFolder.Rewrite(optimized, stacks);
+                var stored = AddressTakenValues.ConstructedLocalStoreFolder.Rewrite(optimized, entryStacks);
                 if (!ReferenceEquals(stored, optimized))
                 {
                     optimized = stored;
-                    entryStacks = ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
-                }
-                else
-                {
-                    entryStacks = stacks;
+                    entryStacks = Validated(stored);
                 }
             }
             var inlined = _inliner.Inline(
@@ -225,8 +237,10 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // to run, struct locals used field by field, arguments a loop reads, which the
         // loop rules then follow as locals, reads and writes through a
         // local's address, branches the ranges of their operands settle, which
-        // leave the loop rules none of the code they cut off, counted loops that
-        // only repeat their first iteration,
+        // leave the loop rules none of the code they cut off (an enumerator's
+        // test of MoveNext's result among them), loops that store their counter's
+        // next value only after testing it, which then count as the loop rules
+        // read a counted loop, counted loops that only repeat their first iteration,
         // block copies of a whole local into another, array fill and copy loops whose iterations run in bulk first, element
         // loops whose iterations run as vectors first, walks over n elements that
         // run four at a time first, for loops over a few constant values that
@@ -235,13 +249,16 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // their reads of a reference plus their counter at address 0, those reads of a reference plus
         // a loop's counter, loop reloads of an element the loop itself stores, stores to one field on both arms of an if,
         // field reads of values an earlier read found, remainders of values a
-        // division divided, and span reads that RVA data answers. The entry
+        // division divided, span reads that RVA data answers, vectors, shuffle indices and copy lengths inlining left
+        // constant, and loops copied behind a test of the locals and arguments they never change, whose accesses of
+        // those then need no null check. The entry
         // checks go in before the array passes, whose proofs then describe the
         // final instructions, as the integer check proof does, and so does the
         // proof that objects newobj produced, and the managed addresses dereferenced, are not null. Locals that never
         // hold a value from one block into another share slots by type before the proofs, which name locals by index.
-        return _integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_entryInitialization.Rewrite(
-            _rvaSpans.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
-                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized)))))))))))))))))))))))))))))));
+        // Last, the proof that an earlier access of the same type initialized a static field's type.
+        return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(
+            _constantVectors.Rewrite(_rvaSpans.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
+                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized)))))))))))))))))))))))))))))))))));
     }
 }

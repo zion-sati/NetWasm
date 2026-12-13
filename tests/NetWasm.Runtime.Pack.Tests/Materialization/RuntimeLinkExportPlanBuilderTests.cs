@@ -219,7 +219,10 @@ public sealed class RuntimeLinkExportPlanBuilderTests
             new([], []) { SystemExports = ["\n"] }, new(["initialize"], []) { SystemExports = ["initialize"] },
             new([], []) { SystemExports = ["memory"] },
             new([], [Binding("native")]) { SystemExports = ["__heap_base"] },
-        }) Assert.Throws<InvalidOperationException>(() => builder.Build(request));
+        }) Assert.ThrowsAny<InvalidOperationException>(() => builder.Build(request));
+        // A C library function named like a public runtime export is the program's to rename, so it is deliberate.
+        Assert.Throws<InvalidTaskInputException>(() =>
+            builder.Build(new RuntimeLinkExportPlanRequest([], []) { SystemExports = ["memory"] }));
     }
 
     // The C library functions a program imports are exported for it alone, in name order, and removed again from the

@@ -43,6 +43,18 @@ public sealed class LoopInvariantCallHoisterTests
         { "jump into the body from outside", false },
     };
 
+    // The hoisted call is the call of the program as read: it keeps its site, as its arguments keep theirs.
+    [Fact]
+    public void AHoistedCallKeepsItsCallSite()
+    {
+        var body = CallSiteStamps.Stamp(Shape("floating division of a pure call"));
+
+        var rewritten = new LoopInvariantCallHoister(new OperandCalledMethodResolver(), enabled: true).Rewrite(body);
+
+        Assert.NotSame(body, rewritten);
+        Assert.All(Enumerable.Range(0, body.Instructions.Length), index => Assert.Equal(1, CallSiteStamps.Copies(body, rewritten, index)));
+    }
+
     [Theory]
     [MemberData(nameof(Shapes))]
     public void HoistsOnlyPureCallsOfLoopInvariantValues(string shape, bool hoisted)

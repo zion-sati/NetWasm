@@ -100,7 +100,7 @@ internal sealed class DelegateDispatchEmitter(
             WriteBranch(code, ordered.Length - index);
         }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        exceptions.Emit(code, ManagedExceptionKind.InvalidCast, throwFunction);
+        exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, throwFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
@@ -150,7 +150,7 @@ internal sealed class DelegateDispatchEmitter(
             invoke(binding);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
         }
-        exceptions.Emit(code, ManagedExceptionKind.InvalidCast, throwFunction);
+        exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, throwFunction);
         for (var index = 0; index < bindings.Length; index++)
         {
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));

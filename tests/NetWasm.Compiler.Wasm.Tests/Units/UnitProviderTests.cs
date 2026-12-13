@@ -416,6 +416,16 @@ public sealed class UnitTargetViewTests
         Assert.Throws<UnitReplayMissException>(() => answers.Get<string>(UnitQueryKind.TypeTestSite, "caller@8"));
     }
 
+    // Written by identity, so a compile writes the same bytes in whatever order its methods were emitted.
+    [Fact]
+    public void FunctionIndicesAreWrittenByIdentity()
+    {
+        KeyValuePair<string, int>[] functions = [new("Program::Run", 3), new("Program::Main", 4), new("Helper::Go", 5)];
+
+        Assert.Equal(UnitFunctionIndices.Write(functions, importedFunctions: 2),
+            UnitFunctionIndices.Write([.. functions.Reverse()], importedFunctions: 2));
+    }
+
     [Theory]
     [InlineData("magic")]
     [InlineData("version")]
@@ -469,7 +479,7 @@ public sealed class UnitVerificationTests
 
     public static TheoryData<string> Differences => new()
     {
-        "name", "type", "body", "inlining", "environment key", "instruction count", "block counts",
+        "name", "type", "body", "inlining", "call sites", "environment key", "instruction count", "block counts",
     };
 
     [Theory]
@@ -483,6 +493,7 @@ public sealed class UnitVerificationTests
             "type" => Emission([0x00, 0x01, 0x0B], function => function with { Type = WasmFunctionType.Create(CliValueKind.I8) }),
             "body" => Emission([0x00, 0x00, 0x0B]),
             "inlining" => Emission([0x00, 0x01, 0x0B], function => function with { IsNoInlining = true }),
+            "call sites" => Emission([0x00, 0x01, 0x0B], function => function with { CallSites = [5] }),
             "environment key" => Emission([0x00, 0x01, 0x0B], environment: "env"),
             "instruction count" => Emission([0x00, 0x01, 0x0B], instructions: 4),
             _ => Emission([0x00, 0x01, 0x0B], blocks: 2),

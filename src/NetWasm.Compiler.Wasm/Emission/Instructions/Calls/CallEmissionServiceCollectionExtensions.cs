@@ -24,6 +24,7 @@ internal static class CallEmissionServiceCollectionExtensions
         services.AddSingleton<IVirtualDispatchEmissionPlanBuilder,
             VirtualDispatchEmissionPlanBuilder>();
         services.AddSingleton<IVirtualDispatchCasePlanner, VirtualDispatchCasePlanner>();
+        services.AddSingleton<IVirtualDispatchCaseSharing, VirtualDispatchCaseSharing>();
         services.AddSingleton<IKeyedDispatchEmitter, KeyedDispatchEmitter>();
         services.AddSingleton<IReceiverFlowAuditEmitter, ReceiverFlowAuditEmitter>();
         services.AddSingleton<DelegateInvokeCallEmitter>();

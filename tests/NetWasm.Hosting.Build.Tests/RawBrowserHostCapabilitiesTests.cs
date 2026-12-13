@@ -110,7 +110,7 @@ public sealed class RawBrowserHostCapabilitiesTests
         var hosting = Path.Combine(directory.Path, "hosting");
         HostingCatalogFixture.Write(hosting, "wasi:cli/stdout@0.3.2");
 
-        var missing = Assert.Throws<ArgumentException>(() =>
+        var missing = Assert.Throws<InvalidTaskInputException>(() =>
             RawBrowserHostCapabilities.Select(hosting, ["wasi:random/random@0.3.2"]));
         Assert.Contains("'wasi:random/random@0.3.2' has no hosting platform provider", missing.Message, StringComparison.Ordinal);
     }

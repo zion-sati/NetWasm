@@ -53,6 +53,7 @@ internal sealed class CilSwitchLowerer : ICilSwitchLowerer
                     RewriteOperand(instruction.Operand, starts))
                 {
                     OriginalOffset = instruction.SourceOffset,
+                    CallSite = instruction.CallSite,
                 });
                 continue;
             }

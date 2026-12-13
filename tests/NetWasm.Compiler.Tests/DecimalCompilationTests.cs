@@ -42,7 +42,7 @@ public sealed class DecimalCompilationTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: FinalWasmOptimization.O3));
         var addition = Assert.Single(compilation.Program.Methods.Values,
-            method => method.Method.Definition.Name == "DecAddSub");
+            method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "DecAddSub");
         var structured = new ValidatedStructuredMethodBuilderFactory()
             .Create(BranchPrefixDuplicationPolicy.Speed).Build(addition.ControlFlow);
         var conditional = Assert.IsType<StructuredIf>(structured.Body.Regions[0]);
@@ -53,12 +53,10 @@ public sealed class DecimalCompilationTests
         var addresses = addition.Body.Instructions.Where(instruction =>
             structured.InstructionEntryStacks.ContainsKey(instruction.Offset) &&
             instruction.Operation == CilOperation.LoadLocalAddress).ToArray();
-        var scalar = Assert.Single(addresses.Select(CilOperandReader.GetIndex).Distinct(),
-            index => addition.Body.LocalSignatureTypes[index].StackKind == CliValueKind.I8);
-        Assert.Equal(2, addresses.Count(instruction => CilOperandReader.GetIndex(instruction) == scalar));
-        Assert.Contains(condition.Instructions, instruction =>
-            instruction.Operation == CilOperation.StoreLocal &&
-            CilOperandReader.GetIndex(instruction) == scalar);
+        // The by-reference fold frees the I8 scalar the cold arm passes by reference, so the aggregate is the only
+        // local whose address is taken, and no scalar crosses into the framed arm.
+        var aggregate = Assert.Single(addresses.Select(CilOperandReader.GetIndex).Distinct());
+        Assert.NotEqual(CliValueKind.I8, addition.Body.LocalSignatureTypes[aggregate].StackKind);
         Assert.DoesNotContain(condition.Instructions, instruction =>
             instruction.Operation == CilOperation.LoadLocalAddress);
         Assert.All(addresses, address =>
@@ -73,8 +71,8 @@ public sealed class DecimalCompilationTests
         Assert.Empty(layout.NativeArgumentOffsets);
         Assert.Empty(layout.MemberResultOffsets);
         Assert.Empty(layout.CallReceiverOffsets);
-        Assert.Equal(2, layout.LocalOffsets.Count);
-        Assert.Contains(scalar, layout.SpilledScalarLocals);
+        Assert.Equal(aggregate, Assert.Single(layout.LocalOffsets.Keys));
+        Assert.Empty(layout.SpilledScalarLocals);
         Assert.NotEmpty(layout.TemporaryOffsets);
         Assert.All(layout.TemporaryOffsets.Keys, offset =>
         {
@@ -85,7 +83,6 @@ public sealed class DecimalCompilationTests
             Assert.DoesNotContain(tail, block => structured.Blocks[block].Instructions.Any(
                 instruction => instruction.Offset == offset));
         });
-        var aggregate = Assert.Single(layout.LocalOffsets.Keys, index => index != scalar);
         Assert.DoesNotContain(hot.Concat(tail).Append(conditional.Condition.Block), block =>
             structured.Blocks[block].Instructions.Any(instruction =>
                 instruction.Operation is CilOperation.LoadLocal or CilOperation.StoreLocal or
@@ -103,7 +100,7 @@ public sealed class DecimalCompilationTests
             StructuredTerminalExit { Instruction.Operation: CilOperation.Return });
         var plan = Assert.IsType<TerminalBranchValueFramePlan>(placed);
         Assert.True(plan.FramedWhenTrue);
-        Assert.Equal([scalar], plan.IncomingScalarLocals);
+        Assert.Empty(plan.IncomingScalarLocals);
         Assert.Equal(conditional.Condition, plan.Condition);
         Assert.Equal(conditional.WhenTrue.Regions.Length + tail.Count, plan.WhenTrue.Regions.Length);
         Assert.Equal(conditional.WhenFalse.Regions.Length + tail.Count, plan.WhenFalse.Regions.Length);
@@ -177,7 +174,7 @@ public sealed class DecimalCompilationTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3));
         var addition = Assert.Single(compilation.Program.Methods.Values,
-            method => method.Method.Definition.Name == "DecAddSub");
+            method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "DecAddSub");
         var factory = new ValidatedStructuredMethodBuilderFactory();
         var sizeAware = factory.Create(BranchPrefixDuplicationPolicy.SizeAware)
             .Build(addition.ControlFlow);
@@ -239,7 +236,12 @@ public sealed class DecimalCompilationTests
             "EntryPoint",
             "Run",
             [],
-            Optimization: FinalWasmOptimization.O3));
+            Optimization: FinalWasmOptimization.O3)
+        {
+            // Copies off: a copy of Round for its constant arguments would fold the mode's switch, and this test is
+            // about the inliner composing the private overload.
+            OptimizationOverrides = new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
+        });
 
         // decimal.Round forwards to the private Round(ref decimal, int, MidpointRounding),
         // a branching callee that takes the decimal by reference: O3 composes it into the
@@ -249,7 +251,7 @@ public sealed class DecimalCompilationTests
             method.Method.Signature.ParameterSignatureTypes.Any(static type =>
                 type.Shape == CliTypeShape.ManagedByReference));
         var composed = Assert.Single(compilation.Program.Methods.Values, method =>
-            method.Method.Definition.Name == "Round" &&
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "Round" &&
             method.Method.DeclaringType?.FullName == "System.Decimal");
         Assert.Contains(composed.Body.Instructions, instruction =>
             instruction.Operand is CilOperand.BranchTarget);
@@ -261,7 +263,7 @@ public sealed class DecimalCompilationTests
             instruction.Operand is CilOperand.MethodInstance called &&
             called.Value.Definition.Name == "InternalRound");
         var internalRound = Assert.Single(compilation.Program.Methods.Values, method =>
-            method.Method.Definition.Name == "InternalRound");
+            method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "InternalRound");
         Assert.Contains(internalRound.Body.Instructions, instruction =>
             instruction.Operation == CilOperation.LoadStaticDataElement &&
             instruction.Operand is CilOperand.ReadOnlySpanData data &&

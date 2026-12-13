@@ -298,7 +298,29 @@ public sealed class PackageArchiveCanonicalizerTests
             SourceDateEpoch = "1700000000"
         };
         Assert.False(genericTask.Execute());
-        Assert.Contains(genericEngine.Errors, error => error.Contains("NWPK014", StringComparison.Ordinal));
+        // An exception the task did not expect is a defect, so its error carries it whole, stack trace included.
+        var generic = Assert.Single(genericEngine.Errors);
+        Assert.StartsWith(
+            "NWPK014: The deterministic package archive operation failed. System.InvalidOperationException: private path",
+            generic,
+            StringComparison.Ordinal);
+        Assert.Contains("   at ", generic, StringComparison.Ordinal);
+
+        // A pack exception is deliberate, so its safe message says all, but the exception that caused it follows whole.
+        var wrappedEngine = new PackTestFixtures.RecordingBuildEngine();
+        var wrappedTask = new DeterministicPackageArchiveTask(new ThrowingCanonicalizer(new NetWasmPackException(
+            NetWasmPackErrorCode.NWPK011, "The package archive could not be read.", new IOException("disk failed"))))
+        {
+            BuildEngine = wrappedEngine,
+            PackagePath = "/tmp/sample.nupkg",
+            PackageId = "Sample",
+            PackageVersion = "1.0.0",
+            SourceDateEpoch = "1700000000"
+        };
+        Assert.False(wrappedTask.Execute());
+        Assert.Equal(
+            "NWPK011: The package archive could not be read. System.IO.IOException: disk failed",
+            Assert.Single(wrappedEngine.Errors));
 
         var malformedEngine = new PackTestFixtures.RecordingBuildEngine();
         var malformedTask = new DeterministicPackageArchiveTask(new RecordingCanonicalizer())

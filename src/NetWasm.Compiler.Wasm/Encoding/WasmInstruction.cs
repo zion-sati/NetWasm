@@ -28,6 +28,9 @@ public sealed record WasmInstruction
 
     public WasmInstructionOperandShape OperandShape => Operand.Shape;
 
+    // For a call, the call of the program as read that it makes (CilInstruction.CallSite), or 0.
+    public long CallSite { get; init; }
+
     public static WasmInstruction NoOperand(byte opcode) => new(opcode);
 
     public static WasmInstruction WithOperand(byte opcode, WasmInstructionOperand operand) =>

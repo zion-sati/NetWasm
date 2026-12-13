@@ -70,6 +70,10 @@ public sealed class SerializationInfo
     public System.Object GetValue(System.String @name, System.Type @type) =>
         throw new System.PlatformNotSupportedException("SerializationInfo.GetValue requires legacy formatter metadata, which is not available on this NetWasm platform.");
 
+    // Upstream's internal member, which the copied TimeZoneInfo.AdjustmentRule deserialization constructor calls.
+    internal System.Object? GetValueNoThrow(System.String @name, System.Type @type) =>
+        throw new System.PlatformNotSupportedException("SerializationInfo.GetValueNoThrow requires legacy formatter metadata, which is not available on this NetWasm platform.");
+
     public System.Runtime.Serialization.SerializationInfoEnumerator GetEnumerator() =>
         throw new System.PlatformNotSupportedException("SerializationInfo.GetEnumerator requires legacy formatter metadata, which is not available on this NetWasm platform.");
 

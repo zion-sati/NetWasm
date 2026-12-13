@@ -25,7 +25,7 @@ internal sealed record StackSlotProducers(
     {
         CilOperation.Nop, CilOperation.StoreArgument, CilOperation.StoreLocal, CilOperation.Pop,
         CilOperation.StoreField, CilOperation.StoreStaticField, CilOperation.StoreObject, CilOperation.CopyObject,
-        CilOperation.InitializeObject, CilOperation.CopyBlock, CilOperation.InitializeBlock,
+        CilOperation.InitializeObject, CilOperation.CopyBlock, CilOperation.InitializeBlock, CilOperation.Branch,
         CilOperation.StoreArrayElement, CilOperation.StoreArrayElementReference, CilOperation.StoreRectangularArrayElement,
         CilOperation.BranchIfTrue, CilOperation.BranchIfFalse, CilOperation.BranchIfEqual, CilOperation.BranchIfNotEqual,
         CilOperation.BranchIfGreaterThanSigned, CilOperation.BranchIfGreaterThanUnsigned,
@@ -38,7 +38,7 @@ internal sealed record StackSlotProducers(
     private static readonly FrozenSet<CilOperation> PushOne = new[]
     {
         CilOperation.LoadArgument, CilOperation.LoadArgumentAddress, CilOperation.LoadLocal, CilOperation.LoadLocalAddress,
-        CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32, CilOperation.LoadFloat64,
+        CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32, CilOperation.LoadFloat64, CilOperation.LoadVector128,
         CilOperation.LoadNull, CilOperation.LoadString, CilOperation.LoadField, CilOperation.LoadFieldAddress,
         CilOperation.LoadStaticField, CilOperation.LoadStaticFieldAddress, CilOperation.LoadObject,
         CilOperation.LoadArrayLength, CilOperation.LoadArrayElement, CilOperation.LoadArrayElementAddress,
@@ -52,7 +52,15 @@ internal sealed record StackSlotProducers(
         CilOperation.ShiftLeft, CilOperation.ShiftRightSigned, CilOperation.ShiftRightUnsigned, CilOperation.Negate,
         CilOperation.OnesComplement, CilOperation.CompareEqual, CilOperation.CompareGreaterThanSigned,
         CilOperation.CompareGreaterThanUnsigned, CilOperation.CompareLessThanSigned, CilOperation.CompareLessThanUnsigned,
-        CilOperation.Select,
+        CilOperation.Select, CilOperation.ShuffleConstant, CilOperation.ConvertInt32, CilOperation.ConvertInt32Unsigned,
+        CilOperation.ConvertInt64, CilOperation.ConvertInt64Unsigned, CilOperation.ConvertFloat32, CilOperation.ConvertFloat64,
+        CilOperation.ConvertFloatUnsigned, CilOperation.CheckFinite, CilOperation.SizeOf, CilOperation.LocalAllocate,
+        CilOperation.DefaultValue, CilOperation.LoadTypeToken, CilOperation.LoadFieldToken, CilOperation.LoadMethodToken,
+        CilOperation.LoadFunction, CilOperation.LoadVirtualFunction, CilOperation.CompareExchange,
+        CilOperation.CreateReadOnlySpanFromRva, CilOperation.LoadStaticDataElement, CilOperation.MaterializeType,
+        CilOperation.MaterializeMethod, CilOperation.MaterializeField, CilOperation.GetObjectType, CilOperation.GetTypeFacts,
+        CilOperation.NewRectangularArray, CilOperation.NewBoundedRectangularArray, CilOperation.LoadRectangularArrayElement,
+        CilOperation.LoadRectangularArrayElementAddress,
     }.ToFrozenSet();
 
     // Whether control can reach the instruction other than from the one before it.
@@ -97,31 +105,71 @@ internal sealed record StackSlotProducers(
             {
                 return null;
             }
-            if (!Stacks.TryGetValue(Body.Instructions[index].Offset, out var stack))
+            switch (Visit(index, ref after, slot, duplicates))
             {
-                return null;
+                case Step.Pushed:
+                    return index;
+                case Step.Lost:
+                    return null;
             }
-            // Depth grows by one at most per instruction, so one that starts
-            // at the slot's depth pushed it, as did one that is certain to
-            // push a single value just below the depth after it.
-            var pushed = Pushed(Body.Instructions[index]);
-            if (stack.Length == slot || pushed == 1 && after - 1 == slot)
-            {
-                return index;
-            }
-            // An instruction's lowest stack slot is the depth after it, less
-            // what it pushed: one value at most, or two for dup, which reads
-            // the slot below. Depth grows by one at most per instruction, so
-            // the walk meets the slot's depth before any lower one.
-            if (after - (pushed ?? 1) <= slot)
-            {
-                return duplicates && Body.Instructions[index].Operation == CilOperation.Duplicate && after - 2 == slot
-                    ? index
-                    : null;
-            }
-            after = stack.Length;
         }
         return null;
+    }
+
+    // The producer of the value in `slot`, counted from the bottom, of the stack `after` deep that the instruction at
+    // `last` leaves, looking back no further than `first`: the instructions from one to the other run one after another,
+    // as a block's do. Entered where the value was on the stack when `first` began and none of them read or replaced it,
+    // so it is the one every path into `first` brings; a `last` before `first` asks for `first`'s entry stack.
+    public (int? Producer, bool Entered) FindInBlock(int first, int last, int after, int slot, bool duplicates = false)
+    {
+        for (var index = last; index >= first; index--)
+        {
+            switch (Visit(index, ref after, slot, duplicates))
+            {
+                case Step.Pushed:
+                    return (index, false);
+                case Step.Lost:
+                    return (null, false);
+            }
+        }
+        return (null, true);
+    }
+
+    // What one instruction of a walk back tells of the value in `slot`: the instruction at `index`, which leaves the stack
+    // `after` deep, pushed it, read or replaced it, or passed it by, and `after` is then the depth it started at.
+    private Step Visit(int index, ref int after, int slot, bool duplicates)
+    {
+        if (!Stacks.TryGetValue(Body.Instructions[index].Offset, out var stack))
+        {
+            return Step.Lost;
+        }
+        // Depth grows by one at most per instruction, so one that starts
+        // at the slot's depth pushed it, as did one that is certain to
+        // push a single value just below the depth after it.
+        var pushed = Pushed(Body.Instructions[index]);
+        if (stack.Length == slot || pushed == 1 && after - 1 == slot)
+        {
+            return Step.Pushed;
+        }
+        // An instruction's lowest stack slot is the depth after it, less
+        // what it pushed: one value at most, or two for dup, which reads
+        // the slot below. Depth grows by one at most per instruction, so
+        // the walk meets the slot's depth before any lower one.
+        if (after - (pushed ?? 1) <= slot)
+        {
+            return duplicates && Body.Instructions[index].Operation == CilOperation.Duplicate && after - 2 == slot
+                ? Step.Pushed
+                : Step.Lost;
+        }
+        after = stack.Length;
+        return Step.Passed;
+    }
+
+    private enum Step
+    {
+        Pushed,
+        Lost,
+        Passed,
     }
 
     // Whether the instructions a branch skips to reach its target end in a throw
@@ -243,7 +291,7 @@ internal sealed record StackSlotProducers(
     }
 
     // How many values an instruction pushes, where that is certain.
-    private static int? Pushed(CilInstruction instruction) => instruction switch
+    internal static int? Pushed(CilInstruction instruction) => instruction switch
     {
         { Operation: CilOperation.Duplicate } => 2,
         { Operation: var operation } when PushNothing.Contains(operation) => 0,
@@ -251,6 +299,8 @@ internal sealed record StackSlotProducers(
         { Operation: CilOperation.NewObject } => 1,
         { Operation: CilOperation.Call or CilOperation.CallVirtual, Operand: CilOperand.MethodInstance method } =>
             method.Value.Signature.ReturnType == CliValueKind.Void ? 0 : 1,
+        { Operation: CilOperation.CallIndirect, Operand: CilOperand.CallSite site } =>
+            site.Signature.ReturnType == CliValueKind.Void ? 0 : 1,
         _ => null,
     };
 }

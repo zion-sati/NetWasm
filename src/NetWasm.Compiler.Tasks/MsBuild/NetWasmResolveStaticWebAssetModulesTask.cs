@@ -68,7 +68,7 @@ public sealed partial class NetWasmResolveStaticWebAssetModulesTask : Microsoft.
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK060: {exception.Message}");
+            Log.LogError($"NWSDK060: {TaskFailureText.Describe(exception)}");
             return false;
         }
         if (manifest.ModuleImports.IsDefaultOrEmpty) return true;

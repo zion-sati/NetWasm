@@ -32,6 +32,20 @@ public sealed class NativeRuntimeMaterializationIntegrationTests
             value => Assert.Equal("i32", value.GetString()));
     }
 
+    // The compiler's null-check planner takes an address up to 64 KiB above one an access went through as not 0
+    // (NetWasm.Compiler's AddressWitnesses.Reach): an in-bounds address plus 64 KiB stays below 2^32 on wasm32 only while
+    // no wasm32 memory may grow past 2^32 - 64 KiB, and the plan refuses a maximum past the target's.
+    [Fact]
+    public void RuntimePolicyKeepsEveryMemoryWhereAnAccessedAddressPlus64KiBCannotWrap()
+    {
+        using var policy = JsonDocument.Parse(File.ReadAllText(Path.Combine(
+            RepositoryRoot(), "src", "NetWasm.Runtime.Pack", "runtime", "runtime-policy.json")));
+        var targets = policy.RootElement.GetProperty("targets");
+
+        Assert.InRange(targets.GetProperty("wasm32").GetProperty("maximumMemorySizeBytes").GetInt64(), 1, (1L << 32) - 65_536);
+        Assert.InRange(targets.GetProperty("wasm64").GetProperty("maximumMemorySizeBytes").GetInt64(), 1, 1L << 62);
+    }
+
     [Theory]
     [InlineData("wasm32", false)]
     [InlineData("wasm32", true)]

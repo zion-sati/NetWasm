@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { createContractError } from "./contract-error.mjs";
 import { snapshotDeploymentArtifact } from "./deployment-artifact.mjs";
 import { readOptionalSymbolSidecar } from "./optional-symbol-sidecars.mjs";
-import { readTimeZoneNames } from "./timezone-sidecar-zones.mjs";
 
 const requestKeys = new Set([
   "hashBytes",
@@ -18,7 +18,7 @@ const requiredRequestKeys = Object.freeze([
   "readArtifact",
   "selection",
 ]);
-const selectionKeys = ["artifacts", "timeZone"];
+const selectionKeys = ["artifacts"];
 const digestPattern = /^[0-9a-f]{64}$/u;
 // Every sidecar is mounted read-only under one directory, by its own file name (issue 225).
 const mountPath = "/netwasm-sidecars";
@@ -58,11 +58,6 @@ export async function materializeProgramSidecars(request = {}) {
       if (bytes === undefined) {
         continue;
       }
-      // Reject an unselected zone here, with a fix, rather than as a startup trap.
-      if (artifact.role === "timezone-data" && !readTimeZoneNames(bytes).has(selected.timeZone)) {
-        throw new TypeError(`TZ '${selected.timeZone}' is not in this deployment's time zone data. `
-          + "Add it to the project's NetWasmTimeZone items, or set NetWasmTimeZoneMode to Full.");
-      }
       const name = artifact.relativePath.slice(artifact.relativePath.lastIndexOf("/") + 1);
       const releaseMount = mountReadOnlyFile(Object.freeze({
         guestPath: `${mountPath}/${name}`,
@@ -98,26 +93,22 @@ async function readVerified(artifact, readArtifact, hashBytes, signal) {
     throw new TypeError("program sidecar hasher returned an invalid digest");
   }
   if (actualDigest !== artifact.sha256) {
-    throw new Error(`program sidecar ${artifact.role} integrity check failed`);
+    // A deployment input that fails its digest is a deliberate rejection, as a contract error: its message is the
+    // whole report, with no stack for the diagnostic stream.
+    throw createContractError(`program sidecar ${artifact.role} integrity check failed`);
   }
   return bytes;
 }
 
 function snapshotSelection(value) {
   assertExactDataObject(value, selectionKeys, "program sidecar selection");
-  if (value.timeZone !== null && (typeof value.timeZone !== "string" || value.timeZone.length === 0
-      || value.timeZone.includes("\0") || value.timeZone === "UTC"
-      || value.timeZone === "Etc/UTC")) {
-    throw new TypeError("program sidecar selection requires a non-UTC TZ or none");
-  }
   if (!Array.isArray(value.artifacts) || value.artifacts.length === 0) {
     throw new TypeError("program sidecar selection requires artifacts");
   }
   const artifacts = value.artifacts.map(snapshotDeploymentArtifact);
   for (const artifact of artifacts) {
     const valid = artifact.role === "timezone-data"
-      ? value.timeZone !== null
-        && artifact.mediaType === "application/octet-stream"
+      ? artifact.mediaType === "application/octet-stream"
         && artifact.relativePath.endsWith(".wasm.tz-info")
       : Object.hasOwn(symbolSidecars, artifact.role)
         && artifact.mediaType === symbolSidecars[artifact.role]
@@ -126,7 +117,7 @@ function snapshotSelection(value) {
       throw new TypeError("program sidecar selection has an invalid artifact contract");
     }
   }
-  return Object.freeze({ timeZone: value.timeZone, artifacts: Object.freeze(artifacts) });
+  return Object.freeze({ artifacts: Object.freeze(artifacts) });
 }
 
 function assertRequest(request) {

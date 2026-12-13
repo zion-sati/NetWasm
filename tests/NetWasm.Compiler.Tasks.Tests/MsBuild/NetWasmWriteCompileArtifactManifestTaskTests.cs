@@ -78,7 +78,7 @@ public sealed class NetWasmWriteCompileArtifactManifestTaskTests
     }
 
     [Fact]
-    public void ReportsAFailureWithoutAStackTrace()
+    public void ReportsAFailureWithItsStackTrace()
     {
         var build = new RecordingBuildEngine();
         var task = CreateTask(
@@ -87,7 +87,9 @@ public sealed class NetWasmWriteCompileArtifactManifestTaskTests
 
         Assert.False(task.Execute());
 
-        Assert.Equal("manifest failure", Assert.Single(build.Errors).Message);
+        var error = Assert.Single(build.Errors).Message;
+        Assert.StartsWith("System.InvalidOperationException: manifest failure", error, StringComparison.Ordinal);
+        Assert.Contains("   at ", error, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -21,6 +21,19 @@ public sealed class InstructionCountingWriterFactoryTests
     }
 
     [Fact]
+    public void RecordsEachCallWithItsSite()
+    {
+        var writer = new InstructionCountingWriterFactory().Create(new EmitterTestSupport.RecordingInstructionWriter());
+
+        writer.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(4)) with { CallSite = 9 });
+        writer.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(5)) with { CallSite = 8 });
+        writer.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned(6)));
+
+        Assert.Equal([new EmittedCall(4, 9), new EmittedCall(6, 0)], writer.Calls);
+        Assert.Equal(3, writer.InstructionCount);
+    }
+
+    [Fact]
     public void RejectsAMissingUnderlyingWriter()
     {
         Assert.Throws<ArgumentNullException>(() =>

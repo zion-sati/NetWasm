@@ -16,7 +16,7 @@ internal static class FinalWasmOptimizationParser
         "O3" => FinalWasmOptimization.O3,
         "Os" => FinalWasmOptimization.Os,
         "Oz" => FinalWasmOptimization.Oz,
-        _ => throw new InvalidOperationException(
+        _ => throw new InvalidTaskInputException(
             "NetWasmOptimization must be None, O0, O1, O2, O3, Os or Oz."),
     };
 }

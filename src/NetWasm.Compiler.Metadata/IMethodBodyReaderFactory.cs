@@ -7,7 +7,6 @@ namespace NetWasm.Compiler.Metadata;
 
 public interface IMethodBodyReaderFactory
 {
-    // wholeProgramSuspension: whether the runtime async lowering may lower a direct await of a method that cannot suspend
-    // as a plain call (RuntimeAsyncSuspensionFacts), which compiles each method from its callees' bodies too.
-    IMethodBodyReader Create(MetadataCompilationSnapshot snapshot, bool wholeProgramSuspension = false);
+    // lowering: how the runtime async lowering writes the bodies; by default each method alone, with no marked paths.
+    IMethodBodyReader Create(MetadataCompilationSnapshot snapshot, RuntimeAsyncLowering? lowering = null);
 }

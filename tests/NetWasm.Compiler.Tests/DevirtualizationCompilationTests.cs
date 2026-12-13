@@ -70,7 +70,7 @@ public sealed class DevirtualizationCompilationTests
         var assembly = optimize ? assets.CompileOptimizedSource("Devirtualization", Source) : assets.CompileSource("Devirtualization", Source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: target, Optimization: preset));
-        var run = result.Program.Methods.Values.Single(body => body.Method.Definition.Name == "Run");
+        var run = result.Program.Methods.Values.Single(body => body.Method.Definition.LoopTwinOf is null && body.Method.Definition.Name == "Run");
         var virtualCalls = run.Body.Instructions.Count(instruction => instruction.Operation == CilOperation.CallVirtual);
 
         // Only the reassigned local's call stays virtual once devirtualization runs.

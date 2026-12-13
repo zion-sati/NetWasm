@@ -28,7 +28,12 @@ public sealed record ReceiverFlowReport(
     // types (the call admits receivers within them) or "any type" (it dispatches over every type that implements the
     // method), and the cause.
     ImmutableArray<ReceiverFlowBoundedSite> BoundedSites,
-    ImmutableArray<string> ReinterpretationWarnings);
+    ImmutableArray<string> ReinterpretationWarnings)
+{
+    // The types whose fields the flow made top because another type's view or an offset address may reach them, each
+    // with why (RECEIVER_TYPE_FLOW_DESIGN.md, 11.3).
+    public ImmutableArray<string> ViewedLayouts { get; init; } = [];
+}
 
 public sealed record ReceiverFlowBoundedSite(string Site, string Declaration, ImmutableArray<string> Bounds);
 

@@ -87,7 +87,7 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK061: {exception.Message}");
+            Log.LogError($"NWSDK061: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -143,7 +143,7 @@ public sealed class NetWasmWriteWitWorkerHostEntryTask : Microsoft.Build.Utiliti
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK066: {exception.Message}");
+            Log.LogError($"NWSDK066: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -182,7 +182,7 @@ public sealed class NetWasmWriteWitWorkerClientEntryTask : Microsoft.Build.Utili
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK069: {exception.Message}");
+            Log.LogError($"NWSDK069: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -233,7 +233,7 @@ public sealed class NetWasmWriteWorkerClientEntryTask : Microsoft.Build.Utilitie
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK062: {exception.Message}");
+            Log.LogError($"NWSDK062: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

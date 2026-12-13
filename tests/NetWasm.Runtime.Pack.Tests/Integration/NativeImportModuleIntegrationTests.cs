@@ -58,7 +58,7 @@ public sealed class NativeImportModuleIntegrationTests
 
         Assert.Contains(linked.Imports, import => import.Module == "host_ui" && import.Name == "create_node");
         validator.Validate(profile, linked, importModules: new HashSet<string> { "host_ui" });
-        var undeclared = Assert.Throws<InvalidOperationException>(() => validator.Validate(profile, linked));
+        var undeclared = Assert.Throws<InvalidTaskInputException>(() => validator.Validate(profile, linked));
         Assert.Contains("host_ui.create_node", undeclared.Message, StringComparison.Ordinal);
     }
 

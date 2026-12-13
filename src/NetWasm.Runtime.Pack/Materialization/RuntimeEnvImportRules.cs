@@ -22,7 +22,7 @@ internal static class RuntimeEnvImportRules
         if (imports.IsDefaultOrEmpty)
             return [];
         if (!rawWasmOutput)
-            throw new InvalidOperationException(
+            throw new InvalidTaskInputException(
                 "NetWasmEnvImport applies to JsModule and raw WebAssembly output, whose JavaScript supplies the " +
                 "functions. A component has no JavaScript: it links NetWasm's stand-ins for Emscripten's GL functions, " +
                 "or a native library's own definitions.");
@@ -30,21 +30,21 @@ internal static class RuntimeEnvImportRules
         foreach (var import in imports)
         {
             if (import is null || !IsSymbol(import.Name))
-                throw new InvalidOperationException(
+                throw new InvalidTaskInputException(
                     $"NetWasmEnvImport '{import?.Name}' is not a C function name.");
             if (!names.Add(import.Name))
-                throw new InvalidOperationException($"NetWasmEnvImport '{import.Name}' is declared twice.");
+                throw new InvalidTaskInputException($"NetWasmEnvImport '{import.Name}' is declared twice.");
             if (runtimeEnvFunctions.Contains(import.Name))
-                throw new InvalidOperationException(
+                throw new InvalidTaskInputException(
                     $"NetWasmEnvImport '{import.Name}' is one of the NetWasm runtime's own env functions.");
             if (string.IsNullOrWhiteSpace(import.Module) || import.Module == "env" ||
                 import.Module.StartsWith("netwasm", StringComparison.Ordinal) ||
                 import.Module.StartsWith("wasi", StringComparison.Ordinal) || import.Module.Contains('|'))
-                throw new InvalidOperationException(
+                throw new InvalidTaskInputException(
                     $"NetWasmEnvImport '{import.Name}' needs Module, the project's import module that supplies it " +
                     "(not env, which is the runtime's, nor a NetWasm or WASI module).");
             if (importModules?.Contains(import.Module) != true)
-                throw new InvalidOperationException(
+                throw new InvalidTaskInputException(
                     $"NetWasmEnvImport '{import.Name}' names module '{import.Module}', which the project does not " +
                     $"declare. Declare <NetWasmImportModule Include=\"{import.Module}\" />, or the NetWasmJavaScriptModule " +
                     "that supplies it.");

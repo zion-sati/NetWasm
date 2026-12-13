@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { NetWasmHostError } from "./managed-errors.mjs";
+import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
 import {
   bindNetWasmInterop,
   disposeNetWasmInterop,
@@ -265,6 +265,51 @@ test("copies a faulted export payload without terminal reporting and keeps the i
   assert.equal(preparation.consumeTerminalEvent(), undefined);
   await preparation.drainTerminalReports();
   assert.equal(boundary.exports.sync(), 42);
+  preparation.close();
+});
+
+test("reports no unhandled exception for an export failure whose catch offered a JavaScript error", async () => {
+  const memory = new WebAssembly.Memory({ initial: 1 });
+  const offered = new TypeError("offered by JavaScript");
+  const reported = [];
+  const preparation = prepareRawNetWasmInterop({
+    manifest: manifest({
+      imports: [
+        { ...importDescriptor("consumer", "fail", "void"), call: "direct" },
+        { ...importDescriptor(builtinModule, "error_take", "i32"), call: "direct" },
+        { ...importDescriptor(builtinModule, "error_offer_export", "void", ["i32"]), call: "direct" },
+      ],
+      exports: [exportDescriptor("sync", "i32")],
+    }),
+    runtimeModules: {},
+    consumerModules: { consumer: { fail() { throw offered; } } },
+    managedExceptionReporting: {
+      reportImmediate: event => reported.push(["immediate", event.eventId]),
+      reportEnriched: event => reported.push(["enriched", event.eventId]),
+    },
+  });
+  const imports = preparation.imports;
+  let offers = 1;
+  const boundary = preparation.bindInstance({ exports: {
+    memory,
+    exception_clear_active() {},
+    // The guest's catch takes the JSException's error and, for the first call, offers it back before reporting the
+    // exception that leaves the export.
+    sync() {
+      assert.throws(() => imports.consumer.fail(), error => error === offered);
+      const handle = imports[builtinModule].error_take();
+      if (offers-- > 0) imports[builtinModule].error_offer_export(handle);
+      imports[builtinModule].report_terminal_exception_v2(5, 0, 0);
+      throw new WebAssembly.RuntimeError("unreachable");
+    },
+  } });
+  assert.throws(() => boundary.exports.sync(), error => error === offered);
+  await settleReporting();
+  assert.deepEqual(reported, []);
+  // Without an offer the exception is the host's to report.
+  assert.throws(() => boundary.exports.sync(), error => error instanceof NetWasmManagedError);
+  await settleReporting();
+  assert.deepEqual(reported.map(([kind]) => kind), ["immediate", "enriched"]);
   preparation.close();
 });
 

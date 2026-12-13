@@ -130,11 +130,14 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 ("System.GCCollectionRuntime", "CollectWhenQuiet") => RuntimeIntrinsic.GcCollectWhenQuiet,
                 ("System.Runtime.InteropServices.StructureMarshallingRuntime", "Construct") =>
                     RuntimeIntrinsic.StructMarshallingConstruct,
+                ("System.Runtime.InteropServices.StructureMarshallingRuntime", "ObjectStart") =>
+                    RuntimeIntrinsic.StructMarshallingObjectStart,
                 ("System.ValueType", "Equals") => RuntimeIntrinsic.ValueTypeEquals,
                 ("System.ValueType", "GetHashCode") =>
                     RuntimeIntrinsic.ValueTypeGetHashCode,
                 ("System.Threading.Tasks.TaskDiagnostics", "ReportUnobservedException") =>
                     RuntimeIntrinsic.ReportUnobservedTaskException,
+                ("System.DispatchMissRuntime", "Report") => RuntimeIntrinsic.ReportDispatchMiss,
                 ("System.Runtime.ExceptionServices.ExceptionDispatchInfo", "InternalThrow") =>
                     RuntimeIntrinsic.ExceptionDispatchPreserved,
                 ("System.Runtime.InteropServices.JavaScript.JSObject", "Dispose") =>

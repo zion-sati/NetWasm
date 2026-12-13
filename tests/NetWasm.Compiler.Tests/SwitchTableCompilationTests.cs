@@ -296,9 +296,10 @@ public sealed class SwitchTableCompilationTests
     private static readonly string[] Tabled =
         ["Plain", "Shared", "InLoop", "Expression", "Named", "Filtered", "Aggregate", "Interpret", "Machine", "Sixteen"];
 
-    // The EntryPoint methods in a diagnostic trace.
+    // The EntryPoint methods in a diagnostic trace, each once: a loop twin is traced under its method's name.
     private static IEnumerable<string> Names(string trace) =>
-        Regex.Matches(trace, @"^\[method EntryPoint::(\w+)\]", RegexOptions.Multiline).Select(match => match.Groups[1].Value);
+        Regex.Matches(trace, @"^\[method EntryPoint::(\w+)\]", RegexOptions.Multiline).Select(match => match.Groups[1].Value)
+            .Distinct(StringComparer.Ordinal);
 
     // The structure section of the method's entry in a diagnostic trace.
     private static string Structure(string trace, string name)

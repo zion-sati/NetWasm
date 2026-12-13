@@ -48,7 +48,7 @@ public sealed class NetWasmReadRawBindingManifestTask : Microsoft.Build.Utilitie
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK063: {exception.Message}");
+            Log.LogError($"NWSDK063: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

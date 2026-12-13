@@ -1,8 +1,9 @@
 # Timezone assets
 
 NetWasm defaults to UTC and does not embed timezone data in CoreLib or the
-application Wasm module. Applications that expose reachable local-time APIs and
-set `TZ` to an IANA identifier must explicitly deploy a matching timezone asset.
+application Wasm module. Applications that read local time in a zone named by
+`TZ`, or find zones with `FindSystemTimeZoneById` and `GetSystemTimeZones`,
+deploy the zones they need as a timezone asset.
 
 ## Choose the zones a deployment ships
 
@@ -33,14 +34,23 @@ browser zone. Set it with a `NetWasmEnvironmentVariable` item, in the execution
 request's environment, or per instance with `open({ environment: { TZ } })` for a
 page-hosted `JsModule`. A page that wants the user's zone passes
 `Intl.DateTimeFormat().resolvedOptions().timeZone`, so its sidecar must include
-that zone. A `TZ` outside the sidecar fails before `Main` runs; a `JsModule`
-or a component without a `Main` fails when its code first reads local time.
+that zone.
 
-One zone with daylight saving time is about 210 KB (about 51 KB with Brotli).
-Each alias is stored as another full copy of its zone, which Brotli removes
-almost entirely: `Australia/Melbourne` and `America/New_York` ship with three
-aliases (`Australia/Victoria`, `US/Eastern` and `EST5EDT`) as about 1 MB, or
-about 100 KB with Brotli. `Full` is about 40.7 MB, or 1.8 MB with Brotli. Static
+As on desktop .NET on Linux, local time is UTC when `TZ` is unset or empty,
+names an absolute path, or names a zone the deployment cannot read (not in the
+sidecar, or no sidecar at all). A leading `:` is ignored. Lookups find every zone
+of the sidecar whatever `TZ` names, `UTC` and its aliases (`Etc/UTC`, `Zulu` and
+the rest) even without one. A zone the sidecar lacks is not found
+(`TimeZoneNotFoundException`), a sidecar that cannot be read makes its zones
+invalid (`InvalidTimeZoneException`), and `GetSystemTimeZones` lists only the
+zones it can read.
+
+Each zone is its IANA TZif data, a few kilobytes: `Australia/Melbourne`, which
+ships with its alias `Australia/Victoria`, is about 4.5 KB (about 1 KB with
+Brotli). Each alias is stored as another full copy of its zone, which Brotli
+removes almost entirely: `Australia/Melbourne` and `America/New_York` ship with
+three aliases (`Australia/Victoria`, `US/Eastern` and `EST5EDT`) as about 15 KB,
+or about 2.5 KB with Brotli. `Full` is about 724 KB, or 65 KB with Brotli. Static
 hosts that cannot serve the Brotli form send the full size.
 
 ## Generate an asset directly
@@ -93,10 +103,9 @@ preopens; it does not add a framework `JSImport`. jco 1.41 maps only
 recent, so keep a browser test of the host when upgrading it.
 
 Invoke the generated loader only for a component whose imports show reachable
-local-time support. Passing no `timeZone`, `UTC`, or `Etc/UTC` clears timezone
-preopens and performs no asset fetch. Any other identifier configures `TZ`,
-requires `programFileName`, fetches the asset, and fails immediately if the
-response is unsuccessful.
+local-time support. It configures `TZ` when a `timeZone` is given (none leaves
+it unset), requires `programFileName`, fetches the asset whatever the zone, and
+fails immediately if the response is unsuccessful.
 
 Native hosts decompress the `.br` deployment artifact before startup and
 preopen a read-only directory at `/netwasm-sidecars` containing the
@@ -109,10 +118,10 @@ Hosts check the payload's SHA-256 digest against the deployment manifest before
 mounting it: browser hosts with Web Crypto, the local launcher before it
 preopens the directory. A custom host that mounts a payload from the standalone
 generator should verify it the same way, because the guest trusts the mounted
-file. Bootstrap then validates the requested identifier, payload format, pinned
-IANA version, and selected-zone membership before the managed entry point runs.
-It reads only the zone index and the selected zone; other zones are read and
-validated when `FindSystemTimeZoneById` or `GetSystemTimeZones` first needs
-them. Invalid `TZ`, missing capabilities, missing files, incompatible data, and
-absent zones fail loudly with a deterministic diagnostic; they never fall back
-to UTC.
+file. NetWasm's hosts mount the sidecar whenever the deployment has one,
+whatever `TZ` names. The program opens it only when it needs a zone: for a
+local zone named by `TZ` (before the managed entry point runs) or at its first
+lookup. It then checks the payload format and the pinned IANA version, and reads
+the zone index and only the zones it uses. The exceptions a lookup reports carry
+the reason (the missing file, or the data that could not be read) as their inner
+exception.

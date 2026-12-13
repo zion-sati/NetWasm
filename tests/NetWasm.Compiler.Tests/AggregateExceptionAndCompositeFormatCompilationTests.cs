@@ -75,6 +75,20 @@ public sealed class AggregateExceptionAndCompositeFormatCompilationTests
                 {
                     if (e.Message != "An element of innerExceptions was null.") return 13;
                 }
+                if (new AggregateException("", new NullMessageException(), new Exception(""), new Exception("t")).Message != " () () (t)") return 27;
+                var many = new Exception[8];
+                var expected = "Several errors occurred while processing the batch.";
+                for (var i = 0; i < many.Length; i++)
+                {
+                    many[i] = new Exception("worker " + i + " failed to process its part of the batch");
+                    expected += " (worker " + i + " failed to process its part of the batch)";
+                }
+                if (new AggregateException("Several errors occurred while processing the batch.", many).Message != expected) return 28;
+                var twelve = new Exception[12];
+                for (var i = 0; i < twelve.Length; i++) twelve[i] = new Exception("e" + i);
+                var twelveText = new AggregateException(twelve).ToString();
+                if (!twelveText.Contains("\n ---> (Inner Exception #9) " + typeof(Exception).ToString() + ": e9<---\n") ||
+                    !twelveText.EndsWith("\n ---> (Inner Exception #11) " + typeof(Exception).ToString() + ": e11<---\n")) return 29;
 
                 var cf = CompositeFormat.Parse("{0}-{1,5}|{2:x}");
                 if (cf.MinimumArgumentCount != 3 || cf.Format != "{0}-{1,5}|{2:x}") return 14;
@@ -114,6 +128,10 @@ public sealed class AggregateExceptionAndCompositeFormatCompilationTests
                 if (string.Format(CultureInfo.InvariantCulture, CompositeFormat.Parse("{0:F2}|{1}|{2}|{3}"), 1.5, "s", (object?)null, true) != "1.50|s||True") return 26;
                 return input + 1;
             }
+        }
+        public sealed class NullMessageException : Exception
+        {
+            public override string Message => null!;
         }
         """;
 }

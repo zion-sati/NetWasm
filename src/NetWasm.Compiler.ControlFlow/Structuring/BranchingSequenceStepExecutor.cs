@@ -172,7 +172,11 @@ internal sealed class BranchingSequenceStepExecutor(
     // The chain's bodies built in order, then what follows its last link up to the join, as the recursion would build
     // that arm; either nested, each later condition in the arm of the one before that continues the chain, or flat: a
     // labeled block that ends at the join, each link an if whose body branches out of it when it reaches the join,
-    // followed by what follows the last link. Conditions are claimed innermost first, as the recursion claimed them.
+    // followed by what follows the last link. A flat link whose condition is a floating-point ordering comparison
+    // that fails where its body runs, a body with code of its own, holds what follows it in the chain in its other
+    // arm instead, so the comparison is tested without a negation (OrderedComparisonArms), in chains short enough to
+    // nest. A body that only branches stays flat, a br_if: nested, Binaryen merges a chain's comparisons into one
+    // test that evaluates them all. Conditions are claimed innermost first, as the recursion claimed them.
     // Each arm and what follows the last link are built with the path the chain started with: the recursion added
     // each condition to it, but an arm, a closed region, reaches no condition, and what follows the last link reaches
     // one only through the chain's first condition, which the path holds; a path per link would cost the chain's
@@ -186,28 +190,43 @@ internal sealed class BranchingSequenceStepExecutor(
         HashSet<int> path)
     {
         var flat = _elseIfChains.Flattens(links.Count);
+        var nestsOrdered = flat && OrderedComparisonArms.Nests(links.Count);
         var bodies = links.Select(link => builder.Build(state, link.BodyStart, join, allowed, [.. path])).ToArray();
         var last = links[^1];
         var remainder = builder.Build(state, last.Continuation, join, allowed, [.. path]);
-        var conditionals = new StructuredRegionDraft[links.Count];
-        var rest = remainder;
+        // The flat sequence from the current link on, last region first.
+        var following = new List<StructuredRegionDraft>(remainder.Regions.Reverse());
+        StructuredIfDraft? conditional = null;
         for (var index = links.Count - 1; index >= 0; index--)
         {
             var link = links[index];
             var body = flat && link.BodyReachesJoin
                 ? new StructuredSequenceDraft([.. bodies[index].Regions, new StructuredLabelBranchDraft(join)])
                 : bodies[index];
-            var continuation = flat ? StructuredSequenceDraft.Empty : rest;
-            var conditional = link.ContinuesWhenTrue
+            // The body runs where the comparison fails when the arm the comparison holds on continues the chain.
+            var nests = nestsOrdered && !OnlyBranches(bodies[index]) &&
+                OrderedComparisonArms.HoldsOnTrueArm(state.Validated, link.Block) is { } holdsOnTrue &&
+                holdsOnTrue == link.ContinuesWhenTrue;
+            var continuation = !flat ? new StructuredSequenceDraft(conditional is null ? remainder.Regions : [conditional])
+                : nests ? new StructuredSequenceDraft([.. Enumerable.Reverse(following)])
+                : StructuredSequenceDraft.Empty;
+            conditional = link.ContinuesWhenTrue
                 ? Conditional(state, link.Block, continuation, body)
                 : Conditional(state, link.Block, body, continuation);
-            conditionals[index] = conditional;
-            rest = new StructuredSequenceDraft([conditional]);
+            if (nests)
+            {
+                following.Clear();
+            }
+            following.Add(conditional);
         }
         return flat
-            ? new StructuredLabeledBlockDraft(join, new StructuredSequenceDraft([.. conditionals, .. remainder.Regions]))
-            : conditionals[0];
+            ? new StructuredLabeledBlockDraft(join, new StructuredSequenceDraft([.. Enumerable.Reverse(following)]))
+            : conditional!;
     }
+
+    // An arm with no code: none, or a lone branch out.
+    private static bool OnlyBranches(StructuredSequenceDraft arm) => arm.Regions is [] or
+        [StructuredLabelBranchDraft or StructuredLoopBreakDraft or StructuredLoopContinueDraft or StructuredDispatcherContinueDraft];
 
     // A block that would start a further link: a conditional with two targets, entered only from the condition before
     // it, in the allowed blocks, not the join and not reserved.

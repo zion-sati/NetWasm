@@ -110,6 +110,48 @@ public sealed class RuntimeTypeTableBuilderTests
             request.Entries.Select(entry => entry.RelatedTypeId));
     }
 
+    // A Nullable<T> takes its T in the related slot when IsAssignableFrom's reader is reachable, beside arrays'
+    // elements and nested types' declaring types; the section is there when any of the three is.
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, true, false)]
+    public void NullableUnderlyingTypesShareTheRelatedSlot(bool declaring, bool elements, bool nullable)
+    {
+        var state = State();
+        var array = CliTypeIdentity.SzArray(Inner);
+        state.MetadataTypeDescriptors.Add(new(array, 4));
+        state.PendingTypeFacts.Add(new(array, null, 4));
+        state.MetadataTypeDescriptors.Add(new(Optional(Inner), 5));
+        state.PendingTypeFacts.Add(new(Optional(Inner), null, 5));
+        var encoder = new CapturingEncoder();
+
+        Builder(Program(declaring) with { RequiresElementTypes = elements, RequiresNullableUnderlyingTypes = nullable }, state, encoder).Build();
+
+        var request = Assert.IsType<RuntimeTypeTableRequest>(encoder.Request);
+        Assert.Equal(declaring || elements || nullable, request.IncludeRelatedTypes);
+        Assert.Equal([0, declaring ? 1 : 0, declaring ? 1 : 0, elements ? 2 : 0, nullable ? 2 : 0],
+            request.Entries.Select(entry => entry.RelatedTypeId));
+    }
+
+    [Fact]
+    public void RejectsAnUnderlyingTypeThatIsNotRegistered()
+    {
+        var state = State();
+        var lost = Optional(CliTypeIdentity.Named(Assembly, "Fixtures", "Lost", true));
+        state.MetadataTypeDescriptors.Add(new(lost, 4));
+        state.PendingTypeFacts.Add(new(lost, null, 4));
+
+        AssertRuntimeContract(() => Builder(Program(declaring: false) with { RequiresNullableUnderlyingTypes = true }, state,
+            new CapturingEncoder()).Build());
+    }
+
+    private static CliTypeIdentity Optional(CliTypeIdentity underlying) =>
+        CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(new AssemblyIdentity("System.Private.CoreLib"), "System", "Nullable`1", true), [underlying]);
+
     // A generic parameter is based on ValueType under the struct constraint and on Object otherwise,
     // as .NET reports them, and takes its owner's attributes into its flags.
     [Theory]

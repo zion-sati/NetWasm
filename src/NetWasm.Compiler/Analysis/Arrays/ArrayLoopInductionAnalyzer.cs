@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
@@ -86,11 +87,14 @@ internal sealed class ArrayLoopInductionAnalyzer(
                     (Block: b, Instruction: i, Position: position)))
                     .Where(item => item.Instruction.Operation == CilOperation.StoreLocal &&
                         item.Instruction.Operand is CilOperand.Index stored && stored.Value == index).ToArray();
-                // More complex initialization and update paths need a separate
-                // range proof; they must not inherit this canonical-loop fact.
-                if (writes.Length != 2) continue;
-                var initial = writes.Where(w => !loop.Contains(w.Block.Index)).ToArray();
+                // One write inside the loop, and one outside whose value is the
+                // index's on entering it. A write outside that reaches the guard
+                // only through that one, such as a reduction fold's end on its way
+                // past the loop, cannot change it. More complex initialization and
+                // update paths need a separate range proof; they must not inherit
+                // this canonical-loop fact.
                 var increments = writes.Where(w => loop.Contains(w.Block.Index)).ToArray();
+                var initial = EntryWrites(graph, loop, guardIndex, writes);
                 if (initial.Length != 1 || increments.Length != 1) continue;
                 var init = initial[0];
                 var increment = increments[0];
@@ -126,5 +130,31 @@ internal sealed class ArrayLoopInductionAnalyzer(
             }
         }
         return result.ToImmutable();
+    }
+
+    // The writes outside the loop whose values reach its guard: walking back
+    // from the guard's predecessors outside the loop, the last write of each
+    // block that writes the index, where the walk stops. Each block is visited
+    // once.
+    private static (BasicBlock Block, CilInstruction Instruction, int Position)[] EntryWrites(ControlFlowGraph graph,
+        ImmutableHashSet<int> loop, int guard, (BasicBlock Block, CilInstruction Instruction, int Position)[] writes)
+    {
+        var lastWrites = writes.Where(w => !loop.Contains(w.Block.Index))
+            .GroupBy(static w => w.Block.Index)
+            .ToDictionary(static group => group.Key, static group => group.MaxBy(static w => w.Position));
+        var reaching = new List<(BasicBlock Block, CilInstruction Instruction, int Position)>();
+        var visited = new HashSet<int>();
+        var pending = new Stack<int>(graph.Predecessors[guard].Where(p => !loop.Contains(p)));
+        while (pending.TryPop(out var block))
+        {
+            if (!visited.Add(block) || !graph.ReachableBlocks.Contains(block)) continue;
+            if (lastWrites.TryGetValue(block, out var write))
+            {
+                reaching.Add(write);
+                continue;
+            }
+            foreach (var predecessor in graph.Predecessors[block]) pending.Push(predecessor);
+        }
+        return [.. reaching];
     }
 }

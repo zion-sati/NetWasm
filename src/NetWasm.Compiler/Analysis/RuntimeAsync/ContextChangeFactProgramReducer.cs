@@ -24,14 +24,14 @@ internal sealed class ContextChangeFactProgramReducer(
     IFieldRepository fields,
     IMethodRepository methods,
     IMethodSpecializer rewrites,
-    IProgramFactRecorder? facts = null) : IReachableProgramReducer
+    IProgramFactRecorder facts) : IReachableProgramReducer
 {
-    private readonly IProgramFactRecorder? _facts = facts;
     private readonly IFieldWriteCollector _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IMethodSpecializer _rewrites = rewrites ?? throw new ArgumentNullException(nameof(rewrites));
+    private readonly IProgramFactRecorder _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private EntityKey? _query;
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
@@ -44,10 +44,10 @@ internal sealed class ContextChangeFactProgramReducer(
         // A program asks only through the lowering's code, so one that asks has the core library's members.
         var asking = bodies.Where(body => body.Body.Instructions.Any(Asks)).ToArray();
         if (asking.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
-        var answer = _facts?.Held is { } held
+        var answer = _facts.Held is { } held
             ? held.ContextsMayChange ? 1 : 0
             : _writes.Collect(program, roots).Contains(Made()) ? 1 : 0;
-        _facts?.Record(new ContextChangeAnswered(answer == 1));
+        _facts.Record(new ContextChangeAnswered(answer == 1));
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var body in asking)
         {
@@ -64,10 +64,11 @@ internal sealed class ContextChangeFactProgramReducer(
     }
 
     private EntityKey Made() => _types.FindType("System.Threading.AmbientContextChanges").Fields.Select(_fields.GetField)
-        .Single(field => field.Name == "Made").Key;
+        .ContractMember(field => field.Name == "Made", "System.Threading.AmbientContextChanges", "Made").Key;
 
     private EntityKey Query() => _query ??= _types.FindType("System.Runtime.CompilerServices.RuntimeAsync").Methods
-        .Select(_methods.GetMethod).Single(method => method.Name == "ContextsMayChange" && method.IsStatic).Key;
+        .Select(_methods.GetMethod).ContractMember(method => method.Name == "ContextsMayChange" && method.IsStatic,
+            "System.Runtime.CompilerServices.RuntimeAsync", "ContextsMayChange", "as a static method").Key;
 
     private bool Asks(CilInstruction instruction) =>
         instruction.Operation == CilOperation.Call &&

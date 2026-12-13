@@ -59,14 +59,15 @@ namespace System.Runtime.InteropServices
 
         internal static ILocalTimePreflightValidator CreateLocalTimePreflightValidator() =>
             new LocalTimePreflightValidator(
-                ProgramSidecars.FileName(".tz-info") ?? "",
                 new EnvironmentVariableReader(PlatformServices.ProcessEnvironment),
-                new TimeZoneAssetFileOpener(
-                    new WasiPreopenedDirectorySource(new WasiPreopensInvoker()),
-                    CreateReadOnlyFileOpener(),
-                    CreateReadOnlyFileReader()),
-                new TimeZoneAssetParser(),
-                new TimeZoneDefinitionResolverFactory(new TimeZoneTransitionTableReader()),
+                new TimeZoneAssetSource(
+                    ProgramSidecars.FileName(".tz-info") ?? "",
+                    new TimeZoneAssetFileOpener(
+                        new WasiPreopenedDirectorySource(new WasiPreopensInvoker()),
+                        CreateReadOnlyFileOpener(),
+                        CreateReadOnlyFileReader()),
+                    new TimeZoneAssetParser(),
+                    new TimeZoneDefinitionResolverFactory(new TimeZoneInfoTzifReader(new TimeZoneTzifReader()))),
                 new LocalTimeOffsetResolverFactory(new TimeZoneTransitionResolver()),
                 new UtcLocalTimeOffsetResolver(),
                 new LocalTimeOffsetResolverInstaller(),
@@ -335,7 +336,8 @@ namespace System.Runtime.InteropServices
                 {
                     EnsureLocalTimeReady();
                 }
-                return _timeZoneCatalogSnapshot ??= new TimeZoneCatalogSnapshot(null, null, null);
+                return _timeZoneCatalogSnapshot ??=
+                    new TimeZoneCatalogSnapshot(null, null, new UnavailableTimeZoneAssetSource());
             }
         }
 

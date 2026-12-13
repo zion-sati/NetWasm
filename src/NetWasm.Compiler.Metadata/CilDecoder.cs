@@ -473,7 +473,12 @@ internal sealed class CilDecoder(
                         displayName,
                         offset));
         }
-        return new CilInstruction(offset, position, operation, operand);
+        return new CilInstruction(offset, position, operation, operand)
+        {
+            CallSite = operation is CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject
+                ? CallSites.Decoded(offset)
+                : 0,
+        };
 
         static CilOperand.NumericConversion Conversion(
             int bits,

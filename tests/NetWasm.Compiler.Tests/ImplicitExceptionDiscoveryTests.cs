@@ -82,9 +82,10 @@ public sealed class ImplicitExceptionDiscoveryTests
     [InlineData(CilOperation.Remainder, ManagedExceptionKind.DivideByZero,
         ManagedExceptionKind.Overflow)]
     [InlineData(CilOperation.RemainderUnsigned, ManagedExceptionKind.DivideByZero)]
-    [InlineData(CilOperation.CheckFinite, ManagedExceptionKind.Arithmetic)]
+    [InlineData(CilOperation.CheckFinite, ManagedExceptionKind.Overflow)]
     [InlineData(CilOperation.CastClass, ManagedExceptionKind.InvalidCast)]
-    [InlineData(CilOperation.CallIndirect, ManagedExceptionKind.InvalidCast)]
+    [InlineData(CilOperation.CallIndirect, ManagedExceptionKind.DispatchMiss)]
+    [InlineData(CilOperation.LoadVirtualFunction, ManagedExceptionKind.NullReference, ManagedExceptionKind.DispatchMiss)]
     [InlineData(CilOperation.MaterializeType, ManagedExceptionKind.OutOfMemory)]
     [InlineData(CilOperation.MaterializeMethod, ManagedExceptionKind.Argument)]
     [InlineData(CilOperation.MaterializeField, ManagedExceptionKind.Argument)]
@@ -105,6 +106,18 @@ public sealed class ImplicitExceptionDiscoveryTests
         var discovered = Discover(instruction);
 
         Assert.Equal(expected, discovered.Select(requirement => requirement.Kind));
+    }
+
+    // A dispatch miss stops the program, allocating no exception, so its requirement names no exception type.
+    [Fact]
+    public void AStopNamesNoExceptionType()
+    {
+        var requirement = Assert.Single(Discover(new CilInstruction(0, 1, CilOperation.CallIndirect, new CilOperand.None())));
+
+        Assert.Equal(ManagedExceptionKind.DispatchMiss, requirement.Kind);
+        Assert.Null(requirement.TypeName);
+        Assert.True(RuntimeExceptionGetters.Stops(requirement.Kind));
+        Assert.False(RuntimeExceptionGetters.Stops(ManagedExceptionKind.InvalidCast));
     }
 
     [Fact]
@@ -146,7 +159,7 @@ public sealed class ImplicitExceptionDiscoveryTests
         Assert.Equal(
             [
                 ManagedExceptionKind.NullReference,
-                ManagedExceptionKind.InvalidCast,
+                ManagedExceptionKind.DispatchMiss,
                 ManagedExceptionKind.IndexOutOfRange,
             ],
             virtualCall.Select(requirement => requirement.Kind));

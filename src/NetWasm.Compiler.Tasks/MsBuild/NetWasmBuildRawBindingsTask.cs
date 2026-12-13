@@ -116,7 +116,7 @@ public sealed class NetWasmBuildRawBindingsTask : Microsoft.Build.Utilities.Task
             {
                 "wasm32" => WasmTarget.Wasm32,
                 "wasm64" => WasmTarget.Wasm64,
-                _ => throw new InvalidOperationException(
+                _ => throw new InvalidTaskInputException(
                     "The NetWasm raw-binding target must be wasm32 or wasm64."),
             };
             var metadata = _compilerMetadata.Read(CompilerMetadataPath);
@@ -171,7 +171,7 @@ public sealed class NetWasmBuildRawBindingsTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK027: {exception.Message}");
+            Log.LogError($"NWSDK027: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

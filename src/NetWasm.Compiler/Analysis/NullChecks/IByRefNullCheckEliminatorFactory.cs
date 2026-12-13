@@ -11,5 +11,5 @@ internal interface IByRefNullCheckEliminatorFactory
 {
     IByRefNullCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks,
         IControlFlowDominanceAnalyzer dominance, ICalledMethodResolver calledMethods, IRuntimeIntrinsicRegistry intrinsics,
-        WasmOptimizationSettings settings);
+        WasmOptimizationSettings settings, int nativeIntegerSize);
 }

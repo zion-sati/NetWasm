@@ -11,6 +11,8 @@ using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 
+using NetWasm.Compiler.Wasm.Units;
+
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
 internal static class MethodEmissionServiceCollectionExtensions
@@ -79,6 +81,8 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IRootValueElisionPlanner, RootValueElisionPlanner>();
         services.AddSingleton<IInstructionCountingWriterFactory,
             InstructionCountingWriterFactory>();
+        services.TryAddSingleton<IWasmIndexOperandScanner, WasmIndexOperandScanner>();
+        services.AddSingleton<IEmittedCallSiteReader, EmittedCallSiteReader>();
         services.AddSingleton<IManagedMethodEmitter>(provider =>
             provider.GetRequiredService<ManagedMethodEmitter>());
         services.AddSingleton<IPassThroughCatchLocalFinder, PassThroughCatchLocalFinder>();

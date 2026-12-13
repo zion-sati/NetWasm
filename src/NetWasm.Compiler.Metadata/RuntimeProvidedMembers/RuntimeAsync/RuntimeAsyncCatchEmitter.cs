@@ -10,7 +10,7 @@ using static NetWasm.Compiler.Metadata.RuntimeProvidedMembers.CilBodyElements;
 namespace NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 
 // What a lowered activation's catch works with: its labels, its locals, and which of its steps the activation needs.
-// ClearsDirect: a direct call inside may have thrown before its callee took the request. Direct: the local that, while
+// Direct: the local that, while
 // set, passes the exception on to a direct caller. ResumedExit: where a resumed activation leaves once it has recorded its
 // fault (null when it is never resumed). Restore: the elements that put the caller's contexts back.
 internal sealed record RuntimeAsyncCatchShape(
@@ -18,7 +18,6 @@ internal sealed record RuntimeAsyncCatchShape(
     CilBodyLabel HandlerEnd,
     CilBodyLocal Exception,
     CilBodyLocal Mode,
-    bool ClearsDirect,
     ImmutableArray<CilBodyElement> Restore,
     CilBodyLocal? Direct,
     CilBodyLabel? ResumedExit,
@@ -48,7 +47,8 @@ internal sealed class RuntimeAsyncCatchEmitter(Func<IRuntimeAsyncMemberResolver>
         var rethrow = new CilBodyLabel();
         var notResumed = new CilBodyLabel();
         List<CilBodyElement> elements = [Mark(shape.Handler), Store(shape.Exception)];
-        if (shape.ClearsDirect) elements.Add(Call(runtime.Resolve(RuntimeAsyncMember.Helper("ClearDirect"))));
+        // What the throw interrupted goes first: a direct request no callee took, a suspension being built.
+        elements.Add(Call(runtime.Resolve(RuntimeAsyncMember.Helper("DropInterrupted"))));
         elements.AddRange(shape.Restore);
         if (shape.Direct is { } direct) elements.AddRange([Load(direct), Branch(CilOperation.BranchIfTrue, rethrow)]);
         if (shape.ResumedExit is { } resumedExit)

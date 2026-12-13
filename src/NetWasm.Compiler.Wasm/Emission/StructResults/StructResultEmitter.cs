@@ -35,17 +35,7 @@ internal sealed class StructResultEmitter(ITargetLayout layouts) : IStructResult
         ArgumentNullException.ThrowIfNull(emitAddress);
         if (locals.Length != shape.Fields.Length)
             throw new ArgumentException("One local per returned field is required.", nameof(locals));
-        for (var index = locals.Length - 1; index >= 0; index--)
-        {
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)locals[index])));
-        }
-        for (var index = 0; index < locals.Length; index++)
-        {
-            var field = shape.Fields[index];
-            emitAddress(code);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)locals[index])));
-            ManagedMemoryEmitter.EmitStoreByType(code, _layouts.Target, field.Offset, field.Type, field.Size, scratch);
-        }
-        StructPaddingEmitter.Emit(code, _layouts.Target, shape, emitAddress);
+        Methods.CallResultLanes.Take(code, locals);
+        StructFieldStoreEmitter.Emit(code, _layouts.Target, shape, locals, emitAddress, scratch);
     }
 }

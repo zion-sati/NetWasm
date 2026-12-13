@@ -58,6 +58,19 @@ public sealed class AggregateFieldHoistingRewriterTests
         Assert.Equal(4, rewritten.Instructions[7].SourceOffset);
     }
 
+    // Each instruction keeps its call site, in its place or replaced; the cache the rewrite writes names no call.
+    [Fact]
+    public void RewriteKeepsTheCallSitesOfWhatItCopies()
+    {
+        var body = CallSiteStamps.Stamp(Body());
+
+        var rewritten = new AggregateFieldHoistingRewriter(new FixedPlanner(Plan(body))).Rewrite(body);
+
+        var copies = Enumerable.Range(0, body.Instructions.Length).Select(index => CallSiteStamps.Copies(body, rewritten, index)).ToArray();
+        Assert.All(copies, count => Assert.Equal(1, count));
+        Assert.Equal(rewritten.Instructions.Length - 3, rewritten.Instructions.Count(static instruction => instruction.CallSite != 0));
+    }
+
     [Fact]
     public void RewriteReturnsUnchangedBodyForEmptyPlan()
     {

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Tests;
@@ -107,14 +108,23 @@ public sealed class IteratorCompilationTests
             "Run",
             []));
 
-        var disposeSites = result.Program.DispatchCallSites.Values
-            .Where(site => site.Declaration.Definition.Name == "Dispose")
+        // The foreach's Dispose runs the iterator's: through its dispatch site, or, where the receiver flow knows the
+        // enumerator is only ever the iterator, as a direct call to that method.
+        var run = Assert.Single(result.Program.Methods.Values, method =>
+            method.Method.DeclaringType.FullName == "YieldBreakFixture.EntryPoint" && method.Method.Definition.Name == "Run");
+        var disposeTargets = run.Body.Instructions
+            .Where(static instruction => instruction is
+            {
+                Operation: CilOperation.Call or CilOperation.CallVirtual,
+                Operand: CilOperand.MethodInstance { Value.Definition.Name: "Dispose" or "System.IDisposable.Dispose" },
+            })
+            .SelectMany(instruction => result.Program.DispatchCallSites.TryGetValue(
+                $"{run.Method.CanonicalName}@{instruction.Offset:x8}", out var site)
+                ? site.Targets.Select(static target => target.Method)
+                : [((CilOperand.MethodInstance)instruction.Operand).Value])
             .ToArray();
-        Assert.NotEmpty(disposeSites);
-        Assert.All(disposeSites, site => Assert.All(site.Targets, target =>
-            Assert.Equal(
-                "System.IDisposable.Dispose",
-                target.Method.Definition.Name)));
+        Assert.NotEmpty(disposeTargets);
+        Assert.All(disposeTargets, target => Assert.Equal("System.IDisposable.Dispose", target.Definition.Name));
 
         Assert.Equal(42, ExecuteWithNode(result.ApplicationModule, assets.Directory, 41));
     }
