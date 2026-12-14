@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using System.Runtime.InteropServices;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -43,12 +44,19 @@ internal interface IByRefNullCheckPlanner
 // unrolled Unsafe.Add(ref r, i + k) after the first. Addresses are followed as linear values of unexposed slots
 // (LinearValue), through the block and into the blocks only it enters; a store of the slot plus a constant, as a loop's
 // counter takes, moves what was reached to the slot's new value.
+//
+// Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(array), index) is the address of an element where the index is
+// below the array's length (IArrayIndexBoundsAnalysis), both read from slots: it then lies within the array's elements,
+// which a non-null object holds, so it is neither 0 nor past the top of the address space. Unsafe.Add must step by the
+// data reference's own element type, as an array of T holds elements of T's size; the reference is followed only as the
+// data reference pushes it, not through a store or Unsafe's retyping.
 internal sealed class ByRefNullCheckPlanner(
     IControlFlowDominanceAnalyzer dominance,
     IStackEffectResolver stackEffects,
     ICalledMethodResolver calledMethods,
     IRuntimeIntrinsicRegistry intrinsics,
     IIntegerRangeAnalysis ranges,
+    IArrayIndexBoundsAnalysis bounds,
     int nativeIntegerSize) : IByRefNullCheckPlanner
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
@@ -60,6 +68,7 @@ internal sealed class ByRefNullCheckPlanner(
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
     private readonly IIntegerRangeAnalysis _ranges = ranges ?? throw new ArgumentNullException(nameof(ranges));
+    private readonly IArrayIndexBoundsAnalysis _bounds = bounds ?? throw new ArgumentNullException(nameof(bounds));
     // On wasm32 an int32 is native width: its arithmetic and its widening are exact modulo 2^32, as addresses are.
     private readonly bool _int32IsNative = nativeIntegerSize switch
     {
@@ -82,7 +91,7 @@ internal sealed class ByRefNullCheckPlanner(
             .ToHashSet();
         var stores = instructions.Select(Stored).OfType<Slot>().GroupBy(static slot => slot)
             .ToDictionary(static group => group.Key, static group => group.Count());
-        var state = new PlanState(exposed, stores, Offsets(controlFlow), body.NonNullArguments);
+        var state = new PlanState(exposed, stores, Offsets(controlFlow), Bounds(controlFlow), body.NonNullArguments);
         // What each planned block leaves on the stack, for the blocks it enters.
         var exits = new Dictionary<int, List<Origin>>();
         // The addresses each planned block's accesses had reached by its end, and the values its slots held.
@@ -159,6 +168,32 @@ internal sealed class ByRefNullCheckPlanner(
         Operation: CilOperation.LoadStaticFieldAddress,
         Operand: CilOperand.FieldInstance { Value.Definition.InitialData: { IsDefaultOrEmpty: false } data },
     } ? data.Length : null;
+
+    // The bounds where each Unsafe.Add starts, found only for a body that also takes an array's data reference.
+    private IReadOnlyDictionary<int, ImmutableHashSet<ArrayIndexBound>> Bounds(ValidatedControlFlowGraph controlFlow)
+    {
+        var adds = new HashSet<int>();
+        var data = false;
+        foreach (var instruction in controlFlow.Graph.MethodBody.Instructions)
+        {
+            switch (Intrinsic(instruction))
+            {
+                case RuntimeIntrinsic.UnsafeAdd:
+                    adds.Add(instruction.Offset);
+                    break;
+                case RuntimeIntrinsic.GetArrayDataReference:
+                    data = true;
+                    break;
+            }
+        }
+        return data && adds.Count != 0 ? _bounds.BoundsAt(controlFlow, adds) : new Dictionary<int, ImmutableHashSet<ArrayIndexBound>>();
+    }
+
+    private RuntimeIntrinsic? Intrinsic(CilInstruction instruction) =>
+        instruction.Operation == CilOperation.Call && _calledMethods.Resolve(instruction) is { } callee &&
+        _intrinsics.TryGetIntrinsic(callee.Definition.Key, out var intrinsic)
+            ? intrinsic
+            : null;
 
     // A value a block starts with on its stack is non-null when every block entering it, each planned already, left a
     // non-null one there: a stack slot carries its value along each edge, as an element's address does past the check
@@ -348,6 +383,7 @@ internal sealed class ByRefNullCheckPlanner(
                     : new Origin(OriginKind.Loaded, loaded);
                 origins.Add(origin with
                 {
+                    Source = loaded,
                     Value = (pushed is { } kind ? local.Values.Of(loaded, kind) : null) ?? (pushed is CliValueKind.NativeInt or CliValueKind.ManagedAddress or CliValueKind.I4
                         ? LinearValue.Of(loaded)
                         : null),
@@ -359,7 +395,7 @@ internal sealed class ByRefNullCheckPlanner(
                 origins.RemoveAt(origins.Count - 1);
                 var nonNull = value.Kind == OriginKind.NonNull && !state.Exposed.Contains(slot);
                 // A stored value's linear value is in the slots' values at the store, so it does not go with it.
-                local.Stored[slot] = nonNull ? value with { Value = null } : Origin.Unknown;
+                local.Stored[slot] = nonNull ? value with { Value = null, Source = null, Data = null } : Origin.Unknown;
                 local.Dereferenced.Remove(slot);
                 if (nonNull)
                 {
@@ -411,9 +447,17 @@ internal sealed class ByRefNullCheckPlanner(
                 var parameters = callee.Signature.ParameterTypes.Length;
                 return intrinsic switch
                 {
+                    RuntimeIntrinsic.GetArrayDataReference when callee.MethodArguments is [var element] && origins.Count >= 1 &&
+                        origins[^1].Source is { } array =>
+                        Origin.NonNull with { Data = new ArrayData(array, element) },
                     RuntimeIntrinsic.GetArrayDataReference or RuntimeIntrinsic.NonZeroAddress => Origin.NonNull,
                     RuntimeIntrinsic.UnsafeAs or RuntimeIntrinsic.UnsafeAsRefManaged when parameters >= 1 && origins.Count >= parameters &&
-                        origins[^parameters].Kind == OriginKind.NonNull => origins[^parameters],
+                        origins[^parameters].Kind == OriginKind.NonNull => origins[^parameters] with { Source = null, Data = null },
+                    // An element of a slot's array at an index a slot holds below its length, stepping by its element type.
+                    RuntimeIntrinsic.UnsafeAdd when origins.Count >= 2 && origins[^2].Data is { } data &&
+                        callee.MethodArguments is [var element] && data.Element.Equals(element) &&
+                        origins[^1].Source is { } index && state.Bounds.TryGetValue(instruction.Offset, out var holding) &&
+                        holding.Contains(new ArrayIndexBound(data.Array, index)) => Origin.NonNull,
                     RuntimeIntrinsic.UnsafeAdd or RuntimeIntrinsic.UnsafeAddByteOffset when origins.Count >= 2 &&
                         origins[^2] is { Kind: OriginKind.NonNull, Room: var room } &&
                         state.Offsets.TryGetValue(instruction.Offset, out var furthest) && furthest < room =>
@@ -515,13 +559,15 @@ internal sealed class ByRefNullCheckPlanner(
         slot.IsArgument && state.NonNullArguments.Contains(slot.Index) && !state.Stores.ContainsKey(slot);
 
     private sealed class PlanState(HashSet<Slot> exposed, Dictionary<Slot, int> stores, Dictionary<int, Int128> offsets,
-        ImmutableHashSet<int> nonNullArguments)
+        IReadOnlyDictionary<int, ImmutableHashSet<ArrayIndexBound>> bounds, ImmutableHashSet<int> nonNullArguments)
     {
         public HashSet<Slot> Exposed { get; } = exposed;
         // The arguments no caller passes null.
         public ImmutableHashSet<int> NonNullArguments { get; } = nonNullArguments;
         // The furthest each Unsafe offsetting a range bounds goes, in bytes, by the call's offset.
         public Dictionary<int, Int128> Offsets { get; } = offsets;
+        // The array index bounds where each Unsafe.Add starts, by the call's offset.
+        public IReadOnlyDictionary<int, ImmutableHashSet<ArrayIndexBound>> Bounds { get; } = bounds;
         // How many instructions store each slot.
         public Dictionary<Slot, int> Stores { get; } = stores;
         public ImmutableHashSet<int>.Builder Proven { get; } = ImmutableHashSet.CreateBuilder<int>();
@@ -553,9 +599,21 @@ internal sealed class ByRefNullCheckPlanner(
         Stored,
     }
 
+    // The data reference of the array a slot holds, whose elements are of Element's type.
+    private readonly record struct ArrayData(Slot Array, CliTypeIdentity Element);
+
     // Room: for a non-null address in a static's initial data, the bytes from it to the data's end (0 when unknown).
     // Value: the value as a linear value of the slots, where it is followed.
-    private readonly record struct Origin(OriginKind Kind, Slot Slot, Int128 Room = default, LinearValue? Value = null)
+    // Source: the slot the block read this value from. Data: for a non-null address, the data reference of the array
+    // a slot held, of its element type. Neither says the slot still holds it: a store of the slot ends every bound on it
+    // for the rest of the block, so a value read before the store never meets a bound (Pushed).
+    private readonly record struct Origin(
+        OriginKind Kind,
+        Slot Slot,
+        Int128 Room = default,
+        LinearValue? Value = null,
+        Slot? Source = null,
+        ArrayData? Data = null)
     {
         public static Origin Unknown => default;
         public static Origin NonNull => new(OriginKind.NonNull, default);

@@ -127,7 +127,9 @@ NetWasm.Compiler.Tests.AnalyzedSitePlannerTests
 NetWasm.Compiler.Tests.AngleConversionCompilationTests
 NetWasm.Compiler.Tests.ArrayBoundsCheckEliminatorTests
 NetWasm.Compiler.Tests.ArrayCreationRootPlannerTests
+NetWasm.Compiler.Tests.ArrayElementNullCheckCompilationTests
 NetWasm.Compiler.Tests.ArrayGetValueNullableDescriptorCompilationTests
+NetWasm.Compiler.Tests.ArrayIndexBoundsAnalysisTests
 NetWasm.Compiler.Tests.ArrayLoopIdiomRewriterTests
 NetWasm.Compiler.Tests.ArrayLoopUnrollerTests
 NetWasm.Compiler.Tests.ArrayLoopUnrollingPlannerTests

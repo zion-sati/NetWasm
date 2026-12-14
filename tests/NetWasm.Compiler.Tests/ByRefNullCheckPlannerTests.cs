@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -708,12 +709,14 @@ public sealed partial class ByRefNullCheckPlannerTests
         var effects = new StackEffectResolver(calls);
         var intrinsics = new Intrinsics();
         var ranges = new IntegerRangeAnalysis(effects, NoDeclaredValueRanges.Instance);
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(null!, effects, calls, intrinsics, ranges, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, null!, calls, intrinsics, ranges, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, null!, intrinsics, ranges, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, null!, ranges, 4));
-        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, null!, 4));
-        Assert.Throws<ArgumentOutOfRangeException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, ranges, 2));
+        var bounds = new ArrayIndexBoundsAnalysis(effects);
+        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(null!, effects, calls, intrinsics, ranges, bounds, 4));
+        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, null!, calls, intrinsics, ranges, bounds, 4));
+        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, null!, intrinsics, ranges, bounds, 4));
+        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, null!, ranges, bounds, 4));
+        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, null!, bounds, 4));
+        Assert.Throws<ArgumentNullException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, ranges, null!, 4));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new ByRefNullCheckPlanner(dominance, effects, calls, intrinsics, ranges, bounds, 2));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
     }
 
@@ -887,7 +890,7 @@ public sealed partial class ByRefNullCheckPlannerTests
         var calls = new Calls();
         return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls, new Intrinsics(),
             new IntegerRangeAnalysis(new StackEffectResolver(calls), NoDeclaredValueRanges.Instance),
-            nativeIntegerSize);
+            new ArrayIndexBoundsAnalysis(new StackEffectResolver(calls)), nativeIntegerSize);
     }
 
     private static ValidatedControlFlowGraph Flow(
