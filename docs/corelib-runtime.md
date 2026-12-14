@@ -44,6 +44,67 @@ meantime; neither .NET nor NetWasm promises an order between tasks and other
 event-loop work. A `CoreModule` output has no event loop of its own, and its
 queued tasks run as soon as nothing else is running.
 
+### Deep recursion and the engine's stack
+
+Managed code runs on the JavaScript or WebAssembly engine's own call stack,
+which Wasm code can neither read nor recover from exhausting: when it runs out,
+the engine ends the program, and no `catch` block, managed or Wasm, sees it.
+
+In a JavaScript host (a `JsModule` on a page, in a worker or in Node.js, and
+raw output), `RuntimeHelpers.TryEnsureSufficientExecutionStack` asks the host,
+which checks that 64 KiB of the engine's stack is left, the margin NativeAOT
+keeps on 32-bit targets. `EnsureSufficientExecutionStack` throws
+`InsufficientExecutionStackException` when it is not. Libraries that guard
+their recursion with these checks, such as Regex's parser, analyzers and
+`NonBacktracking` construction and `JsonElement.DeepEquals`, then fail with
+that exception, which can be caught, instead of ending the program. Where .NET
+would continue on another thread's stack (`CallOnEmptyStack` in Regex),
+NetWasm has no other stack and throws the same exception.
+
+The host checks by using the stack: it applies a function to enough
+arguments to fill 64 KiB and catches the engine's error if they don't fit.
+That costs about as much as the stack it tries, so one answer vouches for
+further levels of recursion: while more than 320 KiB is left, for 256 levels,
+assuming each uses at most 1 KiB of stack; closer to the limit for 128, 64 or
+32, and in the last 32 KiB above the margin, for none. Regex's recursion uses
+at most about 140 bytes per level, a seventh of that assumption. In Chromium,
+Firefox and WebKit alike, a recursion that checks at every level is refused
+with 63 to 64 KiB of the engine's stack left.
+
+The compiler counts those levels. A method that checks the stack, by calling
+one of the two checks, a method that only forwards one (as Regex's
+`StackHelper` does), or a method inlined into it that checks, adds one to a
+count in the runtime while it runs. A check passes without asking the host
+while the count has risen no more than the levels the last answer vouched
+for, however often the same levels check, as building a `Regex` does; a
+recursion that goes deeper asks again. An answer also expires after four
+checks for each level it vouched for, which bounds the stack the count can't
+see, such as a method that recurses through a helper that checks and returns.
+
+A check then costs about 11 ns in Node.js. Building a `Regex` checks about a
+hundred times, so it costs about 1.4 µs more; `NonBacktracking` also
+checks while matching, each time it reaches a state it hasn't built yet. A
+method that checks pays two small calls into the runtime each time it runs. A
+program that never checks pays nothing: its code and its runtime are the same
+as without this, and its host makes the probe on the first check.
+
+What a vouched check can't see is stack used without checking: if code that
+never checks, such as JavaScript recursion calling back into .NET, uses most
+of the margin after a check was vouched for, the next checks still pass, and
+the engine can run out as before. The same goes for a 32-bit engine, whose
+arguments take 4 bytes, so its margin is 32 KiB, and for a SpiderMonkey with
+its JIT turned off, where arguments don't use the stack the probe measures.
+
+The 64 KiB margin means slightly less depth is usable than before: a
+`NonBacktracking` pattern nested 1,500 groups deep is now refused in Node.js,
+where 1,550 used to fit and 1,600 ended the program.
+
+A component (`Exe`, `Component`, `WitWebWorker`) has no such import, so both
+checks always succeed there. Recursion too deep for the engine's stack ends
+the command, and NetWasm's hosts report it as the host failure
+`host.stack-exhausted`, which names the cause, rather than as a failed
+invocation.
+
 ### Binary floating-point to `decimal` policy
 
 NetWasm selects the newer .NET 11-style conversion for `float`/`double` to
