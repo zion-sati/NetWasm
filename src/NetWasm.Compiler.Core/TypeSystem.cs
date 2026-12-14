@@ -726,6 +726,8 @@ public sealed record FieldDefinitionModel(
     public System.Runtime.InteropServices.UnmanagedType? MarshalAsArraySubType { get; init; }
     // A private field, which Marshal.OffsetOf on a derived class does not find.
     public bool IsPrivate { get; init; }
+    // A public field, which Type.GetField finds with BindingFlags.Public rather than NonPublic.
+    public bool IsPublic { get; init; }
     public CliTypeIdentity SignatureType { get; init; } =
         CliTypeIdentity.FromStackKind(FieldType);
 
