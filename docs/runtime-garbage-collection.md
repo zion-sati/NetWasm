@@ -71,19 +71,19 @@ framework builds one: the row, its label, two closures and a binding object):
 
 | Program | NetWasmGC | NetWasmGen | |
 | --- | ---: | ---: | --- |
-| 150,000 rows kept while 250 MB of short-lived arrays and strings pass through | 206.9 ms | 66.7 ms | 3.1 times as fast |
-| 40,000 rows kept while 200 MB pass through | 119.1 ms | 39.2 ms | 3.0 times as fast |
-| binary-trees at depth 16: one long-lived tree, many short-lived ones | 178.8 ms | 100.2 ms | 1.8 times as fast |
-| binary-trees at depth 18 | 1,203.3 ms | 793.9 ms | 1.5 times as fast |
-| a one-off peak of 600,000 rows that all die, then 200 MB passing through 40,000 kept rows (only the latter timed) | 48.6 ms | 32.6 ms | 1.5 times as fast |
-| 550,000 rows kept while 300 MB pass through | 225.5 ms, 279 MiB | 171.2 ms, 119 MiB | 1.3 times as fast, 57% less memory |
-| 40,000 requests, each building lists, strings and a dictionary, one in a hundred kept | 88.7 ms, 15.3 MiB | 93.1 ms, 7.4 MiB | 5% slower, half the memory |
-| 5,000 frames, each making 512 objects and keeping 64 of them in place of older ones | 49.0 ms | 50.1 ms | 2% slower |
-| 7,000 rows replaced wholesale 30 times | 9.7 ms | 10.5 ms | 9% slower |
-| 55,000 rows built once and kept, one collection | 4.5 ms | 5.1 ms | 13% slower |
+| 150,000 rows kept while 250 MB of short-lived arrays and strings pass through | 200.2 ms | 66.2 ms | 3.0 times as fast |
+| 40,000 rows kept while 200 MB pass through | 116.7 ms | 38.1 ms | 3.1 times as fast |
+| binary-trees at depth 16: one long-lived tree, many short-lived ones | 171.1 ms | 92.2 ms | 1.9 times as fast |
+| binary-trees at depth 18 | 1,199.3 ms | 794.5 ms | 1.5 times as fast |
+| a one-off peak of 600,000 rows that all die, then 200 MB passing through 40,000 kept rows (only the latter timed) | 46.5 ms | 31.6 ms | 1.5 times as fast |
+| 550,000 rows kept while 300 MB pass through | 221.3 ms, 279 MiB | 169.6 ms, 119 MiB | 1.3 times as fast, 57% less memory |
+| 40,000 requests, each building lists, strings and a dictionary, one in a hundred kept | 86.3 ms, 15.3 MiB | 89.1 ms, 7.4 MiB | 3% slower, half the memory |
+| 5,000 frames, each making 512 objects and keeping 64 of them in place of older ones | 46.2 ms | 47.5 ms | 3% slower |
+| 7,000 rows replaced wholesale 30 times | 9.5 ms | 10.2 ms | 8% slower |
+| 55,000 rows built once and kept, one collection | 4.5 ms | 5.0 ms | 11% slower |
 
-Across 57 such programs, NetWasmGen takes 0.93 of NetWasmGC's time and 0.97 of
-its memory; 28 are more than 3% slower, none more than 13%, and none uses more
+Across 57 such programs, NetWasmGen takes 0.93 of NetWasmGC's time and 0.96 of
+its memory; 24 are more than 3% slower, none more than 14%, and none uses more
 than 3% more memory. The figures are medians of seven rounds of each program's
 timed region, with the order of the two builds rotating each round, on an Apple
 M1 Max under Wasmtime 50.0.1, built at `O3`; memory is each run's peak linear
@@ -108,23 +108,23 @@ lower is better.
 
 | Collector | Full transaction | Retained object graph | UI-style object churn | Binary trees |
 | --- | ---: | ---: | ---: | ---: |
-| Bump | 22.14 ms | 3.77 ms | 8.50 ms | 36.84 ms |
-| NetWasmGC | 25.75 ms | 4.34 ms | 5.16 ms | 23.82 ms |
-| NetWasmGen | 26.20 ms | 4.41 ms | 5.33 ms | **19.44 ms** |
-| Compact | 38.78 ms | 11.83 ms | 19.81 ms | 113.52 ms |
+| Bump | 22.22 ms | 3.63 ms | 7.94 ms | 33.76 ms |
+| NetWasmGC | 25.76 ms | 4.29 ms | 4.88 ms | 22.16 ms |
+| NetWasmGen | 26.27 ms | 4.26 ms | 5.05 ms | **17.76 ms** |
+| Compact | 34.55 ms | 9.12 ms | 9.35 ms | 63.25 ms |
 
 The full transaction creates 100,000 transactions, normalizes their account
 strings and aggregates them into growing containers, with allocation and
 collection inside the timed region. Binary trees keeps one long-lived tree while
 it builds and drops many short-lived ones, at depth 14: the shape NetWasmGen is
-for, where it takes 0.82 of NetWasmGC's time and a sixth of Compact's. On the other
+for, where it takes 0.80 of NetWasmGC's time and 0.28 of Compact's. On the other
 three, which keep little alive while they churn or build data they keep,
-NetWasmGen is within 5% of NetWasmGC; see
+NetWasmGen is within 4% of NetWasmGC; see
 [when to choose NetWasmGen](#when-to-choose-netwasmgen) for larger heaps. Bump is
 not an equivalent lifetime choice: it never collects or reclaims managed
 objects. Nor is it always fastest. On UI churn, where Bump grows to 20 MiB while
-NetWasmGC reuses 7.3 MiB, and on binary trees, where it grows to 52 MiB, the
-tracing collectors take less time.
+NetWasmGC reuses 7.3 MiB, and on binary trees, where it grows to 52 MiB,
+NetWasmGC and NetWasmGen take less time.
 
 The same artifacts reached this aggregate Wasm linear memory capacity:
 
@@ -133,7 +133,7 @@ The same artifacts reached this aggregate Wasm linear memory capacity:
 | Bump | 20.375 MiB | 16.375 MiB | 20 MiB | 52 MiB |
 | NetWasmGC | 20.9375 MiB | 15.6875 MiB | 7.3125 MiB | 7.25 MiB |
 | NetWasmGen | 21.125 MiB | 15.8125 MiB | 7.4375 MiB | 7.4375 MiB |
-| Compact | 17.9375 MiB | 12.5 MiB | 1.6875 MiB | 3.3125 MiB |
+| Compact | 17.4375 MiB | 12.5 MiB | 1.625 MiB | 3.125 MiB |
 
 This is whole-invocation linear-memory capacity, not live managed bytes, host
 RSS or a promised ceiling. Each figure repeated exactly across runs. It makes
@@ -141,9 +141,9 @@ the tradeoffs visible: Bump keeps growing because it never reclaims, and Compact
 trades throughput for the smallest tracing-collector artifact.
 
 The corresponding complete Console `42` components, published with the SDK at
-`Oz`, are 21,088 bytes for Bump (9,080 with Brotli quality 11), 25,691 for
-Compact (11,113), 29,695 for NetWasmGC (12,802) and 32,891 for NetWasmGen
-(14,269). See
+`Oz`, are 20,470 bytes for Bump (8,971 with Brotli quality 11), 27,015 for
+Compact (11,760), 29,261 for NetWasmGC (12,821) and 32,451 for NetWasmGen
+(14,168). See
 [Size and methodology](size-and-methodology.md#collector-selection-and-compression)
 for the exact size boundary. Timing and file size measure
 different things; neither table is a universal collector ranking.
