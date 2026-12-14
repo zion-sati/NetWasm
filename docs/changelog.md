@@ -4,6 +4,7 @@ Every NetWasm release, newest first. Each version links to its release notes.
 
 | Version | Highlights |
 | --- | --- |
+| [0.17.1](releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101 |
 | [0.17.0](releases/0.17.0.md) | Code splitting, sorts and calls specialized for known arguments, time zones as desktop .NET on Linux, JavaScript interop without a JavaScript host, almost 4 GiB of `wasm32` memory |
 | [0.16.1](releases/0.16.1.md) | Large applications compile faster, library packages carry their JavaScript modules, .NET 11's `System.Text.Json` and primitive types, smaller programs |
 | [0.16.0](releases/0.16.0.md) | Runtime async in WebAssembly, debugging by C# line, calls that dispatch to what reaches them |

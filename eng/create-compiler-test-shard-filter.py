@@ -23,6 +23,9 @@ DEFAULT_SPLIT_THRESHOLD_SECONDS = 300.0
 DEFAULT_PARALLEL_LANES = 4
 # VSTest's filter operators and its escape character.
 FILTER_SPECIAL_CHARACTERS = frozenset("()&|=!~\\")
+# A case's parentheses, escaped for VSTest, around its arguments in a DisplayName filter.
+CASE_OPEN = "\\("
+CASE_CLOSE = "\\)"
 
 
 @dataclass(frozen=True)
@@ -293,9 +296,12 @@ def create_vstest_filter(
         arguments = case_filter_arguments(item.method_name, item.display_name)
         if arguments is None:
             raise ValueError(f"Cannot select discovered test case exactly: {item.display_name}")
+        # DisplayName~ matches a substring, so the arguments go between their own escaped
+        # parentheses: "chunk: 1" alone also matches the case "chunk: 10".
+        encode = escape or filter_value
         clauses.append(
             f"(FullyQualifiedName={item.method_name}"
-            f"&DisplayName~{(escape or filter_value)(arguments)})"
+            f"&DisplayName~{encode(CASE_OPEN)}{encode(arguments)}{encode(CASE_CLOSE)})"
         )
     return f"({'|'.join(sorted(clauses))})&{NORMAL_RUN_EXCLUSION}"
 

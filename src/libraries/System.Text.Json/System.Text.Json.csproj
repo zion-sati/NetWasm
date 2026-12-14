@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Stock System.Text.Json: dotnet/runtime 11.0.0's sources for net11.0, unchanged but for one NetWasm adaptation
+  <!-- Stock System.Text.Json: .NET 11.0.1's sources for net11.0 (dotnet/runtime 11.0.0 with the 11.0.1 servicing changes from
+       dotnet/dotnet v11.0.101), unchanged but for one NetWasm adaptation
        (EnumConverter takes enum names from Enum.GetNames only, with no member reflection; compile-items.txt lists them;
        eng-free layout: System/ is src/, JsonCommon/ is the library's Common/, LibrariesCommon/ is
        src/libraries/Common/src/, CoreLibShared/ is System.Private.CoreLib's shared sources). Resources/SR.cs carries

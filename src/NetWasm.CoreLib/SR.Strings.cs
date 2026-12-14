@@ -311,6 +311,7 @@ namespace System
         internal static string InvalidCast_FromTo => UsingResourceKeys() ? "InvalidCast_FromTo" : "Invalid cast from '{0}' to '{1}'.";
         internal static string InvalidCast_IConvertible => UsingResourceKeys() ? "InvalidCast_IConvertible" : "Object must implement IConvertible.";
         internal static string InvalidOperation_ConcurrentOperationsNotSupported => UsingResourceKeys() ? "InvalidOperation_ConcurrentOperationsNotSupported" : "Operations that change non-concurrent collections must have exclusive access. A concurrent update was performed on this collection and corrupted its state. The collection's state is no longer correct.";
+        internal static string InvalidOperation_DateTimeParsing => UsingResourceKeys() ? "InvalidOperation_DateTimeParsing" : "Internal Error in DateTime and Calendar operations.";
         internal static string InvalidOperation_EnumEnded => UsingResourceKeys() ? "InvalidOperation_EnumEnded" : "Enumeration already finished.";
         internal static string InvalidOperation_EnumFailedVersion => UsingResourceKeys() ? "InvalidOperation_EnumFailedVersion" : "Collection was modified; enumeration operation may not execute.";
         internal static string InvalidOperation_EnumNotStarted => UsingResourceKeys() ? "InvalidOperation_EnumNotStarted" : "Enumeration has not started. Call MoveNext.";

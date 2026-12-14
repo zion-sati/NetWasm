@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 // NetWasm adaptation: the local time zone's offsets come from TimeZoneInfo.GetLocalUtcOffset and
 // GetLocalUtcOffsetFromUtc, which read the platform's local-time service as DateTime's own conversions do, so
 // parsing does not build the time-zone catalog.
@@ -638,7 +638,7 @@ DS.ERROR,  DS.TX_NNN,  DS.TX_NNN,  DS.TX_NNN,  DS.ERROR,   DS.ERROR,   DS.ERROR,
             {
                 case TokenType.NumberToken:
                 case TokenType.YearNumberToken:
-                    if (raw.numCount == 3 || tokenValue == -1)
+                    if (raw.numCount == DateTimeRawInfo.MaxBufferLength || tokenValue == -1)
                     {
                         result.SetBadDateTimeFailure();
                         LexTraceExit("0010", dps);
@@ -932,6 +932,13 @@ DS.ERROR,  DS.TX_NNN,  DS.TX_NNN,  DS.TX_NNN,  DS.ERROR,   DS.ERROR,   DS.ERROR,
                     }
                     else
                     {
+                        if (raw.numCount == DateTimeRawInfo.MaxBufferLength)
+                        {
+                            result.SetBadDateTimeFailure();
+                            LexTraceExit("0105 (Not enough space in the raw info buffer when parsing Hebrew numbers)", dps);
+                            return false;
+                        }
+
                         // This is a day number
                         dtok.num = tokenValue;
                         raw.AddNumber(dtok.num);
@@ -6109,6 +6116,7 @@ DS.ERROR,  DS.TX_NNN,  DS.TX_NNN,  DS.TX_NNN,  DS.ERROR,   DS.ERROR,   DS.ERROR,
     //
     internal struct DateTimeRawInfo
     {
+        internal const int MaxBufferLength = 3;
         private InlineArray3<int> num;
         internal int numCount;
         internal int month;
@@ -6131,7 +6139,17 @@ DS.ERROR,  DS.TX_NNN,  DS.TX_NNN,  DS.TX_NNN,  DS.ERROR,   DS.ERROR,   DS.ERROR,
 
         internal void AddNumber(int value)
         {
+            if (numCount >= MaxBufferLength)
+            {
+                // defense in depth. we shouldn't come here though.
+                ThrowNumberBufferOverflow();
+
+            }
+
             num[numCount++] = value;
+
+            [DoesNotReturn]
+            static void ThrowNumberBufferOverflow() => throw new InvalidOperationException(SR.InvalidOperation_DateTimeParsing);
         }
 
         internal int GetNumber(int index)
