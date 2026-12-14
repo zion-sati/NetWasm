@@ -2,12 +2,14 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
-"""Fails a test shard that did not run everything its plan selected.
+"""Fails a test shard that did not run exactly what its plan selected.
 
 create-compiler-test-shard-filter.py --plan-output records the shard's
 selection: whole test methods, and single cases of the theories it splits. A
 filter that matches less than it should, such as a display name VSTest cannot
-select, would otherwise drop those tests from the run without a failure.
+select, would otherwise drop those tests from the run without a failure; one
+that matches more runs tests another shard runs too, which can take a shard past
+its time limit.
 
 usage: check-compiler-test-shard.py <plan.json> <results.trx>..."""
 from __future__ import annotations
@@ -71,26 +73,45 @@ def missing_items(
     return missing
 
 
+def unplanned_results(
+    plan: list[tuple[str, str | None]], results: set[str]
+) -> list[str]:
+    """The results the plan does not select, which another shard runs as well."""
+    cases = {display_name for _, display_name in plan if display_name is not None}
+    methods = {method for method, display_name in plan if display_name is None}
+    return sorted(
+        name for name in results
+        if name not in cases and name.split("(", 1)[0] not in methods
+    )
+
+
+def report(heading: str, names: list[str]) -> None:
+    print(heading, file=sys.stderr)
+    for name in names[:20]:
+        print(f"  {name}", file=sys.stderr)
+    if len(names) > 20:
+        print(f"  and {len(names) - 20} more", file=sys.stderr)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check that a test shard ran its whole plan.")
     parser.add_argument("plan", type=Path)
     parser.add_argument("results", type=Path, nargs="+")
     args = parser.parse_args()
     try:
-        missing = missing_items(load_plan(args.plan), load_results(args.results))
+        plan, results = load_plan(args.plan), load_results(args.results)
     except ValueError as error:
         parser.error(str(error))
+    missing = missing_items(plan, results)
+    unplanned = unplanned_results(plan, results)
     if missing:
-        print(
-            f"The shard did not run {len(missing)} of the tests its filter selects:",
-            file=sys.stderr,
+        report(f"The shard did not run {len(missing)} of the tests its filter selects:", missing)
+    if unplanned:
+        report(
+            f"The shard ran {len(unplanned)} tests its plan does not select, which another shard runs too:",
+            unplanned,
         )
-        for name in missing[:20]:
-            print(f"  {name}", file=sys.stderr)
-        if len(missing) > 20:
-            print(f"  and {len(missing) - 20} more", file=sys.stderr)
-        return 1
-    return 0
+    return 1 if missing or unplanned else 0
 
 
 if __name__ == "__main__":
