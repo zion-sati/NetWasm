@@ -4,9 +4,11 @@
 import importlib.util
 import json
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
+from urllib.parse import unquote
 
 
 SCRIPT_PATH = (
@@ -165,7 +167,10 @@ class CompilerTestShardFilterTests(unittest.TestCase):
         )
         filter_value = SHARDS.create_vstest_filter([items[0]])
         self.assertIn(f"FullyQualifiedName={method}", filter_value)
-        self.assertIn("DisplayName~caseId%3A%20%22decimal%22", filter_value)
+        self.assertIn(
+            "DisplayName~%5C%28caseId%3A%20%22decimal%22%2C%20cell%3A%20%22Debug-Wasm32-Direct%22%5C%29)",
+            filter_value,
+        )
 
     def test_a_shortened_argument_keeps_its_ellipsis_unescaped(self):
         # xUnit shortens a long string argument and ends it with '···'. VSTest
@@ -178,10 +183,31 @@ class CompilerTestShardFilterTests(unittest.TestCase):
         filter_value = SHARDS.create_vstest_filter([item])
 
         self.assertIn(
-            'DisplayName~actor%3A%20%22NetWasm.Compiler.Analysis.AddressTakenValues.Local%22···%2C%20missing%3A%200)',
+            'DisplayName~%5C%28actor%3A%20%22NetWasm.Compiler.Analysis.AddressTakenValues.Local%22···%2C%20missing%3A%200%5C%29)',
             filter_value,
         )
         self.assertNotIn("%C2%B7", filter_value)
+
+    def test_a_split_case_matches_no_other_case_of_its_method(self):
+        # DisplayName~ is a substring match: the case "chunk: 1" alone also selected "chunk: 10" to
+        # "chunk: 15", which then ran in two shards.
+        method = "NetWasm.Compiler.Tests.SurfaceTests.Compiles"
+        cases = [f"{method}(chunk: {index})" for index in (1, 10, 11, 2)]
+        items = SHARDS.create_execution_items({method: cases}, {method: 1200.0})
+
+        def matches(value: str) -> list[str]:
+            # VSTest unescapes a filter value, then DisplayName~ keeps the names that contain it.
+            text = re.sub(r"\\(.)", r"\1", value)
+            return [case for case in cases if text in case]
+
+        self.assertEqual(len(cases), len(items))
+        for item in items:
+            for written in (
+                SHARDS.create_vstest_filter([item], lambda arguments: arguments),
+                unquote(SHARDS.create_vstest_filter([item])),
+            ):
+                value = re.search(r"&DisplayName~(.*)\)\)&", written).group(1)
+                self.assertEqual([item.display_name], matches(value), written)
 
     def test_plan_records_whole_methods_and_split_cases(self):
         method = "NetWasm.Compiler.Tests.AlphaTests.Theory"
@@ -219,7 +245,8 @@ class CompilerTestShardFilterTests(unittest.TestCase):
         self.assertGreater(len(written.encode()), 131072)
         # VSTest reads run settings as written: the case's arguments are not percent-encoded,
         # as the command line's filter is for MSBuild.
-        self.assertIn(f'(FullyQualifiedName={method}&DisplayName~caseId: "a<b>", cell: "Debug-Wasm32")', written)
+        self.assertIn(
+            f'(FullyQualifiedName={method}&DisplayName~\\(caseId: "a<b>", cell: "Debug-Wasm32"\\))', written)
         self.assertEqual(
             SHARDS.create_vstest_filter(items, lambda arguments: arguments), written)
         self.assertNotEqual(SHARDS.create_vstest_filter(items), written)

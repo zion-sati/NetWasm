@@ -76,6 +76,23 @@ class CheckCompilerTestShardTests(unittest.TestCase):
         self.assertIn(case, output)
         self.assertIn(FACT, output)
 
+    def test_a_shard_that_ran_tests_outside_its_plan_fails_and_names_them(self):
+        # A case filter that also matched "chunk: 10" ran it here and in its own shard.
+        method = "NetWasm.Compiler.Tests.SurfaceTests.Compiles"
+        plan = [
+            {"method": FACT, "displayName": None},
+            {"method": THEORY, "displayName": None},
+            {"method": method, "displayName": f"{method}(chunk: 1)"},
+        ]
+
+        code, output = self.run_check(
+            plan, [FACT, f"{THEORY}(value: 1)", f"{method}(chunk: 1)", f"{method}(chunk: 10)"])
+
+        self.assertEqual(1, code)
+        self.assertIn("ran 1 tests its plan does not select", output)
+        self.assertIn(f"{method}(chunk: 10)", output)
+        self.assertNotIn("did not run", output)
+
     def test_long_lists_of_missing_tests_are_shortened(self):
         plan = [{"method": f"{FACT}{index}", "displayName": None} for index in range(25)]
 
