@@ -641,6 +641,7 @@ NetWasm.Compiler.Tests.ReachableProgramBuilderTests
 NetWasm.Compiler.Tests.ReadOnlySpanCallRewriterTests
 NetWasm.Compiler.Tests.ReadOnlySpanDataResolverTests
 NetWasm.Compiler.Tests.ReceiverFlowGraphTests
+NetWasm.Compiler.Tests.ReceiverFlowRestartCompilationTests
 NetWasm.Compiler.Tests.ReceiverProverTests
 NetWasm.Compiler.Tests.RectangularArrayCallRewriterTests
 NetWasm.Compiler.Tests.RectangularArrayCompilationTests
@@ -728,6 +729,7 @@ NetWasm.Compiler.Tests.UnsafeIntrinsicCompilationTests
 NetWasm.Compiler.Tests.UnsafeMemoryMarshalP11CompatibilityTests
 NetWasm.Compiler.Tests.UnsupportedBoundaryCompilationTests
 NetWasm.Compiler.Tests.Utf8DecimalParsingCompilationTests
+NetWasm.Compiler.Tests.ValidatedPropertyTableCompilationTests
 NetWasm.Compiler.Tests.Validation.Delegates.DelegateBindingInvariantValidatorTests
 NetWasm.Compiler.Tests.Validation.Delegates.DelegateValidationServiceCollectionExtensionsTests
 NetWasm.Compiler.Tests.ValidationServiceCollectionExtensionsTests
