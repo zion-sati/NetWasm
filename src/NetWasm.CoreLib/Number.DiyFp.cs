@@ -53,7 +53,12 @@ namespace System
                 this.e = e;
             }
 
-            public DiyFp Multiply(in DiyFp other)
+            // A forwarder small enough to inline, so the product's arithmetic takes the significands and exponents as
+            // values: a call that received the DiyFp locals by address kept them, and every DiyFp of the caller, in a
+            // frame in memory that each call zeroed (Grisu3's was 416 bytes).
+            public DiyFp Multiply(in DiyFp other) => Multiply(f, e, other.f, other.e);
+
+            private static DiyFp Multiply(ulong f, int e, ulong otherF, int otherE)
             {
                 // Simply "emulates" a 128-bit multiplication
                 //
@@ -64,8 +69,8 @@ namespace System
                 uint a = (uint)(f >> 32);
                 uint b = (uint)(f);
 
-                uint c = (uint)(other.f >> 32);
-                uint d = (uint)(other.f);
+                uint c = (uint)(otherF >> 32);
+                uint d = (uint)(otherF);
 
                 ulong ac = ((ulong)(a) * c);
                 ulong bc = ((ulong)(b) * c);
@@ -79,7 +84,7 @@ namespace System
 
                 tmp += (1U << 31);
 
-                return new DiyFp(ac + (ad >> 32) + (bc >> 32) + (tmp >> 32), e + other.e + SignificandSize);
+                return new DiyFp(ac + (ad >> 32) + (bc >> 32) + (tmp >> 32), e + otherE + SignificandSize);
             }
 
             public DiyFp Normalize()
