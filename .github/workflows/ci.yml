@@ -4,8 +4,10 @@ on:
   push:
     # A validate/** branch runs CI and the release preview's validation and
     # coverage (validation.yml, coverage.yml) on its tree before its pull request
-    # is opened.
-    branches: [main, 'validate/**']
+    # is opened. A release/** branch, cut from an earlier release tag and merged
+    # into main, runs CI on its tip, which qualifies the tag at that tip
+    # (eng/verify-release-ci.py).
+    branches: [main, 'validate/**', 'release/**']
   pull_request:
 
 permissions:
@@ -54,8 +56,10 @@ jobs:
               echo "Reusing full qualification from workflow run $qualification_run."
             fi
           fi
-          # A validate/** branch qualifies its whole tree, whatever its last push changed.
+          # A validate/** or release/** branch qualifies its whole tree, whatever
+          # its last push changed.
           if [[ "$scope" != "reuse" && "${GITHUB_REF:-}" != refs/heads/validate/* &&
+                "${GITHUB_REF:-}" != refs/heads/release/* &&
                 "$base" =~ ^[0-9a-f]{40}$ && ! "$base" =~ ^0+$ ]] &&
              git cat-file -e "$base^{commit}"; then
             scope="$(python3 eng/classify-ci-impact.py --base "$base" --head "$head")"
