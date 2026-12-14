@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 
 //
 // System.Net.ChunkStream
@@ -143,46 +143,49 @@ namespace System.Net
 
         private void InternalWrite(byte[] buffer, ref int offset, int size)
         {
-            if (_state == State.None || _state == State.PartialSize)
+            while (true)
             {
-                _state = GetChunkSize(buffer, ref offset, size);
-                if (_state == State.PartialSize)
+                if (_state == State.None || _state == State.PartialSize)
+                {
+                    _state = GetChunkSize(buffer, ref offset, size);
+                    if (_state == State.PartialSize)
+                        return;
+
+                    _saved.Length = 0;
+                    _sawCR = false;
+                    _gotit = false;
+                }
+
+                if (_state == State.Body && offset < size)
+                {
+                    _state = ReadBody(buffer, ref offset, size);
+                    if (_state == State.Body)
+                        return;
+                }
+
+                if (_state == State.BodyFinished && offset < size)
+                {
+                    _state = ReadCRLF(buffer, ref offset, size);
+                    if (_state == State.BodyFinished)
+                        return;
+
+                    _sawCR = false;
+                }
+
+                if (_state == State.Trailer && offset < size)
+                {
+                    _state = ReadTrailer(buffer, ref offset, size);
+                    if (_state == State.Trailer)
+                        return;
+
+                    _saved.Length = 0;
+                    _sawCR = false;
+                    _gotit = false;
+                }
+
+                if (offset >= size)
                     return;
-
-                _saved.Length = 0;
-                _sawCR = false;
-                _gotit = false;
             }
-
-            if (_state == State.Body && offset < size)
-            {
-                _state = ReadBody(buffer, ref offset, size);
-                if (_state == State.Body)
-                    return;
-            }
-
-            if (_state == State.BodyFinished && offset < size)
-            {
-                _state = ReadCRLF(buffer, ref offset, size);
-                if (_state == State.BodyFinished)
-                    return;
-
-                _sawCR = false;
-            }
-
-            if (_state == State.Trailer && offset < size)
-            {
-                _state = ReadTrailer(buffer, ref offset, size);
-                if (_state == State.Trailer)
-                    return;
-
-                _saved.Length = 0;
-                _sawCR = false;
-                _gotit = false;
-            }
-
-            if (offset < size)
-                InternalWrite(buffer, ref offset, size);
         }
 
         public bool WantMore

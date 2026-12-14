@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 // NetWasm adaptation: WriteString(ReadOnlySpan<char>, ReadOnlySpan<byte>) encodes into a cleared
 // temporary char array instead of passing pointers to the span arguments into string.Create, as
 // CoreLib's Base64UrlEncoder does; the output is unchanged.
@@ -185,10 +185,10 @@ namespace System.Security.Cryptography
                 // Find the next hyphen.  If it's not the start of a PostEB, then it's not our
                 // PostEB, so we're not a PreEB, so resume searching there.
                 //
-                // There's no chance that the PreEB suffix is the start of a different PreEB,
-                // because IsValidLabel would have returned false if the label ended with whitespace,
-                // and it's a requirement that the PreEB prefix be preceded by whitespace (or be
-                // at index 0).
+                // For a non-empty label, the PreEB suffix cannot start another PreEB because
+                // IsValidLabel would have returned false if the label ended with whitespace, and
+                // a PreEB must be preceded by whitespace (or be at index 0). An empty label can
+                // overlap another PreEB; that case is handled below when choosing the next offset.
                 int nextHyphen = pemData.IndexOfByOffset(hyphen, contentStartIndex);
 
                 // No hyphen at all? No PostEB, so we're done.
@@ -200,7 +200,8 @@ namespace System.Security.Cryptography
 
                 if (!pemData.Slice(nextHyphen).StartsWith(T.PostEBPrefix))
                 {
-                    preebEndIndex = nextHyphen;
+                    // An empty label's ending can overlap the start of another PreEB.
+                    preebEndIndex = label.IsEmpty ? labelStartIndex : nextHyphen;
                     goto NextAfterLabel;
                 }
 
@@ -222,12 +223,13 @@ namespace System.Security.Cryptography
                 // base64
                 // -----END OTHERLABEL-----
                 //
-                // We know none of the purported base64 has any other hyphens, so no other PreEB
-                // could be there.  Resume searching at postebEndIndex in case it says
-                // "-----END SOMELABEL\n-----BEGIN "
+                // For a non-empty label, none of the purported base64 has any other hyphens, so
+                // no other PreEB could be there. Resume searching at postebEndIndex in case it
+                // says "-----END SOMELABEL\n-----BEGIN ". An empty label can overlap another
+                // PreEB, so resume at labelStartIndex instead.
                 if (!postLabel.SequenceEqual(label))
                 {
-                    preebEndIndex = postebEndIndex;
+                    preebEndIndex = label.IsEmpty ? labelStartIndex : postebEndIndex;
                     goto NextAfterLabel;
                 }
 

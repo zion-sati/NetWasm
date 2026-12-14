@@ -28,7 +28,7 @@ class SdkConsumerArtifactTests(unittest.TestCase):
         dotnet.chmod(0o755)
         self.environment = dict(os.environ)
         self.environment.pop("NETWASM_QUALIFY_DOTNET_ROOT", None)
-        self.environment["NETWASM_QUALIFY_SDK_VERSION"] = "11.0.100"
+        self.environment["NETWASM_QUALIFY_SDK_VERSION"] = "11.0.101"
         self.environment["PATH"] = str(self.tools) + os.pathsep + os.environ["PATH"]
         self.environment["RUNNER_TEMP"] = str(self.root)
 

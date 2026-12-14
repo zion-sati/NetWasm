@@ -1510,7 +1510,7 @@ public sealed class SdkRoutingTests
     }
 
     // A netwasm0.1 restore prunes the packages NetWasm.App provides, as the .NET SDK prunes those the shared
-    // framework provides: Microsoft's, up to the version Microsoft.NETCore.App.Ref 11.0.0 lists, for its libraries and
+    // framework provides: Microsoft's, up to the version Microsoft.NETCore.App.Ref 11.0.1 lists, for its libraries and
     // its framework facades, and the retired NetWasm.System.* in-box packages. Compiling against CoreLib alone prunes
     // nothing.
     [Theory]
@@ -1524,13 +1524,13 @@ public sealed class SdkRoutingTests
             "netwasm0.1");
         var pruned = project.Items("PrunePackageReference");
 
-        Assert.Equal(!disabled, pruned.Contains("System.Text.Json|11.0.0"));
+        Assert.Equal(!disabled, pruned.Contains("System.Text.Json|11.0.1"));
         Assert.Equal(!disabled, pruned.Contains("System.Collections|4.3.0"));
         Assert.Equal(!disabled, pruned.Contains("NetWasm.System.Linq|" + project.Property("NetWasmSdkPackageVersion")));
         Assert.Equal(!disabled, pruned.Contains("System.Buffers|5.0.0"));
         Assert.Equal(!disabled, pruned.Contains("System.Runtime|4.3.1"));
-        Assert.Equal(!disabled, pruned.Contains("System.Threading.Channels|11.0.0"));
-        Assert.Equal(!disabled, pruned.Contains("System.Text.Encoding.CodePages|11.0.0"));
+        Assert.Equal(!disabled, pruned.Contains("System.Threading.Channels|11.0.1"));
+        Assert.Equal(!disabled, pruned.Contains("System.Text.Encoding.CodePages|11.0.1"));
         Assert.DoesNotContain(pruned, item => item.StartsWith("System.Drawing.Common|", StringComparison.Ordinal));
         if (!disabled)
         {

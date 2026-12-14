@@ -2,7 +2,7 @@
   <!-- Packages NetWasm.App provides, pruned from a netwasm0.1 restore as the .NET SDK prunes the packages
        Microsoft.NETCore.App provides: a dependency on one of them, at or below the version, takes the
        framework assembly instead of a second copy. The Microsoft packages and their versions are those
-       Microsoft.NETCore.App.Ref 11.0.0 lists (data/PackageOverrides.txt) for the assemblies NetWasm.App
+       Microsoft.NETCore.App.Ref 11.0.1 lists (data/PackageOverrides.txt) for the assemblies NetWasm.App
        ships and for NetWasm.App.Ref's framework facades (System.Runtime, System.Buffers,
        System.Threading.Tasks.Extensions and the rest), which forward to them; the NetWasm.System.* packages are
        the retired in-box packages, every version. -->
@@ -15,7 +15,7 @@
     <PrunePackageReference Include="System.Buffers" Version="5.0.0" />
     <PrunePackageReference Include="System.Collections" Version="4.3.0" />
     <PrunePackageReference Include="System.Collections.Concurrent" Version="4.3.0" />
-    <PrunePackageReference Include="System.Collections.Immutable" Version="11.0.0" />
+    <PrunePackageReference Include="System.Collections.Immutable" Version="11.0.1" />
     <PrunePackageReference Include="System.Collections.NonGeneric" Version="4.3.0" />
     <PrunePackageReference Include="System.Collections.Specialized" Version="4.3.0" />
     <PrunePackageReference Include="System.ComponentModel" Version="4.3.0" />
@@ -27,7 +27,7 @@
     <PrunePackageReference Include="System.Data.DataSetExtensions" Version="4.5.0" />
     <PrunePackageReference Include="System.Diagnostics.Contracts" Version="4.3.0" />
     <PrunePackageReference Include="System.Diagnostics.Debug" Version="4.3.0" />
-    <PrunePackageReference Include="System.Diagnostics.DiagnosticSource" Version="11.0.0" />
+    <PrunePackageReference Include="System.Diagnostics.DiagnosticSource" Version="11.0.1" />
     <PrunePackageReference Include="System.Diagnostics.FileVersionInfo" Version="4.3.0" />
     <PrunePackageReference Include="System.Diagnostics.Process" Version="4.3.0" />
     <PrunePackageReference Include="System.Diagnostics.StackTrace" Version="4.3.0" />
@@ -37,7 +37,7 @@
     <PrunePackageReference Include="System.Diagnostics.Tracing" Version="4.3.0" />
     <PrunePackageReference Include="System.Drawing.Primitives" Version="4.3.0" />
     <PrunePackageReference Include="System.Dynamic.Runtime" Version="4.3.0" />
-    <PrunePackageReference Include="System.Formats.Asn1" Version="11.0.0" />
+    <PrunePackageReference Include="System.Formats.Asn1" Version="11.0.1" />
     <PrunePackageReference Include="System.Globalization" Version="4.3.0" />
     <PrunePackageReference Include="System.Globalization.Calendars" Version="4.3.0" />
     <PrunePackageReference Include="System.Globalization.Extensions" Version="4.3.0" />
@@ -50,17 +50,17 @@
     <PrunePackageReference Include="System.IO.FileSystem.Watcher" Version="4.3.0" />
     <PrunePackageReference Include="System.IO.IsolatedStorage" Version="4.3.0" />
     <PrunePackageReference Include="System.IO.MemoryMappedFiles" Version="4.3.0" />
-    <PrunePackageReference Include="System.IO.Pipelines" Version="11.0.0" />
+    <PrunePackageReference Include="System.IO.Pipelines" Version="11.0.1" />
     <PrunePackageReference Include="System.IO.Pipes" Version="4.3.0" />
     <PrunePackageReference Include="System.IO.UnmanagedMemoryStream" Version="4.3.0" />
     <PrunePackageReference Include="System.Linq" Version="4.3.0" />
-    <PrunePackageReference Include="System.Linq.AsyncEnumerable" Version="11.0.0" />
+    <PrunePackageReference Include="System.Linq.AsyncEnumerable" Version="11.0.1" />
     <PrunePackageReference Include="System.Linq.Expressions" Version="4.3.0" />
     <PrunePackageReference Include="System.Linq.Parallel" Version="4.3.0" />
     <PrunePackageReference Include="System.Linq.Queryable" Version="4.3.0" />
     <PrunePackageReference Include="System.Memory" Version="5.0.0" />
     <PrunePackageReference Include="System.Net.Http" Version="4.3.4" />
-    <PrunePackageReference Include="System.Net.Http.Json" Version="11.0.0" />
+    <PrunePackageReference Include="System.Net.Http.Json" Version="11.0.1" />
     <PrunePackageReference Include="System.Net.NameResolution" Version="4.3.0" />
     <PrunePackageReference Include="System.Net.NetworkInformation" Version="4.3.0" />
     <PrunePackageReference Include="System.Net.Ping" Version="4.3.0" />
@@ -105,13 +105,13 @@
     <PrunePackageReference Include="System.Security.Principal" Version="4.3.0" />
     <PrunePackageReference Include="System.Security.SecureString" Version="4.3.0" />
     <PrunePackageReference Include="System.Text.Encoding" Version="4.3.0" />
-    <PrunePackageReference Include="System.Text.Encoding.CodePages" Version="11.0.0" />
+    <PrunePackageReference Include="System.Text.Encoding.CodePages" Version="11.0.1" />
     <PrunePackageReference Include="System.Text.Encoding.Extensions" Version="4.3.0" />
-    <PrunePackageReference Include="System.Text.Encodings.Web" Version="11.0.0" />
-    <PrunePackageReference Include="System.Text.Json" Version="11.0.0" />
+    <PrunePackageReference Include="System.Text.Encodings.Web" Version="11.0.1" />
+    <PrunePackageReference Include="System.Text.Json" Version="11.0.1" />
     <PrunePackageReference Include="System.Text.RegularExpressions" Version="4.3.1" />
     <PrunePackageReference Include="System.Threading" Version="4.3.0" />
-    <PrunePackageReference Include="System.Threading.Channels" Version="11.0.0" />
+    <PrunePackageReference Include="System.Threading.Channels" Version="11.0.1" />
     <PrunePackageReference Include="System.Threading.Overlapped" Version="4.3.0" />
     <PrunePackageReference Include="System.Threading.Tasks" Version="4.3.0" />
     <PrunePackageReference Include="System.Threading.Tasks.Extensions" Version="5.0.0" />

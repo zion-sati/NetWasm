@@ -133,7 +133,7 @@ def configure(root: Path, packages: Path, version: str) -> None:
     build properties or central package management reach the systems."""
     root.mkdir(parents=True, exist_ok=True)
     (root / "global.json").write_text(json.dumps(
-        {"sdk": {"version": "11.0.100", "rollForward": "latestFeature"},
+        {"sdk": {"version": "11.0.101", "rollForward": "latestFeature"},
          "msbuild-sdks": {"NetWasm.Sdk": version}}, indent=2) + "\n")
     (root / "NuGet.Config").write_text(
         "<configuration>\n  <packageSources>\n    <clear />\n"

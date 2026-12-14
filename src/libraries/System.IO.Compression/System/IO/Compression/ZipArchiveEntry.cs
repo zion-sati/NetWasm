@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 
 using System.Buffers.Binary;
 using System.Collections.Generic;
@@ -1127,7 +1127,8 @@ namespace System.IO.Compression
                     uncompressedStream = new DeflateManagedStream(compressedStreamToRead, ZipCompressionMethod.Deflate64, _uncompressedSize);
                     break;
                 case ZipCompressionMethod.Stored:
-                    uncompressedStream = compressedStreamToRead;
+                    // Stored data has no decompressor to enforce the uncompressed size.
+                    uncompressedStream = new SubReadStream(compressedStreamToRead, 0, _uncompressedSize, disposeSuperStream: true);
                     break;
                 default:
                     // We should not get here with Aes as CompressionMethod anymore

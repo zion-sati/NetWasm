@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Ported from dotnet/runtime commit deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 
 using System.Security.Authentication;
 using System.Security.Authentication.ExtendedProtection;
@@ -28,6 +28,9 @@ namespace System.Net.Security
         /// Specifies the GSSAPI authentication package used for the authentication.
         /// Common values are Negotiate, NTLM or Kerberos. Default value is Negotiate.
         /// </summary>
+        /// <remarks>
+        /// Specifying Kerberos or NTLM restricts authentication to that protocol.
+        /// </remarks>
         public string Package { get; set; } = NegotiationInfoClass.Negotiate;
 
         /// <summary>
@@ -50,6 +53,15 @@ namespace System.Net.Security
         /// <summary>
         /// Indicates extended security and validation policies.
         /// </summary>
+        /// <remarks>
+        /// On Linux, setting <see cref="ExtendedProtectionPolicy.PolicyEnforcement" /> to
+        /// <see cref="PolicyEnforcement.Always" /> with a non-null <see cref="Binding" /> requires
+        /// the GSSAPI provider to report <c>GSS_C_CHANNEL_BOUND_FLAG</c> after authentication.
+        /// MIT Kerberos supports this flag starting with version 1.19; other providers must also
+        /// support reporting it. Authentication fails with <see cref="NegotiateAuthenticationStatusCode.BadBinding" />
+        /// when matching channel bindings cannot be confirmed, including when an older provider
+        /// does not report the flag even for matching bindings.
+        /// </remarks>
         public ExtendedProtectionPolicy? Policy { get; set; }
 
         /// <summary>

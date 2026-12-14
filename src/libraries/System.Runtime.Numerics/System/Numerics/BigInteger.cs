@@ -1,6 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce (11.0.0), with .NET 11.0.1's servicing changes (dotnet/dotnet v11.0.101).
 
 using System.Buffers.Binary;
 using System.Diagnostics;
@@ -2791,9 +2791,19 @@ namespace System.Numerics
                 : bits[^1] >> (BigIntegerCalculator.BitsPerLimb - smallShift);
 
             nuint[] z;
+            if (digitShift > MaxLength - bits.Length)
+            {
+                ThrowHelper.ThrowOverflowException();
+            }
+
             int zLength = bits.Length + digitShift;
             if (over != 0)
             {
+                if (zLength == MaxLength)
+                {
+                    ThrowHelper.ThrowOverflowException();
+                }
+
                 z = new nuint[++zLength];
                 z[^1] = over;
             }
@@ -2837,10 +2847,20 @@ namespace System.Numerics
                     return new BigInteger(value >= 0 ? (int)r : -(int)r, null);
                 }
 
+                if (digitShift >= MaxLength)
+                {
+                    ThrowHelper.ThrowOverflowException();
+                }
+
                 rgu = new nuint[digitShift + 1];
             }
             else
             {
+                if (digitShift >= MaxLength - 1)
+                {
+                    ThrowHelper.ThrowOverflowException();
+                }
+
                 rgu = new nuint[digitShift + 2];
                 rgu[^1] = over;
             }

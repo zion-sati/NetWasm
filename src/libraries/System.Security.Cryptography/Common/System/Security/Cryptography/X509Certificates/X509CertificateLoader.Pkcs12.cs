@@ -19,6 +19,7 @@ namespace System.Security.Cryptography.X509Certificates
     {
         private const int CRYPT_E_BAD_DECODE = unchecked((int)0x80092002);
         private const int ERROR_INVALID_PASSWORD = unchecked((int)0x80070056);
+        private const int MaxRetainedDuplicateAttributeCount = 10_000;
 
 #if NET
         private const int NTE_FAIL = unchecked((int)0x80090020);
@@ -293,7 +294,7 @@ namespace System.Security.Cryptography.X509Certificates
                 {
                     if (bag.BagAttributes is not null && !loaderLimits.AllowDuplicateAttributes)
                     {
-                        RejectDuplicateAttributes(bag.BagAttributes, duplicateAttributeCheck);
+                        RejectDuplicateAttributes(bag.BagAttributes, ref duplicateAttributeCheck);
                     }
 
                     CertBagAsn certBag = CertBagAsn.Decode(bag.BagValue, AsnEncodingRules.BER);
@@ -326,7 +327,7 @@ namespace System.Security.Cryptography.X509Certificates
                 {
                     if (bag.BagAttributes is not null && !loaderLimits.AllowDuplicateAttributes)
                     {
-                        RejectDuplicateAttributes(bag.BagAttributes, duplicateAttributeCheck);
+                        RejectDuplicateAttributes(bag.BagAttributes, ref duplicateAttributeCheck);
                     }
 
                     if (loaderLimits.IgnorePrivateKeys)
@@ -435,9 +436,16 @@ namespace System.Security.Cryptography.X509Certificates
             }
         }
 
-        private static void RejectDuplicateAttributes(AttributeAsn[] bagAttributes, HashSet<string> duplicateAttributeCheck)
+        private static void RejectDuplicateAttributes(AttributeAsn[] bagAttributes, ref HashSet<string> duplicateAttributeCheck)
         {
-            duplicateAttributeCheck.Clear();
+            if (duplicateAttributeCheck.Count <= MaxRetainedDuplicateAttributeCount)
+            {
+                duplicateAttributeCheck.Clear();
+            }
+            else
+            {
+                duplicateAttributeCheck = new HashSet<string>();
+            }
 
             foreach (AttributeAsn attrSet in bagAttributes)
             {
