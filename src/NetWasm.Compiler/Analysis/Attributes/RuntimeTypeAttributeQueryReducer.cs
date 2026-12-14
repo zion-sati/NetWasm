@@ -30,8 +30,8 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 //
 // A query whose target is an assembly known only at run time (Assembly.GetCustomAttribute<X>(), as a library reads its
 // own version from an Assembly it is handed) becomes a switch over the program's assemblies that carry X, in the same
-// way (RuntimeAssemblyAttributeQueryAcceptor). Without assemblyQueries and assemblyFacts (a CoreLib that lacks the
-// members its comparands call) such a query keeps its run-time path.
+// way (RuntimeAssemblyAttributeQueryAcceptor). Without assemblyQueries and assemblyFacts (a core library without
+// assembly sources) such a query keeps its run-time path.
 internal sealed class RuntimeTypeAttributeQueryReducer(
     ICalledMethodResolver calls,
     IAttributeQueryClassifier classifier,

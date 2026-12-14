@@ -133,13 +133,14 @@ public sealed class RuntimeAssemblyAttributeQueryCompilationTests
     [InlineData(WasmTarget.Wasm32, false, FinalWasmOptimization.None)]
     [InlineData(WasmTarget.Wasm64, false, FinalWasmOptimization.None)]
     [InlineData(WasmTarget.Wasm32, true, FinalWasmOptimization.Oz)]
+    [InlineData(WasmTarget.Wasm32, true, FinalWasmOptimization.O3)]
     public void ARunTimeAssemblysAttributesAreRead(WasmTarget target, bool optimizedIl, FinalWasmOptimization optimization)
     {
         using var assets = TestAssets.Create();
         var library = assets.CompileSource("VersionedLibrary", Library);
         var bare = assets.CompileSource("BareLibrary", Bare);
         var loaded = assets.CompileSource("LoadedLibrary", Loaded);
-        var name = $"AssemblyQueries{target}{(optimizedIl ? "Release" : "")}";
+        var name = $"AssemblyQueries{target}{(optimizedIl ? "Release" : "")}{optimization}";
         var application = optimizedIl
             ? assets.CompileOptimizedSource(name, Application.Replace("AssemblyQueries", name, StringComparison.Ordinal), library, bare, loaded)
             : assets.CompileSource(name, Application.Replace("AssemblyQueries", name, StringComparison.Ordinal), library, bare, loaded);

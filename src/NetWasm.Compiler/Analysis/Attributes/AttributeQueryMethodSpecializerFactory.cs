@@ -159,17 +159,18 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                 new UnplannedAttributeQueryDescriber(symbols), assemblyFacts));
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it
-        // reaches them: Type.Assembly, Assembly.GetEntryAssembly() and RuntimeAssembly.Find. A CoreLib without them
-        // leaves those queries to their run-time paths.
+        // reaches them: Type.Assembly, Assembly.GetEntryAssembly() and RuntimeAssembly.Find. A core library without
+        // assembly sources has no assembly queries; one with them ships with the compiler, so the three members the
+        // dispatch calls are contract members.
         (IRuntimeAssemblyAttributeQueryAcceptor?, IRuntimeAssemblyFactsReader?) RuntimeAssemblyQueries()
         {
-            if (assemblies is null ||
-                CoreLibStatic("System.Reflection.RuntimeAssembly", "Find") is not { } find ||
-                CoreLibStatic("System.Reflection.Assembly", "GetEntryAssembly") is not { } entry ||
-                CoreLibStatic("System.RuntimeTypeTable", "EntryAssembly") is not { } entryReader)
+            if (assemblies is null)
             {
                 return (null, null);
             }
+            var find = CoreLibStatic("System.Reflection.RuntimeAssembly", "Find");
+            var entry = CoreLibStatic("System.Reflection.Assembly", "GetEntryAssembly");
+            var entryReader = CoreLibStatic("System.RuntimeTypeTable", "EntryAssembly");
             var assemblyIdentity = typeIdentities.GetTypeIdentity(assemblyType!.Key);
             return (new RuntimeAssemblyAttributeQueryAcceptor(resolver, planner, assemblyIdentity, Instance(typeAssembly!),
                     Instance(entry), Instance(find)),
@@ -177,10 +178,12 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                     assemblyIdentity, typeIdentities.GetTypeIdentity(find.DeclaringType), entryReader.Key));
         }
 
-        // A static method of a CoreLib type, by name, or null where CoreLib has no such type or method.
-        MethodDefinitionModel? CoreLibStatic(string typeName, string methodName) => metadata.Types
-            .SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly && type.FullName == typeName)?.Methods
-            .Select(methodRepository.GetMethod).SingleOrDefault(method => method.Name == methodName && method.IsStatic);
+        // A static method of a CoreLib type, by name: a CoreLib without the type or the method, or with two such methods,
+        // does not match the compiler, and the build fails naming them.
+        MethodDefinitionModel CoreLibStatic(string typeName, string methodName) => metadata.Types
+            .Where(type => type.Key.Assembly == attributeType.Key.Assembly && type.FullName == typeName)
+            .SelectMany(type => type.Methods).Select(methodRepository.GetMethod)
+            .ContractMember(method => method.Name == methodName && method.IsStatic, typeName, methodName, "static method");
 
         // The non-generic method's instance, which the dispatch's comparands call.
         MethodInstanceModel Instance(MethodDefinitionModel method) =>

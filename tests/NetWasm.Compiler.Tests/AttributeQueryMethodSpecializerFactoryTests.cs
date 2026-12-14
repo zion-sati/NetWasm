@@ -99,27 +99,40 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     [Fact]
     public void AssemblySourcesNeedNoModuleMembers()
     {
-        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true);
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: 3);
 
         Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
     }
 
-    // Queries on an assembly known only at run time also need RuntimeAssembly.Find, Assembly.GetEntryAssembly() and the
-    // type table's EntryAssembly reader, by which the dispatch reaches the Assembly objects it compares with: a core
-    // library missing any of them keeps those queries at their run-time paths, and one with all composes the lowering.
+    // With assembly sources, queries on an assembly known only at run time compose their lowering, which resolves the
+    // three methods by which the dispatch reaches the Assembly objects it compares with: RuntimeAssembly.Find,
+    // Assembly.GetEntryAssembly() and Type.Assembly.
+    [Fact]
+    public void RunTimeAssemblyQueriesResolveTheMethodsTheDispatchCalls()
+    {
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: 3);
+
+        Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
+        Assert.Equal(["Find", "GetEntryAssembly", "get_Assembly"],
+            fixture.MethodResolutions.Select(method => method.Name).Order(StringComparer.Ordinal));
+    }
+
+    // A core library with assembly sources ships with the compiler, so RuntimeAssembly.Find, Assembly.GetEntryAssembly()
+    // and the type table's EntryAssembly reader are contract members: one without any of them does not match the
+    // compiler, and the build fails naming the member rather than leaving the queries at their run-time paths. The
+    // instance Find beside the static one is not it.
     [Theory]
-    [InlineData(0)]
-    [InlineData(1)]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void RunTimeAssemblyQueriesNeedTheirAssemblySources(int members)
+    [InlineData(0, "System.Reflection.RuntimeAssembly must define exactly one 'Find' static method")]
+    [InlineData(1, "System.Reflection.Assembly must define exactly one 'GetEntryAssembly' static method")]
+    [InlineData(2, "System.RuntimeTypeTable must define exactly one 'EntryAssembly' static method")]
+    public void RunTimeAssemblyQueriesNeedTheirContractMembers(int members, string message)
     {
         using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: members);
 
-        Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
-        // The complete core library resolves the three methods the dispatch calls.
-        Assert.Equal(members == 3 ? ["Find", "GetEntryAssembly", "get_Assembly"] : [],
-            fixture.MethodResolutions.Select(method => method.Name).Order(StringComparer.Ordinal));
+        var error = Assert.Throws<CompilerException>(() => fixture.Create());
+
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Equal(message, error.Diagnostic.Message);
     }
 
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,

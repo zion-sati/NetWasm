@@ -303,8 +303,8 @@ public sealed class RuntimeTypeAttributeQueryTests
         Assert.All(fixture.Requests, request => Assert.False(request.InheritConstant));
     }
 
-    // A compile without the run-time assembly lowering (a CoreLib that lacks the members its comparands call) leaves a
-    // query that is not on a run-time Type as it is.
+    // A compile without the run-time assembly lowering (a core library without assembly sources) leaves a query that
+    // is not on a run-time Type as it is.
     [Fact]
     public void WithoutAnAssemblyAcceptorANonTypeQueryKeepsItsCall()
     {
