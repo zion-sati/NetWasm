@@ -6,7 +6,10 @@ vector, `System.Runtime.Intrinsics`, `System.Memory` and async benchmarks, and
 NetWasm's own workloads, run on NetWasm, Mono AOT and desktop .NET 11 with the
 versions and settings on that page. Each time is nanoseconds per call of the
 benchmark method, the fastest of two interleaved rounds. The ratios are
-NetWasm's time over the other runtime's; lower is faster.
+NetWasm's time over the other runtime's; lower is faster. Every runtime calls
+a case the same way, through two jump tables and a direct call;
+[how the timing loop calls a case](performance.md#how-the-timing-loop-calls-a-case)
+explains why it no longer calls cases through a delegate.
 [`compiler-qualification/micro-benchmarks/`](../compiler-qualification/micro-benchmarks/README.md)
 reproduces every number on this page.
 
