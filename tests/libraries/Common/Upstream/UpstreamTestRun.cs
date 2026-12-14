@@ -127,7 +127,9 @@ public sealed class UpstreamTestRun
 
     public void Failed(Exception exception)
     {
-        if (exception is Microsoft.DotNet.XUnitExtensions.SkipTestException skip)
+        // A test-utility stub that skips (RemoteExecutor, DebuggerAttributes) skips the row, also when it ran inside
+        // Assert.Throws, which reports it as the wrong exception with the stub's exception inside.
+        if (SkipOf(exception) is { } skip)
         {
             _skips.Add($"row {_row}: {skip.Message}");
             return;
@@ -237,6 +239,13 @@ public sealed class UpstreamTestRun
 
         return Clip(text.ToString(), 200);
     }
+
+    private static Microsoft.DotNet.XUnitExtensions.SkipTestException? SkipOf(Exception exception) => exception switch
+    {
+        Microsoft.DotNet.XUnitExtensions.SkipTestException skip => skip,
+        Xunit.Sdk.XunitException { InnerException: Microsoft.DotNet.XUnitExtensions.SkipTestException skip } => skip,
+        _ => null,
+    };
 
     private static string Describe(Exception exception)
     {

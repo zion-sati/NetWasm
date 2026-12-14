@@ -3,17 +3,22 @@
 A suite under `tests/libraries` can carry dotnet/runtime's own tests for its library, unchanged, and run them as TUnit
 tests in both lanes (desktop .NET 11 and NetWasm). `System.Text.RegularExpressions.UpstreamTests` is the first.
 
-## Why not xUnit
+## Why TUnit runs them, and xUnit asserts
 
-dotnet/runtime's tests are xUnit tests, but xUnit can't run on NetWasm. Its runner finds and invokes tests through
-runtime reflection (`Assembly.GetTypes`, attribute queries on methods, `MethodInfo.Invoke`), which a closed-world
-NetWasm program does not carry, and its assertion library uses reflection too: `Assert.Equal` on two arrays throws
-`PlatformNotSupportedException` ("Runtime member lookup is unavailable because reflection metadata is not deployed")
-from `CollectionTrackerExtensions.AsTracker`. xUnit v3 test projects must also build an app host, which a NetWasm
-project does not. NetWasm.TUnit's closed-world catalog is generated at build time, so it runs everywhere.
+dotnet/runtime's tests are xUnit tests, but xUnit's runner doesn't run on NetWasm. Its usual runner finds and invokes
+tests through runtime reflection (`Assembly.GetTypes`, attribute queries on methods, `MethodInfo.Invoke`), which a
+closed-world NetWasm program does not carry, and xUnit v3 test projects must build an app host, which a NetWasm project
+does not. xUnit's Native AOT runner (`xunit.v3.aot.*`) gets further, but it still queries attributes on
+`Assembly.GetEntryAssembly()`, starts a reporter thread and subscribes to `Console.CancelKeyPress`, so it doesn't run
+there as shipped. NetWasm.TUnit's closed-world catalog is generated at build time, so it runs everywhere.
 
-So the copied files compile against the small xUnit API in this directory (`Xunit.cs`, `TestUtilities.cs`), and
-`tools/NetWasm.UpstreamTests` writes a TUnit test for each of their test methods.
+The assertions are xUnit's own. Its binary assertion library inspects collections through reflection (`Assert.Equal`
+on two arrays throws `PlatformNotSupportedException` from `CollectionTrackerExtensions.AsTracker`), so a suite compiles
+`xunit.v3.assert.source` with `XUNIT_AOT` instead, the mode xUnit ships for Native AOT, which compares and formats
+values without reflection. It has every assertion except `Assert.Equivalent`.
+
+So the copied files compile against xUnit's assertions and the small rest of xUnit's API in this directory
+(`Xunit.cs`, `TestUtilities.cs`), and `tools/NetWasm.UpstreamTests` writes a TUnit test for each of their test methods.
 
 ## Layout of a suite
 

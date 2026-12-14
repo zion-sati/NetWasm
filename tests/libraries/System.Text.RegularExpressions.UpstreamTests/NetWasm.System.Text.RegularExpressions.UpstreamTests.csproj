@@ -7,6 +7,9 @@
     <OutputType>Exe</OutputType>
     <!-- Upstream's files carry nullable annotations but are checked against xUnit's annotations, not these shims. -->
     <Nullable>annotations</Nullable>
+    <!-- xUnit's own assertions, compiled from xunit.v3.assert.source in its Native AOT mode, which compares and formats
+         values without reflection; the binary assertion library inspects collections through reflection. -->
+    <DefineConstants>$(DefineConstants);XUNIT_AOT;XUNIT_NULLABLE</DefineConstants>
     <ImplicitUsings>disable</ImplicitUsings>
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -30,5 +33,6 @@
     <Using Remove="Xunit" />
     <Compile Include="../Common/Upstream/*.cs" LinkBase="Common/Upstream" />
     <PackageReference Include="NetWasm.TUnit" Version="[$(NetWasmTUnitPackageVersion)]" />
+    <PackageReference Include="xunit.v3.assert.source" Version="[4.0.4]" PrivateAssets="all" />
   </ItemGroup>
 </Project>
