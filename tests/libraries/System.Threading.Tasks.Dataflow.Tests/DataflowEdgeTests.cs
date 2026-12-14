@@ -332,8 +332,8 @@ public sealed class DataflowEdgeTests
     }
 
     // A bounded greedy join postpones an offer while it is full; if the offering source gives that message to someone
-    // else first, the join's attempt to consume it fails and it moves on (the loop around the NetWasm: change in
-    // JoinBlock.cs's ConsumeOnePostponedMessage).
+    // else first, the join's attempt to consume it fails and it goes round the loop again (JoinBlock.cs's
+    // ConsumeOnePostponedMessage, a loop that returns from inside two locks, the shape of #342).
     [Test]
     public async Task BoundedJoinSkipsAPostponedMessageTakenElsewhere()
     {

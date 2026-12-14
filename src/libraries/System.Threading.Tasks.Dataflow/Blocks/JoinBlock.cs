@@ -706,25 +706,16 @@ namespace System.Threading.Tasks.Dataflow.Internal
                 T? consumedValue = next.Key.ConsumeMessage(next.Value, this, out consumed);
                 if (consumed)
                 {
-                    // NetWasm: upstream takes the lock here and returns from inside it. NetWasm's compiler cannot yet
-                    // structure a loop whose body returns from inside two protected regions (NW1011 in Release), so
-                    // the second region is a method of its own; the lock is released before the return either way.
-                    EnqueueConsumedPostponedMessage(consumedValue!, hasTheHighestNumberOfMessagesAvailable);
-                    return true;
+                    lock (_sharedResources.IncomingLock)
+                    {
+                        // The ranking in highest number of available messages cannot have changed because this task is causing OfferMessage to postpone
+                        if (hasTheHighestNumberOfMessagesAvailable) _sharedResources._boundingState.CurrentCount += 1; // track this new item against our bound
+                        _messages!.Enqueue(consumedValue!);
+
+                        CompleteIfLastJoinIsFeasible();
+                        return true;
+                    }
                 }
-            }
-        }
-
-        /// <summary>Enqueues a postponed message ConsumeOnePostponedMessage has consumed.</summary>
-        private void EnqueueConsumedPostponedMessage(T consumedValue, bool hasTheHighestNumberOfMessagesAvailable)
-        {
-            lock (_sharedResources.IncomingLock)
-            {
-                // The ranking in highest number of available messages cannot have changed because this task is causing OfferMessage to postpone
-                if (hasTheHighestNumberOfMessagesAvailable) _sharedResources._boundingState!.CurrentCount += 1; // track this new item against our bound
-                _messages!.Enqueue(consumedValue);
-
-                CompleteIfLastJoinIsFeasible();
             }
         }
 

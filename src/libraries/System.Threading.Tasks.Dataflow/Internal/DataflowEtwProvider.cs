@@ -53,7 +53,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
         // Dataflow Events
         //
 
-#region Block Creation
+        #region Block Creation
         /// <summary>Trace an event for when a new block is instantiated.</summary>
         /// <param name="block">The dataflow block that was created.</param>
         /// <param name="dataflowBlockOptions">The options with which the block was created.</param>
@@ -76,9 +76,9 @@ namespace System.Threading.Tasks.Dataflow.Internal
         {
             WriteEvent(DATAFLOWBLOCKCREATED_EVENTID, blockName, blockId);
         }
-#endregion
+        #endregion
 
-#region Task Launching
+        #region Task Launching
         /// <summary>Trace an event for a block launching a task to handle messages.</summary>
         /// <param name="block">The owner block launching a task.</param>
         /// <param name="task">The task being launched for processing.</param>
@@ -116,9 +116,9 @@ namespace System.Threading.Tasks.Dataflow.Internal
             /// <summary>A task is being launched to offer outgoing messages to linked targets.</summary>
             OfferingOutputMessages = 2,
         }
-#endregion
+        #endregion
 
-#region Block Completion
+        #region Block Completion
         /// <summary>Trace an event for a block completing.</summary>
         /// <param name="block">The block that's completing.</param>
         [NonEvent]
@@ -166,9 +166,9 @@ namespace System.Threading.Tasks.Dataflow.Internal
         {
             WriteEvent(BLOCKCOMPLETED_EVENTID, blockId, reason, exceptionData);
         }
-#endregion
+        #endregion
 
-#region Linking
+        #region Linking
         /// <summary>Trace an event for a block linking.</summary>
         /// <param name="source">The source block linking to a target.</param>
         /// <param name="target">The target block being linked from a source.</param>
@@ -188,9 +188,9 @@ namespace System.Threading.Tasks.Dataflow.Internal
         {
             WriteEvent(BLOCKLINKED_EVENTID, sourceId, targetId);
         }
-#endregion
+        #endregion
 
-#region Unlinking
+        #region Unlinking
         /// <summary>Trace an event for a block unlinking.</summary>
         /// <param name="source">The source block unlinking from a target.</param>
         /// <param name="target">The target block being unlinked from a source.</param>
@@ -211,6 +211,6 @@ namespace System.Threading.Tasks.Dataflow.Internal
         {
             WriteEvent(BLOCKUNLINKED_EVENTID, sourceId, targetId);
         }
-#endregion
+        #endregion
     }
 }
