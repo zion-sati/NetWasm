@@ -181,11 +181,19 @@ internal sealed class WholeProgramAnalyzerFactory(
             var notSupported = typeFinder.FindType("System.PlatformNotSupportedException").Methods
                 .Select(methodRepository.GetMethod)
                 .Single(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.Length == 1);
+            var associatedProperty = typeFinder.FindType("System.Reflection.MethodInfo").Methods
+                .Select(methodRepository.GetMethod)
+                .Single(method => method.Name == "get_AssociatedProperty" && !method.IsStatic);
             var graphs = new ControlFlowGraphBuilderFactory().Create();
             return new MethodLookups.RuntimeTypeMethodLookupReducer(calls, graphs,
                 new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
                     .Create(typeRepository, fieldRepository, methodRepository),
                 baseTypes, typeDefinitions, methodRepository, methodInstances, symbols, new AttributeQueryBodyRewriter(),
+                fieldRepository,
+                new MetadataPropertyAccessorResolver(
+                    [.. metadata.Assemblies.SelectMany(assembly => assembly.Properties.Values)], methodInstances),
+                methodInstances.ResolveMethodInstance(associatedProperty.Key.Assembly,
+                    associatedProperty.Key.MetadataToken, associatedProperty.Name, 0),
                 methodInstances.ResolveMethodInstance(baseType.Key.Assembly, baseType.Key.MetadataToken, baseType.Name, 0),
                 methodInstances.ResolveMethodInstance(nullReference.Key.Assembly, nullReference.Key.MetadataToken,
                     nullReference.Name, 0),
@@ -211,8 +219,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // follows the reductions' rewrites, which can change the program's run-time types: each round lowers the query
         // again.
         growing.Add(parts.RuntimeTypeAttributeQueries);
-        // Correctness too: Type.GetMethod with a constant name and parameter types answers on a Type known only at run
-        // time from the classes that declare such a method, which the reductions' rewrites can add.
+        // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
+        // answer on a Type known only at run time from the classes that declare such a member, which the reductions'
+        // rewrites can add.
         growing.Add(RuntimeTypeMethodLookups());
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.

@@ -289,6 +289,7 @@ public sealed class ManagedAssembly : IDisposable
                         MarshalAsSizeConst = sizeConst,
                         MarshalAsArraySubType = arraySubType,
                         IsPrivate = (field.Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Private,
+                        IsPublic = (field.Attributes & FieldAttributes.FieldAccessMask) == FieldAttributes.Public,
                     });
             }
 
