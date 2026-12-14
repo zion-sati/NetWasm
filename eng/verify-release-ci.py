@@ -2,7 +2,14 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
-"""Require successful public-main CI for an exact release source commit."""
+"""Require successful public CI for an exact release source commit.
+
+A push run of ci.yml qualifies the commit when it ran on the default branch or
+on a release/** branch. A release cut from an earlier release tag is tagged at
+its release branch's tip, which main reaches through a merge commit and so
+never has a main push run; ci.yml runs its full scope on every release/** push,
+whatever the push changed. The release workflow separately requires the tag to
+be an ancestor of the default branch."""
 
 from __future__ import annotations
 
@@ -15,6 +22,16 @@ from typing import Callable
 from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+RELEASE_BRANCH_PREFIX = "release/"
+
+
+def qualifies_branch(branch: object, default_branch: str) -> bool:
+    return isinstance(branch, str) and (
+        branch == default_branch
+        or (branch.startswith(RELEASE_BRANCH_PREFIX)
+            and len(branch) > len(RELEASE_BRANCH_PREFIX))
+    )
+
 
 def find_successful_run(
     repository: str,
@@ -26,11 +43,10 @@ def find_successful_run(
     if re.fullmatch(r"[0-9a-f]{40}", source_commit) is None:
         raise ValueError("Release CI source commit must be a full lowercase Git object ID.")
     query = urlencode({
-        "branch": default_branch,
         "event": "push",
         "status": "success",
         "head_sha": source_commit,
-        "per_page": 20,
+        "per_page": 100,
     })
     workflow_id = quote(Path(workflow).name, safe="")
     url = (
@@ -44,7 +60,7 @@ def find_successful_run(
         run for run in runs
         if isinstance(run, dict)
         and run.get("head_sha") == source_commit
-        and run.get("head_branch") == default_branch
+        and qualifies_branch(run.get("head_branch"), default_branch)
         and run.get("event") == "push"
         and run.get("status") == "completed"
         and run.get("conclusion") == "success"
@@ -54,6 +70,8 @@ def find_successful_run(
         raise ValueError(
             f"No successful {workflow} push run qualifies source commit {source_commit}."
         )
+    # The default branch's run comes first when both exist.
+    matches.sort(key=lambda run: run.get("head_branch") != default_branch)
     return int(matches[0]["id"])
 
 
