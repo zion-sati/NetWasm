@@ -15,6 +15,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace System.Threading.Tasks.Dataflow.Internal
 {
@@ -50,6 +51,10 @@ namespace System.Threading.Tasks.Dataflow.Internal
         private readonly SingleProducerSingleConsumerQueue<TOutput> _messages = new SingleProducerSingleConsumerQueue<TOutput>(); // protected by AddMessage/ValueLock
 
         /// <summary>Gets the object to use as the outgoing lock.</summary>
+        /// <remarks>
+        /// NetWasm: every <c>lock (OutgoingLock)</c> here opens a region of _targetRegistry.EnterOutgoingLockRegion, so
+        /// that on one thread OfferAsyncIfNecessary_Slow can ask the registry's depth instead of Monitor.IsEntered.
+        /// </remarks>
         private object OutgoingLock { get { return _completionTask; } }
         /// <summary>Gets the object to use as the value lock.</summary>
         private object ValueLock { get { return _targetRegistry; } }
@@ -135,7 +140,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
                 return Disposables.Nop;
             }
 
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // If completion has been reserved, the target registry has either been cleared already
                 // or is about to be cleared. So we can link and offer only if completion is not reserved.
@@ -162,7 +167,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
 
             TOutput? consumedMessageValue = default(TOutput);
 
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // If this target doesn't hold the reservation, then for this ConsumeMessage
                 // to be valid, there must not be any reservation (since otherwise we can't
@@ -216,7 +221,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
             if (!messageHeader.IsValid) throw new ArgumentException(SR.Argument_InvalidMessageHeader, nameof(messageHeader));
             if (target == null) throw new ArgumentNullException(nameof(target));
 
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // If no one currently holds a reservation...
                 if (_nextMessageReservedFor == null)
@@ -243,7 +248,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
             if (!messageHeader.IsValid) throw new ArgumentException(SR.Argument_InvalidMessageHeader, nameof(messageHeader));
             if (target == null) throw new ArgumentNullException(nameof(target));
 
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // If someone else holds the reservation, bail.
                 if (_nextMessageReservedFor != target) throw new InvalidOperationException(SR.InvalidOperation_MessageNotReservedByTarget);
@@ -277,7 +282,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
             item = default(TOutput);
             bool itemReceived = false;
 
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // If the next message is reserved for someone, we can't receive right now.  Otherwise...
                 if (_nextMessageReservedFor == null)
@@ -324,7 +329,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
             items = null;
             int countReceived = 0;
 
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // If the next message is reserved for someone, we can't receive right now.  Otherwise...
                 if (_nextMessageReservedFor == null)
@@ -370,7 +375,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
         }
 
         /// <summary>Gets the number of items available to be received from this block.</summary>
-        internal int OutputCount { get { lock (OutgoingLock) lock (ValueLock) return _messages.Count; } }
+        internal int OutputCount { get { lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion()) lock (ValueLock) return _messages.Count; } }
 
         /// <summary>
         /// Adds a message to the source block for propagation.
@@ -513,7 +518,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
                 Task.Factory.StartNew(static state =>
                 {
                     var thisSourceCore = (SourceCore<TOutput>)state!;
-                    lock (thisSourceCore.OutgoingLock)
+                    lock (thisSourceCore.OutgoingLock) using (thisSourceCore._targetRegistry.EnterOutgoingLockRegion())
                     {
                         lock (thisSourceCore.ValueLock)
                         {
@@ -739,7 +744,13 @@ namespace System.Threading.Tasks.Dataflow.Internal
             // where a derived type's incoming lock is held.
 
             bool targetsAvailable = true;
-            if (outgoingLockKnownAcquired || Monitor.IsEntered(OutgoingLock))
+            // NetWasm: on one thread, "is OutgoingLock entered" is "is this SourceCore inside one of its own
+            // lock (OutgoingLock) regions or the unlinker's", which the registry counts. A reachable Monitor.IsEntered
+            // would make every monitor in the program track its owner, so it is asked only when multithreading is
+            // supported. One difference: OutgoingLock is the block's Completion task, so a lock (block.Completion)
+            // that user code takes itself is seen by Monitor.IsEntered and not by the count.
+            if (outgoingLockKnownAcquired ||
+                (RuntimeFeature.IsMultithreadingSupported ? Monitor.IsEntered(OutgoingLock) : _targetRegistry.OutgoingLockDepth != 0))
             {
                 Common.ContractAssertMonitorStatus(OutgoingLock, held: true);
                 targetsAvailable = _targetRegistry.FirstTargetNode != null;
@@ -776,7 +787,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
                     Task.Factory.StartNew(static state =>
                     {
                         var thisSourceCore = (SourceCore<TOutput>)state!;
-                        lock (thisSourceCore.OutgoingLock)
+                        lock (thisSourceCore.OutgoingLock) using (thisSourceCore._targetRegistry.EnterOutgoingLockRegion())
                         {
                             lock (thisSourceCore.ValueLock)
                             {
@@ -819,7 +830,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
                 for (int messageCounter = 0;
                     messageCounter < maxMessagesPerTask && !CanceledOrFaulted;)
                 {
-                    lock (OutgoingLock)
+                    lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
                     {
                         // While there are more messages to process, offer each in turn
                         // to the targets.  If we're unable to propagate a particular message,
@@ -844,7 +855,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
             }
             finally
             {
-                lock (OutgoingLock)
+                lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
                 {
                     lock (ValueLock)
                     {
@@ -932,7 +943,7 @@ namespace System.Threading.Tasks.Dataflow.Internal
 
             // Avoid completing while the code that caused this completion to occur is still holding a lock.
             // Clear out the target registry and buffers to help avoid memory leaks.
-            lock (OutgoingLock)
+            lock (OutgoingLock) using (_targetRegistry.EnterOutgoingLockRegion())
             {
                 // Save the linked list of targets so that it could be traversed later to propagate completion
                 linkedTargets = _targetRegistry.ClearEntryPoints();

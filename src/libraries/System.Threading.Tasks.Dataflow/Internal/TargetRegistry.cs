@@ -14,6 +14,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.CompilerServices;
 
 namespace System.Threading.Tasks.Dataflow.Internal
 {
@@ -54,6 +55,39 @@ namespace System.Threading.Tasks.Dataflow.Internal
             internal LinkedTargetInfo? Previous;
             /// <summary>The next node in the list.</summary>
             internal LinkedTargetInfo? Next;
+        }
+
+        /// <summary>
+        /// NetWasm: on one thread, how many regions of the owning source's outgoing lock are open, counted by
+        /// <see cref="EnterOutgoingLockRegion"/>. SourceCore asks it instead of Monitor.IsEntered (a reachable IsEntered
+        /// makes every monitor in the program track its owner). It lives here because the unlinker shim
+        /// (Common.CreateUnlinkerShimAction) takes the outgoing lock and is handed this registry, not the SourceCore.
+        /// When RuntimeFeature.IsMultithreadingSupported is true nothing counts and it stays 0.
+        /// </summary>
+        internal int OutgoingLockDepth;
+
+        /// <summary>
+        /// NetWasm: counts a region of the owning source's outgoing lock. Call it first thing inside
+        /// <c>lock (outgoingLock)</c>, as <c>lock (outgoingLock) using (registry.EnterOutgoingLockRegion())</c>, so the
+        /// count drops before the lock is released, on an exception too.
+        /// </summary>
+        internal OutgoingLockRegion EnterOutgoingLockRegion()
+        {
+            if (!RuntimeFeature.IsMultithreadingSupported) OutgoingLockDepth++;
+            return new OutgoingLockRegion(this);
+        }
+
+        /// <summary>NetWasm: an open region of the outgoing lock; disposing it ends the region.</summary>
+        internal readonly struct OutgoingLockRegion : IDisposable
+        {
+            private readonly TargetRegistry<T> _registry;
+
+            internal OutgoingLockRegion(TargetRegistry<T> registry) => _registry = registry;
+
+            public void Dispose()
+            {
+                if (!RuntimeFeature.IsMultithreadingSupported) _registry.OutgoingLockDepth--;
+            }
         }
 
         /// <summary>A reference to the owning source block.</summary>

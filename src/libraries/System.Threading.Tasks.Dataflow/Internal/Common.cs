@@ -14,6 +14,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
 namespace System.Threading.Tasks.Dataflow.Internal
@@ -70,6 +71,13 @@ namespace System.Threading.Tasks.Dataflow.Internal
         {
             Debug.Assert(predicate != null, "Non-null predicate to execute is required.");
             const int ITERATION_LIMIT = 16;
+
+            // NetWasm: on one thread, Thread.Yield() always returns false and nothing can run between two calls of the
+            // predicate. Its first failed call has already done everything a later one could, so ask it once.
+            if (!RuntimeFeature.IsMultithreadingSupported)
+            {
+                return predicate(stateIn, out stateOut);
+            }
 
             for (int c = ITERATION_LIMIT; c > 0; c--)
             {
@@ -601,7 +609,9 @@ namespace System.Threading.Tasks.Dataflow.Internal
             internal static readonly Action<object, TargetRegistry<T>, ITargetBlock<T>> CreateUnlinkerShimAction =
                 (syncObj, registry, target) =>
             {
-                lock (syncObj) registry.Remove(target);
+                // NetWasm: for a SourceCore, syncObj is its OutgoingLock, so this region is counted as SourceCore's own
+                // are (see TargetRegistry.OutgoingLockDepth).
+                lock (syncObj) using (registry.EnterOutgoingLockRegion()) registry.Remove(target);
             };
         }
     }

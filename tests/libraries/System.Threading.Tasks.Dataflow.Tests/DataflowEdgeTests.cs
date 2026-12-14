@@ -558,6 +558,22 @@ public sealed class DataflowEdgeTests
         }
     }
 
+    // A Post made while the source's unlinker holds its outgoing lock (here from the target's GetHashCode, which the
+    // unlink's registry lookup calls) sees the lock as held: the message is kept and received afterwards. On NetWasm
+    // this is the depth count that stands in for Monitor.IsEntered.
+    [Test]
+    public async Task PostFromInsideAnUnlinkIsKept()
+    {
+        var source = new BufferBlock<int>();
+        var target = new PostsWhileHashed(source);
+        var link = source.LinkTo(target);
+        target.Armed = true;
+        link.Dispose();
+        await Assert.That(target.Posted).IsTrue();
+        await Assert.That(await source.ReceiveAsync()).IsEqualTo(2);
+        await Assert.That(target.Offers).IsEqualTo(0);
+    }
+
     private static string Sorted(List<int> items)
     {
         items.Sort();
@@ -625,6 +641,36 @@ public sealed class DataflowEdgeTests
         public void OnCompleted() => Done.TrySetResult();
         public void OnError(Exception error) => Done.TrySetException(error);
         public void OnNext(int value) => Items.Add(value);
+    }
+
+    // A target that, once armed, posts 2 to its source the first time its hash code is asked for, and declines offers.
+    private sealed class PostsWhileHashed : ITargetBlock<int>
+    {
+        private readonly BufferBlock<int> _source;
+        public PostsWhileHashed(BufferBlock<int> source) => _source = source;
+        public bool Armed { get; set; }
+        public bool Posted { get; private set; }
+        public int Offers { get; private set; }
+        public Task Completion { get; } = new TaskCompletionSource().Task;
+        public void Complete() { }
+        public void Fault(Exception exception) { }
+        public DataflowMessageStatus OfferMessage(DataflowMessageHeader messageHeader, int messageValue, ISourceBlock<int>? source, bool consumeToAccept)
+        {
+            Offers++;
+            return DataflowMessageStatus.Declined;
+        }
+
+        public override int GetHashCode()
+        {
+            if (Armed && !Posted)
+            {
+                Posted = true;
+                _source.Post(2);
+            }
+            return 1;
+        }
+
+        public override bool Equals(object? obj) => ReferenceEquals(this, obj);
     }
 
     // Exposes only ISourceBlock<T>, so the receive helpers cannot take the TryReceive fast path.
