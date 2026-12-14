@@ -536,6 +536,7 @@ NetWasm.Compiler.Tests.LayoutProviderContractTests
 NetWasm.Compiler.Tests.LayoutServiceCollectionExtensionsTests
 NetWasm.Compiler.Tests.LeaveRewriterTests
 NetWasm.Compiler.Tests.LeaveThroughHandlerFinallyCompilationTests
+NetWasm.Compiler.Tests.LeaveToLoopConditionPastNextTryCompilationTests
 NetWasm.Compiler.Tests.Legality.AccumulatorSplitLegalityTests
 NetWasm.Compiler.Tests.Legality.ConditionalStoreMergingLegalityTests
 NetWasm.Compiler.Tests.Legality.ConstantStaticFieldLegalityTests
