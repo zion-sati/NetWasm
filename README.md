@@ -194,7 +194,11 @@ desktop .NET**, through Skia, with no change to Avalonia.
 Across 2,391 micro-benchmark cases, dotnet/performance's and NetWasm's own,
 NetWasm runs **three times as fast as Mono AOT** (geometric mean), compiled
 from the same C# and run by the same Wasmtime, and at about the speed of
-desktop .NET 11's JIT, which runs native code outside any sandbox.
+desktop .NET 11's JIT, which runs native code outside any sandbox. The timing
+loop calls every case the same way on every runtime, so these figures compare
+the cases themselves; an earlier loop called them through a delegate, which
+costs each runtime differently.
+[How each case is called](docs/performance.md#how-the-timing-loop-calls-a-case) ·
 [Every case](docs/micro-benchmarks.md)
 
 A real application too: David Fowler's [DoomSharp](https://github.com/davidfowl/doomsharp)

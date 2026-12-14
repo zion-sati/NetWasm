@@ -94,7 +94,7 @@ python3 compiler-qualification/micro-benchmarks/run.py \
 ```
 
 The NetWasm runner targets `net10.0-netwasm`, so it needs NetWasm 0.15 or
-later. A full run builds the three runners, then times 2,389 cases for
+later. A full run builds the three runners, then times 2,391 cases for
 about two hours; run it on an otherwise idle machine. `--filter` times only the
 cases whose name contains its text, and `--limit` the first cases only.
 `table.py` writes the table again from a `results.tsv`.

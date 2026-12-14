@@ -176,12 +176,30 @@ tiering off, so it runs optimized code from the start. NetWasm and desktop .NET
 compile the benchmarks' async methods with runtime async; Mono AOT runs them as
 state machines. The benchmarks are
 dotnet/performance at commit `ceb046992aa203f881d7c8a29d50a105805ecb42`, with
-BenchmarkDotNet replaced by a plain timing loop that every runtime shares. The
-loop calls each case through a call site of its own, two jump tables and a
-direct call, so a case's time does not depend on the other cases in the build.
+BenchmarkDotNet replaced by a plain timing loop that every runtime shares.
 `compiler-qualification/micro-benchmarks/` holds the harness, and its
 [README](../compiler-qualification/micro-benchmarks/README.md) gives the command
 that reproduces the table.
+
+### How the timing loop calls a case
+
+The loop calls each case through a call site of its own: two jump tables, then
+a direct call to a method that is never inlined. Every runtime runs the same few
+instructions to reach a case, whichever case it is, so the times compare the
+cases themselves, and a case's time does not depend on the other cases in the
+build.
+
+The loop used to call every case through one delegate, so each time included
+that runtime's delegate call, which costs each runtime differently. NetWasm
+finds a delegate's method by searching every method that delegates of its
+signature call, so a case's time depended on where it fell in that search. On
+Mono AOT, a delegate call costs much more than a direct call. With the same Mono
+AOT and desktop .NET toolchains, the change took 32% off Mono AOT's times for
+the synchronous cases and added 24% to desktop .NET 11's. NetWasm's overall
+ratios moved from 0.27 to 0.33 of Mono AOT's time, and from 1.41 to 0.99 of
+desktop's. The async cases time their own loop, and Mono AOT's and desktop's
+times for them moved by 1% or less. Benchmarks that are about delegate calls,
+such as `PerfLabTests.DelegatePerf`, still make them.
 
 ## What was measured
 
