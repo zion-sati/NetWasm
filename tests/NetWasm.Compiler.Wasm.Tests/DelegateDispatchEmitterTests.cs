@@ -315,7 +315,8 @@ public sealed class DelegateDispatchEmitterTests
             new DelegateInvocationTargetSelector(),
             initialization ?? (IStaticInitializationEmitter)new StaticInitializationEmitter(
                 new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()), new AddressInstructionEmitter(layouts)),
-            initialization ?? (IMethodInitializationTriggerClassifier)new MethodInitializationTriggerClassifier(new FakeProgram()),
+            initialization ?? (IMethodInitializationTriggerClassifier)new MethodInitializationTriggerClassifier(
+                new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
             roots ?? new RecordingRoots());
 
     private sealed class RecordingInitialization(bool required) : IStaticInitializationEmitter,

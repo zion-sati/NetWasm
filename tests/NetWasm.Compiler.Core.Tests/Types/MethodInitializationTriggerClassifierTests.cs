@@ -12,6 +12,13 @@ public sealed class MethodInitializationTriggerClassifierTests
         new EntityKey(Type.Assembly, 0x06000001), Type, "Read", false,
         MethodSignatureModel.Create(CliValueKind.Void), 1);
 
+    private static readonly MethodDefinitionModel Cctor = Method with
+    {
+        Key = new EntityKey(Type.Assembly, 0x06000002),
+        IsStatic = true,
+        Name = ".cctor",
+    };
+
     [Theory]
     [InlineData(true, false, false, "Read", true)]
     [InlineData(false, false, false, ".ctor", true)]
@@ -25,54 +32,78 @@ public sealed class MethodInitializationTriggerClassifierTests
     public void ClassifiesOnlyRequiredMethodTriggers(
         bool isStatic, bool isValueType, bool beforeFieldInit, string name, bool expected)
     {
-        var types = new Types(new(Type, "", "Owner", isValueType, [], [])
+        var types = new Types(new(Type, "", "Owner", isValueType, [], [Method.Key, Cctor.Key])
         {
             IsBeforeFieldInit = beforeFieldInit,
         });
         var classifier = Assert.IsAssignableFrom<IMethodInitializationTriggerClassifier>(
-            new MethodInitializationTriggerClassifier(types));
+            new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(new Methods())));
 
         Assert.Equal(expected, classifier.Classify(Method with { IsStatic = isStatic, Name = name }));
         Assert.Equal(name == ".cctor" ? 0 : 1, types.Reads);
     }
 
-    // Given the methods, a strict type triggers its initialization only where it declares an initializer to run: a static
-    // method of Roslyn's <PrivateImplementationDetails>, or of a static class without static fields, triggers nothing.
+    // A strict type triggers its initialization only where it declares an initializer to run: a static method, a
+    // constructor or a value type's instance method of a type that is not beforefieldinit but declares no .cctor, as
+    // Roslyn's <PrivateImplementationDetails>, triggers nothing.
     [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(false, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, true, false)]
-    public void WithTheMethodsATypeWithoutAnInitializerTriggersNothing(bool initializer, bool beforeFieldInit, bool expected)
+    [InlineData(true, "Read", false)]
+    [InlineData(false, ".ctor", false)]
+    [InlineData(false, "Read", true)]
+    public void ATypeWithoutAnInitializerTriggersNothing(bool isStatic, string name, bool isValueType)
     {
-        var read = new MethodDefinitionModel(new EntityKey(Type.Assembly, 0x06000001), Type, "Read", true,
-            MethodSignatureModel.Create(CliValueKind.Void), 1);
-        var cctor = read with { Key = new EntityKey(Type.Assembly, 0x06000002), Name = ".cctor" };
-        var types = new Types(new(Type, "", "Owner", false, [], initializer ? [read.Key, cctor.Key] : [read.Key])
-        {
-            IsBeforeFieldInit = beforeFieldInit,
-        });
-        var methods = new Methods([read, cctor]);
+        var types = new Types(new(Type, "", "Owner", isValueType, [], [Method.Key]));
 
-        Assert.Equal(expected, new MethodInitializationTriggerClassifier(types, methods).Classify(read));
-        // Without them, any strict type's static method counts as a trigger.
-        Assert.Equal(!beforeFieldInit, new MethodInitializationTriggerClassifier(types).Classify(read));
+        var classifier = new MethodInitializationTriggerClassifier(types,
+            new PreciseStaticConstructorClassifier(new Methods()));
+
+        Assert.False(classifier.Classify(Method with { IsStatic = isStatic, Name = name }));
+    }
+
+    // The precise answer is the one Compiler.Core gives everywhere; this classifier adds only which invocations ask.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AsksTheStaticConstructorClassifierAboutTheOwner(bool precise)
+    {
+        var owner = new TypeDefinitionModel(Type, "", "Owner", false, [], []);
+        var constructors = new Constructors(precise);
+
+        Assert.Equal(precise, new MethodInitializationTriggerClassifier(new Types(owner), constructors)
+            .Classify(Method with { IsStatic = true }));
+        Assert.Same(owner, Assert.Single(constructors.Asked));
+        // An instance method of a reference type triggers nothing whatever the type declares, so it doesn't ask.
+        new MethodInitializationTriggerClassifier(new Types(owner), constructors).Classify(Method);
+        Assert.Single(constructors.Asked);
     }
 
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
-        Assert.Throws<ArgumentNullException>(() => new MethodInitializationTriggerClassifier(null!));
         var types = new Types(new(Type, "", "Owner", false, [], []));
+        var constructors = new PreciseStaticConstructorClassifier(new Methods());
+        Assert.Throws<ArgumentNullException>(() => new MethodInitializationTriggerClassifier(null!, constructors));
+        Assert.Throws<ArgumentNullException>(() => new MethodInitializationTriggerClassifier(types, null!));
         var classifier = Assert.IsAssignableFrom<IMethodInitializationTriggerClassifier>(
-            new MethodInitializationTriggerClassifier(types));
+            new MethodInitializationTriggerClassifier(types, constructors));
         Assert.Throws<ArgumentNullException>(() => classifier.Classify(null!));
         Assert.Equal(0, types.Reads);
     }
 
-    private sealed class Methods(MethodDefinitionModel[] methods) : IMethodRepository
+    private sealed class Constructors(bool precise) : IPreciseStaticConstructorClassifier
     {
-        public MethodDefinitionModel GetMethod(EntityKey key) => methods.Single(method => method.Key == key);
+        public List<TypeDefinitionModel> Asked { get; } = [];
+
+        public bool Classify(TypeDefinitionModel type)
+        {
+            Asked.Add(type);
+            return precise;
+        }
+    }
+
+    private sealed class Methods : IMethodRepository
+    {
+        public MethodDefinitionModel GetMethod(EntityKey key) => key == Cctor.Key ? Cctor : Method;
     }
 
     private sealed class Types(TypeDefinitionModel definition) : ITypeRepository

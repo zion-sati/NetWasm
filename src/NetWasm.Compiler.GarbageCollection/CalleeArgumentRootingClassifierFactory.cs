@@ -26,5 +26,5 @@ public sealed class CalleeArgumentRootingClassifierFactory(
             dispatchCallSites,
             _runtimeSafepoints,
             typeClassifier,
-            new MethodInitializationTriggerClassifier(types));
+            new MethodInitializationTriggerClassifier(types, new PreciseStaticConstructorClassifier(methods)));
 }

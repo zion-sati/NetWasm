@@ -2,18 +2,21 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Linq;
 
 namespace NetWasm.Compiler.Core.Types;
 
-// With the methods, a type that declares no type initializer triggers nothing: ECMA-335 I.8.9.5 runs a type's
-// initializer, and there is none to run, as Roslyn's <PrivateImplementationDetails> and a static class without static
-// fields declare none, though neither is beforefieldinit. The emitters guard such a type with nothing
-// (StaticInitializerGuardResolver). Without them, every strict type counts as one that may.
-public sealed class MethodInitializationTriggerClassifier(ITypeRepository types, IMethodRepository? methods = null) :
+// Whether invoking the method runs its type's initializer first (ECMA-335 I.8.9.5). Only a type whose initializer runs
+// at a precise point has one to run: a type that is not beforefieldinit but declares no .cctor, as Roslyn's
+// <PrivateImplementationDetails>, triggers nothing, and the emitters guard it with nothing
+// (StaticInitializerGuardResolver).
+public sealed class MethodInitializationTriggerClassifier(
+    ITypeRepository types,
+    IPreciseStaticConstructorClassifier constructors) :
     IMethodInitializationTriggerClassifier
 {
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IPreciseStaticConstructorClassifier _constructors = constructors ??
+        throw new ArgumentNullException(nameof(constructors));
 
     public bool Classify(MethodDefinitionModel method)
     {
@@ -25,9 +28,6 @@ public sealed class MethodInitializationTriggerClassifier(ITypeRepository types,
         // ECMA-335 I.8.9.5: strict initialization also precedes constructors
         // and value-type instance/virtual calls. Default-value creation is not
         // a method invocation and must not trigger initialization here.
-        return !owner.IsBeforeFieldInit &&
-            (method.IsStatic || method.Name == ".ctor" || owner.IsValueType) &&
-            // A type initializer is a method named .cctor; without one there is nothing to run before the call.
-            (methods is null || owner.Methods.Any(key => methods.GetMethod(key).Name == ".cctor"));
+        return (method.IsStatic || method.Name == ".ctor" || owner.IsValueType) && _constructors.Classify(owner);
     }
 }

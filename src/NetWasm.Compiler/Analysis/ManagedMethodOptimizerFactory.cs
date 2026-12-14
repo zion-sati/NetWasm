@@ -90,12 +90,14 @@ internal sealed class ManagedMethodOptimizerFactory(
             settings.StaticDataViewElimination);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var induction = new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance);
+        var initializationTriggers = new MethodInitializationTriggerClassifier(types,
+            new PreciseStaticConstructorClassifier(methods));
         var accessors = new SimpleValueTypeAccessorCanonicalizer(
             calleeBodies,
             calledMethods,
             fields,
             settings.AddressTakenValuePromotion,
-            new MethodInitializationTriggerClassifier(types));
+            initializationTriggers);
         var vectorLanes = new VectorLaneFields(fields, typeDefinitions);
         var joinedAddresses = new JoinedLocalAddressesFactory(
             new MethodBodyValueOriginAnalysis(graphBuilder, stackValidator, new StackValueOriginAnalysis()));
@@ -111,10 +113,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                         graphBuilder,
                         stackValidator),
                     settings.ManagedMethodInlining,
-                    // With the methods, so a static method of a type that declares no initializer inlines, as
-                    // <PrivateImplementationDetails>' inline array helpers do; the accessor canonicalizer above keeps
-                    // counting every strict type.
-                    new MethodInitializationTriggerClassifier(types, methods),
+                    initializationTriggers,
                     intrinsics,
                     joinedAddresses,
                     ManagedInliningResolver.SmallBodyInstructionLimit,
@@ -138,7 +137,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             new Devirtualization.ExactReceiverDevirtualizer(calledMethods, dispatchTargets, calleeBodies, fields, graphBuilder, stackValidator,
                 dominance, settings.Devirtualization == DevirtualizationPolicy.ExactType),
             new Allocations.UnusedAllocationEliminator(calleeBodies, calledMethods, finalizers,
-                new MethodInitializationTriggerClassifier(types),
+                initializationTriggers,
                 settings.AllocationElimination == AllocationEliminationPolicy.Unused),
             new RvaSpanLocalEliminator(graphBuilder, dominance,
                 settings.StaticDataViewElimination == StaticDataViewEliminationPolicy.Conservative),
@@ -175,7 +174,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                 new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
                 settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
             new Allocations.NonEscapingAllocationReplacer(graphBuilder, stackValidator, calleeBodies, calledMethods, fields,
-                finalizers, new MethodInitializationTriggerClassifier(types),
+                finalizers, initializationTriggers,
                 new StackValueConsumerFinder(new StackEffectResolver(calledMethods)),
                 settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects),
             new WalkLoopUnroller(calledMethods, vectorLoopMethods, settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),

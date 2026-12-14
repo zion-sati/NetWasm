@@ -713,6 +713,7 @@ NetWasm.Compiler.Tests.TypeOperandResolverTests
 NetWasm.Compiler.Tests.TypeRelationshipClassifierActorTests
 NetWasm.Compiler.Tests.TypeRelationshipKeyResolverTests
 NetWasm.Compiler.Tests.TypeTestPlannerTests
+NetWasm.Compiler.Tests.TypeWithoutInitializerInliningCompilationTests
 NetWasm.Compiler.Tests.Units.ByRefCallGraphTests
 NetWasm.Compiler.Tests.Units.CompiledUnitStateFactoryTests
 NetWasm.Compiler.Tests.Units.DecliningEarlyCutoffEmitterTests

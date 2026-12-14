@@ -428,7 +428,9 @@ internal sealed class WholeProgramAnalyzerFactory(
                     methodRepository,
                     baseTypes),
                 importClassifier,
-                new MethodInitializationTriggerClassifier(typeRepository),
+                new MethodInitializationTriggerClassifier(
+                    typeRepository,
+                    new PreciseStaticConstructorClassifier(methodRepository)),
                 new IntrinsicAddressBodyPlanner(intrinsics),
                 methodInstances,
                 methodRepository,

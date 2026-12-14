@@ -92,7 +92,7 @@ public sealed class RootMapTests
         Assert.DoesNotContain(DelegateInvokeKey, capabilities.Methods);
         Assert.Contains(closedCaller.CanonicalName, capabilities.ConstructedMethods);
         var decisions = ThroughContract(new RootDecisionClassifier(program, program, program,
-            Lookups.Of(dispatch), new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            Lookups.Of(dispatch), new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         Assert.True(decisions.Decide(new(entry, 0, call, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()))));
     }
@@ -282,7 +282,7 @@ public sealed class RootMapTests
             new Dictionary<EntityKey, StructuredMethod> { [EntryKey] = entry, [AllocatorKey] = caller },
             ImmutableDictionary<string, StructuredMethod>.Empty, dispatch));
         var classifier = ThroughContract(new RootDecisionClassifier(program, program, program,
-            Lookups.Of(dispatch), new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            Lookups.Of(dispatch), new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
 
         Assert.Equal(expected, capabilities.Methods.Contains(EntryKey));
@@ -405,7 +405,7 @@ public sealed class RootMapTests
                 program,
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
-                program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
@@ -414,7 +414,7 @@ public sealed class RootMapTests
                 program,
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
-                program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
@@ -423,7 +423,7 @@ public sealed class RootMapTests
                 null!,
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
-                program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
@@ -432,11 +432,11 @@ public sealed class RootMapTests
                 program,
                 null!,
                 EmptyIntrinsics.Instance,
-                program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
-                new RuntimeAllocationSafepointClassifier(), null!, program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new RuntimeAllocationSafepointClassifier(), null!, program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(
@@ -445,12 +445,12 @@ public sealed class RootMapTests
                 program,
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
-                null!, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                null!, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
-                new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), null!));
         Assert.Throws<ArgumentNullException>(() => new CollectionReturnPathAnalyzer().Analyze(null!));
         Assert.Throws<ArgumentNullException>(() =>
@@ -462,7 +462,7 @@ public sealed class RootMapTests
         Assert.Throws<ArgumentNullException>(() =>
             new AllocationCapabilityAnalyzer(program, program, program,
                 new RuntimeAllocationSafepointClassifier(), EmptyIntrinsics.Instance, program,
-                new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program), null!, new CollectionReturnPathAnalyzer()));
+                Triggers(program), null!, new CollectionReturnPathAnalyzer()));
         Assert.Throws<ArgumentNullException>(() =>
             allocationAnalyzer.Analyze(new AllocationCapabilityAnalysisRequest(
                 null!,
@@ -690,7 +690,7 @@ public sealed class RootMapTests
             program,
             new RuntimeAllocationSafepointClassifier(),
             new SingleIntrinsic(LeafKey),
-            program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer());
 
         var capabilities = analyzer.Analyze(new AllocationCapabilityAnalysisRequest(
@@ -997,7 +997,7 @@ public sealed class RootMapTests
             }, ImmutableDictionary<string, StructuredMethod>.Empty, sites));
         var decisions = ThroughContract(new RootDecisionClassifier(program, program, program,
             Lookups.Of(sites), new RuntimeAllocationSafepointClassifier(), program,
-            new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
 
         Assert.Contains(EntryKey, capabilities.Methods);
@@ -1208,7 +1208,7 @@ public sealed class RootMapTests
             : null;
         var classifier = new CalleeArgumentRootingClassifier(program, program, dispatch is null ? null : Lookups.Of(dispatch),
             new RuntimeAllocationSafepointClassifier(), program,
-            new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program));
+            Triggers(program));
         var allocating = new HashSet<EntityKey> { AllocatorKey, LeafKey, ReferenceVirtualKey };
         if (callee.EndsWith("initializer", StringComparison.Ordinal) && callee != "quiet initializer")
             allocating.Add(StaticInitializerKey);
@@ -1222,7 +1222,7 @@ public sealed class RootMapTests
     {
         var program = new FakeProgram();
         var safepoints = new RuntimeAllocationSafepointClassifier();
-        var triggers = new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program);
+        var triggers = Triggers(program);
         Assert.Throws<ArgumentNullException>(() =>
             new CalleeArgumentRootingClassifier(null!, program, null, safepoints, program, triggers));
         Assert.Throws<ArgumentNullException>(() =>
@@ -1492,7 +1492,7 @@ public sealed class RootMapTests
             program,
             program,
             null,
-            new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
         IRootDecisionClassifierFactory factory = new RootDecisionClassifierFactory(
             new RuntimeAllocationSafepointClassifier());
@@ -1546,29 +1546,29 @@ public sealed class RootMapTests
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(
                 null!, program, program, null,
-                new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(
                 program, null!, program, null,
-                new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(
                 program, program, null!, null,
-                new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         Assert.Throws<ArgumentNullException>(() =>
-            new RootDecisionClassifier(program, program, program, null, null!, program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            new RootDecisionClassifier(program, program, program, null, null!, program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(program, program, program, null,
-                new RuntimeAllocationSafepointClassifier(), null!, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new RuntimeAllocationSafepointClassifier(), null!, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifier(program, program, program, null,
                 new RuntimeAllocationSafepointClassifier(), program,
-                new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program), null!));
+                Triggers(program), null!));
         Assert.Throws<ArgumentNullException>(() =>
             new RootDecisionClassifierFactory(null!));
         Assert.Throws<ArgumentNullException>(() =>
@@ -1592,7 +1592,7 @@ public sealed class RootMapTests
             program,
             program,
             null,
-            runtimeSafepoints, program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            runtimeSafepoints, program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
 
         Assert.True(classifier.Decide(new(
@@ -1640,7 +1640,7 @@ public sealed class RootMapTests
                 program,
                 program,
                 Lookups.Of(dispatch),
-                new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program)));
         var methods = new HashSet<EntityKey>();
         var instances = new HashSet<string>();
@@ -1690,7 +1690,7 @@ public sealed class RootMapTests
         Assert.Equal(inProtectedBlock, !graph.ExceptionalSuccessors[block].IsEmpty);
         var classifier = new RootDecisionClassifier(program, program, program, null,
             new RuntimeAllocationSafepointClassifier(), program,
-            new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            Triggers(program),
             new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
         var field = new CilOperand.Entity(hasInitializer ? StaticFieldKey : UninitializedStaticFieldKey);
         var none = Lookups.Of(new HashSet<EntityKey>());
@@ -1731,7 +1731,7 @@ public sealed class RootMapTests
         var caller = StructuredInstance(program, accessor, read, I(1, CilOperation.Pop), I(2, CilOperation.Return));
         var classifier = new RootDecisionClassifier(program, program, program, null,
             new RuntimeAllocationSafepointClassifier(), program,
-            new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            Triggers(program),
             new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
         var instances = new HashSet<string> { $"{fieldOwner.CanonicalName}::0x{StaticInitializerKey.MetadataToken:x8}" };
 
@@ -2888,7 +2888,7 @@ public sealed class RootMapTests
             program,
             classifier,
             EmptyIntrinsics.Instance,
-            program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer());
         var declaringType = CliTypeIdentity.Named(
             Assembly,
@@ -3085,13 +3085,16 @@ public sealed class RootMapTests
             program,
             program,
             null,
-            new RuntimeAllocationSafepointClassifier(), program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+            new RuntimeAllocationSafepointClassifier(), program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program));
 #pragma warning restore CA1859
 
+    private static NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier Triggers(FakeProgram program) =>
+        new(program, new NetWasm.Compiler.Core.Types.PreciseStaticConstructorClassifier(program));
+
     private static CalleeArgumentRootingClassifier CreateCalleeArguments(FakeProgram program) =>
         new(program, program, null, new RuntimeAllocationSafepointClassifier(), program,
-            new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program));
+            Triggers(program));
 
     private static IAllocationCapabilityAnalyzer CreateAllocationAnalyzer(
         FakeProgram program)
@@ -3104,7 +3107,7 @@ public sealed class RootMapTests
                 program,
                 new RuntimeAllocationSafepointClassifier(),
                 EmptyIntrinsics.Instance,
-                program, new NetWasm.Compiler.Core.Types.MethodInitializationTriggerClassifier(program),
+                program, Triggers(program),
                 new NetWasm.Compiler.Core.Types.StaticFieldInitializationClassifier(program, program), new CollectionReturnPathAnalyzer()),
         };
         return analyzers[0];
