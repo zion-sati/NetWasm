@@ -314,10 +314,30 @@ exact parameter types, a private or static one only on the type itself, or
 null. It throws `PlatformNotSupportedException` for a type where a method of
 that name and parameter count that merely accepts those types, or a generic
 method of that name, could change the binder's answer, and for flags other than
-`DeclaredOnly`, `Instance`, `Static`, `Public` and `NonPublic`. Any other
-member lookup on a `Type` (`GetMethods`, `GetProperty`, `GetField`, and
-`GetMethod` with a non-constant argument) throws `PlatformNotSupportedException`.
-A program carries a `MethodInfo` only for the methods such a lookup can answer.
+`DeclaredOnly`, `Instance`, `Static`, `Public` and `NonPublic`.
+
+`Type.GetProperty` and `Type.GetField` are answered the same way when their
+name is a constant, with constant flags (`GetField(name)` and
+`GetProperty(name)` use `Instance | Static | Public`), and for `GetProperty` a
+constant return type and index parameter types (`typeof(T)`, `new[] { ... }`,
+`Type.EmptyTypes`) and a null binder and modifiers. `GetField` returns the most
+derived field of that name the flags find. `GetProperty` returns the
+`PropertyInfo` of the one signature the visible properties of that name share (a
+derived property that overrides or hides one of the same type replaces it), or,
+with index parameter types, of the indexer whose index parameters are exactly
+those types, or null. As with `GetMethod`, a private or static member counts
+only on the type itself. Unsupported flags, a non-constant argument, and a
+property lookup the binder would decide otherwise throw
+`PlatformNotSupportedException`: properties of that name with different
+signatures (desktop throws `AmbiguousMatchException`, or binds by assignability
+when a return type is given), and an indexer that merely accepts the index
+types. `TypeInfo.GetDeclaredProperty` and `GetDeclaredField` and
+`RuntimeReflectionExtensions.GetRuntimeProperty` and `GetRuntimeField` pass the
+name on from library code, so they are not answered, as `GetDeclaredMethod` and
+`GetRuntimeMethod` are not. Any other member lookup on a `Type` (`GetMethods`,
+`GetProperties`, `GetFields`, and these three with a non-constant argument)
+throws `PlatformNotSupportedException`. A program carries a `MethodInfo`,
+`PropertyInfo` or `FieldInfo` only for the members such a lookup can answer.
 
 ## Complete / supported package profiles
 
