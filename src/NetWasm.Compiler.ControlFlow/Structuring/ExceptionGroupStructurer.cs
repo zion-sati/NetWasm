@@ -229,7 +229,9 @@ internal sealed class ExceptionGroupStructurer(
                     continuation.TargetOffset,
                     ContinuationEnd(continuation.TargetOffset),
                     [.. continuations.Select(other => other.TargetOffset)
-                        .Where(other => other != continuation.TargetOffset)]))
+                        .Where(other => other != continuation.TargetOffset)],
+                    source.TryOffset,
+                    source.TryEnd))
                 .ToArray();
             var canDispatchContinuations = closed.Any(blocks => blocks is null);
             if (!canDispatchContinuations)
