@@ -1810,11 +1810,7 @@ namespace System.Collections.Generic
             private readonly Dictionary<TKey, TValue> _dictionary;
             private readonly int _version;
             private int _index;
-            // The current pair, held as its key and value rather than as a KeyValuePair, so a foreach that inlines
-            // MoveNext can keep the enumerator in locals: the compiler splits a struct local into its fields only where
-            // each field is a primitive or a reference, which a nested struct is not.
-            private TKey _currentKey;
-            private TValue _currentValue;
+            private KeyValuePair<TKey, TValue> _current;
             private readonly int _getEnumeratorRetType;  // What should Enumerator.Current return?
 
             internal const int DictEntry = 1;
@@ -1826,8 +1822,7 @@ namespace System.Collections.Generic
                 _version = dictionary._version;
                 _index = 0;
                 _getEnumeratorRetType = getEnumeratorRetType;
-                _currentKey = default!;
-                _currentValue = default!;
+                _current = default;
             }
 
             public bool MoveNext()
@@ -1845,19 +1840,17 @@ namespace System.Collections.Generic
 
                     if (entry.next >= -1)
                     {
-                        _currentKey = entry.key;
-                        _currentValue = entry.value;
+                        _current = new KeyValuePair<TKey, TValue>(entry.key, entry.value);
                         return true;
                     }
                 }
 
                 _index = _dictionary._count + 1;
-                _currentKey = default!;
-                _currentValue = default!;
+                _current = default;
                 return false;
             }
 
-            public KeyValuePair<TKey, TValue> Current => new KeyValuePair<TKey, TValue>(_currentKey, _currentValue);
+            public KeyValuePair<TKey, TValue> Current => _current;
 
             public void Dispose() { }
 
@@ -1872,10 +1865,10 @@ namespace System.Collections.Generic
 
                     if (_getEnumeratorRetType == DictEntry)
                     {
-                        return new DictionaryEntry(_currentKey, _currentValue);
+                        return new DictionaryEntry(_current.Key, _current.Value);
                     }
 
-                    return new KeyValuePair<TKey, TValue>(_currentKey, _currentValue);
+                    return new KeyValuePair<TKey, TValue>(_current.Key, _current.Value);
                 }
             }
 
@@ -1887,8 +1880,7 @@ namespace System.Collections.Generic
                 }
 
                 _index = 0;
-                _currentKey = default!;
-                _currentValue = default!;
+                _current = default;
             }
 
             DictionaryEntry IDictionaryEnumerator.Entry
@@ -1900,7 +1892,7 @@ namespace System.Collections.Generic
                         ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumOpCantHappen();
                     }
 
-                    return new DictionaryEntry(_currentKey, _currentValue);
+                    return new DictionaryEntry(_current.Key, _current.Value);
                 }
             }
 
@@ -1913,7 +1905,7 @@ namespace System.Collections.Generic
                         ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumOpCantHappen();
                     }
 
-                    return _currentKey;
+                    return _current.Key;
                 }
             }
 
@@ -1926,7 +1918,7 @@ namespace System.Collections.Generic
                         ThrowHelper.ThrowInvalidOperationException_InvalidOperation_EnumOpCantHappen();
                     }
 
-                    return _currentValue;
+                    return _current.Value;
                 }
             }
         }
