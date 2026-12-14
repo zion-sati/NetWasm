@@ -153,12 +153,18 @@ public sealed class HashCollectionForeachInliningCompilationTests
                 {
                     steps++;
                 }
+                // In a loop, but its result is a forward branch's condition, not the loop's.
+                var misses = 0;
                 for (var extra = 0; extra < 3; extra++)
                 {
-                    if (enumerator.MoveNext())
+                    if (!enumerator.MoveNext())
                     {
-                        return -1;
+                        misses++;
                     }
+                }
+                if (misses != 3)
+                {
+                    return -1;
                 }
                 return steps * 100 + enumerator.Current.Key + enumerator.Current.Value;
             }
@@ -296,7 +302,8 @@ public sealed class HashCollectionForeachInliningCompilationTests
                 var call = Regex.Match(Function(assets, result, walk), EnumeratorCall);
                 Assert.False(call.Success, $"{walk}: {call.Value}");
             }
-            // A MoveNext whose result is not a loop's condition stays a call: the extra calls past a walk's end.
+            // A MoveNext whose result is not a loop's condition stays a call: the extra calls past a walk's end, whose
+            // result is a forward branch's condition in a loop.
             Assert.Matches(EnumeratorCall, Function(assets, result, "Walks::Exhaust"));
             // A loop that only calls a struct's looping method keeps the call.
             Assert.Matches(@"call \$Counter::CountNonZero", Function(assets, result, "Walks::Counts"));
