@@ -41,6 +41,24 @@ public sealed class ReducingReachabilityClosureBuilderTests
         Assert.Equal(1, memory.Releases);
     }
 
+    // The next closure gives a cut instance its cut body again, so a rewrite of one would repeat every round.
+    [Fact]
+    public void RejectsARewriteOfTheGenericCycleCutoffsBody()
+    {
+        var body = ConstantArgumentProgramReducerTests.Managed();
+        var program = ConstantArgumentProgramReducerTests.Program(body);
+        var cut = body.Body with { GenericRecursion = new("M<List<List<int>>>", "aborted") };
+        var inner = new RecordingBuilder(program);
+        var reducer = new QueueReducer([ImmutableDictionary<string, CilMethodBody>.Empty.Add(body.Method.CanonicalName, cut)]);
+        var builder = AsBuilder(new ReducingReachabilityClosureBuilder(inner, reducer, UnrecordedAnalysisSteps.Instance,
+            new CountingMemoryReleaser(), UntrackedRounds.Instance));
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            builder.Build(null, [new("entry", body.Method.Definition.Key)]));
+        Assert.Contains("M<List<List<int>>>", exception.Message);
+        Assert.Single(inner.Inputs);
+    }
+
     [Fact]
     public void RejectsMissingInputsBeforeBuildingOrReducing()
     {

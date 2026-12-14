@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { guestUnsigned } from "./guest-unsigned.mjs";
 import { readTypeSymbols } from "./symbol-sidecar-reader.mjs";
 
 export function createManagedExceptionReporter(options) {
@@ -165,11 +166,10 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
   if (!(memory instanceof WebAssembly.Memory)) return "<message unavailable>";
   if (!Number.isSafeInteger(length) || length < 0) return "<message unavailable>";
   if (reference === 0 || reference === 0n) return length === 0 ? null : "<message unavailable>";
-  if (typeof reference !== "bigint" && (!Number.isSafeInteger(reference) || reference < 0))
-    return "<message unavailable>";
+  const address = guestUnsigned(reference);
+  if (!Number.isSafeInteger(address)) return "<message unavailable>";
 
-  const numericReference = typeof reference === "bigint" ? reference : BigInt(reference);
-  const start = numericReference + BigInt(stringDataOffset);
+  const start = BigInt(address) + BigInt(stringDataOffset);
   const byteLength = BigInt(length) * 2n;
   const end = start + byteLength;
   const memoryLength = BigInt(memory.buffer.byteLength);

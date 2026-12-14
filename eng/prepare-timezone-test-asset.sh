@@ -16,15 +16,24 @@ output_dir="$(cd "$1" && pwd)"
 # data version, and a host's system zoneinfo can be a different release.
 timezone_source="$repo_root/src/NetWasm.Toolchain/timezones/zoneinfo"
 timezone_asset="$output_dir/timezones.nwtz"
+# The qualification zones, and the TimeZoneInfo parity fixture's (EntryPoint.Zones), whose desktop comparison reads
+# this asset's zones; the tool adds each zone's aliases.
+zones=(
+  UTC America/New_York Australia/Melbourne Europe/London Europe/Dublin Asia/Kolkata Australia/Lord_Howe
+  America/Sao_Paulo Pacific/Apia Africa/Casablanca Antarctica/Troll America/St_Johns Asia/Tehran Pacific/Kiritimati
+  Etc/GMT Etc/GMT+5 Asia/Kathmandu Pacific/Chatham America/Phoenix Europe/Moscow Asia/Jerusalem America/Nuuk
+)
+zone_arguments=()
+for zone in "${zones[@]}"; do
+  zone_arguments+=(--zone "$zone")
+done
 
 dotnet run \
   --project "$repo_root/tools/NetWasm.TimeZones/NetWasm.TimeZones.csproj" \
   --configuration Release \
   -- generate \
   --source "$timezone_source" \
-  --zone UTC \
-  --zone America/New_York \
-  --zone Australia/Melbourne \
+  "${zone_arguments[@]}" \
   --asset "$timezone_asset" \
   --brotli "$output_dir/timezones.nwtz.br" \
   --manifest "$output_dir/timezones.json" \

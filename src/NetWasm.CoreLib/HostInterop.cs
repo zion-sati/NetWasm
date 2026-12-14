@@ -99,6 +99,7 @@ namespace System.Runtime.InteropServices.JavaScript
         // Dispose releases the host handle, and a live object always has one.
         public bool IsDisposed => _handle == 0;
 
+        [JavaScriptHostOnly]
         public bool HasProperty(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -109,6 +110,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.Has(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public string GetTypeOfProperty(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -119,6 +121,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.TypeOf(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public bool GetPropertyAsBoolean(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -129,6 +132,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.GetBoolean(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public int GetPropertyAsInt32(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -139,6 +143,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.GetInt32(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public double GetPropertyAsDouble(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -149,6 +154,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.GetDouble(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public string? GetPropertyAsString(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -159,6 +165,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.GetString(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public JSObject? GetPropertyAsJSObject(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -169,6 +176,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.GetObject(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public byte[]? GetPropertyAsByteArray(string propertyName)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -179,6 +187,7 @@ namespace System.Runtime.InteropServices.JavaScript
             return JSObjectProperty.GetBytes(this, propertyName);
         }
 
+        [JavaScriptHostOnly]
         public void SetProperty(string propertyName, bool value)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -189,6 +198,7 @@ namespace System.Runtime.InteropServices.JavaScript
             JSObjectProperty.SetBoolean(this, propertyName, value);
         }
 
+        [JavaScriptHostOnly]
         public void SetProperty(string propertyName, int value)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -199,6 +209,7 @@ namespace System.Runtime.InteropServices.JavaScript
             JSObjectProperty.SetInt32(this, propertyName, value);
         }
 
+        [JavaScriptHostOnly]
         public void SetProperty(string propertyName, double value)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -209,6 +220,7 @@ namespace System.Runtime.InteropServices.JavaScript
             JSObjectProperty.SetDouble(this, propertyName, value);
         }
 
+        [JavaScriptHostOnly]
         public void SetProperty(string propertyName, string? value)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -219,6 +231,7 @@ namespace System.Runtime.InteropServices.JavaScript
             JSObjectProperty.SetString(this, propertyName, value);
         }
 
+        [JavaScriptHostOnly]
         public void SetProperty(string propertyName, JSObject? value)
         {
             if (!NetWasmHost.IsJavaScriptHost)
@@ -229,6 +242,7 @@ namespace System.Runtime.InteropServices.JavaScript
             JSObjectProperty.SetObject(this, propertyName, value);
         }
 
+        [JavaScriptHostOnly]
         public void SetProperty(string propertyName, byte[]? value)
         {
             if (!NetWasmHost.IsJavaScriptHost)

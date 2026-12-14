@@ -14,7 +14,7 @@
 set -euo pipefail
 
 usage() {
-  echo "usage: eng/test-netwasm-app.sh <package-directory> <version> [--lane desktop|netwasm] [--project NAME]... [--log-directory ABSOLUTE_NEW_DIRECTORY]" >&2
+  echo "usage: eng/test-netwasm-app.sh <package-directory> <version> [--lane desktop|netwasm] [--project NAME]... [--shard INDEX/COUNT] [--log-directory ABSOLUTE_NEW_DIRECTORY]" >&2
   exit 2
 }
 
@@ -26,6 +26,8 @@ version="$2"
 shift 2
 lanes=(desktop netwasm)
 selected=()
+shard_index=1
+shard_count=1
 log_directory=""
 while [[ "$#" -gt 0 ]]; do
   case "$1" in
@@ -37,6 +39,14 @@ while [[ "$#" -gt 0 ]]; do
     --project)
       [[ "$#" -ge 2 && -n "$2" ]] || usage
       selected+=("$2")
+      shift 2
+      ;;
+    --shard)
+      # Shard INDEX of COUNT (from 1) takes every COUNT-th of the selected suites in name order, from the INDEX-th.
+      [[ "$#" -ge 2 && "$2" =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || usage
+      shard_index="${BASH_REMATCH[1]}"
+      shard_count="${BASH_REMATCH[2]}"
+      [[ "${shard_index}" -le "${shard_count}" ]] || usage
       shift 2
       ;;
     --log-directory)
@@ -123,11 +133,14 @@ dotnet restore "${seed_project}" --configfile "${nuget_config}" --disable-build-
 
 tunit_projects=()
 desktop_projects=()
+position=0
 while IFS= read -r project; do
   name="$(basename "${project}" .csproj)"
   if [[ "${#selected[@]}" -gt 0 ]] && ! printf '%s\n' "${selected[@]}" | grep -qxF "${name}"; then
     continue
   fi
+  position=$(( position + 1 ))
+  [[ $(( (position - 1) % shard_count + 1 )) -eq "${shard_index}" ]] || continue
   if grep -q 'Sdk="NetWasm.Sdk"' "${source_root}/${project}"; then
     tunit_projects+=("${project}")
   else

@@ -72,7 +72,8 @@ internal sealed record CompileCliOptions(
     {
         "out", "reference", "r", "metadatareference", "originalcontract", "referenceorigin", "target", "entry", "export", "platform", "optimize", "pathmap", "source", "interopmanifest", "runtimelayout", "compilermetadata",
         "typesymbols", "methodsymbols", "typenames", "gc", "callbackobject", "wit", "world", "importmodule",
-        "nativelibrary", "nativearchive", "linkednativeonly", "missingapierror", "featureswitch", "runtimeproperty",
+        "nativelibrary", "nativearchive", "linkednativeonly", "missingapierror", "javascriptinteroperror",
+        "receiverflowaudit", "featureswitch", "runtimeproperty",
         "diagnostictrace", "diagnosticlog", "diagnosticloglevel", "jsexportboundary", "structureddiagnostics",
         "compiledunits", "verifycompiledunits", "codesplitting", "timings",
         "projectdirectory", "intermediatedirectory", "wasmtools", "wasmtoolsnode", "wasmtoolscommand",
@@ -89,6 +90,7 @@ internal sealed record CompileCliOptions(
         "managedmulticastinlinedispatch",
         "managednewobjectnullcheckelimination", "managedloopstrengthreduction", "managedrangebranchfolding",
         "managedunwrittenstaticfieldfolding", "managedconditionalselects", "managedbyrefnullcheckelimination",
+        "managedknownargumentspecialization",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public FinalWasmOptimization Optimization { get; init; } = FinalWasmOptimization.Oz;
@@ -119,6 +121,9 @@ internal sealed record CompileCliOptions(
     public bool LinkedNativeOnly { get; init; }
     // A reached method naming a member its declaring type lacks fails the compile, rather than throwing when called.
     public bool MissingApiError { get; init; }
+    // A program no JavaScript host runs fails the compile if it reaches JavaScript interop, rather than throwing when
+    // called.
+    public bool JavaScriptInteropError { get; init; }
     // -receiverflowaudit+: precise dispatch sites check their receivers against the receiver flow analysis's sets.
     public bool ReceiverFlowAudit { get; init; }
     // -nativearchive:library=path: a native archive the program links, for its library.
@@ -184,6 +189,8 @@ internal sealed record CompileCliOptions(
 
     public string? ManagedByRefNullCheckElimination { get; init; }
 
+    public string? ManagedKnownArgumentSpecialization { get; init; }
+
     public static CompileCliOptions Parse(NwcArguments arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
@@ -241,6 +248,7 @@ internal sealed record CompileCliOptions(
             NativeLibraries = options.Many("nativelibrary"),
             LinkedNativeOnly = options.Toggle("linkednativeonly"),
             MissingApiError = options.Toggle("missingapierror"),
+            JavaScriptInteropError = options.Toggle("javascriptinteroperror"),
             ReceiverFlowAudit = options.Toggle("receiverflowaudit"),
             NativeArchives = ParseNativeArchives(options.Many("nativearchive")),
             FeatureSwitches = ParseFeatureSwitches(options.Many("featureswitch")),
@@ -299,6 +307,7 @@ internal sealed record CompileCliOptions(
             ManagedUnwrittenStaticFieldFolding = options.Single("managedunwrittenstaticfieldfolding"),
             ManagedConditionalSelects = options.Single("managedconditionalselects"),
             ManagedByRefNullCheckElimination = options.Single("managedbyrefnullcheckelimination"),
+            ManagedKnownArgumentSpecialization = options.Single("managedknownargumentspecialization"),
         };
     }
 
@@ -433,7 +442,7 @@ internal sealed record ComponentizeCliOptions(
     {
         "coremodule", "runtimemodule", "wit", "world", "out", "manifest", "platform",
         "interopmanifest", "jcoversion", "preview3shimversion", "optimize", "managedinlininghints",
-        "converge", "entryassembly", "plaincoremodule", "lowmemoryunused",
+        "converge", "entryassembly", "plaincoremodule", "lowmemoryunused", "mergesimilarfunctions",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public string? ManagedInliningHints { get; init; }
@@ -443,6 +452,9 @@ internal sealed record ComponentizeCliOptions(
     public string? EntryAssembly { get; init; }
 
     public bool Converge { get; init; }
+
+    // Merge functions that differ only in constants and call targets (typed function references).
+    public bool MergeSimilarFunctions { get; init; }
 
     // Write the linked core module itself, a plain core module without WASI, instead of a
     // component; it has no component manifest.
@@ -477,6 +489,7 @@ internal sealed record ComponentizeCliOptions(
         {
             ManagedInliningHints = options.Single("managedinlininghints"),
             Converge = options.Toggle("converge"),
+            MergeSimilarFunctions = options.Toggle("mergesimilarfunctions"),
             EntryAssembly = options.Single("entryassembly"),
             PlainCoreModule = plainCoreModule,
             LowMemoryUnused = options.Toggle("lowmemoryunused", absent: null),

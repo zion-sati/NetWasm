@@ -12,6 +12,14 @@ public sealed class NetWasmPackException : InvalidOperationException
         SafeMessage = message;
     }
 
+    // A deliberate failure that a caught exception caused, which the task's error carries whole.
+    public NetWasmPackException(NetWasmPackErrorCode code, string message, Exception innerException)
+        : base($"{code}: {message}", innerException)
+    {
+        Code = code;
+        SafeMessage = message;
+    }
+
     public NetWasmPackErrorCode Code { get; }
 
     public string SafeMessage { get; }

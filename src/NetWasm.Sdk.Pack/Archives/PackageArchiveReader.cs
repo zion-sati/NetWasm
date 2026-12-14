@@ -83,7 +83,7 @@ public sealed class PackageArchiveReader : IPackageArchiveReader
         }
         catch (Exception exception) when (exception is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK011, "The package archive could not be read.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK011, "The package archive could not be read.", exception);
         }
     }
 

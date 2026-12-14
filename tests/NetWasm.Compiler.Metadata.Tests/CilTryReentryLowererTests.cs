@@ -60,6 +60,20 @@ public sealed class CilTryReentryLowererTests
         Assert.Equal(1, lowered.Instructions[1].SourceOffset);
     }
 
+    [Fact]
+    public void ACopiedCallKeepsItsSite()
+    {
+        var lowered = Lower(
+        [
+            I(0, CilOperation.Nop), I(1, CilOperation.Nop) with { CallSite = 9 }, I(2, CilOperation.Leave, 5),
+            I(3, CilOperation.Nop), I(4, CilOperation.EndFinally), I(5, CilOperation.LoadArgument, 0),
+            I(6, CilOperation.BranchIfTrue, 1), I(7, CilOperation.Return),
+        ], [Finally(1, 2, 3, 2)]);
+
+        // The try's entry point is added ahead of its first instruction, which keeps its site; nothing added has one.
+        Assert.Equal([0, 0, 9, 0, 0, 0, 0, 0, 0], lowered.Instructions.Select(instruction => instruction.CallSite));
+    }
+
     // A catch that leaves back into its own try stores the target's number and leaves to the
     // entry point; the try's dispatch resets the local and branches to the target.
     [Fact]

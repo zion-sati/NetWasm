@@ -70,7 +70,7 @@ public sealed class WitWorkerRecordValueSourceWriter : IWitWorkerValueSourceWrit
         var fields = request.Layout.Value.GetProperty("fields").EnumerateArray().ToArray();
         var names = fields.Select(field => WitWorkerValueSourceRequest.Member(field.GetProperty("name").GetString()!)).ToArray();
         if (names.Distinct(StringComparer.Ordinal).Count() != names.Length)
-            throw new InvalidDataException("WIT record members collide in JavaScript");
+            throw new InvalidTaskInputException("WIT record members collide in JavaScript");
         var js = new List<string>();
         var ts = new List<string>();
         for (var index = 0; index < fields.Length; index++)
@@ -137,7 +137,7 @@ public sealed class WitWorkerFlagsValueSourceWriter : IWitWorkerValueSourceWrite
         var flags = request.Layout.Value.GetProperty("flags").EnumerateArray()
             .Select(item => WitWorkerValueSourceRequest.Member(item.GetProperty("name").GetString()!)).ToArray();
         if (flags.Distinct(StringComparer.Ordinal).Count() != flags.Length)
-            throw new InvalidDataException("WIT flags collide in JavaScript");
+            throw new InvalidTaskInputException("WIT flags collide in JavaScript");
         var js = flags.Select(flag => $"[{WitWorkerValueSourceRequest.Json(flag)}]: optionalBool(property(fields, {WitWorkerValueSourceRequest.Json(flag)}, true))");
         var ts = flags.Select(flag => $"{WitWorkerValueSourceRequest.Json(flag)}?: boolean");
         return new($"const fields = objectData(value); return {{ {string.Join(", ", js)} }};", $"{{ {string.Join("; ", ts)} }}");

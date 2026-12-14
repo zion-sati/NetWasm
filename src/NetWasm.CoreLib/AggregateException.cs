@@ -353,7 +353,7 @@ namespace System
         }
 
         /// <summary>Gets a message that describes the exception.</summary>
-        public override unsafe string Message
+        public override string Message
         {
             get
             {
@@ -362,17 +362,38 @@ namespace System
                     return base.Message;
                 }
 
-                var sb = new ValueStringBuilder(stackalloc char[256]);
-                sb.Append(base.Message);
-                sb.Append(' ');
-                for (int i = 0; i < _innerExceptions.Length; i++)
+                // NetWasm: a string of the exact length, not ValueStringBuilder. Message is reachable from every
+                // Exception.ToString, and ValueStringBuilder grows through ArrayPool<char>, which also registers a
+                // collector trim callback. Each message is read once, in upstream's order.
+                string? baseMessage = base.Message;
+                var messages = new string?[_innerExceptions.Length];
+                long length = baseMessage?.Length ?? 0;
+                for (int i = 0; i < messages.Length; i++)
                 {
-                    sb.Append('(');
-                    sb.Append(_innerExceptions[i].Message);
-                    sb.Append(") ");
+                    string? message = _innerExceptions[i].Message;
+                    messages[i] = message;
+                    length += 3 + (message?.Length ?? 0); // " (" + message + ")"
                 }
-                sb.Length--;
-                return sb.ToString();
+
+                if (length > int.MaxValue)
+                {
+                    ThrowHelper.ThrowOutOfMemoryException_StringTooLong();
+                }
+
+                string result = string.FastAllocateString((int)length);
+                var destination = new Span<char>(ref result.GetRawStringData(), result.Length);
+                baseMessage.AsSpan().CopyTo(destination);
+                int position = baseMessage?.Length ?? 0;
+                foreach (string? message in messages)
+                {
+                    destination[position++] = ' ';
+                    destination[position++] = '(';
+                    message.AsSpan().CopyTo(destination.Slice(position));
+                    position += message?.Length ?? 0;
+                    destination[position++] = ')';
+                }
+
+                return result;
             }
         }
 
@@ -391,7 +412,12 @@ namespace System
                     continue; // Already logged in base.ToString()
 
                 text.Append(Environment.NewLineConst + InnerExceptionPrefix);
-                text.AppendFormat(CultureInfo.InvariantCulture, SR.AggregateException_InnerException, i);
+                // NetWasm: no composite formatting. object.ToString() reaches this override, so AppendFormat (and
+                // the number formatter behind it) would be in every program that calls ToString on an object.
+                if (SR.UsingResourceKeys())
+                    text.Append(SR.AggregateException_InnerException);
+                else
+                    text.Append("(Inner Exception #").Append(((uint)i).ToString()).Append(") ");
                 text.Append(_innerExceptions[i].ToString());
                 text.Append("<---");
                 text.AppendLine();

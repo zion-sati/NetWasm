@@ -46,12 +46,13 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
         { "converted length from either branch", false },
         { "addresses through AsRef", true },
         { "addresses through AsPointer", true },
-        { "length behind an uncounted instruction", false },
-        { "converted length behind an uncounted instruction", false },
+        { "length a localloc's address", false },
+        { "length a converted localloc address", false },
         { "address through a one-type As", false },
         { "address through another method", false },
         { "Unsafe.SizeOf", true },
         { "Unsafe.SizeOf without its type", false },
+        { "length duplicated", false },
         { "length through a temporary", true },
         { "temporary stored twice", false },
         { "temporary read twice", false },
@@ -59,6 +60,7 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
         { "temporary read before its store", false },
         { "branch target between the temporary's store and load", false },
         { "temporary stored from either branch", false },
+        { "temporary converted from either branch", false },
         { "constant for an instantiation", false },
         { "constant of a field-less struct's declared size", true },
         { "constant of a struct with an instance field", false },
@@ -155,10 +157,10 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
             .Local(CilOperation.LoadLocalAddress, 1).Op(CilOperation.Call, Method(UnsafeType, "AsPointer", 1, [Big]))
             .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Call, Method(UnsafeType, "AsPointer", 1, [Big]))
             .Op(CilOperation.SizeOf, new CilOperand.TypeIdentity(Big)).Op(CilOperation.CopyBlock).Return()),
-        // localloc's effect on the stack is not counted, so no producer of the slot it leaves is found.
-        "length behind an uncounted instruction" => Body([Int64, Int64, Int32], code => Addresses(code)
+        // A length that is an address localloc returns is no size the folder knows.
+        "length a localloc's address" => Body([Int64, Int64, Int32], code => Addresses(code)
             .Op(CilOperation.LoadInt32, 8).Op(CilOperation.LocalAllocate).Op(CilOperation.CopyBlock).Return()),
-        "converted length behind an uncounted instruction" => Body([Int64, Int64, Int32], code => Addresses(code)
+        "length a converted localloc address" => Body([Int64, Int64, Int32], code => Addresses(code)
             .Op(CilOperation.LoadInt32, 8).Op(CilOperation.LocalAllocate).Op(CilOperation.ConvertNativeUInt)
             .Op(CilOperation.CopyBlock).Return()),
         "address through a one-type As" => Body([Big, Big, Int32], code => code
@@ -174,6 +176,10 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
             .Op(CilOperation.Call, SizeOf([Big])).Op(CilOperation.CopyBlock).Return()),
         "Unsafe.SizeOf without its type" => Body([Big, Big, Int32], code => Addresses(code)
             .Op(CilOperation.Call, SizeOf([])).Op(CilOperation.CopyBlock).Return()),
+        // A length duplicated to keep a copy is a dup's lower value, which the walk back does not take as found.
+        "length duplicated" => Body([Int64, Int64, Int32], code => Addresses(code)
+            .Op(CilOperation.LoadInt32, 8).Op(CilOperation.Duplicate).Local(CilOperation.StoreLocal, 2)
+            .Op(CilOperation.CopyBlock).Return()),
         "length through a temporary" => Body([Int64, Int64, Int32], code => Addresses(code
                 .Op(CilOperation.LoadInt32, 8).Local(CilOperation.StoreLocal, 2))
             .Local(CilOperation.LoadLocal, 2).Op(CilOperation.CopyBlock).Return()),
@@ -199,6 +205,11 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
         "temporary stored from either branch" => Body([Int64, Int64, Int32], code => Addresses(Either(code,
                     arm => arm.Op(CilOperation.LoadInt32, 8))
                 .Local(CilOperation.StoreLocal, 2))
+            .Local(CilOperation.LoadLocal, 2).Op(CilOperation.CopyBlock).Return()),
+        // The temporary is stored in one block, but what it converts arrives from either branch.
+        "temporary converted from either branch" => Body([Int64, Int64, Int32], code => Addresses(Either(code,
+                    arm => arm.Op(CilOperation.LoadInt32, 8))
+                .Op(CilOperation.ConvertNativeUInt).Local(CilOperation.StoreLocal, 2))
             .Local(CilOperation.LoadLocal, 2).Op(CilOperation.CopyBlock).Return()),
         "constant for an instantiation" => Body([Pair, Pair, Int32], code => Addresses(code)
             .Op(CilOperation.LoadInt32, 8).Op(CilOperation.CopyBlock).Return()),

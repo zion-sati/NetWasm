@@ -79,7 +79,7 @@ public sealed class StringConstructionCompilationTests
             AllowUnsafe = true,
         });
 
-        Assert.Equal(-1076435302, observed);
+        Assert.Equal(1102855838, observed);
     }
 
     private const string ConstructorsSource = """
@@ -115,6 +115,10 @@ public sealed class StringConstructionCompilationTests
                     catch (OverflowException)
                     {
                         checksum = unchecked(checksum * 31 + 7);
+                    }
+                    catch (OutOfMemoryException)
+                    {
+                        checksum = unchecked(checksum * 31 + 11);
                     }
                 }
 

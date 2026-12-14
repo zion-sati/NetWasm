@@ -46,6 +46,24 @@ public sealed class StringLengthIntrinsicEmitterTests
             writer.ToInstructions().Select(instruction => instruction.Opcode));
     }
 
+    // A string the analysis proved non-null reads its length unchecked.
+    [Fact]
+    public void AProvenStringReadsItsLengthUnchecked()
+    {
+        var layouts = new RecordingLayoutProvider();
+        var exceptions = new RecordingExceptionEmitter();
+        var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.StringLength, [CliValueKind.ManagedReference]);
+        request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
+        var writer = new RecordingInstructionWriter();
+
+        new StringLengthIntrinsicEmitter(layouts, exceptions, CreateAddressInstructions(layouts)).Emit(request, writer);
+
+        Assert.Equal(0, exceptions.Calls);
+        Assert.Equal(
+            [WasmOpcodes.LocalGet, WasmOpcodes.I32Load, WasmOpcodes.LocalSet],
+            writer.ToInstructions().Select(instruction => instruction.Opcode));
+    }
+
     private static RuntimeIntrinsicEmissionRequest WithThrowFunction(
         RuntimeIntrinsicEmissionRequest request,
         OptionalFunctionIndex functionIndex) => request with

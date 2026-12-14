@@ -23,10 +23,12 @@ problem.
 ```
 
 Every level except `None` and `O0` runs Binaryen's `wasm-opt` over the linked
-module with the matching preset. Two settings change that step:
+module with the matching preset. Three settings change that step:
 `NetWasmOptimizerConverge=true` repeats the passes until the module stops
-shrinking, and `NetWasmOptimizerLowMemoryUnused=true` lets Binaryen fold
-constant address offsets into loads and stores. Both are off by default; see
+shrinking, `NetWasmOptimizerLowMemoryUnused=true` lets Binaryen fold constant
+address offsets into loads and stores, and
+`NetWasmOptimizerMergeSimilarFunctions=true` merges functions that differ only
+in constants and the functions they call. All three are off by default; see
 the [configuration reference](configuration.md#optimization).
 
 ## Individual optimizations
@@ -64,6 +66,7 @@ listed after the table.
 | `NetWasmManagedIdempotentLoopCollapse` | Runs a counted loop whose iterations all repeat the first one once. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedInlineArrayData` | Addresses one-dimensional array elements from the array itself instead of through its data pointer. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedIntegerCheckElimination` | Leaves out overflow and divide-by-zero checks the operands' ranges rule out. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedKnownArgumentSpecialization` | Calls a copy of a method made for a value its caller passes: an object of a known class, `null`, a delegate over a known method, or a constant the method tests or switches on (a `StringComparison`, an enum). In the copy, calls through the value are direct and tests of it fold; a `Comparison<T>` lambda passed to `Sort` reaches the comparisons as a direct call. | `O1`, `O2`, `O3`, `Oz` |
 | `NetWasmManagedLoopInvariantExpressionHoisting` | Moves an expression that does not change inside a loop to before the loop. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedLoopInvariantFieldHoisting` | Reads a field a loop never writes once, before the loop; `NullChecks` also moves its null check. | `O2`, `O3`, `Oz` |
 | `NetWasmManagedLoopRotation` | Tests a loop's condition at its end, with one test before entry. | `O3`, `Oz` |

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Cli.Tests;
@@ -14,7 +15,7 @@ public sealed class UnhandledFailureDiagnosticFactoryTests
     public void InputAndOutputFailuresAreTheHosts(Exception failure)
     {
         var diagnostic = Assert.IsAssignableFrom<IUnhandledFailureDiagnosticFactory>(
-            new UnhandledFailureDiagnosticFactory()).Create(failure);
+            new UnhandledFailureDiagnosticFactory(new StackTraceNativeFrameReader())).Create(failure);
 
         Assert.Equal(DiagnosticCode.HostFailure, diagnostic.Code);
         Assert.Equal(failure.Message, diagnostic.Message);
@@ -23,7 +24,7 @@ public sealed class UnhandledFailureDiagnosticFactoryTests
     [Fact]
     public void AnyOtherFailureIsACompilerDefectThatKeepsItsType()
     {
-        var diagnostic = new UnhandledFailureDiagnosticFactory().Create(
+        var diagnostic = new UnhandledFailureDiagnosticFactory(new StackTraceNativeFrameReader()).Create(
             new InvalidOperationException("Sequence contains more than one element"));
 
         Assert.Equal(DiagnosticCode.CompilerInvariant, diagnostic.Code);
@@ -48,12 +49,36 @@ public sealed class UnhandledFailureDiagnosticFactoryTests
             thrown = exception;
         }
 
-        var message = new UnhandledFailureDiagnosticFactory().Create(thrown).Message;
+        var message = new UnhandledFailureDiagnosticFactory(new StackTraceNativeFrameReader()).Create(thrown).Message;
 
         Assert.StartsWith("the compiler failed with System.InvalidOperationException: loading failed", message,
             StringComparison.Ordinal);
         Assert.Contains("System.FormatException: bad metadata", message, StringComparison.Ordinal);
         Assert.Contains(nameof(ThrowWrapped), message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ADefectsNativeFramesFollowItsStack()
+    {
+        var failure = new InvalidOperationException("loading failed");
+        var reader = new FakeNativeFrameReader(new() { [failure] = [new(0x5010, 0x5000)] });
+
+        var message = new UnhandledFailureDiagnosticFactory(reader).Create(failure).Message;
+
+        Assert.Equal(
+            "the compiler failed with System.InvalidOperationException: loading failed" + Environment.NewLine +
+            "   native frames of System.InvalidOperationException: image 0x5000 +0x10",
+            message);
+    }
+
+    // An input or output failure is the host's: its message is the whole diagnostic.
+    [Fact]
+    public void AHostFailureHasNoNativeFrames()
+    {
+        var failure = new FileNotFoundException("Could not find file 'App.dll'.");
+        var reader = new FakeNativeFrameReader(new() { [failure] = [new(0x5010, 0x5000)] });
+
+        Assert.Equal(failure.Message, new UnhandledFailureDiagnosticFactory(reader).Create(failure).Message);
     }
 
     private static void ThrowWrapped()
@@ -71,7 +96,7 @@ public sealed class UnhandledFailureDiagnosticFactoryTests
     [Fact]
     public void CreateRejectsAMissingFailure()
     {
-        Assert.Throws<ArgumentNullException>(() => new UnhandledFailureDiagnosticFactory().Create(null!));
+        Assert.Throws<ArgumentNullException>(() => new UnhandledFailureDiagnosticFactory(new StackTraceNativeFrameReader()).Create(null!));
     }
 
     public static TheoryData<Exception> HostFailures() => new()

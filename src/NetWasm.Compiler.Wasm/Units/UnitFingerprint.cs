@@ -163,6 +163,7 @@ internal ref struct UnitFingerprintBuilder
         Add(body.IntegerCheckProof is not null);
         // Whether this is young at entry depends on every caller, and decides which stores are recorded.
         Add(body.YoungThisAtEntry);
+        Add(body.NonNullArguments.Order());
         Add(body.PinnedLocals.Order());
         // localsinit decides what localloc and the value frame's entry zero.
         Add(body.InitializesLocals);
@@ -186,6 +187,8 @@ internal ref struct UnitFingerprintBuilder
         Add(instruction.NextOffset);
         Add(instruction.OriginalOffset ?? -1);
         Add(instruction.SequencePointOffset ?? -1);
+        Add(instruction.CallSite);
+        Add(instruction.Suspends ? 1 : 0);
         Add((int)instruction.Operation);
         switch (instruction.Operand)
         {
@@ -248,6 +251,9 @@ internal ref struct UnitFingerprintBuilder
                 break;
             case CilOperand.NeverRuns:
                 Add(18);
+                break;
+            case CilOperand.VectorBytes lanes:
+                Add(19); Add(lanes.Low); Add(lanes.High);
                 break;
             // The last of the closed set of operands (UnitFingerprintOperandTests counts them).
             default:

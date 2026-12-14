@@ -30,7 +30,10 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     public void AnAssemblyWithoutAttributeContractsKeepsItsOriginalSpecializer()
     {
         using var fixture = new Fixture();
-        Assert.Same(fixture, fixture.Create(includeContracts: false));
+        var services = fixture.Services(includeContracts: false);
+        Assert.Same(fixture, services.Specializer);
+        // With no queries to lower, the lowering another specializer's bodies take leaves them as they are.
+        Assert.Same(fixture.Input, services.Queries.Lower(fixture.Input));
         Assert.Equal(0, fixture.ConstructorResolutions);
     }
 
@@ -43,6 +46,17 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         Assert.Same(fixture.Specialized, factoryResult.Rewrite(fixture.Input));
         Assert.Equal(3, fixture.ConstructorResolutions);
         Assert.Equal(1, fixture.Specializations);
+    }
+
+    // The services' lowering is the one their specializer applies, for another specializer's bodies.
+    [Fact]
+    public void TheServicesLoweringLeavesABodyWithoutQueries()
+    {
+        using var fixture = new Fixture();
+        var services = fixture.Services();
+        Assert.IsType<AttributeQueryLowerer>(services.Queries);
+        Assert.Same(fixture.Specialized, services.Queries.Lower(fixture.Specialized));
+        Assert.Equal(0, fixture.Specializations);
     }
 
     [Theory]
@@ -168,10 +182,12 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             }
         }
 
-        internal IMethodSpecializer Create(bool includeContracts = true) =>
+        internal IMethodSpecializer Create(bool includeContracts = true) => Services(includeContracts).Specializer;
+
+        internal AttributeQueryServices Services(bool includeContracts = true) =>
             ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory())).Create(this,
                 includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object")] },
-                this, this, this, this, this, this, this, this, this, this, this, this).Specializer;
+                this, this, this, this, this, this, this, this, this, this, this, this);
 
         public CilMethodBody Rewrite(CilMethodBody body)
         {

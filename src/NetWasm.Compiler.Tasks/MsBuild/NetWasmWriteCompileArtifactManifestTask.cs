@@ -50,7 +50,7 @@ public sealed class NetWasmWriteCompileArtifactManifestTask : CompilerArtifactMa
         }
         catch (Exception exception)
         {
-            Log.LogErrorFromException(exception, showStackTrace: false);
+            Log.LogError(TaskFailureText.Describe(exception));
             return false;
         }
     }

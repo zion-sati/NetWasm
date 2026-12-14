@@ -46,7 +46,7 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
             {
                 "browser" => PageHostPlatform.Browser,
                 "node" => PageHostPlatform.Node,
-                _ => throw new ArgumentException($"Page host platform '{Platform}' must be browser or node."),
+                _ => throw new InvalidTaskInputException($"Page host platform '{Platform}' must be browser or node."),
             };
             // A page may supply a required module to open() instead of bundling
             // it. A declared module that no import uses, such as one for a
@@ -79,7 +79,7 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK077: {exception.Message}");
+            Log.LogError($"NWSDK077: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -132,7 +132,7 @@ public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK078: {exception.Message}");
+            Log.LogError($"NWSDK078: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -140,13 +140,14 @@ public sealed class NetWasmWritePageModuleTask : Microsoft.Build.Utilities.Task
 
 /// <summary>
 /// Selects the deployment artifacts a browser page's runtime fetches at every startup: the application, its raw
-/// adapter, runtime layout and interop manifest, and the symbol sidecars it mounts. Time zone data is fetched only for
-/// a non-UTC TZ, and the hosting bundles are modules, so neither is prefetched.
+/// adapter, runtime layout and interop manifest, and the sidecars it mounts (symbols and time zone data, whatever TZ
+/// names). The hosting bundles are modules, so they are not prefetched.
 /// </summary>
 internal static class PageStartupArtifacts
 {
     private static readonly FrozenSet<string> StartupRoles = FrozenSet.ToFrozenSet(
-        ["application", "raw-adapter", "runtime-layout", "interop-manifest", "type-symbols", "method-symbols"],
+        ["application", "raw-adapter", "runtime-layout", "interop-manifest", "type-symbols", "method-symbols",
+            "timezone-data"],
         StringComparer.Ordinal);
 
     public static ImmutableArray<string> Select(IEnumerable<ITaskItem> artifacts) =>

@@ -258,6 +258,7 @@ public sealed class StructElementCopyCompilationTests
     private static string[] WholeElementLoads(CompilationResult result) =>
         [.. result.Program.Methods.Values
             .Where(static method => method.Method.DeclaringType.FullName == "EntryPoint" &&
+                method.Method.Definition.LoopTwinOf is null &&
                 method.Body.Instructions.Any(static instruction =>
                     instruction is
                     {

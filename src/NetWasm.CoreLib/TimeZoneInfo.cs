@@ -7,19 +7,33 @@ namespace System
 {
     using Collections.Generic;
     using Collections.ObjectModel;
+    using Diagnostics.CodeAnalysis;
+    using IO;
     using Runtime.InteropServices;
     using Runtime.InteropServices.TimeZones;
+    using Security;
 
     /// <summary>
     /// Provides the selected, reflection-free time-zone data exposed by the
     /// NetWasm timezone asset.
     /// </summary>
+    [Serializable]
+    [Runtime.CompilerServices.TypeForwardedFrom("System.Core, Version=3.5.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089")]
     public sealed partial class TimeZoneInfo : IEquatable<TimeZoneInfo?>
     {
-        private const long UnixEpochTicks = 621355968000000000;
-        private const long TicksPerSecond = 10_000_000;
-        private const string UtcId = "UTC";
+        private enum TimeZoneInfoResult
+        {
+            Success = 0,
+            TimeZoneNotFoundException = 1,
+            InvalidTimeZoneException = 2,
+            SecurityException = 3
+        }
 
+        private const string UtcId = "UTC";
+        private const int MaxKeyLength = 255;
+        private const string InvariantUtcStandardDisplayName = "Coordinated Universal Time";
+
+        private static readonly ITimeZoneTransitionResolver s_transitionResolver = new TimeZoneTransitionResolver();
         private static readonly TimeZoneInfo s_utc = CreateUtc();
         private static readonly TransitionTime s_daylightRuleMarker =
             TransitionTime.CreateFixedDateRule(
@@ -30,49 +44,68 @@ namespace System
         private static TimeZoneCatalog? s_catalog;
 
         private readonly string _id;
-        private readonly string _displayName;
-        private readonly string _standardName;
-        private readonly string _daylightName;
+        private string? _displayName;
+        private string? _standardDisplayName;
+        private string? _daylightDisplayName;
+        private readonly string? _standardAbbrevName;
+        private readonly string? _daylightAbbrevName;
+        private readonly TimeSpan _baseUtcOffset;
         private readonly TimeZoneDefinition _definition;
         private readonly ITimeZoneTransitionResolver _transitions;
+        // The zone's adjustment rules as desktop .NET keeps them: one per TZif transition period and the footer's rule,
+        // generated from _tzif on first use.
         private AdjustmentRule[]? _adjustmentRules;
+        private TimeZoneTzifTables? _tzif;
         private readonly bool _supportsDaylightSavingTime;
         private readonly bool _hasIanaId;
-        private readonly bool _isUtc;
-        private readonly bool _isLocal;
 
+        // A zone of the time zone asset, read from its TZif file as desktop .NET reads a zoneinfo file: the base offset
+        // and abbreviations in effect when it was read (TimeZoneInfoTzifReader), and daylight saving time support wherever
+        // the file has transitions. UTC's aliases (Etc/UTC, Zulu and the rest) are UTC under their own id.
         private TimeZoneInfo(
             string id,
             TimeZoneDefinition definition,
-            ITimeZoneTransitionResolver transitions,
-            bool isUtc,
-            bool isLocal,
-            bool hasIanaId,
-            AdjustmentRule[]? adjustmentRules = null)
+            ITimeZoneTransitionResolver transitions)
         {
             _id = id ?? throw new ArgumentNullException();
             _definition = definition ?? throw new ArgumentNullException();
             _transitions = transitions ?? throw new ArgumentNullException();
-            _isUtc = isUtc;
-            _isLocal = isLocal;
-            _hasIanaId = hasIanaId;
-            _displayName = id;
-            _standardName = id;
-            _daylightName = id;
-            _adjustmentRules = adjustmentRules;
-            _supportsDaylightSavingTime = HasDaylightTransitions(definition);
+            _hasIanaId = true;
+            if (IsUtcAlias(id))
+            {
+                _adjustmentRules = [];
+                return;
+            }
+
+            var tzif = definition.Tables ?? throw new ArgumentNullException();
+            _baseUtcOffset = new TimeSpan(definition.BaseUtcOffsetSeconds * TimeSpan.TicksPerSecond);
+            _standardAbbrevName = definition.StandardAbbreviation;
+            _daylightAbbrevName = definition.DaylightAbbreviation;
+            _tzif = tzif;
+            _supportsDaylightSavingTime = tzif.TransitionTimes.Length != 0;
+        }
+
+        // UTC, or a local zone that is UTC: no rules, and UTC's names.
+        private TimeZoneInfo(TimeZoneDefinition definition, ITimeZoneTransitionResolver transitions)
+        {
+            _id = UtcId;
+            _definition = definition;
+            _transitions = transitions;
+            _hasIanaId = true;
+            _standardDisplayName = InvariantUtcStandardDisplayName;
+            _daylightDisplayName = InvariantUtcStandardDisplayName;
+            _displayName = "(UTC) " + InvariantUtcStandardDisplayName;
         }
 
         public string Id => _id;
 
-        public string DisplayName => _displayName;
+        public string DisplayName => _displayName ??= PopulateDisplayName();
 
-        public string StandardName => _standardName;
+        public string StandardName => _standardDisplayName ??= PopulateStandardDisplayName();
 
-        public string DaylightName => _daylightName;
+        public string DaylightName => _daylightDisplayName ??= PopulateDaylightDisplayName();
 
-        public TimeSpan BaseUtcOffset => TimeSpan.FromSeconds(
-            NormalizeOffsetToMinute(ResolveBaseUtcOffsetSeconds(_definition)));
+        public TimeSpan BaseUtcOffset => _baseUtcOffset;
 
         public bool SupportsDaylightSavingTime => _supportsDaylightSavingTime;
 
@@ -82,390 +115,92 @@ namespace System
 
         public static TimeZoneInfo Local => s_local ??= CreateLocal();
 
-        public TimeSpan GetUtcOffset(DateTimeOffset dateTimeOffset)
-        {
-            ArgumentNullException.ThrowIfNull(dateTimeOffset);
-            var offset = _transitions.Resolve(
-                _definition,
-                dateTimeOffset.UtcDateTime.Ticks,
-                LocalTimeBasis.Utc);
-            return new TimeSpan(offset.Ticks);
-        }
-
-        public TimeSpan GetUtcOffset(DateTime dateTime)
-        {
-            if (dateTime.Kind == DateTimeKind.Unspecified || dateTime.Kind == DateTimeKind.Local && _isLocal)
-            {
-                var localOffset = _transitions.Resolve(
-                    _definition,
-                    dateTime.Ticks,
-                    LocalTimeBasis.Local);
-                return new TimeSpan(localOffset.Ticks);
-            }
-
-            var utcTicks = GetUtcTicks(dateTime, throwOnInvalid: false);
-            var offset = _transitions.Resolve(_definition, utcTicks, LocalTimeBasis.Utc);
-            return new TimeSpan(offset.Ticks);
-        }
-
-        public bool IsDaylightSavingTime(DateTimeOffset dateTimeOffset)
-        {
-            ArgumentNullException.ThrowIfNull(dateTimeOffset);
-            return _transitions.Resolve(
-                _definition,
-                dateTimeOffset.UtcDateTime.Ticks,
-                LocalTimeBasis.Utc).IsDaylightSavingTime;
-        }
-
-        public bool IsDaylightSavingTime(DateTime dateTime)
-        {
-            if (!SupportsDaylightSavingTime)
-            {
-                return false;
-            }
-
-            if (dateTime.Kind == DateTimeKind.Unspecified)
-            {
-                return _transitions.Resolve(
-                    _definition,
-                    dateTime.Ticks,
-                    LocalTimeBasis.Local).IsDaylightSavingTime;
-            }
-
-            var utcTicks = GetUtcTicks(dateTime, throwOnInvalid: false);
-            return _transitions.Resolve(
-                _definition,
-                utcTicks,
-                LocalTimeBasis.Utc).IsDaylightSavingTime;
-        }
-
-        public bool IsAmbiguousTime(DateTimeOffset dateTimeOffset)
-        {
-            ArgumentNullException.ThrowIfNull(dateTimeOffset);
-            var local = ConvertTime(dateTimeOffset, this).DateTime;
-            return IsAmbiguousTime(local);
-        }
-
-        public bool IsAmbiguousTime(DateTime dateTime)
-        {
-            if (!SupportsDaylightSavingTime)
-            {
-                return false;
-            }
-
-            var localTicks = GetLocalTicksForInspection(dateTime);
-            return TryGetAmbiguousOffsets(localTicks, out _, out _);
-        }
-
-        public bool IsInvalidTime(DateTime dateTime)
-        {
-            if (dateTime.Kind == DateTimeKind.Utc || !_isLocal &&
-                dateTime.Kind == DateTimeKind.Local)
-            {
-                return false;
-            }
-
-            var localTicks = dateTime.Kind == DateTimeKind.Local
-                ? dateTime.Ticks
-                : dateTime.Ticks;
-            return IsInvalidLocalTicks(localTicks);
-        }
-
-        public TimeSpan[] GetAmbiguousTimeOffsets(DateTime dateTime)
-        {
-            var localTicks = GetLocalTicksForInspection(dateTime);
-            if (!TryGetAmbiguousOffsets(localTicks, out var first, out var second))
-            {
-                throw new ArgumentException(
-                    "The supplied time is not ambiguous.",
-                    nameof(dateTime));
-            }
-            return new[] { first, second };
-        }
-
-        public TimeSpan[] GetAmbiguousTimeOffsets(DateTimeOffset dateTimeOffset)
-        {
-            ArgumentNullException.ThrowIfNull(dateTimeOffset);
-            return GetAmbiguousTimeOffsets(ConvertTime(dateTimeOffset, this).DateTime);
-        }
-
-        public AdjustmentRule[] GetAdjustmentRules() =>
-            (AdjustmentRule[])GetOrCreateAdjustmentRules().Clone();
-
-        public bool HasSameRules(TimeZoneInfo other)
-        {
-            ArgumentNullException.ThrowIfNull(other);
-            var rules = GetOrCreateAdjustmentRules();
-            var otherRules = other.GetOrCreateAdjustmentRules();
-            if (BaseUtcOffset != other.BaseUtcOffset ||
-                SupportsDaylightSavingTime != other.SupportsDaylightSavingTime ||
-                rules.Length != otherRules.Length)
-            {
-                return false;
-            }
-
-            for (var index = 0; index < rules.Length; index++)
-            {
-                if (!rules[index].Equals(otherRules[index]))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
         public static TimeZoneInfo FindSystemTimeZoneById(string id)
         {
-            ArgumentNullException.ThrowIfNull(id);
-            if (id == UtcId || id == "Etc/UTC")
+            switch (TryFindSystemTimeZoneById(id, out var value, out var e))
             {
-                return Utc;
-            }
-            try
-            {
-                return (s_catalog ??= new TimeZoneCatalog()).Resolve(id);
-            }
-            catch (TimeZoneAssetValidationException exception)
-            {
-                throw new InvalidTimeZoneException(
-                    "The selected timezone asset is invalid.",
-                    exception);
-            }
-            catch (PlatformNotSupportedException exception)
-            {
-                throw new TimeZoneNotFoundException(
-                    "The timezone is not present in the selected asset.",
-                    exception);
+                case TimeZoneInfoResult.Success:
+                    return value!;
+                case TimeZoneInfoResult.InvalidTimeZoneException:
+                    throw e!;
+                case TimeZoneInfoResult.SecurityException:
+                    throw new SecurityException(SR.Format(SR.Security_CannotReadFileData, id), e);
+                default:
+                    throw new TimeZoneNotFoundException(SR.Format(SR.TimeZoneNotFound_MissingData, id), e);
             }
         }
 
         public static bool TryFindSystemTimeZoneById(
             string id,
-            out TimeZoneInfo? timeZoneInfo)
+            [NotNullWhen(true)] out TimeZoneInfo? timeZoneInfo) =>
+            TryFindSystemTimeZoneById(id, out timeZoneInfo, out _) == TimeZoneInfoResult.Success;
+
+        // UTC in any case is TimeZoneInfo.Utc; other ids come from the catalog: the zones already read (in any case), or
+        // the asset's zone of exactly that name, failing as desktop .NET fails to read a zoneinfo file.
+        private static TimeZoneInfoResult TryFindSystemTimeZoneById(
+            string id,
+            out TimeZoneInfo? timeZone,
+            out Exception? e)
         {
+            if (string.Equals(id, UtcId, StringComparison.OrdinalIgnoreCase))
+            {
+                timeZone = Utc;
+                e = null;
+                return TimeZoneInfoResult.Success;
+            }
+
             ArgumentNullException.ThrowIfNull(id);
-            try
+            if (id.Length == 0 || id.Length > MaxKeyLength || id.Contains('\0'))
             {
-                timeZoneInfo = FindSystemTimeZoneById(id);
-                return true;
+                timeZone = null;
+                e = null;
+                return TimeZoneInfoResult.TimeZoneNotFoundException;
             }
-            catch (TimeZoneNotFoundException)
-            {
-                timeZoneInfo = null;
-                return false;
-            }
-            catch (InvalidTimeZoneException)
-            {
-                timeZoneInfo = null;
-                return false;
-            }
+
+            return Catalog.TryResolve(id, out timeZone, out e);
         }
 
         public static ReadOnlyCollection<TimeZoneInfo> GetSystemTimeZones() =>
             GetSystemTimeZones(skipSorting: false);
 
-        public static ReadOnlyCollection<TimeZoneInfo> GetSystemTimeZones(bool skipSorting)
+        // UTC and the asset's zones that zone.tab lists, as desktop .NET lists the zones of its zoneinfo directory; the
+        // collection is kept until ClearCachedData.
+        public static ReadOnlyCollection<TimeZoneInfo> GetSystemTimeZones(bool skipSorting) =>
+            Catalog.GetSystemTimeZones(skipSorting);
+
+        public static TimeZoneInfo FromSerializedString(string source)
         {
-            List<TimeZoneInfo> zones;
-            try
+            ArgumentNullException.ThrowIfNull(source);
+
+            if (source.Length == 0)
             {
-                zones = (s_catalog ??= new TimeZoneCatalog()).GetAll();
+                throw new ArgumentException(SR.Format(SR.Argument_InvalidSerializedString, source), nameof(source));
             }
-            catch (TimeZoneAssetValidationException exception)
-            {
-                throw new InvalidTimeZoneException(
-                    "The selected timezone asset is invalid.",
-                    exception);
-            }
-            if (!skipSorting)
-            {
-                zones.Sort(static (left, right) =>
-                {
-                    var offset = left.BaseUtcOffset.CompareTo(right.BaseUtcOffset);
-                    return offset == 0
-                        ? string.CompareOrdinal(left.DisplayName, right.DisplayName)
-                        : offset;
-                });
-            }
-            return new ReadOnlyCollection<TimeZoneInfo>(zones);
+
+            return StringSerializer.GetDeserializedTimeZoneInfo(source);
         }
 
-        public static DateTime ConvertTime(DateTime dateTime, TimeZoneInfo destinationTimeZone)
-        {
-            ArgumentNullException.ThrowIfNull(destinationTimeZone);
-            var source = dateTime.Kind == DateTimeKind.Utc ? Utc : Local;
-            return ConvertTime(dateTime, source, destinationTimeZone);
-        }
+        public string ToSerializedString() => StringSerializer.GetSerializedString(this);
 
-        public static DateTime ConvertTime(
-            DateTime dateTime,
-            TimeZoneInfo sourceTimeZone,
-            TimeZoneInfo destinationTimeZone)
-        {
-            ArgumentNullException.ThrowIfNull(sourceTimeZone);
-            ArgumentNullException.ThrowIfNull(destinationTimeZone);
-
-            var sourceKind = sourceTimeZone._isUtc
-                ? DateTimeKind.Utc
-                : sourceTimeZone._isLocal
-                    ? DateTimeKind.Local
-                    : DateTimeKind.Unspecified;
-            if (dateTime.Kind != DateTimeKind.Unspecified &&
-                dateTime.Kind != sourceKind)
-            {
-                throw new ArgumentException(
-                    "The supplied DateTime.Kind does not match the source timezone.",
-                    nameof(sourceTimeZone));
-            }
-
-            if (sourceTimeZone.IsInvalidTime(dateTime))
-            {
-                throw new ArgumentException(
-                    "The supplied time is invalid in the source timezone.",
-                    nameof(dateTime));
-            }
-
-            if (dateTime.Kind != DateTimeKind.Unspecified &&
-                sourceKind == (destinationTimeZone._isUtc
-                    ? DateTimeKind.Utc
-                    : destinationTimeZone._isLocal
-                        ? DateTimeKind.Local
-                        : DateTimeKind.Unspecified))
-            {
-                return dateTime;
-            }
-
-            var utcTicks = sourceTimeZone.GetUtcTicks(dateTime, throwOnInvalid: true);
-            var destination = destinationTimeZone._transitions.Resolve(
-                destinationTimeZone._definition,
-                utcTicks,
-                LocalTimeBasis.Utc);
-            var targetTicks = utcTicks + destination.Ticks;
-            if ((ulong)targetTicks > (ulong)DateTime.MaxTicks)
-            {
-                targetTicks = targetTicks < 0 ? 0 : DateTime.MaxTicks;
-            }
-            var kind = destinationTimeZone._isUtc
-                ? DateTimeKind.Utc
-                : destinationTimeZone._isLocal
-                    ? DateTimeKind.Local
-                    : DateTimeKind.Unspecified;
-            return kind == DateTimeKind.Local
-                ? new DateTime(
-                    targetTicks,
-                    DateTimeKind.Local,
-                    destination.IsAmbiguousDaylightSavingTime)
-                : new DateTime(targetTicks, kind);
-        }
-
-        public static DateTimeOffset ConvertTime(
-            DateTimeOffset dateTimeOffset,
-            TimeZoneInfo destinationTimeZone)
-        {
-            ArgumentNullException.ThrowIfNull(destinationTimeZone);
-            var utcTicks = dateTimeOffset.UtcDateTime.Ticks;
-            var offset = destinationTimeZone._transitions.Resolve(
-                destinationTimeZone._definition,
-                utcTicks,
-                LocalTimeBasis.Utc);
-            var targetTicks = utcTicks + offset.Ticks;
-            if (targetTicks > DateTime.MaxValue.Ticks)
-            {
-                return DateTimeOffset.MaxValue;
-            }
-            if (targetTicks < DateTime.MinValue.Ticks)
-            {
-                return DateTimeOffset.MinValue;
-            }
-            return new DateTimeOffset(targetTicks, new TimeSpan(offset.Ticks));
-        }
-
-        public static DateTime ConvertTimeFromUtc(
-            DateTime dateTime,
-            TimeZoneInfo destinationTimeZone) =>
-            ConvertTime(dateTime, Utc, destinationTimeZone);
-
-        public static DateTime ConvertTimeToUtc(DateTime dateTime) =>
-            ConvertTime(dateTime, Local, Utc);
-
-        public static DateTime ConvertTimeToUtc(
-            DateTime dateTime,
-            TimeZoneInfo sourceTimeZone) =>
-            ConvertTime(dateTime, sourceTimeZone, Utc);
-
-        public static DateTime ConvertTimeBySystemTimeZoneId(
-            DateTime dateTime,
-            string destinationTimeZoneId) =>
-            ConvertTime(dateTime, FindSystemTimeZoneById(destinationTimeZoneId));
-
-        public static DateTime ConvertTimeBySystemTimeZoneId(
-            DateTime dateTime,
-            string sourceTimeZoneId,
-            string destinationTimeZoneId) =>
-            ConvertTime(
-                dateTime,
-                FindSystemTimeZoneById(sourceTimeZoneId),
-                FindSystemTimeZoneById(destinationTimeZoneId));
-
-        public static DateTimeOffset ConvertTimeBySystemTimeZoneId(
-            DateTimeOffset dateTimeOffset,
-            string destinationTimeZoneId) =>
-            ConvertTime(dateTimeOffset, FindSystemTimeZoneById(destinationTimeZoneId));
-
-        public static TimeZoneInfo CreateCustomTimeZone(
-            string id,
-            TimeSpan baseUtcOffset,
-            string? displayName,
-            string? standardDisplayName) =>
-            throw UnsupportedCustomZone();
-
-        public static TimeZoneInfo CreateCustomTimeZone(
-            string id,
-            TimeSpan baseUtcOffset,
-            string? displayName,
-            string? standardDisplayName,
-            string? daylightDisplayName,
-            AdjustmentRule[]? adjustmentRules) =>
-            throw UnsupportedCustomZone();
-
-        public static TimeZoneInfo CreateCustomTimeZone(
-            string id,
-            TimeSpan baseUtcOffset,
-            string? displayName,
-            string? standardDisplayName,
-            string? daylightDisplayName,
-            AdjustmentRule[]? adjustmentRules,
-            bool disableDaylightSavingTime) =>
-            throw UnsupportedCustomZone();
-
-        public static TimeZoneInfo FromSerializedString(string source) =>
-            throw new PlatformNotSupportedException(
-                "Serialized timezone data is not supported.");
-
-        public string ToSerializedString() =>
-            throw new PlatformNotSupportedException(
-                "Serialized timezone data is not supported.");
-
+        // Without globalization data, as desktop .NET in invariant mode, no id converts.
         public static bool TryConvertIanaIdToWindowsId(
             string ianaId,
-            out string? windowsId)
+            [NotNullWhen(true)] out string? windowsId)
         {
-            ArgumentNullException.ThrowIfNull(ianaId);
             windowsId = null;
             return false;
         }
 
         public static bool TryConvertWindowsIdToIanaId(
             string windowsId,
-            out string? ianaId) =>
+            [NotNullWhen(true)] out string? ianaId) =>
             TryConvertWindowsIdToIanaId(windowsId, null, out ianaId);
 
         public static bool TryConvertWindowsIdToIanaId(
             string windowsId,
             string? region,
-            out string? ianaId)
+            [NotNullWhen(true)] out string? ianaId)
         {
-            ArgumentNullException.ThrowIfNull(windowsId);
             ianaId = null;
             return false;
         }
@@ -495,141 +230,39 @@ namespace System
                 0,
                 false,
                 Array.Empty<TimeZoneTransition>());
-            return new TimeZoneInfo(
-                UtcId,
-                definition,
-                new TimeZoneTransitionResolver(),
-                isUtc: true,
-                isLocal: false,
-                hasIanaId: true,
-                Array.Empty<AdjustmentRule>());
+            return new TimeZoneInfo(definition, s_transitionResolver);
         }
 
-        private static TimeZoneInfo CreateLocal()
+        private static TimeZoneCatalog Catalog => s_catalog ??= new TimeZoneCatalog();
+
+        private static TimeZoneInfo CreateLocal() => Catalog.CreateLocal();
+
+        // Desktop .NET's rules for the zone: generated from the TZif tables the first time they are asked for.
+        private AdjustmentRule[]? GetRawAdjustmentRules()
         {
-            return (s_catalog ??= new TimeZoneCatalog()).CreateLocal();
+            var tzif = _tzif;
+            if (tzif != null)
+            {
+                _adjustmentRules = TZif_GenerateAdjustmentRules(_baseUtcOffset, tzif);
+                _tzif = null;
+            }
+            return _adjustmentRules;
         }
 
-        private long GetUtcTicks(DateTime dateTime, bool throwOnInvalid)
+        // Bitmap covering the ASCII range. The bits is set for the characters [a-z], [A-Z], [0-9], '/', '-', and '_'.
+        private static ReadOnlySpan<byte> AsciiBitmap => [0x00, 0x00, 0x00, 0x00, 0x00, 0xA8, 0xFF, 0x03, 0xFE, 0xFF, 0xFF, 0x87, 0xFE, 0xFF, 0xFF, 0x07];
+
+        private static bool IdContainsAnyDisallowedChars(string zoneId)
         {
-            if (dateTime.Kind == DateTimeKind.Utc)
+            for (int i = 0; i < zoneId.Length; i++)
             {
-                return dateTime.Ticks;
-            }
-
-            var localTicks = dateTime.Ticks;
-            if (throwOnInvalid && IsInvalidTime(dateTime))
-            {
-                throw new ArgumentException(
-                    "The supplied time is invalid in the source timezone.",
-                    nameof(dateTime));
-            }
-
-            if (dateTime.Kind == DateTimeKind.Local && !_isLocal)
-            {
-                var localOffset = PlatformServices.LocalTimeOffsets.Resolve(
-                    localTicks,
-                    LocalTimeBasis.Local);
-                return checked(localTicks - localOffset.Ticks);
-            }
-
-            var offset = _transitions.Resolve(
-                _definition,
-                localTicks,
-                dateTime.IsAmbiguousDaylightSavingTime()
-                    ? LocalTimeBasis.LocalAmbiguousDaylight
-                    : LocalTimeBasis.Local);
-            return localTicks - offset.Ticks;
-        }
-
-        private long GetLocalTicksForInspection(DateTime dateTime)
-        {
-            if (dateTime.Kind == DateTimeKind.Unspecified || _isLocal &&
-                dateTime.Kind == DateTimeKind.Local)
-            {
-                return dateTime.Ticks;
-            }
-
-            var utcTicks = dateTime.Kind == DateTimeKind.Utc
-                ? dateTime.Ticks
-                : GetUtcTicks(dateTime, throwOnInvalid: false);
-            var offset = _transitions.Resolve(
-                _definition,
-                utcTicks,
-                LocalTimeBasis.Utc);
-            return checked(utcTicks + offset.Ticks);
-        }
-
-        private bool IsInvalidLocalTicks(long localTicks)
-        {
-            return TimeZoneTransitionResolver.IsInvalidLocalTime(
-                _definition,
-                localTicks);
-        }
-
-        private bool TryGetAmbiguousOffsets(
-            long localTicks,
-            out TimeSpan first,
-            out TimeSpan second)
-        {
-            if (TimeZoneTransitionResolver.TryGetAmbiguousOffsets(
-                _definition,
-                localTicks,
-                out var firstSeconds,
-                out var secondSeconds))
-            {
-                first = TimeSpan.FromSeconds(firstSeconds);
-                second = TimeSpan.FromSeconds(secondSeconds);
-                return true;
-            }
-            first = default;
-            second = default;
-            return false;
-        }
-
-        private static long AddSeconds(long unixSeconds, int offsetSeconds)
-        {
-            if (unixSeconds > 253402300799L)
-            {
-                return long.MaxValue;
-            }
-            if (unixSeconds < -62135596800L)
-            {
-                return long.MinValue;
-            }
-
-            var ticks = UnixEpochTicks + unixSeconds * TicksPerSecond;
-            var offsetTicks = offsetSeconds * TicksPerSecond;
-            return offsetTicks > 0 && ticks > long.MaxValue - offsetTicks
-                ? long.MaxValue
-                : offsetTicks < 0 && ticks < long.MinValue - offsetTicks
-                    ? long.MinValue
-                    : ticks + offsetTicks;
-        }
-
-        private static int ResolveBaseUtcOffsetSeconds(TimeZoneDefinition definition)
-        {
-            for (var index = definition.Transitions.Length - 1; index >= 0; index--)
-            {
-                var transition = definition.Transitions[index];
-                if (!transition.IsDaylightSavingTime)
+                int c = zoneId[i];
+                if (c > 0x7F)
                 {
-                    return transition.OffsetSeconds;
+                    return true;
                 }
-            }
-
-            return definition.InitialOffsetSeconds;
-        }
-
-        private static bool HasDaylightTransitions(TimeZoneDefinition definition)
-        {
-            if (definition.InitialDaylightSavingTime)
-            {
-                return true;
-            }
-            foreach (var transition in definition.Transitions)
-            {
-                if (transition.IsDaylightSavingTime)
+                int value = c >> 3;
+                if ((AsciiBitmap[value] & (1 << (c & 7))) == 0)
                 {
                     return true;
                 }
@@ -637,196 +270,205 @@ namespace System
             return false;
         }
 
-        private AdjustmentRule[] GetOrCreateAdjustmentRules() =>
-            _adjustmentRules ??= CreateAdjustmentRules(_definition);
+        // Handle UTC and its aliases per https://github.com/unicode-org/cldr/blob/master/common/bcp47/timezone.xml, as
+        // upstream's TimeZoneInfo.Unix.cs does.
+        private static bool IsUtcAlias(string id) =>
+            id.Equals("Etc/UTC", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("Etc/UCT", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("Etc/Universal", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("Etc/Zulu", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("UCT", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("UTC", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("Universal", StringComparison.OrdinalIgnoreCase) ||
+            id.Equals("Zulu", StringComparison.OrdinalIgnoreCase);
 
-        private static AdjustmentRule[] CreateAdjustmentRules(
-            TimeZoneDefinition definition)
+        // Desktop .NET's names without globalization data: "(UTC+10:00) Australia/Melbourne", and the TZif abbreviations
+        // in effect now; UTC's aliases are "(UTC) Coordinated Universal Time".
+        private string PopulateDisplayName()
         {
-            if (definition.Transitions.Length == 0)
+            if (IsUtcAlias(_id))
             {
-                return Array.Empty<AdjustmentRule>();
+                return "(UTC) " + StandardName;
             }
-
-            var rules = new List<AdjustmentRule>(definition.Transitions.Length + 1);
-            var baseOffsetSeconds = NormalizeOffsetToMinute(
-                ResolveBaseUtcOffsetSeconds(definition));
-            var start = DateTime.MinValue;
-            var periodOffsetSeconds = definition.InitialOffsetSeconds;
-            var periodIsDaylight = definition.InitialDaylightSavingTime;
-            foreach (var transition in definition.Transitions)
-            {
-                var transitionTicks = AddSeconds(transition.UnixSeconds, 0);
-                if (transitionTicks <= DateTime.MinValue.Ticks)
-                {
-                    periodOffsetSeconds = transition.OffsetSeconds;
-                    periodIsDaylight = transition.IsDaylightSavingTime;
-                    continue;
-                }
-                if (transitionTicks > DateTime.MaxValue.Ticks)
-                {
-                    break;
-                }
-
-                var transitionInstant = new DateTime(transitionTicks, DateTimeKind.Utc);
-                rules.Add(CreateTransitionPeriodRule(
-                    start,
-                    transitionInstant.AddTicks(-1),
-                    baseOffsetSeconds,
-                    periodOffsetSeconds,
-                    periodIsDaylight));
-                start = transitionInstant;
-                periodOffsetSeconds = transition.OffsetSeconds;
-                periodIsDaylight = transition.IsDaylightSavingTime;
-            }
-
-            rules.Add(CreateTransitionPeriodRule(
-                start,
-                DateTime.MaxValue,
-                baseOffsetSeconds,
-                periodOffsetSeconds,
-                periodIsDaylight));
-            return rules.ToArray();
+            var offset = _baseUtcOffset;
+            var negative = offset < TimeSpan.Zero;
+            var hours = negative ? -offset.Hours : offset.Hours;
+            var minutes = negative ? -offset.Minutes : offset.Minutes;
+            return string.Concat(
+                negative ? "(UTC-" : "(UTC+",
+                TwoDigits(hours),
+                ":",
+                TwoDigits(minutes),
+                ") ",
+                _id);
         }
 
-        private static AdjustmentRule CreateTransitionPeriodRule(
-            DateTime start,
-            DateTime end,
-            int baseOffsetSeconds,
-            int periodOffsetSeconds,
-            bool isDaylight)
-        {
-            var transitionOffset = TimeSpan.FromSeconds(periodOffsetSeconds) -
-                TimeSpan.FromSeconds(baseOffsetSeconds);
-            if (transitionOffset.Ticks % TimeSpan.TicksPerMinute != 0)
-            {
-                transitionOffset = new TimeSpan(
-                    transitionOffset.Hours,
-                    transitionOffset.Minutes,
-                    0);
-            }
+        private string PopulateStandardDisplayName() =>
+            IsUtcAlias(_id) ? InvariantUtcStandardDisplayName : _standardAbbrevName ?? string.Empty;
 
-            var daylightDelta = isDaylight ? transitionOffset : TimeSpan.Zero;
-            var baseUtcOffsetDelta = isDaylight ? TimeSpan.Zero : transitionOffset;
-            var rule = AdjustmentRule.CreateAdjustmentRule(
-                start,
-                end,
-                daylightDelta,
-                isDaylight ? s_daylightRuleMarker : default,
-                default,
-                baseUtcOffsetDelta,
-                noDaylightTransitions: true);
-            return NormalizeAdjustmentRuleOffset(baseOffsetSeconds, rule);
-        }
+        private string PopulateDaylightDisplayName() =>
+            IsUtcAlias(_id) ? StandardName : _daylightAbbrevName ?? _standardAbbrevName ?? string.Empty;
 
-        private static AdjustmentRule NormalizeAdjustmentRuleOffset(
-            int baseOffsetSeconds,
-            AdjustmentRule rule)
-        {
-            var utcOffset = TimeSpan.FromSeconds(baseOffsetSeconds) +
-                rule.BaseUtcOffsetDelta +
-                (rule.HasDaylightSaving ? rule.DaylightDelta : TimeSpan.Zero);
-            var maximum = TimeSpan.FromHours(14);
-            var minimum = TimeSpan.FromHours(-14);
-            var adjustment = utcOffset > maximum
-                ? maximum - utcOffset
-                : utcOffset < minimum
-                    ? minimum - utcOffset
-                    : TimeSpan.Zero;
-            return adjustment == TimeSpan.Zero
-                ? rule
-                : AdjustmentRule.CreateAdjustmentRule(
-                    rule.DateStart,
-                    rule.DateEnd,
-                    rule.DaylightDelta,
-                    rule.DaylightTransitionStart,
-                    rule.DaylightTransitionEnd,
-                    rule.BaseUtcOffsetDelta + adjustment,
-                    rule.NoDaylightTransitions);
-        }
+        private static string TwoDigits(int value) =>
+            new string([(char)('0' + value / 10), (char)('0' + value % 10)]);
 
-        private static int NormalizeOffsetToMinute(int offsetSeconds) =>
-            offsetSeconds / 60 * 60;
-
-        private static PlatformNotSupportedException UnsupportedCustomZone() =>
-            new("Custom timezone definitions are not supported.");
-
+        // The zones of the time zone asset, read when first asked for and kept until ClearCachedData; UTC's id is UTC.
         private sealed class TimeZoneCatalog
         {
             private readonly string? _localId;
-            private readonly TimeZoneAsset? _asset;
-            private readonly ITimeZoneDefinitionResolver? _definitions;
-            private readonly ITimeZoneTransitionResolver _transitions =
-                new TimeZoneTransitionResolver();
+            private readonly TimeZoneDefinition? _localDefinition;
+            private readonly ITimeZoneAssetSource _assets;
+            private readonly ITimeZoneTransitionResolver _transitions = s_transitionResolver;
+            // Ids in any case, as desktop .NET caches the zones it has read.
             private readonly Dictionary<string, TimeZoneInfo> _zones =
-                new Dictionary<string, TimeZoneInfo>(StringComparer.Ordinal);
+                new Dictionary<string, TimeZoneInfo>(StringComparer.OrdinalIgnoreCase) { { UtcId, s_utc } };
+            private ReadOnlyCollection<TimeZoneInfo>? _systemTimeZones;
+            private ReadOnlyCollection<TimeZoneInfo>? _unsortedSystemTimeZones;
 
             internal TimeZoneCatalog()
             {
                 var snapshot = PlatformServices.TimeZoneCatalogSnapshot;
                 _localId = snapshot.LocalId;
-                if (_localId == null || _localId == UtcId || _localId == "Etc/UTC")
-                {
-                    return;
-                }
-                _asset = snapshot.Asset;
-                _definitions = snapshot.Definitions;
+                _localDefinition = snapshot.LocalDefinition;
+                _assets = snapshot.Assets;
             }
 
+            // Local is its own instance, never the one FindSystemTimeZoneById returns, so only TimeZoneInfo.Local
+            // converts as DateTimeKind.Local. Without a zone (TZ unset, or its zone missing or unreadable) it is UTC.
             internal TimeZoneInfo CreateLocal()
             {
-                if (_localId == null || _localId == UtcId || _localId == "Etc/UTC")
+                if (_localDefinition != null)
                 {
-                    return new TimeZoneInfo(
-                        UtcId,
-                        s_utc._definition,
-                        s_utc._transitions,
-                        isUtc: false,
-                        isLocal: true,
-                        hasIanaId: true,
-                        Array.Empty<AdjustmentRule>());
+                    return new TimeZoneInfo(_localId!, _localDefinition, _transitions);
                 }
-                return Create(_localId, isLocal: true);
+                return _localId == null || _localId == UtcId
+                    ? new TimeZoneInfo(s_utc._definition, s_utc._transitions)
+                    : new TimeZoneInfo(_localId, s_utc._definition, _transitions);
             }
 
-            internal TimeZoneInfo Resolve(string id) =>
-                _zones.TryGetValue(id, out var zone)
-                    ? zone
-                    : Create(id, isLocal: false);
-
-            internal List<TimeZoneInfo> GetAll()
+            internal TimeZoneInfoResult TryResolve(string id, out TimeZoneInfo? zone, out Exception? e)
             {
-                var result = new List<TimeZoneInfo> { Utc };
-                if (_asset != null)
+                e = null;
+                if (_zones.TryGetValue(id, out zone))
                 {
-                    foreach (var zone in _asset.Zones)
-                    {
-                        result.Add(Create(zone.Name, isLocal: false));
-                    }
+                    return TimeZoneInfoResult.Success;
+                }
+                var result = TryRead(id, out zone, out e);
+                if (result == TimeZoneInfoResult.Success)
+                {
+                    _zones.Add(id, zone!);
                 }
                 return result;
             }
 
-            private TimeZoneInfo Create(string id, bool isLocal)
+            // Upstream's TryGetTimeZoneFromLocalMachineCore over the asset in place of the zoneinfo directory: an id
+            // that is no file name, a zone the asset lacks (or no asset), a directory of zones, and data that cannot
+            // be read fail as reading their files fails there.
+            private TimeZoneInfoResult TryRead(string id, out TimeZoneInfo? zone, out Exception? e)
             {
-                if (_definitions == null)
+                zone = null;
+                e = null;
+                if (id[0] == '/' || IdContainsAnyDisallowedChars(id))
                 {
-                    throw new PlatformNotSupportedException(
-                        "A non-UTC timezone asset is not configured.");
+                    e = new TimeZoneNotFoundException(SR.Format(SR.InvalidTimeZone_InvalidId, id));
+                    return TimeZoneInfoResult.TimeZoneNotFoundException;
                 }
-                var definition = _definitions.Resolve(id);
-                var zone = new TimeZoneInfo(
-                    id,
-                    definition,
-                    _transitions,
-                    isUtc: false,
-                    isLocal,
-                    hasIanaId: true,
-                    null);
-                _zones[id] = zone;
-                return zone;
+                if (TimeZoneIds.IsUtcFile(id))
+                {
+                    zone = new TimeZoneInfo(id, s_utc._definition, _transitions);
+                    return TimeZoneInfoResult.Success;
+                }
+                if (!_assets.TryOpen(out var zones, out var failure))
+                {
+                    if (failure is FileNotFoundException)
+                    {
+                        e = failure;
+                        return TimeZoneInfoResult.TimeZoneNotFoundException;
+                    }
+                    e = new InvalidTimeZoneException(
+                        SR.Format(SR.InvalidTimeZone_InvalidFileData, id, _assets.Path),
+                        failure);
+                    return TimeZoneInfoResult.InvalidTimeZoneException;
+                }
+                if (!zones.Asset.Contains(id) && zones.Asset.ContainsDirectory(id))
+                {
+                    // A directory cannot be opened as a zone's file.
+                    e = new UnauthorizedAccessException(SR.Format(SR.UnauthorizedAccess_IODenied_Path, id));
+                    return TimeZoneInfoResult.SecurityException;
+                }
+                try
+                {
+                    zone = new TimeZoneInfo(id, zones.Definitions.Resolve(id), _transitions);
+                    return TimeZoneInfoResult.Success;
+                }
+                catch (FileNotFoundException missing)
+                {
+                    // Desktop .NET blames the directory when the zone's own directory is missing too.
+                    var path = id[id.Length - 1] == '/' ? id.Substring(0, id.Length - 1) : id;
+                    var slash = path.LastIndexOf('/');
+                    e = slash > 0 && !zones.Asset.ContainsDirectory(path.Substring(0, slash))
+                        ? new DirectoryNotFoundException(SR.Format(SR.IO_PathNotFound_Path, id))
+                        : missing;
+                    return TimeZoneInfoResult.TimeZoneNotFoundException;
+                }
+                catch (PlatformNotSupportedException invalid)
+                {
+                    e = new InvalidTimeZoneException(SR.Format(SR.InvalidTimeZone_InvalidFileData, id, id), invalid);
+                    return TimeZoneInfoResult.InvalidTimeZoneException;
+                }
             }
 
+            // UTC and the zones zone.tab lists that can be read, as desktop .NET lists its zoneinfo directory; none
+            // but UTC without an asset or when zone.tab cannot be read.
+            internal ReadOnlyCollection<TimeZoneInfo> GetSystemTimeZones(bool skipSorting)
+            {
+                if ((skipSorting ? _unsortedSystemTimeZones : _systemTimeZones) is { } cached)
+                {
+                    return cached;
+                }
+
+                var zones = new List<TimeZoneInfo> { s_utc };
+                if (_assets.TryOpen(out var opened, out _))
+                {
+                    foreach (var id in ReadZoneTable(opened.Asset))
+                    {
+                        if (string.Equals(id, UtcId, StringComparison.OrdinalIgnoreCase) || !opened.Asset.Contains(id))
+                        {
+                            continue;
+                        }
+                        if (TryResolve(id, out var zone, out _) == TimeZoneInfoResult.Success && !zones.Contains(zone!))
+                        {
+                            zones.Add(zone!);
+                        }
+                    }
+                }
+
+                var array = zones.ToArray();
+                if (skipSorting)
+                {
+                    return _unsortedSystemTimeZones = new ReadOnlyCollection<TimeZoneInfo>(array);
+                }
+                // sort by BaseUtcOffset first and by DisplayName second - this is similar to the Windows Date/Time control
+                // panel
+                Array.Sort(array, static (x, y) =>
+                {
+                    int comparison = x.BaseUtcOffset.CompareTo(y.BaseUtcOffset);
+                    return comparison == 0 ? string.CompareOrdinal(x.DisplayName, y.DisplayName) : comparison;
+                });
+                return _systemTimeZones = _unsortedSystemTimeZones = new ReadOnlyCollection<TimeZoneInfo>(array);
+            }
+
+            private static List<string> ReadZoneTable(TimeZoneAsset asset)
+            {
+                try
+                {
+                    return TimeZoneTable.ReadIds(asset);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    return [];
+                }
+            }
         }
     }
 }

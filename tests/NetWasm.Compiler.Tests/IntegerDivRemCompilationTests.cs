@@ -329,7 +329,7 @@ public sealed class IntegerDivRemCompilationTests
                  })
         {
             var body = compilation.Program.Methods.Values.Single(candidate =>
-                candidate.Method.Definition.Name == helperName);
+                candidate.Method.Definition.LoopTwinOf is null && candidate.Method.Definition.Name == helperName);
             var plan = promotions.Create(
                 lowered.Methods[body.Method.Definition.Key]);
 
@@ -379,7 +379,7 @@ public sealed class IntegerDivRemCompilationTests
             instanceFields);
         var lowered = ValidationTestData.Lower(compilation.Program);
         var div96Body = compilation.Program.Methods.Values.Single(body =>
-            body.Method.Definition.Name == "Div96By32");
+            body.Method.Definition.LoopTwinOf is null && body.Method.Definition.Name == "Div96By32");
         var div96 = lowered.Methods[div96Body.Method.Definition.Key];
         compilation.Program.ManagedByRefEffects.Methods.TryGetValue(
             div96Body.Method.CanonicalName,

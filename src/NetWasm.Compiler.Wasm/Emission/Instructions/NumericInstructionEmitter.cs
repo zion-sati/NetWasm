@@ -10,7 +10,8 @@ internal sealed class NumericInstructionEmitter(
     NumericConversionInstructionEmitter conversions,
     NumericComparisonInstructionEmitter comparisons,
     ExceptionalNumericInstructionEmitter exceptional,
-    ConditionalSelectEmitter selects) : InstructionCommandProvider
+    ConditionalSelectEmitter selects,
+    Runtime.SimdVectors.ConstantVectorEmitter constantVectors) : InstructionCommandProvider
 {
     public override ImmutableArray<InstructionCommand> Commands =>
     [
@@ -19,5 +20,6 @@ internal sealed class NumericInstructionEmitter(
         .. comparisons.Commands,
         .. exceptional.Commands,
         .. selects.Commands,
+        .. constantVectors.Commands,
     ];
 }

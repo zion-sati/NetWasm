@@ -12,7 +12,8 @@ namespace NetWasm.Compiler.Analysis.Inlining;
 
 internal sealed class ManagedMethodInliner(
     IManagedInliningResolver resolver,
-    ITerminalContinuationInliningPlanner terminalContinuations) :
+    ITerminalContinuationInliningPlanner terminalContinuations,
+    IJoinedLocalAddressesFactory joinedAddresses) :
     IManagedMethodInliner
 {
     private readonly IManagedInliningResolver _resolver = resolver ??
@@ -20,6 +21,8 @@ internal sealed class ManagedMethodInliner(
     private readonly ITerminalContinuationInliningPlanner _terminalContinuations =
         terminalContinuations ??
         throw new ArgumentNullException(nameof(terminalContinuations));
+    private readonly IJoinedLocalAddressesFactory _joinedAddresses = joinedAddresses ??
+        throw new ArgumentNullException(nameof(joinedAddresses));
 
     // The budgets keep each method far below engine function and local limits
     // and keep compilation time proportional to the input.
@@ -42,10 +45,13 @@ internal sealed class ManagedMethodInliner(
         var expanded = new List<PendingInstruction>(body.Instructions.Length);
         var offsets = new Dictionary<int, int>();
         var producers = new StackSlotProducers(body, instructionEntryStacks);
+        var joined = _joinedAddresses.Create(body, instructionEntryStacks);
         // Stores that receive a value constructed directly in their local.
         var constructed = new HashSet<int>();
         var maximumInlineStack = 0;
         var changed = false;
+        // The methods copied in, with those their own bodies had copied in (InlinedMethods).
+        var inlined = body.InlinedMethods.ToBuilder();
         var loops = LoopSpans.Of(body);
         var exposed = body.Instructions
             .Where((instruction, index) => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress &&
@@ -79,7 +85,8 @@ internal sealed class ManagedMethodInliner(
                     SmallOnly = smallOnly,
                     InLoop = LoopSpans.Contain(loops, instruction.Offset),
                     ConditionsLoop = ConditionsLoop(body, callerIndex),
-                    LocalAddressArguments = Inlining.LocalAddressArguments.Of(body, callerIndex, instructionEntryStacks, producers),
+                    LocalAddressArguments =
+                        Inlining.LocalAddressArguments.Of(body, callerIndex, instructionEntryStacks, producers, joined),
                 });
             }
             if (plan is null ||
@@ -184,6 +191,8 @@ internal sealed class ManagedMethodInliner(
                 callerIndex = terminalContinuation.ConsumedThroughIndex;
             }
             maximumInlineStack = Math.Max(maximumInlineStack, plan.Body.MaxStack + (instance is null ? 0 : 1));
+            inlined.Add(plan.Method.CanonicalName);
+            inlined.UnionWith(plan.Body.InlinedMethods);
             changed = true;
         }
 
@@ -216,6 +225,7 @@ internal sealed class ManagedMethodInliner(
             PinnedLocals = pinned.ToImmutable(),
             Instructions = instructions.MoveToImmutable(),
             ExceptionRegions = [.. body.ExceptionRegions.Select(region => Remap(region, offsets))],
+            InlinedMethods = inlined.ToImmutable(),
         };
     }
 
@@ -287,6 +297,7 @@ internal sealed class ManagedMethodInliner(
                 rewritten with
                 {
                     Operand = Remap(rewritten.Operand, calleeOffsets),
+                    CallSite = CallSites.Inlined(call.CallSite, rewritten.CallSite),
                 },
                 RemapCallerBranch: false));
         }
@@ -350,6 +361,7 @@ internal sealed class ManagedMethodInliner(
                 rewritten with
                 {
                     Operand = Remap(rewritten.Operand, calleeOffsets),
+                    CallSite = CallSites.Inlined(call.CallSite, rewritten.CallSite),
                 },
                 RemapCallerBranch: false));
         }
@@ -369,12 +381,12 @@ internal sealed class ManagedMethodInliner(
     private static readonly FrozenSet<CilOperation> PlainOperations = new[]
     {
         CilOperation.Nop, CilOperation.LoadLocal, CilOperation.StoreLocal, CilOperation.LoadArgument,
-        CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32, CilOperation.LoadFloat64,
+        CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32, CilOperation.LoadFloat64, CilOperation.LoadVector128,
         CilOperation.LoadNull, CilOperation.Duplicate, CilOperation.Pop,
         CilOperation.Add, CilOperation.Subtract, CilOperation.Multiply,
         CilOperation.BitwiseAnd, CilOperation.BitwiseOr, CilOperation.BitwiseXor,
         CilOperation.ShiftLeft, CilOperation.ShiftRightSigned, CilOperation.ShiftRightUnsigned,
-        CilOperation.Negate, CilOperation.OnesComplement, CilOperation.Select,
+        CilOperation.Negate, CilOperation.OnesComplement, CilOperation.Select, CilOperation.ShuffleConstant,
     }.ToFrozenSet();
 
     // The store of a constructed value type into a local of that type, when

@@ -139,7 +139,7 @@ internal static class UnitActorFixture
         functions.ToFrozenDictionary(function => function.Symbol, function => function.Index, StringComparer.Ordinal));
 
     internal static ManagedBodyEmission Emission(byte[] body, FilterEnvironmentLayout? environment = null) => new(
-        new("f", WasmFunctionType.Create(CliValueKind.I4), body) { IsNoInlining = true }, "env",
+        new("f", WasmFunctionType.Create(CliValueKind.I4), body) { IsNoInlining = true, CallSites = [0, 5] }, "env",
         environment ?? FilterEnvironmentLayout.Empty,
         new("record", "key", new(body, 2, 0, null, "key", FilterEnvironmentLayout.Empty,
             ImmutableDictionary<int, int>.Empty.Add(0, 1))))
@@ -228,6 +228,7 @@ public sealed class CompiledUnitCapturerTests
         Assert.Equal(("f", CliValueKind.I4, true, "env", 2), (unit.FunctionName, unit.Result, unit.IsNoInlining, unit.EnvironmentKey,
             unit.InstructionCount));
         Assert.Equal(emission.Dependencies, unit.Dependencies);
+        Assert.Equal([0, 5], unit.CallSites);
         Assert.Empty(unit.ExceptionGroups!.Value);
         // No root-map analysis recorded what it read: the unit keeps no root map.
         Assert.Null(unit.RootMap);
@@ -536,6 +537,7 @@ public sealed class CompiledUnitRestorerTests
             Parameters = [CliValueKind.I8],
             IsAggressiveInlining = true,
             BlockEmissionCounts = ImmutableDictionary<int, int>.Empty.Add(0, 2),
+            CallSites = [7],
         };
         state.Store = UnitActorFixture.Store(unit);
 
@@ -548,6 +550,7 @@ public sealed class CompiledUnitRestorerTests
             restored.Function.Type.Result, restored.Function.IsAggressiveInlining));
         Assert.Equal((environment, "record", 2), (restored.EnvironmentKey, restored.Record.Identity,
             restored.Record.Emission.OriginalBlockEmissionCounts[0]));
+        Assert.Equal([7], restored.Function.CallSites);
     }
 
     [Theory]

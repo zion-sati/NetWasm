@@ -91,7 +91,7 @@ public sealed class ManagedThrowFunctionAppenderTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ThrowReplacesTagsWithTheirGettersExceptions(bool wasm64)
+    public void ThrowReplacesTagsWithTheirGettersExceptionsAndTrapsAfterAStopsReport(bool wasm64)
     {
         var helpers = new EntityKey(Assembly, 0x02000010);
         var other = new EntityKey(Assembly, 0x02000011);
@@ -103,6 +103,7 @@ public sealed class ManagedThrowFunctionAppenderTests
             Method(0x06000011, other, "GetNullReferenceException"),
             Method(0x06000012, helpers, "GetNullReferenceException"),
             Method(0x06000013, helpers, "Unrelated"),
+            Method(0x06000014, helpers, "ReportDispatchMiss"),
         };
         var program = new Program(methods)
         {
@@ -125,7 +126,12 @@ public sealed class ManagedThrowFunctionAppenderTests
                 OptionalFunctionIndex.At(37),
                 OptionalFunctionIndex.At(38),
                 [.. methods.Select(static method => new ManagedDefinitionEmission(default!, method.Key))],
-                new Indices { [new(Assembly, 0x06000010)] = 51, [new(Assembly, 0x06000012)] = 50 });
+                new Indices
+                {
+                    [new(Assembly, 0x06000010)] = 51,
+                    [new(Assembly, 0x06000012)] = 50,
+                    [new(Assembly, 0x06000014)] = 52,
+                });
 
         byte constant = wasm64 ? WasmOpcodes.I64Constant : WasmOpcodes.I32Constant;
         Assert.Equal(
@@ -141,6 +147,9 @@ public sealed class ManagedThrowFunctionAppenderTests
                 WasmOpcodes.LocalGet, 0, constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.IndexOutOfRange),
                 wasm64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal, WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
                 WasmOpcodes.Call, 51, WasmOpcodes.LocalSet, 0, WasmOpcodes.Branch, 1, WasmOpcodes.End,
+                WasmOpcodes.LocalGet, 0, constant, (byte)RuntimeExceptionGetters.Tag(ManagedExceptionKind.DispatchMiss),
+                wasm64 ? WasmOpcodes.I64Equal : WasmOpcodes.I32Equal, WasmOpcodes.If, WasmOpcodes.EmptyBlockType,
+                WasmOpcodes.Call, 52, WasmOpcodes.Unreachable, WasmOpcodes.End,
                 WasmOpcodes.Unreachable, WasmOpcodes.End,
                 WasmOpcodes.LocalGet, 0,
                 WasmOpcodes.Call, (byte)imports.Resolve(RuntimeImportSymbol.BeginThrow),

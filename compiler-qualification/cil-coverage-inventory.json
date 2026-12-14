@@ -16,7 +16,9 @@
     "LoadRectangularArrayElement",
     "StoreRectangularArrayElement",
     "LoadRectangularArrayElementAddress",
-    "Select"
+    "Select",
+    "ShuffleConstant",
+    "LoadVector128"
   ],
   "families": {
     "ConstantsStackLocalsArguments": {
@@ -664,6 +666,7 @@
         "LoadInt64",
         "LoadFloat32",
         "LoadFloat64",
+        "LoadVector128",
         "LoadNull",
         "LoadString",
         "Duplicate",
@@ -754,6 +757,7 @@
         "Negate",
         "OnesComplement",
         "Select",
+        "ShuffleConstant",
         "AddChecked",
         "AddCheckedUnsigned",
         "SubtractChecked",

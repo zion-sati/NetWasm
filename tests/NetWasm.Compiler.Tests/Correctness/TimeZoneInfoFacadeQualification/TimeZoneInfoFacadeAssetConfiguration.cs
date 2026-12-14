@@ -21,7 +21,8 @@ internal sealed class TimeZoneInfoFacadeAssetConfiguration : IDisposable
 
     private string? TemporaryAssetPath { get; }
 
-    internal static TimeZoneInfoFacadeAssetConfiguration FromEnvironment()
+    // The selected asset, run in TZ's zone (Australia/Melbourne when TZ is unset) or the given one.
+    internal static TimeZoneInfoFacadeAssetConfiguration FromEnvironment(string? timeZone = null)
     {
         var assetPath = Environment.GetEnvironmentVariable(
             "NETWASM_TIMEZONE_ASSET_PATH");
@@ -33,9 +34,9 @@ internal sealed class TimeZoneInfoFacadeAssetConfiguration : IDisposable
 
         return new(
             Path.GetFullPath(assetPath),
-            Environment.GetEnvironmentVariable("TZ") is { Length: > 0 } timeZone
-                ? timeZone
-                : "Australia/Melbourne",
+            timeZone ?? (Environment.GetEnvironmentVariable("TZ") is { Length: > 0 } configured
+                ? configured
+                : "Australia/Melbourne"),
             null);
     }
 

@@ -61,7 +61,7 @@ public sealed class LocalPackageFileReader : IPackageFileReader
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK011, "A package input file could not be read.");
+            throw new NetWasmPackException(NetWasmPackErrorCode.NWPK011, "A package input file could not be read.", exception);
         }
     }
 }

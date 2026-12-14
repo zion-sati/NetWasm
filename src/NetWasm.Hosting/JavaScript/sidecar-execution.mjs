@@ -3,6 +3,7 @@
 
 import { createExecutionScopeCloser } from "./execution-scope-closer.mjs";
 import { assertExecutionResult, failedExecutionResult } from "./execution-result.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const stages = Object.freeze({
   filesystem: Object.freeze({
@@ -68,10 +69,13 @@ export async function executeWithProgramSidecars(request) {
     outcome = await execute(Object.freeze({ filesystem, signal }));
     assertExecutionResult(outcome);
   } catch (error) {
-    outcome = signal?.aborted
-      ? failedExecutionResult("callerCancellation", stage.phase, "caller.cancelled",
-        "Application execution was cancelled by the caller.")
-      : failedExecutionResult("hostFailure", stage.phase, stage.code, stage.message, error);
+    if (signal?.aborted) {
+      outcome = failedExecutionResult("callerCancellation", stage.phase, "caller.cancelled",
+        "Application execution was cancelled by the caller.");
+    } else {
+      reportUnexpectedFailure(stage.code, error);
+      outcome = failedExecutionResult("hostFailure", stage.phase, stage.code, stage.message, error);
+    }
   }
   if (closeMount !== null) outcome = await closeMount(outcome);
   if (closeFilesystem !== null) outcome = await closeFilesystem(outcome);

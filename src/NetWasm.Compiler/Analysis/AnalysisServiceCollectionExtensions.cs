@@ -37,8 +37,8 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddSingleton<IMethodSpecializerFactory, MethodSpecializerFactory>();
         services.AddSingleton<Arrays.IArrayBoundsCheckEliminatorFactory, Arrays.ArrayBoundsCheckEliminatorFactory>();
         services.AddSingleton<Arrays.IRepeatedArrayAccessEliminatorFactory, Arrays.RepeatedArrayAccessEliminatorFactory>();
-        services.AddSingleton<NullChecks.IConstructedObjectNullCheckEliminatorFactory,
-            NullChecks.ConstructedObjectNullCheckEliminatorFactory>();
+        services.AddSingleton<NullChecks.IObjectNullCheckEliminatorFactory,
+            NullChecks.ObjectNullCheckEliminatorFactory>();
         services.AddSingleton<NullChecks.IByRefNullCheckEliminatorFactory, NullChecks.ByRefNullCheckEliminatorFactory>();
         services.AddSingleton<IIntegerCheckEliminatorFactory, IntegerCheckEliminatorFactory>();
         services.AddSingleton<IManagedMethodOptimizerFactory,
@@ -87,7 +87,9 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddSingleton<IReachabilityClosureObserver, LoggingReachabilityClosureObserver>();
         services.AddSingleton<IReachabilityProgressObserver, ReachabilityProgressReporter>();
         services.AddSingleton<Constants.IReachabilityRoundObserver, Constants.ReachabilityRoundReporter>();
+        services.AddSingleton<TypeSwitches.ITypeSwitchFoldObserver, TypeSwitches.TypeSwitchFoldReporter>();
         services.AddSingleton<IAnalysisStepRecorder, LoggingAnalysisStepRecorder>();
+        services.AddSingleton<IProgramFactRecorderFactory, ProgramFactRecorderFactory>();
         services.AddSingleton<IWholeProgramAnalyzerFactory, WholeProgramAnalyzerFactory>();
         services.AddSingleton<IStandaloneMethodAnalyzerFactory, StandaloneMethodAnalyzerFactory>();
         return services;

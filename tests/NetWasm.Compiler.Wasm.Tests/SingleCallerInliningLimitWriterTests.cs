@@ -15,9 +15,9 @@ public sealed class SingleCallerInliningLimitWriterTests
     [Fact]
     public void RejectsMissingCollaborators()
     {
-        var scanner = new WasmIndexOperandScanner();
-        Assert.Throws<ArgumentNullException>("inner", () => new SingleCallerInliningLimitWriter(null!, scanner));
-        Assert.Throws<ArgumentNullException>("scanner", () =>
+        var graphs = new InliningGraphReader(new WasmIndexOperandScanner());
+        Assert.Throws<ArgumentNullException>("inner", () => new SingleCallerInliningLimitWriter(null!, graphs));
+        Assert.Throws<ArgumentNullException>("graphs", () =>
             new SingleCallerInliningLimitWriter(new RecordingWriter(), null!));
     }
 
@@ -57,11 +57,21 @@ public sealed class SingleCallerInliningLimitWriterTests
     }
 
     [Fact]
+    public void AFunctionHintedToInlineCountsInEachOfItsCallers()
+    {
+        // 2 is hinted to inline at each call, so it is in 0 and in 1, which with it exceeds the limit.
+        var functions = Functions(Body(100, calls: [2]), Body(300 * 1024, calls: [2]), Body(150 * 1024));
+        functions[2] = functions[2] with { IsAggressiveInlining = true };
+
+        Assert.Equal([false, false, true], Write(functions).Select(function => function.IsNoInlining));
+    }
+
+    [Fact]
     public void AModuleWhoseCodeFitsIsWrittenAsItIs()
     {
         var functions = Functions(Body(100, calls: [1]), Body(1000));
         var inner = new RecordingWriter();
-        new SingleCallerInliningLimitWriter(inner, new WasmIndexOperandScanner())
+        new SingleCallerInliningLimitWriter(inner, new InliningGraphReader(new WasmIndexOperandScanner()))
             .Write(new WasmBinaryWriter(new WasmBinaryBuffer()), functions, Imports);
 
         Assert.Same(functions, inner.Functions);
@@ -85,7 +95,7 @@ public sealed class SingleCallerInliningLimitWriterTests
     private static IReadOnlyList<WasmFunctionDefinition> Write(IReadOnlyList<WasmFunctionDefinition> functions)
     {
         var inner = new RecordingWriter();
-        new SingleCallerInliningLimitWriter(inner, new WasmIndexOperandScanner())
+        new SingleCallerInliningLimitWriter(inner, new InliningGraphReader(new WasmIndexOperandScanner()))
             .Write(new WasmBinaryWriter(new WasmBinaryBuffer()), functions, Imports);
         return inner.Functions!;
     }

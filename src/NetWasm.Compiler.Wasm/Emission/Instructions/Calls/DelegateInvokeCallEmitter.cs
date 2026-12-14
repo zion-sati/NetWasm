@@ -25,11 +25,13 @@ internal sealed class DelegateInvokeCallEmitter(
             instruction.Context,
             request.ArgumentBase,
             CliValueKind.ManagedReference);
-        EmitNullCheck(code, delegateLocal, request.Instruction.Context.ManagedThrowFunction);
+        // A delegate the analysis proved non-null needs no check.
+        if (!ReceiverNullProof.Proves(instruction)) EmitNullCheck(code, delegateLocal, request.Instruction.Context.ManagedThrowFunction);
         var returnsValue = signature.ReturnSignatureType.StackKind == CliValueKind.ValueType;
-        // A delegate's Invoke has no body, so its value-type result never stays in a call's lanes (CallResultLanes plans
-        // only calls to a body): it goes to the call's temporary.
-        var returnOffset = returnsValue
+        // The invoke helper returns as Invoke's signature does, so the result may stay in the call's lanes
+        // (StructResultCallClassifier); otherwise it goes to the call's temporary.
+        var lanes = instruction.Context.CallResultLanes.Calls.ContainsKey(instruction.Instruction.Offset);
+        var returnOffset = returnsValue && !lanes
             ? instruction.Context.ValueLayout.TemporaryOffsets[
                 instruction.Instruction.Offset]
             : 0;
@@ -52,7 +54,7 @@ internal sealed class DelegateInvokeCallEmitter(
         {
             resultConventions.Create(signature.ReturnSignatureType).Emit(code,
                 writer => EmitValueFrameAddress(writer, instruction.Context, returnOffset), new(instruction.Context.StructResultLocals,
-                    instruction.Context.VectorScratch, false),
+                    instruction.Context.VectorScratch, lanes),
                 EmitCall);
         }
         else
@@ -67,7 +69,12 @@ internal sealed class DelegateInvokeCallEmitter(
                 signature.ReturnType));
         }
         instruction.Stack.RemoveRange(request.ArgumentBase, request.Consumed);
-        if (returnsValue)
+        if (returnsValue && lanes)
+        {
+            // The results stay in the shape's lanes.
+            instruction.Stack.Add(CliValueKind.ValueType);
+        }
+        else if (returnsValue)
         {
             EmitValueFrameAddress(code, instruction.Context, returnOffset);
             WriteLocalSet(code, GetStackLocal(

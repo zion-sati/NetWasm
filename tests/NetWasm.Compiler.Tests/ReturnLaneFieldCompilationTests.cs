@@ -93,15 +93,16 @@ public sealed class ReturnLaneFieldCompilationTests
                 return value;
             }
 
-            // A static field read between the local's clear and its return may run a class constructor, which could
-            // collect, so the local keeps its frame.
-            private static int Factor = 2;
+            // A call, which could collect, between the local's clear and its return. (A static field read could too,
+            // through its class constructor, but one nothing writes folds to its value.)
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Twice(int x) => x * 2;
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static Outer<int> MakeCalling(int x)
             {
                 Outer<int> value = default;
-                value.Y = x * Factor;
+                value.Y = Twice(x);
                 return value;
             }
 

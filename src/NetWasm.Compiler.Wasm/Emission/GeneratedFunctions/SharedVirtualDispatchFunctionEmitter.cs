@@ -70,7 +70,7 @@ internal sealed class SharedVirtualDispatchFunctionEmitter(
         if (plan.FallbackTarget is { } fallback)
             EmitTarget(code, fallback, receiver, parameterCount, staticInitializerGuards, functionIndices);
         else
-            exceptions.Emit(code, ManagedExceptionKind.InvalidCast, functionIndices.ManagedThrowFunction);
+            exceptions.Emit(code, ManagedExceptionKind.DispatchMiss, functionIndices.ManagedThrowFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         return output.Snapshots.Read();

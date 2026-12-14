@@ -278,7 +278,10 @@ internal sealed class ObjectConstructionEmitter(
         }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         EmitArguments(request, code, signature, argumentBase);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(GetConstructorIndex(request, constructor, functionIndices)))));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(GetConstructorIndex(request, constructor, functionIndices)))) with
+        {
+            CallSite = request.Instruction.CallSite,
+        });
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         // A vector is a v128 value, read back from the storage its constructor filled.
         var kind = declaringType.StackKind == CliValueKind.V128 ? CliValueKind.V128 : CliValueKind.ValueType;
@@ -315,7 +318,10 @@ internal sealed class ObjectConstructionEmitter(
         roots.Emit(request, code, constructorCall: true);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         EmitArguments(request, code, signature, argumentBase);
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(GetConstructorIndex(request, constructor, functionIndices)))));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(GetConstructorIndex(request, constructor, functionIndices)))) with
+        {
+            CallSite = request.Instruction.CallSite,
+        });
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Context.ObjectTemporary))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(GetStackLocal(
             request.Context,

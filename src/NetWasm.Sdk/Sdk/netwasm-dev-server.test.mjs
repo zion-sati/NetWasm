@@ -12,7 +12,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import {
-  createSession, createSiteServer, launch, liveSession, parentOf, processHost, readSite, reloadPages, run, serveSession,
+  createSession, createSiteServer, DevServerError, launch, liveSession, parentOf, processHost, readSite, reloadPages, run, serveSession,
   sessionOwner, sessionStatePath,
 } from "./netwasm-dev-server.mjs";
 
@@ -430,7 +430,9 @@ test("rejects invalid arguments", async () => {
       ["--server", "--site", site, "--owner", "1"], ["--server", "--site", site, "--token", token],
       ["--server", "--site", site, "--owner"], ["--server", "--site", site, "--owner", "1", "--token"],
       ["--server", "--site", site, "--owner", "1", "--token", "abc"]]) {
-      await assert.rejects(run(arguments_, () => {}), /usage: netwasm-serve\.mjs --site/u, arguments_.join(" "));
+      await assert.rejects(run(arguments_, () => {}),
+        error => error instanceof DevServerError && /usage: netwasm-serve\.mjs --site/u.test(error.message),
+        arguments_.join(" "));
     }
   });
 });
@@ -457,11 +459,22 @@ test("runs as a command and its session ends with the process that ran it", asyn
     }
     await until(async () => (await state(site)) === null, "the session to end with its owner");
 
-    const failed = spawn(process.execPath, [command], { stdio: ["ignore", "ignore", "pipe"] });
-    let stderr = "";
-    failed.stderr.on("data", chunk => { stderr += chunk; });
-    const code = await new Promise(resolve => failed.once("exit", resolve));
-    assert.equal(code, 1);
-    assert.match(stderr, /^netwasm-serve: usage:/u);
+    // A deliberate failure prints its message; a defect, such as a site map that is not JSON, its whole stack.
+    const failure = async arguments_ => {
+      const failed = spawn(process.execPath, [command, ...arguments_], { stdio: ["ignore", "ignore", "pipe"] });
+      let stderr = "";
+      failed.stderr.on("data", chunk => { stderr += chunk; });
+      const code = await new Promise(resolve => failed.once("exit", resolve));
+      assert.equal(code, 1);
+      return stderr;
+    };
+    const usage = await failure([]);
+    assert.match(usage, /^netwasm-serve: usage:/u);
+    assert.doesNotMatch(usage, /\n\s+at /u);
+    const malformed = path.join(path.dirname(site), "malformed.json");
+    await writeFile(malformed, "{");
+    const defect = await failure(["--site", malformed]);
+    assert.match(defect, /^netwasm-serve: SyntaxError: /u);
+    assert.match(defect, /\n\s+at /u);
   });
 });

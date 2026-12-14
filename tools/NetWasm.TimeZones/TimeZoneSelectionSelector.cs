@@ -16,12 +16,12 @@ internal sealed class TimeZoneSelectionSelector : ITimeZoneSelectionSelector
         ArgumentNullException.ThrowIfNull(requestedZones);
         if (includeAll && requestedZones.Count != 0)
         {
-            throw new ArgumentException(
+            throw new TimeZoneSelectionException(
                 "All-zone generation cannot be combined with selected zones.");
         }
         if (!includeAll && requestedZones.Count == 0)
         {
-            throw new ArgumentException("At least one explicit IANA zone is required.");
+            throw new TimeZoneSelectionException("At least one explicit IANA zone is required.");
         }
         var selectedCanonicals = new HashSet<string>(StringComparer.Ordinal);
         if (includeAll)
@@ -42,7 +42,7 @@ internal sealed class TimeZoneSelectionSelector : ITimeZoneSelectionSelector
                 }
                 else
                 {
-                    throw new ArgumentException(
+                    throw new TimeZoneSelectionException(
                         $"IANA timezone '{requested}' does not exist in the source dataset.");
                 }
             }
@@ -55,7 +55,7 @@ internal sealed class TimeZoneSelectionSelector : ITimeZoneSelectionSelector
                 .Where(pair => pair.Value == canonical)
                 .OrderBy(pair => pair.Key, StringComparer.Ordinal))
             {
-                output.Add(catalog.Definitions[canonical] with { Name = alias.Key });
+                output.Add(catalog.Definitions[canonical] with { Name = alias.Key, IsAlias = true });
             }
         }
         output.Sort(static (left, right) =>

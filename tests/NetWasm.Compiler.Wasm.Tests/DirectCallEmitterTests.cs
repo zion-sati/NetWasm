@@ -86,6 +86,27 @@ public sealed class DirectCallEmitterTests
         Assert.Contains(WasmOpcodes.Call, GetCodeBytes(instruction));
     }
 
+    // The call is the call instruction's call of the program as read.
+    [Fact]
+    public void TheCallMakesTheInstructionsCall()
+    {
+        var program = new FakeProgram();
+        var instruction = WithCallSite(CreateInstructionRequest(CilOperation.Call, [CliValueKind.I4, CliValueKind.I4],
+            new CilOperand.Entity(EntryKey)), 9);
+        var definition = program.GetMethod(EntryKey) with
+        {
+            Signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4, CliValueKind.I4),
+        };
+        var method = new MethodInstanceModel(definition, CliTypeIdentity.Named(Assembly, "Test", "Type", isValueType: false), [],
+            definition.Signature);
+
+        CreateEmitter(new RecordingLayoutProvider()).Emit(new CallEmissionRequest(instruction, method, 0, 2), GetCodeWriter(instruction),
+            CreateIndices(program));
+
+        Assert.Equal(9, Assert.Single(((RecordingInstructionWriter)GetCodeWriter(instruction)).ToInstructions(),
+            static code => code.Opcode == WasmOpcodes.Call).CallSite);
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, WasmOpcodes.I32EqualZero)]
     [InlineData(WasmTarget.Wasm64, WasmOpcodes.I64EqualZero)]

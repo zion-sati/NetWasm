@@ -5,12 +5,14 @@ using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
 /// <summary>
 /// Each method's function index in a compile's module, by method identity, and how many
 /// functions the module imports (a defined function's code entry is its index less those).
+/// Written by identity (ordinal), so two compiles of the same module write the same bytes.
 /// </summary>
 internal sealed record UnitFunctionIndices(FrozenDictionary<string, int> Functions, int ImportedFunctions)
 {
@@ -29,7 +31,7 @@ internal sealed record UnitFunctionIndices(FrozenDictionary<string, int> Functio
             writer.Write(Version);
             writer.Write(importedFunctions);
             writer.Write(functions.Count);
-            foreach (var (identity, index) in functions)
+            foreach (var (identity, index) in functions.OrderBy(static pair => pair.Key, StringComparer.Ordinal))
             {
                 writer.Write(identity);
                 writer.Write(index);

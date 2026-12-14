@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -251,7 +252,9 @@ public sealed class ConstantArgumentPropagationCompilationTests
         var assembly = optimize ? assets.CompileOptimizedSource("ConstantArgumentBoundaries", source) : assets.CompileSource("ConstantArgumentBoundaries", source);
         var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target));
 
-        Assert.Contains(result.Program.Methods.Values, body => body.Method.Definition.Name == "KeepCall");
+        // KeepCall stays a call: the method itself or, where a copy takes its null, the copy, which keeps NoInlining.
+        Assert.Contains(result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values),
+            body => body.Method.Definition.Name == "KeepCall");
         Assert.Equal(68, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 42, target, result.StaticDataEnd));
         Assert.Equal(29, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, target, result.StaticDataEnd));
     }
@@ -343,7 +346,12 @@ public sealed class ConstantArgumentPropagationCompilationTests
         if (passNull) source = "#define PASS_NULL\n" + source;
         using var assets = TestAssets.Create();
         var assembly = optimize ? assets.CompileOptimizedSource("NonNullArguments", source) : assets.CompileSource("NonNullArguments", source);
-        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target));
+        // Copies off: they would give the callers passing null copies of their own, and this test is about what
+        // constant argument propagation decides for the methods every caller shares.
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target)
+        {
+            OptimizationOverrides = new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Disabled),
+        });
         var methods = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values).ToArray();
         CilInstruction[] Body(string type, string name) =>
             [.. methods.Single(body => body.Method.DeclaringType.FullName == type && body.Method.Definition.Name == name).Body.Instructions];

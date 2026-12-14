@@ -331,7 +331,9 @@ public sealed class CompilationPipelineExecutorTests
                 new NativeImportBinderFactory(),
                 new NativeVariadicCallPlannerFactory(new NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader()),
                 new ImportParityVerifier(),
-                Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"));
+                Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"),
+                Capability<NetWasm.Compiler.Splitting.ICodeSplittingModuleCutter>("split-cut"),
+                new NetWasm.Compiler.Splitting.CodeSplittingHostValidator());
         }
 
         public CompilationPipelineExecutor Executor { get; }

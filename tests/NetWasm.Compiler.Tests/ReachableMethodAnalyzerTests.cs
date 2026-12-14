@@ -25,7 +25,7 @@ public sealed class ReachableMethodAnalyzerTests
             new FixedMethodBodyReader(managed.Body),
             new UnusedTypeRepository(), new UnusedFieldRepository(), new UnusedMethodRepository(),
             specializer, optimizer, new RecordingProofs(), new MarkingArrayStores(), new NoExceptionDiscovery(),
-            new FixedStackValidatorFactory(new RejectingStackValidator(failure)), graphs, instructions);
+            new FixedStackValidatorFactory(new RejectingStackValidator(failure)), graphs, instructions, new NoTypeSwitches());
 
         var exception = Assert.Throws<CompilerException>(() => analyzer.Analyze(new(managed.Method)));
 
@@ -97,7 +97,8 @@ public sealed class ReachableMethodAnalyzerTests
             discovery,
             new FixedStackValidatorFactory(),
             graphBuilder,
-            instructionAnalyzer);
+            instructionAnalyzer,
+            new NoTypeSwitches());
         var request = new ReachableMethodRequest(
             new MethodInstanceModel(
                 method,
@@ -142,6 +143,60 @@ public sealed class ReachableMethodAnalyzerTests
         Assert.Null(result.Body.Body.ArrayStoreProof);
     }
 
+    // A body a whole-program reduction asks to optimize again reaches the optimizer without its first optimization's
+    // proofs, as the rules that renumber instructions run only on a body without them. One the reduction does not ask
+    // to optimize again plans its proofs again, with them in place.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABodyOptimizedAgainDropsItsFirstOptimizationsProofs(bool optimizesAgain)
+    {
+        var assembly = new AssemblyIdentity("in-memory");
+        var method = new MethodDefinitionModel(new EntityKey(assembly, 2), new EntityKey(assembly, 1), "Run", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        ImmutableArray<CilInstruction> instructions = [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())];
+        var body = new CilMethodBody(method, 1, [], instructions)
+        {
+            ArrayBoundsProof = new(instructions, [], [], [0]),
+            IntegerCheckProof = new(instructions, [0], []),
+            ArrayStoreProof = new(instructions, [0]),
+            OptimizesAgain = optimizesAgain,
+        };
+        var optimizer = new IdentityOptimizer(changes: false);
+        var proofs = new RecordingProofs();
+        var analyzer = new ReachableMethodAnalyzer(
+            new FixedMethodBodyReader(body),
+            new UnusedTypeRepository(),
+            new UnusedFieldRepository(),
+            new UnusedMethodRepository(),
+            new RecordingSpecializer(),
+            optimizer,
+            proofs,
+            new MarkingArrayStores(),
+            new NoExceptionDiscovery(),
+            new FixedStackValidatorFactory(),
+            new RecordingGraphBuilder(),
+            new RecordingInstructionAnalyzer(),
+            new NoTypeSwitches());
+        var request = new ReachableMethodRequest(new MethodInstanceModel(
+            method, CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, false), [], method.Signature));
+        request = request with { RewrittenBody = body with { MethodInstance = request.Method } };
+
+        analyzer.Analyze(request);
+
+        if (optimizesAgain)
+        {
+            Assert.Equal(1, optimizer.Calls);
+            Assert.Null(proofs.Rewritten);
+            Assert.True(optimizer.Received is { ArrayBoundsProof: null, IntegerCheckProof: null, ArrayStoreProof: null });
+        }
+        else
+        {
+            Assert.Equal(0, optimizer.Calls);
+            Assert.Same(request.RewrittenBody, proofs.Rewritten);
+        }
+    }
+
     private sealed class FixedMethodBodyReader(CilMethodBody body) : IMethodBodyReader
     {
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => body;
@@ -163,9 +218,11 @@ public sealed class ReachableMethodAnalyzerTests
     private sealed class IdentityOptimizer(bool changes) : IManagedMethodOptimizer
     {
         public int Calls { get; private set; }
+        public CilMethodBody? Received { get; private set; }
         public CilMethodBody Optimize(ManagedMethodBody method)
         {
             Calls++;
+            Received = method.Body;
             return changes ? method.Body with { MaxStack = method.Body.MaxStack + 1 } : method.Body;
         }
     }
@@ -273,5 +330,10 @@ public sealed class ReachableMethodAnalyzerTests
     {
         public MethodDefinitionModel GetMethod(EntityKey key) =>
             throw new InvalidOperationException();
+    }
+
+    private sealed class NoTypeSwitches : NetWasm.Compiler.Analysis.TypeSwitches.ITypeSwitchPartitioner
+    {
+        public NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchPartition? Partition(NetWasm.Compiler.ControlFlow.ControlFlowGraph graph) => null;
     }
 }

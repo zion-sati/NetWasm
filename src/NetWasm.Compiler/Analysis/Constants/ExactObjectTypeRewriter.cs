@@ -81,7 +81,7 @@ internal sealed class ExactObjectTypeRewriter(
 
     // Pushes one value without side effects, so it can go with the box.
     private static bool IsPureValue(CilInstruction instruction) => instruction.Operation is
-        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or
+        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128 or
         CilOperation.LoadLocal or CilOperation.LoadArgument;
 
     private CliTypeIdentity? ExactReferenceType(CilInstruction receiver, CilMethodBody body)

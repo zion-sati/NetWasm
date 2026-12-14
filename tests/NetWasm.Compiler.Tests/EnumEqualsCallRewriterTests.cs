@@ -28,6 +28,17 @@ public sealed class EnumEqualsCallRewriterTests
         Assert.Equal(rewritten, !ReferenceEquals(body, result));
     }
 
+    // The instructions the rewrite keeps keep their call sites; what replaces the call is no call.
+    [Fact]
+    public void KeptInstructionsKeepTheirCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Body(Shade));
+
+        var result = Rule("System.Object", isEnum: true).Rewrite(body);
+
+        Assert.Equal([1, 1, 0, 0, 0, 1], Enumerable.Range(0, 6).Select(index => CallSiteStamps.Copies(body, result, index)));
+    }
+
     // A struct that is no enum and a primitive keep their call.
     [Theory]
     [InlineData(false)]

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ControlFlow;
@@ -216,6 +217,148 @@ public sealed class VectorLocalLaneStoreRewriterTests
         Assert.Same(body, Rewriter().Rewrite(body));
     }
 
+    // ldloca 0; ldarg 0; brtrue 5; ldc.r4 1; br 6; 5: ldc.r4 2; 6: stfld Y: the variable's address reaches the store
+    // past the join on both paths and goes nowhere else, so it goes, and the store sets the lane in the variable's value
+    // as it is at the store, through a temporary for the value.
+    [Fact]
+    public void AStoreWhoseValueMeetsAJoinSetsTheLaneAtTheStore()
+    {
+        var body = Body(code => Conditional(code.Local(CilOperation.LoadLocalAddress, 0), 1.0, 2.0)
+            .Op(CilOperation.StoreField, Lane("Y")).Return(), Int32);
+
+        var rewritten = Rewriter().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadArgument, CilOperation.BranchIfTrue, CilOperation.LoadFloat32,
+                CilOperation.Branch, CilOperation.LoadFloat32, CilOperation.StoreLocal, CilOperation.LoadLocal,
+                CilOperation.Call, CilOperation.LoadInt32, CilOperation.LoadLocal, CilOperation.Call, CilOperation.Call,
+                CilOperation.StoreLocal, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(
+            [new CilOperand.Index(1), new CilOperand.Index(0), new CilOperand.ConstantI4(1), new CilOperand.Index(1),
+                new CilOperand.Index(0)],
+            StoreOperands.Select(index => rewritten.Instructions[index].Operand));
+        Assert.Equal(["AsVector128", "WithElement", "AsVector4"], Calls(rewritten));
+        Assert.Equal([Vector4, Single], rewritten.LocalSignatureTypes);
+        Assert.Equal([Vector4.StackKind, CliValueKind.F4], rewritten.Locals);
+    }
+
+    // C#'s `v.Y += a` with a conditional a: the dup of the lane's address goes to the read just after it and, past the
+    // join, to the store, so the read takes the lane from the variable's value and the store sets it at the store.
+    [Fact]
+    public void ACompoundAssignmentWhoseValueMeetsAJoinSetsTheLaneAtTheStore()
+    {
+        var single = new CilOperand.TypeIdentity(Single);
+        var body = Body(code => Conditional(code.Local(CilOperation.LoadLocalAddress, 0)
+                .Op(CilOperation.LoadFieldAddress, Lane("Y")).Op(CilOperation.Duplicate).Op(CilOperation.LoadObject, single),
+                1.0, 2.0)
+            .Op(CilOperation.Add).Op(CilOperation.StoreObject, single).Return(), Int32);
+
+        var rewritten = Rewriter().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.Nop, CilOperation.LoadLocal, CilOperation.LoadField],
+            rewritten.Instructions.Take(4).Select(static instruction => instruction.Operation));
+        Assert.Equal(Lane("Y"), rewritten.Instructions[3].Operand);
+        Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[2].Operand);
+        Assert.Equal(
+            [CilOperation.Add, CilOperation.StoreLocal, CilOperation.LoadLocal, CilOperation.Call, CilOperation.LoadInt32,
+                CilOperation.LoadLocal, CilOperation.Call, CilOperation.Call, CilOperation.StoreLocal, CilOperation.Return],
+            rewritten.Instructions.Skip(9).Select(static instruction => instruction.Operation));
+        Assert.Equal(["AsVector128", "WithElement", "AsVector4"], Calls(rewritten));
+        Assert.Equal([Vector4, Single], rewritten.LocalSignatureTypes);
+    }
+
+    // A deconstruction's last target: `ldloca 0; ldflda Y` stays on the stack across the join and only the store takes
+    // it, so both go and the store sets the lane in the variable's value as it is at the store.
+    [Fact]
+    public void AStoreThroughALaneAddressWhoseValueMeetsAJoinSetsTheLaneAtTheStore()
+    {
+        var body = Body(code => Conditional(code.Local(CilOperation.LoadLocalAddress, 0)
+                .Op(CilOperation.LoadFieldAddress, Lane("Y")), 1.0, 2.0)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Single)).Return(), Int32);
+
+        var rewritten = Rewriter().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.Nop, CilOperation.LoadArgument, CilOperation.BranchIfTrue,
+                CilOperation.LoadFloat32, CilOperation.Branch, CilOperation.LoadFloat32, CilOperation.StoreLocal,
+                CilOperation.LoadLocal, CilOperation.Call, CilOperation.LoadInt32, CilOperation.LoadLocal, CilOperation.Call,
+                CilOperation.Call, CilOperation.StoreLocal, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(
+            [new CilOperand.Index(1), new CilOperand.Index(0), new CilOperand.ConstantI4(1), new CilOperand.Index(1),
+                new CilOperand.Index(0)],
+            StoreOperands.Select(index => rewritten.Instructions[index + 1].Operand));
+        Assert.Equal(["AsVector128", "WithElement", "AsVector4"], Calls(rewritten));
+        Assert.Equal([Vector4, Single], rewritten.LocalSignatureTypes);
+    }
+
+    // A store past a join is rewritten only where one variable's address (or one dup of a lane's address) reaches it on
+    // every path (two variables, dup or another address, dup from a join) and goes nowhere else (two stores, lane address
+    // to two stores, dup to two stores), the field stored is a lane, and the dup is of a lane's address read as a float.
+    [Theory]
+    [InlineData("two variables")]
+    [InlineData("no lane")]
+    [InlineData("two stores")]
+    [InlineData("lane address to two stores")]
+    [InlineData("dup or another address")]
+    [InlineData("dup to two stores")]
+    [InlineData("dup from a join")]
+    [InlineData("dup of no lane")]
+    [InlineData("dup read of an int")]
+    [InlineData("dup cleared")]
+    public void AJoinedStoreOfAnAddressWithOtherUsesStaysAsWritten(string shape)
+    {
+        var single = new CilOperand.TypeIdentity(Single);
+        var body = Body(code => shape switch
+        {
+            "two variables" => code.Op(CilOperation.LoadArgument, new CilOperand.Index(0))
+                .Branch(CilOperation.BranchIfTrue, "other").Local(CilOperation.LoadLocalAddress, 0)
+                .Branch(CilOperation.Branch, "store").Label("other").Local(CilOperation.LoadLocalAddress, 1)
+                .Label("store").Op(CilOperation.LoadFloat32, 1.0).Op(CilOperation.StoreField, Lane("X")).Return(),
+            "two stores" => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadArgument, new CilOperand.Index(0))
+                .Branch(CilOperation.BranchIfTrue, "other").Op(CilOperation.LoadFloat32, 1.0)
+                .Op(CilOperation.StoreField, Lane("X")).Return().Label("other").Op(CilOperation.LoadFloat32, 2.0)
+                .Op(CilOperation.StoreField, Lane("Y")).Return(),
+            "no lane" => Conditional(code.Local(CilOperation.LoadLocalAddress, 0), 1.0, 2.0)
+                .Op(CilOperation.StoreField, Lane("Q")).Return(),
+            "lane address to two stores" => code.Local(CilOperation.LoadLocalAddress, 0)
+                .Op(CilOperation.LoadFieldAddress, Lane("Y")).Op(CilOperation.LoadArgument, new CilOperand.Index(0))
+                .Branch(CilOperation.BranchIfTrue, "other").Op(CilOperation.LoadFloat32, 1.0).Op(CilOperation.StoreObject, single)
+                .Return().Label("other").Op(CilOperation.LoadFloat32, 2.0).Op(CilOperation.StoreObject, single).Return(),
+            "dup or another address" => code.Op(CilOperation.LoadArgument, new CilOperand.Index(0))
+                .Branch(CilOperation.BranchIfTrue, "other").Local(CilOperation.LoadLocalAddress, 0)
+                .Op(CilOperation.LoadFieldAddress, Lane("Y")).Op(CilOperation.Duplicate).Op(CilOperation.LoadObject, single)
+                .Op(CilOperation.LoadFloat32, 1.0).Op(CilOperation.Add).Branch(CilOperation.Branch, "store").Label("other")
+                .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Lane("Y"))
+                .Op(CilOperation.LoadFloat32, 2.0).Label("store").Op(CilOperation.StoreObject, single).Return(),
+            "dup to two stores" => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Lane("Y"))
+                .Op(CilOperation.Duplicate).Op(CilOperation.LoadObject, single)
+                .Op(CilOperation.LoadArgument, new CilOperand.Index(0)).Branch(CilOperation.BranchIfTrue, "other")
+                .Op(CilOperation.StoreObject, single).Return().Label("other").Op(CilOperation.LoadFloat32, 2.0)
+                .Op(CilOperation.Add).Op(CilOperation.StoreObject, single).Return(),
+            "dup from a join" => Conditional(code.Op(CilOperation.LoadArgument, new CilOperand.Index(0))
+                    .Branch(CilOperation.BranchIfTrue, "y").Local(CilOperation.LoadLocalAddress, 0)
+                    .Op(CilOperation.LoadFieldAddress, Lane("X")).Branch(CilOperation.Branch, "dup").Label("y")
+                    .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Lane("Y")).Label("dup")
+                    .Op(CilOperation.Duplicate).Op(CilOperation.LoadObject, single), 1.0, 2.0)
+                .Op(CilOperation.Add).Op(CilOperation.StoreObject, single).Return(),
+            "dup of no lane" => Conditional(code.Local(CilOperation.LoadLocalAddress, 1).Op(CilOperation.Duplicate)
+                    .Op(CilOperation.LoadObject, single), 1.0, 2.0)
+                .Op(CilOperation.Add).Op(CilOperation.StoreObject, single).Return(),
+            "dup read of an int" => Conditional(code.Local(CilOperation.LoadLocalAddress, 0)
+                    .Op(CilOperation.LoadFieldAddress, Lane("Y")).Op(CilOperation.Duplicate)
+                    .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Op(CilOperation.Pop), 1.0, 2.0)
+                .Op(CilOperation.StoreObject, single).Return(),
+            _ => Conditional(code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Lane("Y"))
+                    .Op(CilOperation.Duplicate).Op(CilOperation.InitializeObject, single), 1.0, 2.0)
+                .Op(CilOperation.StoreObject, single).Return(),
+        }, Int32, shape == "dup of no lane" ? [Vector4, Single] : shape == "two variables" ? [Vector4, Vector4] : null);
+
+        Assert.Same(body, Rewriter().Rewrite(body));
+    }
+
     [Fact]
     public void RejectsMissingDependencies()
     {
@@ -224,15 +367,26 @@ public sealed class VectorLocalLaneStoreRewriterTests
         var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var lanes = new VectorLaneFields(program, program);
         var methods = new Methods();
-        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(null!, stacks, methods, lanes, true));
-        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, null!, methods, lanes, true));
-        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, stacks, null!, lanes, true));
-        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, stacks, methods, null!, true));
+        var origins = new StackValueOriginAnalysis();
+        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(null!, stacks, methods, lanes, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, null!, methods, lanes, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, stacks, null!, lanes, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, stacks, methods, null!, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new VectorLocalLaneStoreRewriter(graphs, stacks, methods, lanes, null!, true));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
         var body = Body(code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFloat32, 2.0)
             .Op(CilOperation.StoreField, Lane("Y")).Return());
-        Assert.Same(body, new VectorLocalLaneStoreRewriter(graphs, stacks, methods, lanes, enabled: false).Rewrite(body));
+        Assert.Same(body, new VectorLocalLaneStoreRewriter(graphs, stacks, methods, lanes, origins, enabled: false).Rewrite(body));
     }
+
+    // The store's replacement's instructions that name the temporary, the variable or the lane.
+    private static readonly int[] StoreOperands = [6, 7, 9, 10, 13];
+
+    // `ldarg 0; brtrue A; ldc.r4 first; br B; A: ldc.r4 second; B:` after what the code holds: a value that meets a join.
+    private static CilBuilder Conditional(CilBuilder code, double first, double second) =>
+        code.Op(CilOperation.LoadArgument, new CilOperand.Index(0)).Branch(CilOperation.BranchIfTrue, "second")
+            .Op(CilOperation.LoadFloat32, first).Branch(CilOperation.Branch, "joined").Label("second")
+            .Op(CilOperation.LoadFloat32, second).Label("joined");
 
     private static string[] Calls(CilMethodBody body) =>
     [
@@ -268,7 +422,7 @@ public sealed class VectorLocalLaneStoreRewriterTests
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new Methods(), new VectorLaneFields(program, program), enabled: true);
+            new Methods(), new VectorLaneFields(program, program), new StackValueOriginAnalysis(), enabled: true);
     }
 
     private static CilMethodBody Body(Func<CilBuilder, CilBuilder> write, CliTypeIdentity? parameter = null,

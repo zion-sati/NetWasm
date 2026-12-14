@@ -80,6 +80,18 @@ try {
   check(halves instanceof Float64Array && halves[0] === 1 && halves[1] === 2.5,
     "ValueTask<double[]> worker result failed.");
   await checkInteropCells(first, check);
+  // Code splitting: the same reports either way; a split build's deployment lists the reports piece, and only it.
+  document.body.dataset.testCase = "split";
+  const manifest = await (await fetch("./browser/deployment.json")).json();
+  const pieces = manifest.artifacts.filter(artifact => artifact.role === "lazy-piece")
+    .map(artifact => artifact.relativePath);
+  const split = await first.isSplit();
+  document.body.dataset.metrics = JSON.stringify({ split });
+  check(pieces.join() === (split ? "BrowserWorker.reports.lazy.wasm" : ""),
+    `The deployment lists the pieces ${pieces.join()} for a build that ${split ? "splits" : "does not split"}.`);
+  const reports = await first.openReports(4);
+  check(reports === "area=16;describe=report Quarterly 2026;perimeter=16;scaled=13;fail=4:report 4;boxes=10000;guard=9;made=1",
+    `Reports gave ${reports}`);
   // From a worker the original error arrives as the worker's failure, with its message, not as a managed failure.
   document.body.dataset.testCase = "export-js-error";
   const exportError = await rejection(() => first.failingExport("rejectError"));

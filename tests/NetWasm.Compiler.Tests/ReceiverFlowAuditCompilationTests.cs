@@ -334,6 +334,108 @@ public sealed class ReceiverFlowAuditCompilationTests
         }
         """;
 
+    // Without the audit, a call whose bound admits no target keeps its dispatch while the program makes types that
+    // implement its slot (Circle and Triangle, so the call is not made direct): the Circle the bound missed stops the
+    // program at the dispatch (ManagedExceptionKind.DispatchMiss), which no catch takes, instead of being thrown as if
+    // it were an exception; a null receiver still throws NullReferenceException.
+    private const string BoundWithoutTargetsCaught = """
+        using System;
+        using System.Runtime.CompilerServices;
+
+        public abstract class Shape { public abstract int Sides(); }
+
+        public sealed class Square : Shape { public override int Sides() => 4; }
+
+        public sealed class Circle : Shape { public override int Sides() => 0; }
+
+        public sealed class Triangle : Shape { public override int Sides() => 3; }
+
+        public static class EntryPoint
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object[] Items(int input) => input == 0 ? new object[1] : [new Circle()];
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Shape Other(int input) => input == 2 ? new Circle() : new Triangle();
+
+            public static int Run(int input)
+            {
+                var sides = Other(input).Sides();
+                Square[] squares = Unsafe.As<Square[]>(Items(input));
+                Shape shape = squares[0];
+                try { return shape.Sides(); }
+                catch (NullReferenceException) { return sides + 5; }
+                catch (InvalidCastException) { return sides + 4; }
+            }
+        }
+        """;
+
+    // A slot nothing the program makes implements is reached only by null: the call is a throw of its receiver,
+    // NullReferenceException.
+    private const string BoundOfAnUnimplementedSlot = """
+        using System;
+        using System.Runtime.CompilerServices;
+
+        public abstract class Shape { public abstract int Sides(); }
+
+        public sealed class Square : Shape { public override int Sides() => 4; }
+
+        public static class EntryPoint
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static object[] Items(int input) => new object[input + 1];
+
+            public static int Run(int input)
+            {
+                Square[] squares = Unsafe.As<Square[]>(Items(input));
+                Shape shape = squares[0];
+                try { return shape.Sides(); }
+                catch (NullReferenceException) { return 9; }
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    public void AReceiverABoundWithoutTargetsMissedStopsTheProgramWithoutTheAudit(WasmTarget target,
+        FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowBoundWithoutTargetsCaughtFixture", BoundWithoutTargetsCaught);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
+
+        var site = Assert.Single(result.Program.DispatchCallSites.Values, static site =>
+            site.Caller.Contains("EntryPoint", StringComparison.Ordinal) && site.Declaration.Definition.Name == "Sides" &&
+            site.Targets.IsEmpty);
+        Assert.True(site.BoundedTargets);
+        Assert.False(site.SlotUnimplemented);
+        Assert.Equal(8, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 0, target,
+            result.StaticDataEnd));
+        // The test host stands in for the runtime's report_dispatch_miss with a line of its own; the runtime's text is
+        // its contract test's (tests/NetWasm.Runtime.Tests/runtime_environment_contract.mjs).
+        Assert.Contains("dispatch miss report\n", ExecuteWithStandardWasiNodeExpectingStop(result.ApplicationModule,
+            assets.Directory, 1, target, result.StaticDataEnd), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.O3)]
+    public void ABoundOfAnUnimplementedSlotThrowsItsNullReceiver(WasmTarget target, FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource("ReceiverFlowBoundOfAnUnimplementedSlotFixture", BoundOfAnUnimplementedSlot);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization));
+
+        // The call became a throw of its receiver, so no dispatch site is left.
+        Assert.DoesNotContain(result.Program.DispatchCallSites.Values, static site =>
+            site.Caller.Contains("EntryPoint", StringComparison.Ordinal) && site.Declaration.Definition.Name == "Sides");
+        Assert.Equal(9, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 0, target,
+            result.StaticDataEnd));
+    }
+
     [Theory]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.O1)]
     [InlineData(WasmTarget.Wasm32, FinalWasmOptimization.Oz)]

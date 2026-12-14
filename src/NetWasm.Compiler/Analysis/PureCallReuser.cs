@@ -135,7 +135,7 @@ internal sealed class PureCallReuser(ICalledMethodResolver calledMethods, IStack
             int pushes, pops;
             switch (instruction.Operation)
             {
-                case CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64:
+                case CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128:
                     (pushes, pops) = (1, 0);
                     break;
                 case CilOperation.LoadLocal when instruction.Operand is CilOperand.Index { Value: var local }:

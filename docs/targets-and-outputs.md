@@ -51,8 +51,10 @@ must agree.
 The native stack is fixed at 64 KiB. The default initial heap is 64 KiB and
 initial memory is rounded to the 64 KiB WebAssembly page size. The heap can
 grow up to the selected maximum when the host permits it; the stack does not
-grow with the heap. Current policy caps are 2 GiB for wasm32 and 8 GiB for
-wasm64, not pre-reserved runtime capacity or a wasm64 architectural limit.
+grow with the heap. The maximum defaults to
+the target's cap, 65,535 pages (4 GiB less 64 KiB) for wasm32 and 16 GiB for wasm64;
+`NetWasmMaximumMemorySizeBytes` sets a lower one. These are limits, not
+pre-reserved runtime capacity or a wasm64 architectural limit.
 
 Raw core output is the explicit JavaScript host path. The generated manifest
 and adapter describe consumer-supplied imports/exports; browser APIs are not

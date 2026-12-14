@@ -18,7 +18,8 @@ internal sealed class StringCharacterAtIntrinsicEmitter(
     {
         var objectLocal = request.Local(0, CliValueKind.ManagedReference);
         var indexLocal = request.Local(1, CliValueKind.I4);
-        EmitNullCheck(code, objectLocal, request.Instruction.Context.ManagedThrowFunction);
+        // A string the analysis proved non-null needs no check.
+        if (!ReceiverNullProof.Proves(request.Instruction)) EmitNullCheck(code, objectLocal, request.Instruction.Context.ManagedThrowFunction);
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(indexLocal))));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanSigned));

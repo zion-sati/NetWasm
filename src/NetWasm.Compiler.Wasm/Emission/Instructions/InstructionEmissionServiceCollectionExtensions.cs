@@ -56,6 +56,7 @@ internal static class InstructionEmissionServiceCollectionExtensions
         services.AddSingleton<NumericComparisonInstructionEmitter>();
         services.AddSingleton<ExceptionalNumericInstructionEmitter>();
         services.AddSingleton<ConditionalSelectEmitter>();
+        services.AddSingleton<Runtime.SimdVectors.ConstantVectorEmitter>();
         services.AddSingleton<NumericInstructionEmitter>();
         services.AddInstructionCommandProvider<ConstantsStackEmitter>();
         services.AddInstructionCommandProvider<LocalsArgumentsEmitter>();

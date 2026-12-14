@@ -98,5 +98,57 @@ class CompilerTestRunnerCoverageTests(unittest.TestCase):
         self.assertEqual(self.report(3), report)
 
 
+class CompilerTestRunnerShardPlanTests(unittest.TestCase):
+    TRX_NAMESPACE = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"
+    WHOLE = "NetWasm.Compiler.Tests.FirstTests.Run"
+    CASE = "NetWasm.Compiler.Tests.SecondTests.Run(value: 1)"
+
+    def run_shard(self, root, ran):
+        shard_module = RUNNER.load_shard_module(REPOSITORY)
+        items = [
+            shard_module.ShardItem(self.WHOLE, None, 2, 1.0),
+            shard_module.ShardItem("NetWasm.Compiler.Tests.SecondTests.Run", self.CASE, 1, 1.0),
+        ]
+
+        def test_run(command, **_):
+            if ran is not None:
+                results = Path(command[command.index("--results-directory") + 1])
+                names = "".join(f'<UnitTestResult testName="{name}" outcome="Passed" />' for name in ran)
+                (results / "compiler-01.trx").write_text(
+                    f'<TestRun xmlns="{self.TRX_NAMESPACE}"><Results>{names}</Results></TestRun>', encoding="utf-8")
+            return subprocess.CompletedProcess(command, 0)
+
+        with patch.object(RUNNER.subprocess, "run", side_effect=test_run):
+            outcome = RUNNER.run_shard(
+                index=0, total=1, items=items, source=REPOSITORY, results=root, dotnet="dotnet",
+                configuration="Release", shard_module=shard_module, coverage=False, shared_test_output=None,
+                dependency_root=root)
+        return outcome, Path(outcome["log"]).read_text(encoding="utf-8")
+
+    def test_a_shard_that_ran_its_whole_plan_passes(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outcome, _ = self.run_shard(Path(temporary), [f"{self.WHOLE}(value: 2)", self.CASE])
+        self.assertEqual(0, outcome["exitCode"])
+
+    def test_a_planned_case_without_a_result_fails_the_shard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outcome, log = self.run_shard(Path(temporary), [self.WHOLE])
+        self.assertEqual(1, outcome["exitCode"])
+        self.assertIn("The shard did not run 1 of the tests its filter selects", log)
+        self.assertIn(self.CASE, log)
+
+    def test_a_planned_method_without_a_result_fails_the_shard(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outcome, log = self.run_shard(Path(temporary), [self.CASE])
+        self.assertEqual(1, outcome["exitCode"])
+        self.assertIn(f"  {self.WHOLE}\n", log)
+
+    def test_a_shard_without_results_fails(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            outcome, log = self.run_shard(Path(temporary), None)
+        self.assertEqual(1, outcome["exitCode"])
+        self.assertIn("Cannot read test results", log)
+
+
 if __name__ == "__main__":
     unittest.main()

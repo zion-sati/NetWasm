@@ -55,6 +55,8 @@ public sealed record WasmTargetLayout
     public int AddressSize { get; }
     public int ObjectReferenceSize { get; }
     public int ObjectReferenceAlignment { get; }
+    // The object header's size is NetWasm's choice: ECMA-335 defines no object header, and no program may assume one
+    // (ManagedObjectLayoutBuilder, docs/spec-deviations.md).
     public int ObjectHeaderSize { get; }
     public static int SemanticLengthSize => sizeof(int);
 

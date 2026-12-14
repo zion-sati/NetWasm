@@ -48,7 +48,7 @@ public sealed class TerminalContinuationFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body());
 
-        var blocks = _finder.Find(graph, 11, 17, [9, 16]);
+        var blocks = _finder.Find(graph, 11, 17, [9, 16], 0, 7);
 
         Assert.NotNull(blocks);
         Assert.Equal([11, 13, 15], blocks.Select(block => graph.GetBlock(block).StartOffset).Order());
@@ -59,7 +59,7 @@ public sealed class TerminalContinuationFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body(secondFalseTarget: 16));
 
-        Assert.Null(_finder.Find(graph, 11, 17, [9, 16]));
+        Assert.Null(_finder.Find(graph, 11, 17, [9, 16], 0, 7));
     }
 
     [Fact]
@@ -67,7 +67,7 @@ public sealed class TerminalContinuationFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body());
 
-        Assert.Null(_finder.Find(graph, 11, 15, [9, 16]));
+        Assert.Null(_finder.Find(graph, 11, 15, [9, 16], 0, 7));
     }
 
     [Fact]
@@ -75,7 +75,7 @@ public sealed class TerminalContinuationFinderTests
     {
         var graph = ControlFlowGraphBuilder.Build(Body(secondThen: 9));
 
-        Assert.Null(_finder.Find(graph, 11, 17, [16]));
+        Assert.Null(_finder.Find(graph, 11, 17, [16], 0, 7));
     }
 
     // try { if (a) leave 5; leave 11 } finally { }; 5: if (a) { try { 7: nop; br 7 } finally { } } 10: ret; 11: ret. The
@@ -107,6 +107,60 @@ public sealed class TerminalContinuationFinderTests
             ],
         });
 
-        Assert.Null(_finder.Find(graph, 5, 11, [11]));
+        Assert.Null(_finder.Find(graph, 5, 11, [11], 0, 4));
+    }
+    // 0: nop; try { 1: if (a) leave 7; leave 11 } finally { }; 7: if (!a) goto 10 [or: if (a) goto 11]; nop; 10: br 0;
+    // 11: ret. The continuation at 7 goes round the loop into the protected block again (through 0: a branch may not
+    // enter it past its start), whose leave to 11 enters 11 at its target as the first leave does: the loop body of
+    // JoinBlockTarget<T>.ConsumeOnePostponedMessage, a lock returning from inside.
+    private static CilMethodBody LoopingBody(bool reachesTargetFirst) =>
+        ControlFlowTestSupport.Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.Nop),
+            I(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
+            I(3, CilOperation.Leave, new CilOperand.BranchTarget(7)),
+            I(4, CilOperation.Leave, new CilOperand.BranchTarget(11)),
+            I(5, CilOperation.Nop),
+            I(6, CilOperation.EndFinally),
+            I(7, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(8, reachesTargetFirst ? CilOperation.BranchIfTrue : CilOperation.BranchIfFalse,
+                new CilOperand.BranchTarget(reachesTargetFirst ? 11 : 10)),
+            I(9, CilOperation.Nop),
+            I(10, CilOperation.Branch, new CilOperand.BranchTarget(0)),
+            I(11, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 4, 5, 2, null, null)],
+        };
+
+    [Fact]
+    public void AContinuationReachedOnlyByEnteringTheProtectedBlockAgainIsTerminal()
+    {
+        var graph = ControlFlowGraphBuilder.Build(LoopingBody(reachesTargetFirst: false));
+
+        var blocks = _finder.Find(graph, 11, 12, [7], 1, 5);
+
+        Assert.NotNull(blocks);
+        Assert.Equal([11], blocks.Select(block => graph.GetBlock(block).StartOffset));
+    }
+
+    [Fact]
+    public void AContinuationTheLoopReachesBeforeTheProtectedBlockIsNot()
+    {
+        var graph = ControlFlowGraphBuilder.Build(LoopingBody(reachesTargetFirst: true));
+
+        Assert.Null(_finder.Find(graph, 11, 12, [7], 1, 5));
+    }
+
+    // Without the protected block's range, the walk goes through it to its leave and reaches the continuation.
+    [Fact]
+    public void TheWalkStopsOnlyInsideTheProtectedBlock()
+    {
+        var graph = ControlFlowGraphBuilder.Build(LoopingBody(reachesTargetFirst: false));
+
+        Assert.Null(_finder.Find(graph, 11, 12, [7], 0, 0));
+        Assert.Null(_finder.Find(graph, 11, 12, [7], 5, 7));
     }
 }

@@ -38,13 +38,13 @@ public sealed class ProofPassFactoryTests
 
         Assert.IsType<ArrayBoundsCheckEliminator>(new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, Enabled));
         Assert.IsType<RepeatedArrayAccessEliminator>(new RepeatedArrayAccessEliminatorFactory().Create(graphs, stacks, dominance, calls, Enabled));
-        Assert.IsType<ConstructedObjectNullCheckEliminator>(
-            new ConstructedObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, Enabled));
+        Assert.IsType<ObjectNullCheckEliminator>(
+            new ObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, calls, Enabled));
         Assert.IsType<IntegerCheckEliminator>(new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, calls, Enabled));
 
         Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks, dominance, null!));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminatorFactory().Create(graphs, stacks, dominance, calls, null!));
-        Assert.Throws<ArgumentNullException>(() => new ConstructedObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, null!));
+        Assert.Throws<ArgumentNullException>(() => new ObjectNullCheckEliminatorFactory().Create(graphs, stacks, dominance, calls, calls, null!));
         Assert.Throws<ArgumentNullException>(() => new IntegerCheckEliminatorFactory().Create(graphs, stacks, calls, calls, null!));
     }
 
@@ -66,7 +66,7 @@ public sealed class ProofPassFactoryTests
         var graphs = new ControlFlowGraphBuilderFactory();
         var bounds = new ArrayBoundsCheckEliminatorFactory();
         var repeated = new RepeatedArrayAccessEliminatorFactory();
-        var objects = new ConstructedObjectNullCheckEliminatorFactory();
+        var objects = new ObjectNullCheckEliminatorFactory();
         var byRefs = new ByRefNullCheckEliminatorFactory();
         var integers = new IntegerCheckEliminatorFactory();
         var logger = NullLogger<DiagnosticReachableMethodAnalyzer>.Instance;

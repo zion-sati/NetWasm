@@ -10,10 +10,10 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 
-// Prepare gives a case's call; PrepareAsync, for a benchmark that returns a task, a timed batch that awaits that many
+// Prepare stores a case's call and gives its call site (BenchmarkTable.Invoke); PrepareAsync, for a benchmark that returns a task, a timed batch that awaits that many
 // calls and returns the ticks they took, once its setup, which it awaits, has run. NetWasm and Mono AOT run on one thread and throw on a synchronous wait for a
 // task that has not completed, so such a case is awaited, on the runtime's own loop as an async Main is.
-internal sealed record BenchmarkCase(string Id, Func<Action>? Prepare, Func<Task<Func<long, Task<long>>>>? PrepareAsync = null);
+internal sealed record BenchmarkCase(string Id, Func<int>? Prepare, Func<Task<Func<long, Task<long>>>>? PrepareAsync = null);
 
 internal static class Runner
 {
@@ -87,8 +87,8 @@ internal static class Runner
                 }
                 else
                 {
-                    var action = benchmark.Prepare!();
-                    time = count => new ValueTask<long>(Time(action, count));
+                    var site = benchmark.Prepare!();
+                    time = count => new ValueTask<long>(Time(site, count));
                 }
                 await time(1);
                 if (s_checking)
@@ -124,10 +124,11 @@ internal static class Runner
         return s_count < 0 ? 1 : 0;
     }
 
-    private static long Time(Action action, long count)
+    // Each call goes through the case's own call site, so its cost does not depend on the other cases in the build.
+    private static long Time(int site, long count)
     {
         var start = Stopwatch.GetTimestamp();
-        for (long index = 0; index < count; index++) action();
+        for (long index = 0; index < count; index++) BenchmarkTable.Invoke(site);
         return Stopwatch.GetTimestamp() - start;
     }
 }

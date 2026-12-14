@@ -13,7 +13,10 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // UnwrittenStaticFieldProgramReducer), a dup of it, and a load of a local it was stored to decide brtrue and brfalse
 // and compare with another null. A null local's loads stay loads (an int32 local's become int32 constants), and a
 // null feeds no arithmetic. A local load is a constant too when every path into it stored the same one, as the flow
-// across blocks finds (ConstantValueFlow).
+// across blocks finds (ConstantValueFlow). So is a reference that is not null, a literal or a load of a local every path
+// stored one to (a literal, a new object of a class, an array), and a dup of either: it decides brtrue and brfalse,
+// as an inlined callee's null test of the literal a caller passed, and compares unequal to a null; nothing is known
+// of two such references compared, or of one in arithmetic.
 internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IConstantValueFlow flow) : IMethodRewriteRule
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -32,6 +35,8 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
             var producers = new List<CilInstruction>();
             // The producers that push a null reference: a ldnull, a dup of one, or a load of a null local.
             var nulls = new HashSet<int>();
+            // The producers that push a reference that is not null.
+            var nonNulls = new HashSet<int>();
             var nullLocals = new HashSet<int>();
             // The dup that copied each null producer, and the producers already folded away: a dup still read after
             // the producer it copied goes pushes the null itself.
@@ -43,7 +48,10 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                 removed.Add(operand.Offset);
                 if (copies.TryGetValue(operand.Offset, out var copy) && !removed.Contains(copy.Offset))
                 {
-                    rewritten[copy.Offset] = copy with { Operation = CilOperation.LoadNull, Operand = new CilOperand.None() };
+                    // The dup followed its producer, so the producer read again pushes the same reference.
+                    rewritten[copy.Offset] = nonNulls.Contains(operand.Offset)
+                        ? copy with { Operation = operand.Operation, Operand = operand.Operand }
+                        : copy with { Operation = CilOperation.LoadNull, Operand = new CilOperand.None() };
                 }
             }
 
@@ -80,11 +88,21 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                     continue;
                 }
 
-                if (instruction.Operation == CilOperation.Duplicate && producers.Count > 0 && nulls.Contains(producers[^1].Offset))
+                if (instruction.Operation == CilOperation.LoadString ||
+                    (instruction.Operation == CilOperation.LoadLocal &&
+                        facts.TryGetValue(instruction.Offset, out var reference) && reference.IsNonNull))
+                {
+                    producers.Add(instruction);
+                    nonNulls.Add(instruction.Offset);
+                    continue;
+                }
+
+                if (instruction.Operation == CilOperation.Duplicate && producers.Count > 0 &&
+                    (nulls.Contains(producers[^1].Offset) || nonNulls.Contains(producers[^1].Offset)))
                 {
                     copies[producers[^1].Offset] = instruction;
+                    (nulls.Contains(producers[^1].Offset) ? nulls : nonNulls).Add(instruction.Offset);
                     producers.Add(instruction);
-                    nulls.Add(instruction.Offset);
                     continue;
                 }
 
@@ -95,6 +113,12 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                         producers.RemoveAt(producers.Count - 1);
                         locals.Remove(stored.Value);
                         nullLocals.Add(stored.Value);
+                    }
+                    else if (producers.Count > 0 && nonNulls.Contains(producers[^1].Offset))
+                    {
+                        producers.RemoveAt(producers.Count - 1);
+                        locals.Remove(stored.Value);
+                        nullLocals.Remove(stored.Value);
                     }
                     else if (producers.Count > 0)
                     {
@@ -110,7 +134,40 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                     continue;
                 }
 
+                // A reference that is not null and a null: never equal, and the reference is above the null unsigned.
+                if (producers.Count >= 2 &&
+                    instruction.Operation is CilOperation.CompareEqual or CilOperation.CompareGreaterThanUnsigned or
+                        CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual &&
+                    ((nulls.Contains(producers[^2].Offset) && nonNulls.Contains(producers[^1].Offset)) ||
+                        (nonNulls.Contains(producers[^2].Offset) && nulls.Contains(producers[^1].Offset))))
+                {
+                    var answer = instruction.Operation switch
+                    {
+                        CilOperation.CompareGreaterThanUnsigned => nonNulls.Contains(producers[^2].Offset) ? 1 : 0,
+                        CilOperation.BranchIfNotEqual => 1,
+                        _ => 0,
+                    };
+                    Remove(producers[^2]);
+                    Remove(producers[^1]);
+                    producers.RemoveRange(producers.Count - 2, 2);
+                    changed = true;
+                    if (instruction.Operand is CilOperand.BranchTarget)
+                    {
+                        rewritten[instruction.Offset] = instruction with
+                        {
+                            Operation = answer != 0 ? CilOperation.Branch : CilOperation.Nop,
+                            Operand = answer != 0 ? instruction.Operand : new CilOperand.None(),
+                        };
+                        continue;
+                    }
+                    instruction = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(answer) };
+                    rewritten[instruction.Offset] = instruction;
+                    producers.Add(instruction);
+                    continue;
+                }
+
                 if (instruction.Operation == CilOperation.CompareEqual && producers.Count >= 2 &&
+                    !nonNulls.Contains(producers[^1].Offset) && !nonNulls.Contains(producers[^2].Offset) &&
                     nulls.Contains(producers[^1].Offset) == nulls.Contains(producers[^2].Offset))
                 {
                     var right = producers[^1];
@@ -126,7 +183,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                     continue;
                 }
 
-                if (producers.Count >= 1 && !nulls.Contains(producers[^1].Offset) &&
+                if (producers.Count >= 1 && !nulls.Contains(producers[^1].Offset) && !nonNulls.Contains(producers[^1].Offset) &&
                     instruction.Operation is CilOperation.Negate or CilOperation.OnesComplement)
                 {
                     var operand = producers[^1];
@@ -144,7 +201,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                     continue;
                 }
 
-                if (producers.Count >= 2 &&
+                if (producers.Count >= 2 && !nonNulls.Contains(producers[^2].Offset) && !nonNulls.Contains(producers[^1].Offset) &&
                     (nulls.Contains(producers[^2].Offset), nulls.Contains(producers[^1].Offset)) is var (leftNull, rightNull) &&
                     (leftNull == rightNull) &&
                     (!leftNull || instruction.Operation is CilOperation.CompareGreaterThanUnsigned or
@@ -177,7 +234,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                 if (instruction.Operation is CilOperation.BranchIfTrue or CilOperation.BranchIfFalse && producers.Count > 0)
                 {
                     var condition = producers[^1];
-                    var value = Value(condition, nulls) != 0;
+                    var value = nonNulls.Contains(condition.Offset) || Value(condition, nulls) != 0;
                     var taken = value == (instruction.Operation == CilOperation.BranchIfTrue);
                     Remove(condition);
                     rewritten[instruction.Offset] = instruction with
@@ -191,7 +248,8 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                 // x <u 0 is never true and x >=u 0 always is, whatever x is (an inlined array enumerator's index against
                 // the length of an empty array): the 0's push becomes the pop of x, and the branch goes or always jumps.
                 if (instruction.Operation is CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualUnsigned &&
-                    producers.Count >= 1 && producers[^1] is var zero && !nulls.Contains(zero.Offset) && Value(zero, nulls) == 0 &&
+                    producers.Count >= 1 && producers[^1] is var zero && !nulls.Contains(zero.Offset) &&
+                    !nonNulls.Contains(zero.Offset) && Value(zero, nulls) == 0 &&
                     !copies.ContainsKey(zero.Offset))
                 {
                     var taken = instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualUnsigned;
@@ -207,6 +265,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                 // No inference through effects, aliases or unknown stack transformations.
                 producers.Clear();
                 nulls.Clear();
+                nonNulls.Clear();
                 locals.Clear();
                 nullLocals.Clear();
             }

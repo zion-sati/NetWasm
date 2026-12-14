@@ -130,7 +130,7 @@ internal sealed class ArrayMetadataCachingPlanner(
     {
         CilOperation.Nop, CilOperation.LoadLocal, CilOperation.LoadArgument, CilOperation.StoreLocal,
         CilOperation.StoreArgument, CilOperation.LoadInt32, CilOperation.LoadInt64, CilOperation.LoadFloat32,
-        CilOperation.LoadFloat64, CilOperation.LoadNull, CilOperation.Duplicate, CilOperation.Pop,
+        CilOperation.LoadFloat64, CilOperation.LoadVector128, CilOperation.LoadNull, CilOperation.Duplicate, CilOperation.Pop,
         CilOperation.Add, CilOperation.Subtract, CilOperation.Multiply, CilOperation.BitwiseAnd,
         CilOperation.BitwiseOr, CilOperation.BitwiseXor, CilOperation.ShiftLeft, CilOperation.ShiftRightSigned,
         CilOperation.ShiftRightUnsigned, CilOperation.Negate, CilOperation.OnesComplement,

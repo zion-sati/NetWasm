@@ -3,30 +3,24 @@
 
 namespace System.Runtime.InteropServices.TimeZones
 {
+    // One file of the asset's embedded zoneinfo directory: a zone's TZif file, or zone.tab.
     internal sealed class TimeZoneAssetEntry
     {
-        internal TimeZoneAssetEntry(
-            string name,
-            int initialOffsetSeconds,
-            bool initialDaylightSavingTime,
-            int transitionCount,
-            long transitionTableOffset)
+        internal TimeZoneAssetEntry(string name, long payloadOffset, int payloadLength)
         {
             Name = name ?? throw new ArgumentNullException();
-            if (transitionCount < 0 || transitionTableOffset < 0)
+            if (payloadOffset < 0 || payloadLength < 0)
             {
                 throw new ArgumentOutOfRangeException();
             }
-            InitialOffsetSeconds = initialOffsetSeconds;
-            InitialDaylightSavingTime = initialDaylightSavingTime;
-            TransitionCount = transitionCount;
-            TransitionTableOffset = transitionTableOffset;
+            PayloadOffset = payloadOffset;
+            PayloadLength = payloadLength;
         }
 
         internal string Name { get; }
-        internal int InitialOffsetSeconds { get; }
-        internal bool InitialDaylightSavingTime { get; }
-        internal int TransitionCount { get; }
-        internal long TransitionTableOffset { get; }
+
+        internal long PayloadOffset { get; }
+
+        internal int PayloadLength { get; }
     }
 }

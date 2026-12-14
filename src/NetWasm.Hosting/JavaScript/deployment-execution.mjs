@@ -6,6 +6,7 @@ import { assertExecutionResult, failedExecutionResult } from "./execution-result
 import { validateInputSource } from "./input-source.mjs";
 import { validateOutputSink } from "./output-sink-stream.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const factoryKeys = [
   "createFilesystem",
@@ -180,6 +181,7 @@ function contractFailure(cause) {
 }
 
 function hostFailure(phase, code, message, cause) {
+  reportUnexpectedFailure(code, cause);
   return failedExecutionResult("hostFailure", phase, code, message, cause);
 }
 

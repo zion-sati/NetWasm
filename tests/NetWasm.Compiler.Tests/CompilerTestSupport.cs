@@ -251,7 +251,7 @@ internal static class CompilerTestSupport
         var pages = DataSegmentPages(module).ToString(System.Globalization.CultureInfo.InvariantCulture);
         var memoryDescriptorText = target == WasmTarget.Wasm64
             ? $"{{initial:{pages}n,address:'i64'}}"
-            : $"{{initial:{pages}}}";
+            : $"{{initial:{pages},maximum:65535}}";
         var zeroAddressText = target == WasmTarget.Wasm64 ? "0n" : "0";
         var typeTablePath = System.Text.Json.JsonSerializer.Serialize(Path.Combine(
             AppContext.BaseDirectory, "Correctness", "runtime-type-table.cjs"));
@@ -285,17 +285,20 @@ internal static class CompilerTestSupport
             "if(oldAddress){const count=Math.min(oldSize,newSize);" +
             "new Uint8Array(memory.buffer,aligned,count).set(" +
             "new Uint8Array(memory.buffer,oldAddress,count));}return aligned;};" +
+            // malloc's answers: a size is unsigned (one with the top bit set arrives as a negative i32 or i64), and a
+            // request this bump heap cannot hold (its rounding wraps at 2 GiB) returns null.
             "const nativeSizes=new Map();" +
-            "const nativeAlloc=size=>{const count=Math.max(1,Number(size));" +
+            "const nativeCount=size=>Math.max(1,typeof size==='bigint'?Number(BigInt.asUintN(64,size)):size>>>0);" +
+            "const nativeAlloc=size=>{const count=nativeCount(size);if(heap+count>=2**31)return 0;" +
             "const p=raw(count);nativeSizes.set(p,count);return p;};" +
-            "const nativeRealloc=(oldAddress,size)=>{const p=nativeAlloc(size);" +
+            "const nativeRealloc=(oldAddress,size)=>{const p=nativeAlloc(size);if(!p)return 0;" +
             "if(oldAddress){const count=Math.min(nativeSizes.get(oldAddress)||0,Number(size));" +
             "new Uint8Array(memory.buffer,p,count).set(" +
             "new Uint8Array(memory.buffer,oldAddress,count));nativeSizes.delete(oldAddress);}" +
             "return p;};" +
             "const nativeAlignedAlloc=(size,alignment)=>{" +
             "const a=Number(alignment);if(a<=0||(a&(a-1))!==0)return 0;" +
-            "const count=Math.max(1,Number(size));const rawPointer=raw(count+a-1);" +
+            "const count=nativeCount(size);if(heap+count+a-1>=2**31)return 0;const rawPointer=raw(count+a-1);" +
             "const p=(rawPointer+a-1)&~(a-1);nativeSizes.set(p,count);return p;};" +
             "const nativeAlignedRealloc=(oldAddress,size,alignment)=>{" +
             "const p=nativeAlignedAlloc(size,alignment);if(!p)return 0;" +
@@ -487,6 +490,7 @@ internal static class CompilerTestSupport
             "runtime_helpers_equals:runtimeHelpersEquals," +
             "random_seed:()=>runtimeRandomState=BigInt.asUintN(64,runtimeRandomState+0x9e3779b97f4a7c15n)," +
             "report_unobserved_task_exception:z,report_unhandled_exception:()=>process.stderr.write('unhandled exception hint\\n')," +
+            "report_dispatch_miss:()=>process.stderr.write('dispatch miss report\\n')," +
             "is_assignable:isAssignable,is_assignable_shared:isAssignable,register_shared_arrays:registerSharedArrays," +
             "end_catch:()=>{lastException=0;}," +
             "exception_frame_enter:(metadata,count)=>{" +
@@ -678,8 +682,7 @@ internal static class CompilerTestSupport
     }
 
     // Runs a program code splitting cut (docs/code-splitting.md): the oracle links the pieces into the main module
-    // before the entry runs, or, when piecesLinked is false, links none, so each stand-in finds its slot empty. The
-    // host names a piece by its number from pieceNames.
+    // before the entry runs, or, when piecesLinked is false, links none, for main-module code that needs no piece.
     internal static int ExecuteSplitWithStandardWasiNode(
         byte[] module,
         IReadOnlyList<byte[]> pieces,
@@ -687,8 +690,7 @@ internal static class CompilerTestSupport
         int input,
         WasmTarget target,
         int staticDataEnd,
-        bool piecesLinked = true,
-        IReadOnlyList<string>? pieceNames = null) =>
+        bool piecesLinked = true) =>
         ExecuteWithStandardWasiNodeCore(
             module,
             directory,
@@ -698,17 +700,19 @@ internal static class CompilerTestSupport
             ImmutableDictionary<string, string>.Empty,
             null,
             splitPieces: pieces,
-            splitPiecesLinked: piecesLinked,
-            splitPieceNames: pieceNames).GetProperty("value").GetInt32();
+            splitPiecesLinked: piecesLinked).GetProperty("value").GetInt32();
 
-    // The program's standard output as the standard WASI host captured it.
-    internal static string ExecuteWithStandardWasiNodeCapturingOutput(
+    // Runs a program code splitting cut with no piece linked, where a stand-in's piece is never loaded: the host names
+    // the piece and the program stops with a trap, which no catch or finally sees. Returns the host's standard error.
+    internal static string ExecuteSplitWithStandardWasiNodeExpectingStop(
         byte[] module,
         string directory,
         int input,
         WasmTarget target,
         int staticDataEnd,
-        byte[]? typeSymbols = null) =>
+        IReadOnlyList<string> pieceNames)
+    {
+        var standardError = string.Empty;
         ExecuteWithStandardWasiNodeCore(
             module,
             directory,
@@ -717,6 +721,55 @@ internal static class CompilerTestSupport
             staticDataEnd,
             ImmutableDictionary<string, string>.Empty,
             null,
+            splitPieces: [],
+            splitPiecesLinked: false,
+            splitPieceNames: pieceNames,
+            expectedKind: "trap",
+            standardError: error => standardError = error);
+        return standardError;
+    }
+
+    // Runs a program that stops with a trap, which no catch or finally sees. Returns the host's standard error, where the
+    // host's stand-ins for the runtime's reports write.
+    internal static string ExecuteWithStandardWasiNodeExpectingStop(
+        byte[] module,
+        string directory,
+        int input,
+        WasmTarget target,
+        int staticDataEnd)
+    {
+        var standardError = string.Empty;
+        ExecuteWithStandardWasiNodeCore(
+            module,
+            directory,
+            input.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            target,
+            staticDataEnd,
+            ImmutableDictionary<string, string>.Empty,
+            null,
+            expectedKind: "trap",
+            standardError: error => standardError = error);
+        return standardError;
+    }
+
+    // The program's standard output as the standard WASI host captured it.
+    internal static string ExecuteWithStandardWasiNodeCapturingOutput(
+        byte[] module,
+        string directory,
+        int input,
+        WasmTarget target,
+        int staticDataEnd,
+        byte[]? typeSymbols = null,
+        byte[]? methodSymbols = null) =>
+        ExecuteWithStandardWasiNodeCore(
+            module,
+            directory,
+            input.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            target,
+            staticDataEnd,
+            ImmutableDictionary<string, string>.Empty,
+            null,
+            methodSymbols,
             typeSymbols: typeSymbols).GetProperty("stdout").GetString()!;
 
     private static System.Text.Json.JsonElement ExecuteWithStandardWasiNodeCore(
@@ -738,7 +791,9 @@ internal static class CompilerTestSupport
         bool hostRegistersMethodSymbols = true,
         IReadOnlyList<byte[]>? splitPieces = null,
         bool splitPiecesLinked = true,
-        IReadOnlyList<string>? splitPieceNames = null)
+        IReadOnlyList<string>? splitPieceNames = null,
+        string expectedKind = "value",
+        Action<string>? standardError = null)
     {
         var modulePath = Path.Combine(directory, $"application-{target}.wasm");
         var configurationPath = Path.Combine(directory, $"wasi-host-{target}.json");
@@ -798,6 +853,7 @@ internal static class CompilerTestSupport
         var output = outputRead.GetAwaiter().GetResult();
         var error = errorRead.GetAwaiter().GetResult();
         Assert.True(process.ExitCode == 0, error);
+        standardError?.Invoke(error);
         using var observation = System.Text.Json.JsonDocument.Parse(output);
         var batched = inputText.StartsWith('@');
         Assert.Equal(
@@ -807,7 +863,7 @@ internal static class CompilerTestSupport
             ? Assert.Single(observation.RootElement.EnumerateArray())
             : observation.RootElement;
         Assert.True(
-            root.GetProperty("kind").GetString() == "value",
+            root.GetProperty("kind").GetString() == expectedKind,
             root.TryGetProperty("message", out var message)
                 ? message.GetString()
                 : output);

@@ -174,7 +174,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new ControlFlowGraphBuilderFactory(),
                 new NetWasm.Compiler.Analysis.Arrays.ArrayBoundsCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.Arrays.RepeatedArrayAccessEliminatorFactory(),
-                new NetWasm.Compiler.Analysis.NullChecks.ConstructedObjectNullCheckEliminatorFactory(),
+                new NetWasm.Compiler.Analysis.NullChecks.ObjectNullCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.NullChecks.ByRefNullCheckEliminatorFactory(),
                 new IntegerCheckEliminatorFactory()),
             new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory()),
@@ -192,7 +192,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new ControlFlowGraphBuilderFactory(),
                 new NetWasm.Compiler.Analysis.Arrays.ArrayBoundsCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.Arrays.RepeatedArrayAccessEliminatorFactory(),
-                new NetWasm.Compiler.Analysis.NullChecks.ConstructedObjectNullCheckEliminatorFactory(),
+                new NetWasm.Compiler.Analysis.NullChecks.ObjectNullCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.NullChecks.ByRefNullCheckEliminatorFactory(),
                 new IntegerCheckEliminatorFactory()),
             typeTests,
@@ -213,12 +213,16 @@ public sealed class WholeProgramAnalyzerCompositionTests
             new ReachabilityProgressReporter(
                 new CompilerTestLogger<ReachabilityProgressReporter>(), TimeProvider.System),
             NetWasm.Compiler.Analysis.Constants.UntrackedRounds.Instance,
+            new NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchFoldReporter(
+                new CompilerTestLogger<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchFoldReporter>()),
             typeClassifiers,
             new ControlFlowGraphBuilderFactory(),
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()),
             UnrecordedAnalysisSteps.Instance,
             new NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser(hasProcess: false,
                 new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0, growth: 0,
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance));
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
+            new ProgramFactRecorderFactory());
         var settings = new WasmOptimizationSettingsResolver().Resolve(FinalWasmOptimization.Oz,
             new(ConstantArgumentPropagation: constants ? ManagedConstantArgumentPropagation.Enabled : ManagedConstantArgumentPropagation.Disabled,
                 StaticArrayPopulationElimination: populations ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled,
@@ -310,6 +314,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             settings with { Devirtualization = (DevirtualizationPolicy)255 },
             settings with { AllocationElimination = (AllocationEliminationPolicy)255 },
             settings with { UnwrittenStaticFieldFolding = (UnwrittenStaticFieldFoldingPolicy)255 },
+            settings with { KnownArgumentSpecialization = (KnownArgumentSpecializationPolicy)255 },
         })
         {
             var error = Assert.Throws<ArgumentOutOfRangeException>(() => factory.Create(
@@ -417,7 +422,13 @@ public sealed class WholeProgramAnalyzerCompositionTests
             IRuntimeIntrinsicRegistry intrinsics,
             PlatformWorldCapabilities world,
             ITypeIdentityResolver typeIdentities,
-            NetWasm.Compiler.Analysis.CompositeFormats.IToStringOnlyTypeClassifier toStringOnlyTypes)
+            NetWasm.Compiler.Analysis.CompositeFormats.IToStringOnlyTypeClassifier toStringOnlyTypes,
+            IClosedGenericConstraintClassifier constraints,
+            IDispatchTargetResolver dispatchTargets,
+            IDelegateMethodClassifier delegateMethods,
+            INestedTypeResolver nestedTypes,
+            IUnsafeAccessorFieldExposure accessorFields,
+            bool unrollsLiteralComparisons)
         {
             Called = true;
             return new MethodSpecializerFactory(
@@ -439,7 +450,13 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 intrinsics,
                 world,
                 typeIdentities,
-                toStringOnlyTypes);
+                toStringOnlyTypes,
+                constraints,
+                dispatchTargets,
+                delegateMethods,
+                nestedTypes,
+                accessorFields,
+                unrollsLiteralComparisons);
         }
     }
 

@@ -100,6 +100,98 @@ public sealed class ConstantValueFlowTests
         Assert.False(facts.TryGetValue(7, out _));
     }
 
+    // An instruction whose stack effect is unknown forgets only the values it may take: a constant pushed after it, as
+    // after a stackalloc, is stored as one, and a store in a later block still reads it from the stack.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AConstantPushedAfterAnUnknownStackEffectIsKept(bool storedInALaterBlock)
+    {
+        var body = Locals(
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.CallIndirect),
+            Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(6)),
+            storedInALaterBlock
+                ? Instruction(3, CilOperation.Nop)
+                : Instruction(3, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(7)),
+            Instruction(6, CilOperation.Nop),
+            storedInALaterBlock
+                ? Instruction(7, CilOperation.StoreLocal, new CilOperand.Index(1))
+                : Instruction(7, CilOperation.Nop),
+            Instruction(8, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(9, CilOperation.Pop),
+            Instruction(10, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(11, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(12, CilOperation.Return));
+
+        var facts = Solve(body);
+
+        Assert.True(facts.TryGetValue(8, out var stored));
+        Assert.Equal(KnownConstant.Int32(6), stored);
+        // The value under it is the one the unknown instruction left.
+        Assert.False(facts.TryGetValue(11, out _));
+    }
+
+    // Where paths meet, the values each knows line up from the top: one path's stack known whole and another's known
+    // only above what an unknown instruction left still agree on the value on top, and differing values agree on none.
+    [Theory]
+    [InlineData(7, true)]
+    [InlineData(8, false)]
+    public void PathsMeetOnTheValuesKnownAtTheTopOfTheStack(int pushedAfterTheUnknown, bool known)
+    {
+        var body = Locals(
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)),
+            Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(7)),
+            Instruction(4, CilOperation.Branch, new CilOperand.BranchTarget(8)),
+            Instruction(5, CilOperation.CallIndirect),
+            Instruction(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(pushedAfterTheUnknown)),
+            Instruction(7, CilOperation.Nop),
+            Instruction(8, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(9, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(10, CilOperation.Pop),
+            Instruction(11, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(12, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(13, CilOperation.Return));
+
+        var facts = Solve(body);
+
+        Assert.Equal(known, facts.TryGetValue(9, out var top));
+        if (known) Assert.Equal(KnownConstant.Int32(7), top);
+        Assert.False(facts.TryGetValue(12, out _));
+    }
+
+    // A catch handler starts with what was thrown, which is unknown, under the values it pushes itself: its own
+    // constants are known, and the exception it stores is not, so the join after the try keeps neither store.
+    [Fact]
+    public void AHandlersOwnConstantsAreKnown()
+    {
+        var body = Locals(
+            Instruction(0, CilOperation.LoadNull),
+            Instruction(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            Instruction(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(5)),
+            Instruction(4, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(5, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(6, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(7, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(8, CilOperation.Leave, new CilOperand.BranchTarget(9)),
+            Instruction(9, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(10, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 3, 3, 6, new EntityKey(ValidationTestData.Assembly, 0x02000002), null)],
+        };
+
+        var facts = Solve(body);
+
+        Assert.True(facts.TryGetValue(5, out var stored));
+        Assert.Equal(KnownConstant.Int32(5), stored);
+        Assert.False(facts.TryGetValue(9, out _));
+    }
+
     // A handler can start after any instruction of its try block, so it knows nothing; what a finally stores reaches
     // the code after it, which keeps only what both agree on.
     [Fact]
@@ -242,6 +334,28 @@ public sealed class ConstantValueFlowTests
 
         Assert.Equal(known, facts.TryGetValue(3, out var array) && array == KnownConstant.ArrayOfLength(0));
         Assert.Equal(known, facts.TryGetValue(7, out var length) && length == KnownConstant.Int32(0));
+    }
+
+    // A literal stored to a reference local is a reference that is not null, and no int32; stored to an int32 local it is
+    // no constant of that local.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void ALiteralIsANonNullReferenceOfAReferenceLocal(int local, bool known)
+    {
+        var body = Locals(
+            Instruction(0, CilOperation.LoadString, new CilOperand.UserString("lit")),
+            Instruction(1, CilOperation.StoreLocal, new CilOperand.Index(local)),
+            Instruction(2, CilOperation.LoadLocal, new CilOperand.Index(local)),
+            Instruction(3, CilOperation.Return));
+
+        Assert.Equal(known, Solve(body).TryGetValue(2, out var loaded));
+        if (known)
+        {
+            Assert.Equal(KnownConstant.NonNull, loaded);
+            Assert.True(loaded.IsNonNull);
+            Assert.False(loaded.IsInt32);
+        }
     }
 
     private static CilMethodBody Locals(params CilInstruction[] instructions) =>

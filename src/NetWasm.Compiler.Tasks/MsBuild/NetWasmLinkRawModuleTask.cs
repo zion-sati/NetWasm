@@ -19,19 +19,23 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     private readonly IRawModuleLinkSessionFactory _sessions;
     private readonly IInternalRuntimeExportReader _exports;
     private readonly IManagedInliningHintsParser _inlineHints;
+    private readonly ILazyPieceListReader _pieceLists;
+    private readonly IStaleLazyPieceRemover _stalePieces;
 
     public NetWasmLinkRawModuleTask()
         : this(CompilerTaskComposition.CreateRawModuleLinkSessionFactory(), CompilerTaskComposition.CreateInternalRuntimeExportReader(),
-            new ManagedInliningHintsParser())
+            new ManagedInliningHintsParser(), new LazyPieceListReader(), new StaleLazyPieceRemover())
     {
     }
 
     internal NetWasmLinkRawModuleTask(IRawModuleLinkSessionFactory sessions, IInternalRuntimeExportReader exports,
-        IManagedInliningHintsParser inlineHints)
+        IManagedInliningHintsParser inlineHints, ILazyPieceListReader pieceLists, IStaleLazyPieceRemover stalePieces)
     {
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _exports = exports ?? throw new ArgumentNullException(nameof(exports));
         _inlineHints = inlineHints ?? throw new ArgumentNullException(nameof(inlineHints));
+        _pieceLists = pieceLists ?? throw new ArgumentNullException(nameof(pieceLists));
+        _stalePieces = stalePieces ?? throw new ArgumentNullException(nameof(stalePieces));
     }
 
     [Required]
@@ -73,6 +77,9 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     // Repeats wasm-opt's preset until the module stops shrinking.
     public bool OptimizerConverge { get; set; }
 
+    // Has wasm-opt merge functions that differ only in constants and call targets.
+    public bool OptimizerMergeSimilarFunctions { get; set; }
+
     // Debug information (NetWasmDebugInfo, on in Debug): the module's names for a debugger and trap backtraces, and
     // with the program's method symbols (written with managed stack traces on) DWARF lines that find relative source
     // documents in the source directory, the project's.
@@ -87,35 +94,34 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
     public string InternalRuntimeExports { get; set; } = string.Empty;
     public string InternalApplicationExports { get; set; } = string.Empty;
 
+    // Code splitting (docs/code-splitting.md): link the pieces nwc listed beside the core module.
+    public bool CodeSplitting { get; set; }
+
     [Output]
     public ITaskItem[] Modules { get; private set; } = [];
-
-    // Code splitting (docs/code-splitting.md): the lazily loaded pieces written beside OutputPath, as
-    // <output>.<piece>.lazy.wasm, from the list nwc writes beside the core module.
-    [Output]
-    public ITaskItem[] LazyPieces { get; private set; } = [];
 
     public override bool Execute()
     {
         Modules = [];
-        LazyPieces = [];
         try
         {
             var componentTarget = Target switch
             {
                 "wasm32" => ComponentTarget.Wasm32Wasi02,
                 "wasm64" => ComponentTarget.Wasm64Wasi02,
-                _ => throw new InvalidOperationException(
+                _ => throw new InvalidTaskInputException(
                     "The NetWasm raw-module target must be wasm32 or wasm64."),
             };
             var optimization = ParseOptimization();
             var optimizationOverrides = OptimizerOverridesParser.Apply(
-                _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused);
+                _inlineHints.Parse(ManagedInliningHints), OptimizerConverge, OptimizerLowMemoryUnused,
+                OptimizerMergeSimilarFunctions);
             var internalExports = _exports.Read(InternalRuntimeExports);
             var internalApplicationExports = _exports.Read(
                 InternalApplicationExports);
-            var pieces = LazyPieceList.Read(CoreModulePath, OutputPath);
-            LazyPieceList.DeleteStale(OutputPath, pieces);
+            // Only a split build reads a piece list or touches pieces beside the output; Clean removes leftovers.
+            var pieces = CodeSplitting ? _pieceLists.Read(CoreModulePath, OutputPath) : [];
+            if (CodeSplitting) _stalePieces.Remove(OutputPath, pieces);
             using var session = _sessions.Create(
                 CompilerTaskComposition.CreateWasmToolsCommand(
                     WasmToolsNodePath,
@@ -147,7 +153,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
                 Log.LogMessage(MessageImportance.High,
                     $"NetWasm code splitting: main module {new FileInfo(OutputPath).Length} bytes ({Path.GetFileName(OutputPath)}).");
             }
-            LazyPieces = [.. pieces.Select(CreatePieceItem)];
+            foreach (var piece in pieces) LogPieceSize(piece);
             return true;
         }
         catch (CompilerException exception)
@@ -157,7 +163,7 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK026: {exception.Message}");
+            Log.LogError($"NWSDK026: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }
@@ -172,21 +178,16 @@ public sealed class NetWasmLinkRawModuleTask : Microsoft.Build.Utilities.Task
         return item;
     }
 
-    private TaskItem CreatePieceItem(LazyPieceList.Piece piece)
+    // Code splitting (docs/code-splitting.md): each piece the link wrote beside OutputPath, as <output>.<piece>.lazy.wasm.
+    // NetWasmReadLazyPiecesTask hands the pieces to the deployment, also when a build skips the link.
+    private void LogPieceSize(LazyPiece piece)
     {
-        var item = new TaskItem(Path.GetFullPath(piece.OutputPath));
-        item.SetMetadata("Kind", "LazyPiece");
-        item.SetMetadata("PieceName", piece.Name);
-        item.SetMetadata("PieceNumber", piece.Number.ToString(System.Globalization.CultureInfo.InvariantCulture));
-        item.SetMetadata("MediaType", "application/wasm");
-        item.SetMetadata("WasmTarget", Target);
-        if (File.Exists(piece.OutputPath))
-        {
-            Log.LogMessage(MessageImportance.High,
-                $"NetWasm code splitting: piece '{piece.Name}' {new FileInfo(piece.OutputPath).Length} bytes " +
-                $"({Path.GetFileName(piece.OutputPath)}).");
-        }
-        return item;
+        if (!File.Exists(piece.OutputPath)) return;
+        Log.LogMessage(MessageImportance.High,
+            $"NetWasm code splitting: piece '{piece.Name}' {new FileInfo(piece.OutputPath).Length} bytes " +
+            $"({Path.GetFileName(piece.OutputPath)})" + (piece.KeptFunctions == 0 ? "." :
+                $"; {piece.KeptFunctions} of its functions stay in the main module because they cannot move (the " +
+                "compiler's debug log names each and why)."));
     }
 
     private FinalWasmOptimization ParseOptimization() =>

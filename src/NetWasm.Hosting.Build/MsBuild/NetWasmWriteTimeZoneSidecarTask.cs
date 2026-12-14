@@ -32,7 +32,7 @@ public sealed class NetWasmWriteTimeZoneSidecarTask : Microsoft.Build.Utilities.
             if (!Enum.TryParse<TimeZoneSidecarMode>(Mode, ignoreCase: true, out var mode)
                 || !Enum.IsDefined(mode))
             {
-                throw new ArgumentException($"NetWasmTimeZoneMode must be Selected or Full, not '{Mode}'.");
+                throw new InvalidTaskInputException($"NetWasmTimeZoneMode must be Selected or Full, not '{Mode}'.");
             }
             var sidecar = _writer.Write(new(
                 Path.GetFullPath(SourceRoot),
@@ -46,7 +46,7 @@ public sealed class NetWasmWriteTimeZoneSidecarTask : Microsoft.Build.Utilities.
         }
         catch (Exception exception)
         {
-            Log.LogError($"NWSDK079: {exception.Message}");
+            Log.LogError($"NWSDK079: {TaskFailureText.Describe(exception)}");
             return false;
         }
     }

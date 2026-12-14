@@ -32,6 +32,7 @@ class CiResultTests(unittest.TestCase):
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "library-suites": "skipped",
         })
 
     def test_ci_scope_accepts_only_ci_infrastructure_gate(self):
@@ -50,6 +51,7 @@ class CiResultTests(unittest.TestCase):
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "library-suites": "skipped",
         })
 
     def test_full_scope_accepts_every_heavy_gate(self):
@@ -68,6 +70,7 @@ class CiResultTests(unittest.TestCase):
             "browser-hosts": "success",
             "doomsharp": "success",
             "open-source-suts": "success",
+            "library-suites": "success",
         })
 
     def test_reuse_scope_accepts_only_the_qualification_gate(self):
@@ -86,6 +89,7 @@ class CiResultTests(unittest.TestCase):
             "browser-hosts": "skipped",
             "doomsharp": "skipped",
             "open-source-suts": "skipped",
+            "library-suites": "skipped",
         })
 
     def test_failed_impact_unknown_scope_and_missing_gate_fail(self):
@@ -109,6 +113,7 @@ class CiResultTests(unittest.TestCase):
                 "browser-hosts": "skipped",
                 "doomsharp": "skipped",
                 "open-source-suts": "skipped",
+                "library-suites": "skipped",
             })
 
     def test_failed_compiler_shards_fail_a_full_run(self):
@@ -128,6 +133,7 @@ class CiResultTests(unittest.TestCase):
                 "browser-hosts": "success",
                 "doomsharp": "success",
                 "open-source-suts": "success",
+                "library-suites": "success",
             })
 
     def test_failed_open_source_systems_fail_a_full_run(self):
@@ -147,6 +153,27 @@ class CiResultTests(unittest.TestCase):
                 "browser-hosts": "success",
                 "doomsharp": "success",
                 "open-source-suts": "failure",
+                "library-suites": "success",
+            })
+
+    def test_failed_library_suites_fail_a_full_run(self):
+        with self.assertRaisesRegex(ValueError, "library-suites"):
+            RESULTS.verify("full", {
+                "impact": "success",
+                "docs": "skipped",
+                "ci-infrastructure": "skipped",
+                "test": "success",
+                "compiler": "success",
+                "javascript-contracts": "success",
+                "timings": "success",
+                "package": "success",
+                "host-tools": "success",
+                "verify-packages": "success",
+                "runtime-pack-hosts": "success",
+                "browser-hosts": "success",
+                "doomsharp": "success",
+                "open-source-suts": "success",
+                "library-suites": "failure",
             })
 
 

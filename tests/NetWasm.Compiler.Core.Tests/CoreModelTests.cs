@@ -503,6 +503,29 @@ public sealed class CoreModelTests
         Assert.Equal(TypeKey, region.CatchType);
     }
 
+    // A call runs one method where the flow found every receiver and each runs the same method.
+    [Fact]
+    public void ADispatchSiteRunsOneMethodOnlyWhereTheFlowFoundEveryReceiverRunningIt()
+    {
+        var node = CliTypeIdentity.Named(Assembly, "Example", "Node", isValueType: false);
+        var leaf = CliTypeIdentity.Named(Assembly, "Example", "Leaf", isValueType: false);
+        MethodInstanceModel Method(int token, CliTypeIdentity type)
+        {
+            var definition = new MethodDefinitionModel(new EntityKey(Assembly, token), TypeKey, "Run", false,
+                MethodSignatureModel.Create(CliValueKind.Void), 1);
+            return new MethodInstanceModel(definition, type, [], definition.Signature);
+        }
+        var run = Method(0x06000005, node);
+        var other = Method(0x06000006, leaf);
+        DispatchCallSiteModel Site(bool precise, params DispatchTargetModel[] targets) =>
+            new("Caller", 16, run, [.. targets]) { PreciseTargets = precise };
+
+        Assert.True(Site(true, new DispatchTargetModel(node, run), new DispatchTargetModel(leaf, run)).RunsOneMethod);
+        Assert.False(Site(true, new DispatchTargetModel(node, run), new DispatchTargetModel(leaf, other)).RunsOneMethod);
+        Assert.False(Site(false, new DispatchTargetModel(node, run)).RunsOneMethod);
+        Assert.False(Site(true).RunsOneMethod);
+    }
+
     [Fact]
     public void ExtendedTypeMethodAndDispatchModelsPreserveSemanticMetadata()
     {

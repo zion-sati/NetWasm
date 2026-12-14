@@ -51,7 +51,7 @@ public sealed class TimeZoneSidecarWriterTests
     {
         using var directory = TemporaryDirectory.Create();
         var writer = new TimeZoneSidecarWriter();
-        Assert.Throws<ArgumentException>(() => writer.Write(new(VendoredSource(), TimeZoneSidecarMode.Selected,
+        Assert.Throws<TimeZoneSelectionException>(() => writer.Write(new(VendoredSource(), TimeZoneSidecarMode.Selected,
             ["Mars/Olympus_Mons"], Path.Combine(directory.Path, "x.tz-info"))));
         Assert.Throws<ArgumentException>(() => writer.Write(new("zoneinfo", TimeZoneSidecarMode.Selected,
             ["UTC"], Path.Combine(directory.Path, "x.tz-info"))));

@@ -6,8 +6,7 @@ using System.Collections.Immutable;
 namespace NetWasm.TimeZones;
 
 internal sealed class TimeZoneCatalogReader(
-    IIanaVersionReader versions,
-    ITzifParser parser) : ITimeZoneCatalogReader
+    IIanaVersionReader versions) : ITimeZoneCatalogReader
 {
     private static readonly string[] MetadataNames =
     [
@@ -17,8 +16,6 @@ internal sealed class TimeZoneCatalogReader(
     ];
     private readonly IIanaVersionReader _versions =
         versions ?? throw new ArgumentNullException(nameof(versions));
-    private readonly ITzifParser _parser =
-        parser ?? throw new ArgumentNullException(nameof(parser));
 
     public TimeZoneCatalog Read(string sourceDirectory)
     {
@@ -63,7 +60,7 @@ internal sealed class TimeZoneCatalogReader(
             {
                 continue;
             }
-            definitions.Add(name, _parser.Parse(name, contents));
+            definitions.Add(name, new TimeZoneDefinition(name, [.. contents]));
         }
         // IANA's compact source names every link. It keeps aliases intact when
         // links were copied, as NuGet packages and Windows checkouts do.

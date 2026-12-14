@@ -33,8 +33,14 @@ internal sealed class ReachabilityClosureBuilder(
     IAnalysisStepRecorder steps,
     ICompilerMemoryReleaser memory,
     ReceiverFlow.IClosureReceiverFlowFactory receiverFlows,
-    ReceiverFlow.IMethodFlowContributionRecorder flowContributions) : IReachabilityClosureBuilder
+    ReceiverFlow.IMethodFlowContributionRecorder flowContributions,
+    TypeSwitches.ITypeSwitchFolder typeSwitches,
+    TypeSwitches.ITypeObjectProducibilityAnalyzer typeSwitchCheck) : IReachabilityClosureBuilder
 {
+    private readonly TypeSwitches.ITypeObjectProducibilityAnalyzer _typeSwitchCheck = typeSwitchCheck ??
+        throw new ArgumentNullException(nameof(typeSwitchCheck));
+    private readonly TypeSwitches.ITypeSwitchFolder _typeSwitches = typeSwitches ??
+        throw new ArgumentNullException(nameof(typeSwitches));
     private readonly ReceiverFlow.IMethodFlowContributionRecorder _flowContributions = flowContributions ??
         throw new ArgumentNullException(nameof(flowContributions));
     private readonly IReachabilitySessionFactory _sessions = sessions ??
@@ -76,7 +82,7 @@ internal sealed class ReachabilityClosureBuilder(
         {
             outwardBoundaries.Add(entryPoint.Key);
         }
-        var snapshot = Close(entryPoint, exports, roots, outwardBoundaries, rewrittenBodies);
+        var (snapshot, folded) = Close(entryPoint, exports, roots, outwardBoundaries, rewrittenBodies);
         // The build's ledger and receiver flow are released by now: the program is built from the snapshot alone, so the
         // ledger is not held beside the snapshot's copy of it (nor, through the flow, into the next closure build).
         _memory.Release();
@@ -86,14 +92,32 @@ internal sealed class ReachabilityClosureBuilder(
             snapshot,
             _delegateTypes,
             _typeTestPlanner));
+        if (!folded.IsEmpty) _steps.Record("type switch check", () => Check(program, folded));
         return _steps.Record("flow contributions", () => _flowContributions.Record(program)) with
         {
             ModuleInitializers = _moduleInitializerOrderer.Order(program.ModuleInitializers),
         };
     }
 
-    // Runs the closure to its fixed point and snapshots its ledger, with each gated call's receiver flow admission.
-    private ReachabilityLedgerSnapshot Close(MethodDefinitionModel? entryPoint, ProgramExport[] exports,
+    // Every build that folds checks the fold against the finished program: no type whose comparisons it folded can be
+    // made by what the program reaches (TypeSwitches.TypeObjectProducibilityAnalyzer). The fold rests on optimization
+    // rounds never letting the program make a folded type; a round that broke that would otherwise drop live arms.
+    private void Check(ReachableProgram program, ImmutableArray<CliTypeIdentity> folded)
+    {
+        var producible = _typeSwitchCheck.Producible(program);
+        var made = folded.Where(type => producible is null || producible.Contains(type.CanonicalName))
+            .Select(static type => type.CanonicalName).ToArray();
+        if (made.Length > 0)
+        {
+            throw new InvalidOperationException(
+                $"The type switch fold folded comparisons with {string.Join(", ", made)}, which the finished program can make.");
+        }
+    }
+
+    // Runs the closure to its fixed point, folds the comparisons with typeof whose type it cannot make, and snapshots its
+    // ledger, with each gated call's receiver flow admission; and the types it folded.
+    private (ReachabilityLedgerSnapshot Snapshot, ImmutableArray<CliTypeIdentity> Folded) Close(
+        MethodDefinitionModel? entryPoint, ProgramExport[] exports,
         ReachabilityRoots roots, HashSet<EntityKey> outwardBoundaries, ImmutableDictionary<string, CilMethodBody>? rewrittenBodies)
     {
         using var session = _sessions.Create(entryPoint, outwardBoundaries, rewrittenBodies);
@@ -121,13 +145,16 @@ internal sealed class ReachabilityClosureBuilder(
             _memory.Release();
             if (session.State.Pending.Count == 0 &&
                 session.State.PendingDispatches.Count == 0 &&
+                !session.State.TypeSwitches.HasWork(session.TypeFactReads) &&
                 session.CaptureClosureStamp() == before)
             {
                 break;
             }
         }
+        var folded = _steps.Record("type switch fold", () => _typeSwitches.Fold(new(session.State.TypeSwitches,
+            session.TypeFactReads, session.State.Methods, session.State.ConstructedMethods, rewrittenBodies)));
         var snapshot = _steps.Record("ledger snapshot", () => ReachabilityLedgerSnapshot.From(session.State));
-        return snapshot with { ReceiverFlowAdmissions = _steps.Record("site admissions", flow.SiteAdmissions) };
+        return (snapshot with { ReceiverFlowAdmissions = _steps.Record("site admissions", flow.SiteAdmissions) }, folded);
     }
 }
 

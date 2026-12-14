@@ -27,13 +27,13 @@ internal sealed class VirtualDirectCallProgramReducer(
     IMethodRepository methods,
     IDelegateTypeRecognizer delegates,
     IRuntimeIntrinsicRegistry intrinsics,
-    IProgramFactRecorder? facts = null) : IReachableProgramReducer
+    IProgramFactRecorder facts) : IReachableProgramReducer
 {
-    private readonly IProgramFactRecorder? _facts = facts;
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
     private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IProgramFactRecorder _facts = facts ?? throw new ArgumentNullException(nameof(facts));
     private MethodInstanceModel? _decline;
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
@@ -46,7 +46,7 @@ internal sealed class VirtualDirectCallProgramReducer(
         var dropped = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         foreach (var body in bodies.Values)
         {
-            var held = _facts?.Held?.DirectVirtualCallers.Contains(body.Method.CanonicalName) == true;
+            var held = _facts.Held?.DirectVirtualCallers.Contains(body.Method.CanonicalName) == true;
             var instructions = body.Body.Instructions;
             for (var index = 0; index < instructions.Length; index++)
             {
@@ -68,7 +68,7 @@ internal sealed class VirtualDirectCallProgramReducer(
                 }
                 if (!undeclinable)
                 {
-                    _facts?.Record(new DirectRequestKept(body.Method.CanonicalName));
+                    _facts.Record(new DirectRequestKept(body.Method.CanonicalName));
                     foreach (var targetBody in needed) declining.TryAdd(targetBody.Method.CanonicalName, targetBody);
                     continue;
                 }
@@ -161,10 +161,11 @@ internal sealed class VirtualDirectCallProgramReducer(
     {
         var awaited = DefinitionName(helper.Definition.Signature.ParameterSignatureTypes[0]);
         var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName);
-        var method = runtime.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == name &&
+        var method = runtime.Methods.Select(_methods.GetMethod).ContractMember(candidate => candidate.Name == name &&
             candidate.GenericArity == helper.Definition.GenericArity &&
             candidate.Signature.ParameterSignatureTypes.Length > 0 &&
-            DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == awaited);
+            DefinitionName(candidate.Signature.ParameterSignatureTypes[0]) == awaited,
+            RuntimeAsyncVirtualRequest.RuntimeAsyncName, name, $"taking {awaited}");
         return new MethodInstanceModel(method, helper.DeclaringType, helper.MethodArguments,
             method.Signature.Substitute([], helper.MethodArguments));
     }
@@ -207,7 +208,9 @@ internal sealed class VirtualDirectCallProgramReducer(
     {
         if (_decline is not null) return _decline;
         var runtime = _types.FindType(RuntimeAsyncVirtualRequest.RuntimeAsyncName);
-        var method = runtime.Methods.Select(_methods.GetMethod).Single(candidate => candidate.Name == "DeclineDirect");
+        var method = runtime.Methods.Select(_methods.GetMethod)
+            .ContractMember(candidate => candidate.Name == "DeclineDirect", RuntimeAsyncVirtualRequest.RuntimeAsyncName,
+                "DeclineDirect");
         return _decline = new MethodInstanceModel(method, CliTypeIdentity.FromDefinition(runtime), [], method.Signature);
     }
 }

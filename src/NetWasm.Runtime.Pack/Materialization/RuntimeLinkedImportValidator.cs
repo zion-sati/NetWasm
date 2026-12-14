@@ -73,7 +73,7 @@ internal sealed class RuntimeLinkedImportValidator(IRuntimeNativeValidationProfi
 
     // A project may declare any module except NetWasm's own, WASI's and the
     // runtime's canonical ABI modules.
-    private static InvalidOperationException Undeclared(string module, string name) =>
+    private static InvalidTaskInputException Undeclared(string module, string name) =>
         new($"The native-linked runtime imports {module}.{name}, which the runtime does not provide." +
             (module.StartsWith("netwasm", StringComparison.Ordinal) || module.StartsWith("wasi", StringComparison.Ordinal) ||
                 module.Contains('|')

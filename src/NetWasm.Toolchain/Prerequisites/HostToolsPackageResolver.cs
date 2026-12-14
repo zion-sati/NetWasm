@@ -42,13 +42,13 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
         ArgumentException.ThrowIfNullOrWhiteSpace(request.HostRid);
         if (!Path.IsPathFullyQualified(request.PackageRoot))
         {
-            throw new ArgumentException("The host-tools package root must be absolute.", nameof(request));
+            throw new HostToolsPackageException("The host-tools package root must be absolute.");
         }
 
         var expectedId = $"NetWasm.HostTools.{request.HostRid}";
         if (!string.Equals(request.PackageId, expectedId, StringComparison.Ordinal))
         {
-            throw new InvalidDataException($"Expected host-tools package {expectedId}.");
+            throw new HostToolsPackageException($"Expected host-tools package {expectedId}.");
         }
 
         var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(request.PackageRoot));
@@ -56,7 +56,7 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
         var manifestFile = Read(manifestPath);
         if (manifestFile.IsSymbolicLink)
         {
-            throw new InvalidDataException("The host-tools manifest must be a regular file.");
+            throw new HostToolsPackageException("The host-tools manifest must be a regular file.");
         }
 
         var manifest = _manifestReader.Read(manifestFile.Bytes);
@@ -64,26 +64,26 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
             manifest.PackageVersion != request.PackageVersion ||
             manifest.HostRid != request.HostRid)
         {
-            throw new InvalidDataException(
+            throw new HostToolsPackageException(
                 $"Restored host-tools package must be {expectedId} {request.PackageVersion} for {request.HostRid}; restore again on this host.");
         }
         if (!Version.TryParse(manifest.NodeVersion, out _) ||
             !Version.TryParse(manifest.WasmLdVersion, out _) ||
             !int.TryParse(manifest.BinaryenVersion, out var binaryenVersion) || binaryenVersion <= 0)
         {
-            throw new InvalidDataException("Host-tools package declares invalid tool versions.");
+            throw new HostToolsPackageException("Host-tools package declares invalid tool versions.");
         }
 
         var suffix = request.HostRid.StartsWith("win-", StringComparison.Ordinal) ? ".exe" : string.Empty;
         if (!Version.TryParse(manifest.WasmToolsVersion, out _))
         {
-            throw new InvalidDataException("Host-tools package declares an invalid wasm-tools version.");
+            throw new HostToolsPackageException("Host-tools package declares an invalid wasm-tools version.");
         }
         if (manifest.Roles.Count != Roles.Length ||
             Roles.Any(role => !manifest.Roles.TryGetValue(role, out var path) ||
                 path != $"tools/bin/{role}{suffix}"))
         {
-            throw new InvalidDataException("Host-tools package role map is incomplete or unexpected.");
+            throw new HostToolsPackageException("Host-tools package role map is incomplete or unexpected.");
         }
 
         var expectedPaths = manifest.Roles.Values.ToHashSet(StringComparer.Ordinal);
@@ -102,7 +102,7 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
             manifest.Files.Select(file => file.RelativePath).ToHashSet(StringComparer.Ordinal).Count != expectedPaths.Count ||
             manifest.Files.Any(file => !expectedPaths.Contains(file.RelativePath)))
         {
-            throw new InvalidDataException("Host-tools package file inventory is incomplete or unexpected.");
+            throw new HostToolsPackageException("Host-tools package file inventory is incomplete or unexpected.");
         }
 
         var paths = ImmutableDictionary.CreateBuilder<string, string>(StringComparer.Ordinal);
@@ -117,12 +117,12 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
                     Convert.ToHexString(SHA256.HashData(content.Bytes)),
                     StringComparison.OrdinalIgnoreCase))
             {
-                throw new InvalidDataException($"Host-tools package file is missing or corrupt: {file.RelativePath}");
+                throw new HostToolsPackageException($"Host-tools package file is missing or corrupt: {file.RelativePath}");
             }
             if (manifest.Roles.ContainsValue(file.RelativePath) &&
                 !content.IsExecutable && !request.HostRid.StartsWith("win-", StringComparison.Ordinal))
             {
-                throw new InvalidDataException($"Host-tools package executable lacks permission: {file.RelativePath}");
+                throw new HostToolsPackageException($"Host-tools package executable lacks permission: {file.RelativePath}");
             }
             foreach (var role in Roles)
             {
@@ -149,7 +149,7 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new InvalidDataException($"Host-tools package file is unavailable: {path}", exception);
+            throw new HostToolsPackageException($"Host-tools package file is unavailable: {path}", exception);
         }
     }
 
@@ -159,14 +159,14 @@ public sealed class HostToolsPackageResolver : IHostToolsPackageResolver
             relative.Contains('\\') || relative.Contains(':') ||
             relative.Split('/').Any(part => part is "" or "." or ".."))
         {
-            throw new InvalidDataException($"Unsafe host-tools package path: {relative}");
+            throw new HostToolsPackageException($"Unsafe host-tools package path: {relative}");
         }
 
         var full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         if (!full.StartsWith(root + Path.DirectorySeparatorChar, comparison))
         {
-            throw new InvalidDataException($"Host-tools package path escapes its root: {relative}");
+            throw new HostToolsPackageException($"Host-tools package path escapes its root: {relative}");
         }
         return full;
     }

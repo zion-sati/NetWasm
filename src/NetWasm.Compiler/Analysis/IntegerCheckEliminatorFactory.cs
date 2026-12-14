@@ -14,7 +14,8 @@ internal sealed class IntegerCheckEliminatorFactory : IIntegerCheckEliminatorFac
         IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return new IntegerCheckEliminator(graphs, stacks, new IntegerRangeAnalysis(new StackEffectResolver(calledMethods)),
+        return new IntegerCheckEliminator(graphs, stacks,
+            new IntegerRangeAnalysis(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
             new IntegerDivRemCalls(calledMethods, intrinsics),
             new GuardedDivisorProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
             settings.IntegerCheckElimination == IntegerCheckEliminationPolicy.ProvenRanges);

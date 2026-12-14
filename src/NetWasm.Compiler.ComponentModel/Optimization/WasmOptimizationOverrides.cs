@@ -74,4 +74,8 @@ public sealed record WasmOptimizationOverrides(
     // Lets wasm-opt assume the first KiB of memory is unused; null keeps the preset's default.
     bool? LowMemoryUnused = null,
     ManagedConditionalSelects ConditionalSelects = ManagedConditionalSelects.Auto,
-    ManagedByRefNullCheckElimination ByRefNullCheckElimination = ManagedByRefNullCheckElimination.Auto);
+    ManagedByRefNullCheckElimination ByRefNullCheckElimination = ManagedByRefNullCheckElimination.Auto,
+    ManagedKnownArgumentSpecialization KnownArgumentSpecialization = ManagedKnownArgumentSpecialization.Auto,
+    // Has wasm-opt merge functions that differ only in constants and call targets. Opt-in: the output then needs
+    // typed function references, and the merged functions call through them.
+    bool MergeSimilarFunctions = false);

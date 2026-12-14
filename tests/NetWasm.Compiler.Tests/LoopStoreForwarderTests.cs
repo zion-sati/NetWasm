@@ -44,6 +44,20 @@ public sealed class LoopStoreForwarderTests
         Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(rewritten));
     }
 
+    // What the forwarder keeps keeps its call sites; what it writes in place of an access names no call.
+    [Fact]
+    public void KeptInstructionsKeepTheirCallSites()
+    {
+        var body = CallSiteStamps.Stamp(Shape("element updated in a loop"));
+
+        var rewritten = Forwarder().Rewrite(body);
+
+        var copies = Enumerable.Range(0, body.Instructions.Length).Select(index => CallSiteStamps.Copies(body, rewritten, index)).ToArray();
+        Assert.All(copies, count => Assert.InRange(count, 0, 1));
+        Assert.Equal(1, copies[^1]);
+        Assert.Contains(0, copies);
+    }
+
     public static TheoryData<string> MemoryShapes() =>
     [
         "array argument reassigned in the loop", "index written after the entry access",

@@ -92,7 +92,7 @@ public sealed class SymbolPackageWriter : ISymbolPackageWriter
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or FileNotFoundException)
             {
-                throw new NetWasmPackException(NetWasmPackErrorCode.NWPK011, "A symbol input could not be read.");
+                throw new NetWasmPackException(NetWasmPackErrorCode.NWPK011, "A symbol input could not be read.", exception);
             }
 
             if (file.ExpectedLength is not null && file.ExpectedLength.Value != bytes.LongLength ||

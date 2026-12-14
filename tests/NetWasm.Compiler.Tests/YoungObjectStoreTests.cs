@@ -89,10 +89,12 @@ public sealed class YoungObjectStoreTests
         Assert.Equal(!derivedCalledOnAnother, Young(program, Derived));
     }
 
-    // A chain after an allocation, a branch or a call, or on another object, passes a this that may be old; so
-    // does one in a constructor with exception regions or one that writes its this.
+    // A chain after an allocation (a reflection object the runtime makes on first use among them), a branch or a call,
+    // or on another object, passes a this that may be old; so does one in a constructor with exception regions or one
+    // that writes its this.
     public static TheoryData<string> LateChains() =>
-        ["allocation", "branch", "call", "another object", "handler", "writes this", "static"];
+        ["allocation", "branch", "call", "another object", "handler", "writes this", "static", "type object",
+            "method object", "field object", "object type", "static data"];
 
     [Theory]
     [MemberData(nameof(LateChains))]
@@ -112,6 +114,10 @@ public sealed class YoungObjectStoreTests
                     (CilOperation.Return, None)],
                 [[], [], [Reference], []]),
             "another object" => ([(CilOperation.LoadNull, None), chain, (CilOperation.Return, None)], [[], [Reference], []]),
+            "type object" or "method object" or "field object" or "object type" or "static data" =>
+                ([(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Made(shape), (CilOperation.Pop, None),
+                    (CilOperation.LoadArgument, This), chain, (CilOperation.Return, None)],
+                [[], [Integer], [Reference], [], [Reference], []]),
             "static" => ([(CilOperation.LoadStaticField, Field), (CilOperation.Pop, None), (CilOperation.LoadArgument, This),
                     chain, (CilOperation.Return, None)],
                 [[], [Reference], [], [Reference], []]),
@@ -135,6 +141,15 @@ public sealed class YoungObjectStoreTests
         Assert.False(Young(program, Box));
         Assert.True(Young(program, Derived));
         Assert.Empty(YoungConstructorChains.Of(Derived, program.Methods[Derived.Definition.Key].Body));
+
+        static (CilOperation, CilOperand) Made(string shape) => shape switch
+        {
+            "type object" => (CilOperation.MaterializeType, None),
+            "method object" => (CilOperation.MaterializeMethod, new CilOperand.Index(1)),
+            "field object" => (CilOperation.MaterializeField, new CilOperand.Index(1)),
+            "object type" => (CilOperation.GetObjectType, None),
+            _ => (CilOperation.LoadStaticDataElement, None),
+        };
     }
 
     // A constructor a delegate binds to, or member execution invokes, may get any object.

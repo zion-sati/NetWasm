@@ -7,7 +7,10 @@ Chromium, Firefox and WebKit.
 
 Each fixture is copied into its own cell, restored from the package folder and
 nuget.org, published, and driven by run-browser.mjs. A fixture may list build
-variants in variants.json; each variant is a separate cell.
+variants in variants.json; each variant is a separate cell. --property sets an
+MSBuild property for every cell, under any variant's own: CI's code-splitting
+group runs the command and worker fixtures with NetWasmCodeSplitting on, which
+its applications group runs with the default, off.
 """
 
 import argparse
@@ -47,7 +50,7 @@ def variants(kind):
 
 
 def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, collectors, summary, save,
-              component_optimization=None, verify=None):
+              component_optimization=None, verify=None, properties=None):
     """Publishes and drives every kind, variant, collector and profile cell.
 
     verify, when given, is called as verify(cell, run, stage) before publishing
@@ -65,12 +68,13 @@ def run_cells(*, root, env, feed, version, sdk_version, node, kinds, profiles, c
     # Sources the page and the worker share, beside their cells as beside their folders here.
     shutil.copytree(FIXTURES / 'shared', root / 'shared', dirs_exist_ok=True)
     for kind, collector in [(k, c) for c in collectors for k in kinds]:
-        for (variant, properties), profile in [(v, p) for v in variants(kind) for p in profiles]:
+        for (variant, variant_properties), profile in [(v, p) for v in variants(kind) for p in profiles]:
             prefix = f'{collector.lower()}-' if collector else ''
             suffix = f'-{variant}' if variant else ''
             cell = root / f'{prefix}{kind}{suffix}-{profile.lower()}'
             selection = ['-p:NetWasmGarbageCollector=' + collector] if collector else []
-            selection += [f'-p:{name}={value}' for name, value in properties.items()]
+            selection += [f'-p:{name}={value}' for name, value in (properties or {}).items()]
+            selection += [f'-p:{name}={value}' for name, value in variant_properties.items()]
             if kind == 'wit':
                 cell.mkdir()
                 with (cell / 'template-create.stdout').open('x') as out, \
@@ -187,7 +191,12 @@ def main():
     parser.add_argument('--node', default=shutil.which('node'))
     parser.add_argument('--kinds', nargs='+', choices=KINDS, default=[k for k in KINDS if k != 'component'])
     parser.add_argument('--profiles', nargs='+', choices=['Debug', 'Release'], default=['Release'])
+    parser.add_argument('--property', action='append', default=[], metavar='NAME=VALUE',
+                        help='an MSBuild property for every cell (repeatable)')
+    parser.add_argument('--collectors', nargs='+', choices=['Compact', 'NetWasm', 'NetWasmGen', 'Bump'], default=[None],
+                        help="each kind again with each NetWasmGarbageCollector (default: the runtime pack's)")
     args = parser.parse_args()
+    properties = dict(item.split('=', 1) for item in args.property)
     root = args.output.resolve()
     root.mkdir(parents=True, exist_ok=False)
     env = consumer_environment(root)
@@ -199,8 +208,8 @@ def main():
         (root / 'summary.json').write_text(json.dumps(summary, indent=2))
 
     run_cells(root=root, env=env, feed=args.packages.resolve(), version=args.version, sdk_version=sdk_version,
-              node=args.node, kinds=args.kinds, profiles=args.profiles, collectors=[None], summary=summary,
-              save=save)
+              node=args.node, kinds=args.kinds, profiles=args.profiles, collectors=args.collectors, summary=summary,
+              save=save, properties=properties)
 
 
 if __name__ == '__main__':

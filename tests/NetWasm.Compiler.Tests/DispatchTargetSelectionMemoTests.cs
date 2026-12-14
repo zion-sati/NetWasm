@@ -37,18 +37,24 @@ public sealed class DispatchTargetSelectionMemoTests
         Assert.Same(second[2], reused[1]);
     }
 
+    // Each on its own memo: a changed list drops the slot use's selections, so a bound asked after it would miss for
+    // that reason instead.
     [Fact]
     public void AChangedListOrAnUnselectedBoundIsSelectedAfresh()
     {
-        var memo = new DispatchTargetSelectionMemo();
-        var first = Targets("Circle", "Square", "Triangle");
-        memo.BeginRound();
-        memo.Record(Area, Shape, first, [first[1]]);
-        memo.EndRound();
+        Assert.False(RecordedLastRound().TryReuse(Area, Shape, Targets("Circle", "Square"), out _));
+        Assert.False(RecordedLastRound().TryReuse(Area, Type("Square"), Targets("Circle", "Square", "Triangle"), out _));
 
-        memo.BeginRound();
-        Assert.False(memo.TryReuse(Area, Shape, Targets("Circle", "Square"), out _));
-        Assert.False(memo.TryReuse(Area, Type("Square"), Targets("Circle", "Square", "Triangle"), out _));
+        static DispatchTargetSelectionMemo RecordedLastRound()
+        {
+            var memo = new DispatchTargetSelectionMemo();
+            var first = Targets("Circle", "Square", "Triangle");
+            memo.BeginRound();
+            memo.Record(Area, Shape, first, [first[1]]);
+            memo.EndRound();
+            memo.BeginRound();
+            return memo;
+        }
     }
 
     [Fact]
@@ -167,7 +173,7 @@ public sealed class DispatchTargetSelectionMemoTests
             VerifyRoundReuse = true,
         });
 
-        var caller = result.Program.Methods.Values.Single(static body => body.Method.Definition.Name == "Call");
+        var caller = result.Program.Methods.Values.Single(static body => body.Method.Definition.LoopTwinOf is null && body.Method.Definition.Name == "Call");
         var call = Assert.Single(result.Program.DispatchCallSites.Values,
             site => site.Caller == caller.Method.CanonicalName && site.Declaration.Definition.Name == "F");
         Assert.DoesNotContain(call.Targets, static target => target.ReceiverType.CanonicalName.EndsWith("D2a",

@@ -49,6 +49,40 @@ public sealed class SoleAllocatedTypeProgramReducerTests
         if (!entered) Assert.Equal(new CilOperand.ConstantI4(1), instructions[4].Operand);
     }
 
+    // An inlined equality of two types (a helper's `a == b`) compares them through its two parameters' temporaries, each
+    // stored and read only there: that comparison is answered too, its temporaries' stores and loads gone.
+    [Fact]
+    public void AComparisonThroughAnInlinedEqualitysTemporariesIsTheConstant()
+    {
+        var method = Method();
+        var body = new CilMethodBody(method.Definition, 4, [CliValueKind.ManagedReference, CliValueKind.ManagedReference],
+        [
+            Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(1, CilOperation.GetObjectType),
+            Instruction(2, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Sole)),
+            Instruction(3, CilOperation.MaterializeType),
+            Instruction(4, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(5, CilOperation.StoreLocal, new CilOperand.Index(1)),
+            Instruction(6, CilOperation.LoadLocal, new CilOperand.Index(1)),
+            Instruction(7, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(8, CilOperation.CompareEqual),
+            Instruction(9, CilOperation.Return),
+        ])
+        { MethodInstance = method };
+        var managed = new ManagedMethodBody(method, new(new ControlFlowGraphBuilderFactory().Create().Build(body),
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
+        var reducer = AsReducer(new SoleAllocatedTypeProgramReducer(new Compatible(), new Unbounded(), new Unchanged()));
+
+        var result = reducer.Reduce(ConstantArgumentProgramReducerTests.Program(managed) with { AllocatedTypes = [Sole] }, ReachabilityRoots.Empty);
+
+        var instructions = Assert.Single(result).Value.Instructions;
+        Assert.Equal(new CilOperand.ExactType(Sole), instructions[1].Operand);
+        Assert.Equal(
+            [CilOperation.Pop, CilOperation.Nop, CilOperation.Nop, CilOperation.Nop, CilOperation.Nop, CilOperation.Nop, CilOperation.LoadInt32],
+            instructions[2..9].Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.ConstantI4(1), instructions[8].Operand);
+    }
+
     // More static types than OrderedParallel answers in turn, so they are answered side by side: each method's GetType
     // names its own type's sole allocated type, and a type two allocated types are assignable to keeps its lookup.
     [Fact]

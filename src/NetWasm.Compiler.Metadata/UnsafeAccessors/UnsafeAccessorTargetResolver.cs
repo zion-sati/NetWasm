@@ -154,7 +154,8 @@ internal sealed class UnsafeAccessorTargetResolver : IUnsafeAccessorTargetResolv
             ? "System.Reflection.AmbiguousMatchException"
             : $"System.{failure}Exception");
         var constructor = exception.Methods.Select(_methods.GetMethod)
-            .Single(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.IsEmpty);
+            .ContractMember(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.IsEmpty,
+                exception.FullName, ".ctor", "of no parameters");
         return new(new(constructor, CliTypeIdentity.FromDefinition(exception), [], constructor.Signature));
     }
 

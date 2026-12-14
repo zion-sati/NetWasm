@@ -21,7 +21,7 @@ internal sealed record FlowValue(ImmutableArray<FlowObject> Objects, ImmutableAr
 internal sealed class ReceiverFlowGraph(
     ITypeRelationshipClassifier relationships,
     ITypeRelationshipKeyResolver relationshipKeys,
-    TypeNumbering typeNumbering)
+    TypePairMemo passes)
 {
     // More objects than this make a node top, bounded by its declared type.
     internal const int MaximumObjects = 64;
@@ -40,9 +40,9 @@ internal sealed class ReceiverFlowGraph(
     private readonly Queue<int> _pending = new();
     // Whether an object of one type passes a cast to another (Passes), one byte a pair in rows by the target type, with
     // the numbers of the compile's classifier: as one dictionary keyed by both identities, its lookups missed the cache
-    // and took 17 of the 40 s Within spent on the issue-253 three-app at O0.
-    private readonly TypePairMemo _passes =
-        new(typeNumbering ?? throw new ArgumentNullException(nameof(typeNumbering)));
+    // and took 17 of the 40 s Within spent on the issue-253 three-app at O0. Graphs over the same type relationships
+    // may share it (ReceiverFlowServices.Passes).
+    private readonly TypePairMemo _passes = passes ?? throw new ArgumentNullException(nameof(passes));
     private int _edgeCount;
 
     public int NodeCount => _nodes.Count;
@@ -118,7 +118,13 @@ internal sealed class ReceiverFlowGraph(
             _nodes.Add(new Node(key));
         }
         var node = _nodes[id];
-        if (node.Declared is null && declared is not null && !declared.ContainsGenericParameters) node.Declared = declared;
+        // The data references location holds what views of many types store, so no one of them bounds it: a cap's top
+        // there is unbounded.
+        if (node.Declared is null && declared is not null && !declared.ContainsGenericParameters &&
+            key.Kind != FlowNodeKind.DataReferences)
+        {
+            node.Declared = declared;
+        }
         return id;
     }
 
@@ -256,7 +262,7 @@ internal sealed class ReceiverFlowGraph(
     }
 
     // Whether an object of the type can pass a cast to the target: it can unless they are unrelated. The first answer for
-    // a pair is the graph's.
+    // a pair is the memo's.
     internal bool Passes(CliTypeIdentity type, CliTypeIdentity target)
     {
         if (type.Equals(target)) return true;

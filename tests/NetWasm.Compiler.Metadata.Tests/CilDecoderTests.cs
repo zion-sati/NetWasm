@@ -253,6 +253,44 @@ public sealed class CilDecoderTests
     }
 
     [Fact]
+    public void DecoderKeysEachCallByItsOffset()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource(
+            "CallSiteCil",
+            """
+            namespace CallSiteCil;
+
+            public class Box
+            {
+                public int Value;
+
+                public virtual int Read() => Value;
+            }
+
+            public static class EntryPoint
+            {
+                public static int Twice(int value) => value * 2;
+
+                public static int Run(int input) => Twice(input) + new Box { Value = input }.Read();
+            }
+            """);
+        using var lease = MetadataCompilationTestFactory.Load(assembly, [assets.CoreLib]);
+        var snapshot = lease.Snapshot;
+        var method = MetadataCapabilityTestData.MethodFinder(snapshot).FindMethod(
+            snapshot.EntryAssemblyIdentity,
+            "CallSiteCil.EntryPoint",
+            "Run");
+        var instructions = MetadataCapabilityTestData.MethodBodies(snapshot).ReadMethodBody(method).Instructions;
+
+        var calls = instructions.Where(instruction => instruction.Operation is
+            CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject).ToArray();
+        Assert.Equal([CilOperation.Call, CilOperation.NewObject, CilOperation.CallVirtual], calls.Select(call => call.Operation));
+        Assert.All(calls, call => Assert.Equal(CallSites.Decoded(call.Offset), call.CallSite));
+        Assert.All(instructions.Except(calls), instruction => Assert.Equal(0, instruction.CallSite));
+    }
+
+    [Fact]
     public void DecoderRetainsCoreLibNumericOperationsAndConversionMetadata()
     {
         using var assets = TestAssets.Create();

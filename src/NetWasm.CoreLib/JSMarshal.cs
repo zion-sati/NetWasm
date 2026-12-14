@@ -54,7 +54,8 @@ namespace System.Runtime.InteropServices.JavaScript
 
         internal static int FromDoubleSegment(in ArraySegment<double> segment) => FromSegment(segment, 9);
 
-        // The garbage collector does not move an array, so its elements' address holds while the view keeps it alive.
+        // JavaScript reads the elements at their address for as long as it holds the view, so the view holds a pinned
+        // handle to the array, which is what makes that address valid.
         private static unsafe int FromSegment<T>(ArraySegment<T> segment, int kind)
             where T : unmanaged
         {
@@ -62,9 +63,9 @@ namespace System.Runtime.InteropServices.JavaScript
             {
                 return 0;
             }
-            var address = (nuint)System.Runtime.CompilerServices.Unsafe.AsPointer(
-                ref System.Runtime.CompilerServices.Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(array), segment.Offset));
-            return JSHostValue.FromMemoryView(Pin(array), address, segment.Count, kind);
+            var handle = Hold(array, GCHandleType.Pinned);
+            var address = (nuint)(nint)handle.AddrOfPinnedObject() + (nuint)segment.Offset * (nuint)sizeof(T);
+            return JSHostValue.FromMemoryView(GCHandle.ToIntPtr(handle), address, segment.Count, kind);
         }
 
         internal static void ToDateTimeOffset(out DateTimeOffset value, double milliseconds) =>
@@ -264,13 +265,15 @@ namespace System.Runtime.InteropServices.JavaScript
 
         // The handle keeps the value alive while JavaScript holds it; the runtime
         // reports each one JavaScript has collected, and it is freed here.
-        private static long Pin(object value)
+        private static long Pin(object value) => GCHandle.ToIntPtr(Hold(value, GCHandleType.Normal));
+
+        private static GCHandle Hold(object value, GCHandleType type)
         {
             for (var collected = JSHostValue.Collected(); collected != 0; collected = JSHostValue.Collected())
             {
                 GCHandle.FromIntPtr((nint)collected).Free();
             }
-            return GCHandle.ToIntPtr(GCHandle.Alloc(value));
+            return GCHandle.Alloc(value, type);
         }
     }
 

@@ -50,9 +50,15 @@ internal sealed class CompilationPipelineExecutor(
     INativeImportBinderFactory nativeBinders,
     INativeVariadicCallPlannerFactory nativeVariadics,
     IImportParityVerifier importParity,
-    Splitting.ICodeSplittingPartitioner splitting) :
+    Splitting.ICodeSplittingPartitioner splitting,
+    Splitting.ICodeSplittingModuleCutter moduleCutter,
+    Splitting.ICodeSplittingHostValidator splittingHosts) :
     ICompilationPipelineExecutor
 {
+    private readonly Splitting.ICodeSplittingHostValidator _splittingHosts = splittingHosts ??
+        throw new ArgumentNullException(nameof(splittingHosts));
+    private readonly Splitting.ICodeSplittingModuleCutter _moduleCutter = moduleCutter ??
+        throw new ArgumentNullException(nameof(moduleCutter));
     private readonly Splitting.ICodeSplittingPartitioner _splitting = splitting ??
         throw new ArgumentNullException(nameof(splitting));
     private readonly IImportParityVerifier _importParity = importParity ??
@@ -157,6 +163,9 @@ internal sealed class CompilationPipelineExecutor(
             ? null
             : _metricsRequests.Create(options.MetricsObserver);
         var stage = "initialization";
+        // Set as the success report goes to the metrics observer, whose exception is then the caller's own, not the
+        // compilation's.
+        var succeeded = false;
         var typeDependencyPaths = ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
         var assemblySources = ImmutableArray<CompilationAssemblySource>.Empty;
         metrics?.Stages.Start(CompilerMetricStage.Initialization);
@@ -195,15 +204,7 @@ internal sealed class CompilationPipelineExecutor(
 
                 stage = "entry";
                 metrics?.Stages.Start(CompilerMetricStage.Preparation);
-                // A piece is fetched and linked by the JavaScript host; a component or WASI host links one module.
-                if (options.CodeSplitting && (options.PlainCoreModule ||
-                    options.WitPath is not null && !options.UseJavaScriptExportBoundary))
-                {
-                    throw new CompilerException(new CompilerDiagnostic(
-                        DiagnosticCode.CodeSplitting,
-                        "code splitting needs the JavaScript host, which loads the pieces; a WebAssembly component " +
-                        "or WASI build has no host to load them. Turn NetWasmCodeSplitting off for this build"));
-                }
+                _splittingHosts.Validate(options);
                 var prepared = _preparation.Prepare(metadata, options);
                 _entryArtifacts.WriteEntry(
                     options,
@@ -226,6 +227,7 @@ internal sealed class CompilationPipelineExecutor(
                         metrics?.Counters.Count("moduleBytes", module.ApplicationModule.Length);
                         _successArtifacts.WriteSuccess(options);
                         _progress.Report(CompilerProgressStage.Complete);
+                        succeeded = true;
                         metrics?.Reports.Complete(CompilerMetricsOutcome.Succeeded, null);
                         return new CompilationOutcome(null, module);
                     }
@@ -322,14 +324,7 @@ internal sealed class CompilationPipelineExecutor(
                 if (!partition.Pieces.IsEmpty)
                 {
                     stage = "code splitting";
-                    var methodModels = metadata.Methods.ToDictionary(method => method.Key);
-                    // A loop twin (LoopTwins) has no metadata row: it is named as the method it copies.
-                    string PieceMethodName(EntityKey key) =>
-                        methodModels.TryGetValue(LoopTwins.IsTwin(key) ? LoopTwins.Original(key) : key, out var method)
-                            ? symbolFormatter.Format(method)
-                            : key.ToString();
-                    (applicationModule, pieces) = Splitting.CodeSplittingModuleCutter.Cut(
-                        partition, emitted.Result, PieceMethodName);
+                    (applicationModule, pieces) = _moduleCutter.Cut(partition, emitted.Result, metadata, symbolFormatter);
                 }
                 _progress.Report(CompilerProgressStage.Emission);
 
@@ -412,10 +407,11 @@ internal sealed class CompilationPipelineExecutor(
                 }
                 compiledResult = new CompilationOutcome(result, moduleResult);
             }
+            succeeded = true;
             metrics?.Reports.Complete(CompilerMetricsOutcome.Succeeded, null);
             return compiledResult;
         }
-        catch (Exception exception)
+        catch (Exception exception) when (!succeeded)
         {
             _progress.Report(CompilerProgressStage.Failed);
             CompilerException? enrichedFailure = null;
@@ -427,21 +423,40 @@ internal sealed class CompilationPipelineExecutor(
                     enrichedFailure = new CompilerException(diagnostic, failure);
             }
             metrics?.Stages.Start(CompilerMetricStage.FailureReporting);
+            Exception? observerFailure = null;
             try
             {
                 _failureArtifacts.WriteFailure(options, stage, enrichedFailure ?? exception);
             }
             finally
             {
-                metrics?.Reports.Complete(
-                    exception is OperationCanceledException
-                        ? CompilerMetricsOutcome.Canceled
-                        : CompilerMetricsOutcome.Failed,
-                    stage);
+                observerFailure = CompleteFailure(metrics, exception, stage);
             }
+            // The compilation's failure stays first; a metrics observer that failed reporting it goes beside it.
+            if (observerFailure is not null)
+                throw new AggregateException(enrichedFailure ?? exception, observerFailure);
             if (enrichedFailure is not null)
                 throw enrichedFailure;
             throw;
+        }
+    }
+
+    // Reports the failed compilation to the metrics observer, and returns the observer's exception rather than let it
+    // replace the compilation's.
+    private static Exception? CompleteFailure(CompilationMetricsRequest? metrics, Exception exception, string stage)
+    {
+        try
+        {
+            metrics?.Reports.Complete(
+                exception is OperationCanceledException
+                    ? CompilerMetricsOutcome.Canceled
+                    : CompilerMetricsOutcome.Failed,
+                stage);
+            return null;
+        }
+        catch (Exception observerFailure)
+        {
+            return observerFailure;
         }
     }
 }

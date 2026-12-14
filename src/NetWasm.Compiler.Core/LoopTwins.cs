@@ -48,11 +48,14 @@ public static class LoopTwins
         };
     }
 
-    // The twin of a method instance, over the same declaring type and method arguments.
+    // The twin of a method instance, over the same declaring type, method arguments and known arguments.
     public static MethodInstanceModel Of(MethodInstanceModel method)
     {
         ArgumentNullException.ThrowIfNull(method);
-        return new(Definition(method.Definition), method.DeclaringType, method.MethodArguments, method.Signature);
+        return new(Definition(method.Definition), method.DeclaringType, method.MethodArguments, method.Signature)
+        {
+            KnownArguments = method.KnownArguments,
+        };
     }
 
     // The method instance whose twin this instance is.
@@ -62,7 +65,10 @@ public static class LoopTwins
         ArgumentNullException.ThrowIfNull(twin);
         var original = twin.Definition.LoopTwinOf ??
             throw new ArgumentException($"'{twin.Definition.Key}' is not a loop twin.", nameof(twin));
-        return new(methods.GetMethod(original), twin.DeclaringType, twin.MethodArguments, twin.Signature);
+        return new(methods.GetMethod(original), twin.DeclaringType, twin.MethodArguments, twin.Signature)
+        {
+            KnownArguments = twin.KnownArguments,
+        };
     }
 
     private static EntityKey Key(EntityKey method) => new(method.Assembly, method.MetadataToken & 0x00FFFFFF | TwinTable << 24);

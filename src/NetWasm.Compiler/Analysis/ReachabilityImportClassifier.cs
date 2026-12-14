@@ -332,10 +332,11 @@ internal sealed class ReachabilityImportClassifier(
         var objectType = typeFinder.FindType("System.Object");
         var method = objectType.Methods
             .Select(methods.GetMethod)
-            .Single(candidate =>
+            .ContractMember(candidate =>
                 candidate.Name == "Equals" &&
                 candidate.IsStatic &&
-                candidate.Signature.ParameterTypes.Length == 2);
+                candidate.Signature.ParameterTypes.Length == 2,
+                "System.Object", "Equals", "as a static method of 2 parameter(s)");
         var declaringType = CliTypeIdentity.Named(
             objectType.Key.Assembly,
             objectType.Namespace,
@@ -349,10 +350,11 @@ internal sealed class ReachabilityImportClassifier(
         var objectType = typeFinder.FindType("System.Object");
         var method = objectType.Methods
             .Select(methods.GetMethod)
-            .Single(candidate =>
+            .ContractMember(candidate =>
                 candidate.Name == "GetValueHashCode" &&
                 candidate.IsStatic &&
-                candidate.Signature.ParameterTypes.Length == 1);
+                candidate.Signature.ParameterTypes.Length == 1,
+                "System.Object", "GetValueHashCode", "as a static method of 1 parameter(s)");
         var declaringType = CliTypeIdentity.Named(
             objectType.Key.Assembly,
             objectType.Namespace,
@@ -366,12 +368,13 @@ internal sealed class ReachabilityImportClassifier(
         var algorithmsType = typeFinder.FindType("System.EnumAlgorithms");
         var method = algorithmsType.Methods
             .Select(methods.GetMethod)
-            .Single(candidate =>
+            .ContractMember(candidate =>
                 candidate.Name == "Format" &&
                 candidate.IsStatic &&
                 candidate.Signature.ParameterSignatureTypes.Length == 3 &&
                 candidate.Signature.ParameterSignatureTypes[0].StackKind ==
-                    CliValueKind.NativeInt);
+                    CliValueKind.NativeInt,
+                "System.EnumAlgorithms", "Format", "as a static method of 3 parameter(s) taking a native int first");
         var declaringType = CliTypeIdentity.Named(
             algorithmsType.Key.Assembly,
             algorithmsType.Namespace,

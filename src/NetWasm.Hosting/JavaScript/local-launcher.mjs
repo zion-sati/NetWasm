@@ -6,6 +6,7 @@ import { isAbsolute } from "node:path";
 import { failedExecutionResult } from "./execution-result.mjs";
 import { validateInputSource } from "./input-source.mjs";
 import { validateOutputSink } from "./output-sink-stream.mjs";
+import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
 
 const factoryKeys = [
   "appendArguments",
@@ -162,6 +163,7 @@ async function executeLaunch(options, invocation, descriptor, directories) {
 }
 
 function contractFailure(cause) {
+  reportUnexpectedFailure("host.contract", cause);
   return failedExecutionResult(
     "contractFailure",
     "validation",
@@ -179,6 +181,7 @@ function callerCancellation() {
 }
 
 function hostFailure(code, message, cause, phase = "validation") {
+  reportUnexpectedFailure(code, cause);
   return failedExecutionResult("hostFailure", phase, code, message, cause);
 }
 

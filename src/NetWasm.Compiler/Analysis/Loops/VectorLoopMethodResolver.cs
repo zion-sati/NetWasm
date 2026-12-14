@@ -128,7 +128,8 @@ internal sealed class VectorLoopMethodResolver(
         _instances.GetOrAdd((method, lane.CanonicalName), _ =>
         {
             var definition = types.FindType(method.Type).Methods.Select(methods.GetMethod)
-                .Single(candidate => candidate.Name == method.Name && method.Matches(candidate));
+                .ContractMember(candidate => candidate.Name == method.Name && method.Matches(candidate), method.Type,
+                    method.Name);
             return instances.ResolveMethodInstance(definition.Key.Assembly, definition.Key.MetadataToken,
                 symbols.Format(definition), 0, method.Context(lane));
         });

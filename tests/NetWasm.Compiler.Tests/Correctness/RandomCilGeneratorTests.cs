@@ -552,6 +552,8 @@ public sealed class RandomCilGeneratorTests
             CilOperation.StoreRectangularArrayElement,
             CilOperation.LoadRectangularArrayElementAddress,
             CilOperation.Select,
+            CilOperation.ShuffleConstant,
+            CilOperation.LoadVector128,
         ];
         var missing = SupportedCil.Operations
             .Except(internalLowered)

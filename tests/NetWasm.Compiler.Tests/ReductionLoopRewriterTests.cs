@@ -64,6 +64,117 @@ public sealed class ReductionLoopRewriterTests
         Assert.Equal(rewritten, !ReferenceEquals(body, result));
     }
 
+    // The prefix tests end - i, right after i < end, against the largest minimum count among the loop's folds (xor's 8
+    // and Sum32's 32 here). Every test that fails branches to the loop's entry jump, so the jump stays the loop's one way
+    // in for the passes after this one, and a later round leaves the guarded loop alone.
+    [Fact]
+    public void FoldsOnlyFromTheLargestMinimumCountOfTheLoopsFolds()
+    {
+        var body = Loop(code => Xor(code).Local(CilOperation.LoadLocal, Copy).Element(Int32).Op(CilOperation.Add)
+            .Local(CilOperation.StoreLocal, Copy));
+        var rewriter = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true);
+
+        var result = rewriter.Rewrite(body);
+
+        var instructions = result.Instructions;
+        var entry = instructions.IndexOf(instructions.First(static instruction =>
+            instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualSigned));
+        var jump = Assert.IsType<CilOperand.BranchTarget>(instructions[entry].Operand);
+        (CilOperation, CilOperand)[] expected =
+        [
+            (CilOperation.LoadArgument, new CilOperand.Index(2)),
+            (CilOperation.LoadLocal, new CilOperand.Index(Counter)),
+            (CilOperation.Subtract, new CilOperand.None()),
+            (CilOperation.LoadInt32, new CilOperand.ConstantI4(32)),
+            (CilOperation.BranchIfLessThanUnsigned, jump),
+        ];
+        Assert.Equal(expected, instructions.Skip(entry + 1).Take(5).Select(static instruction => (instruction.Operation, instruction.Operand)));
+        var landing = instructions.Single(instruction => instruction.Offset == jump.Offset);
+        Assert.Equal(CilOperation.Branch, landing.Operation);
+        var test = Assert.IsType<CilOperand.BranchTarget>(landing.Operand).Offset;
+        Assert.Single(instructions, instruction => instruction.Operand is CilOperand.BranchTarget { Offset: var target } && target == test);
+        Assert.Same(result, rewriter.Rewrite(result));
+    }
+
+    // The prefix copies the loop's bound and the array it reads, which keep their call sites (a bound read through a
+    // call is that call); the rest of the prefix names no call.
+    [Fact]
+    public void ThePrefixKeepsTheCallSitesOfWhatItCopies()
+    {
+        var body = CallSiteStamps.Stamp(Shape("xor"));
+
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+            .Rewrite(body);
+
+        var bound = body.Instructions.IndexOf(body.Instructions.First(static instruction =>
+            instruction is { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 2 } }));
+        Assert.True(CallSiteStamps.Copies(body, result, bound) > 1);
+        Assert.All(Enumerable.Range(0, body.Instructions.Length), index => CallSiteStamps.Copies(body, result, index));
+    }
+
+    // After the folds the code goes on past the loop. A counter that code after the loop reads gets end first, as the
+    // loop leaves it; one nothing reads after (a foreach's index) keeps only the loop's own two writes, which the loop
+    // passes after this one read the loop by.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheCounterGetsEndOnlyWhereCodeAfterTheLoopReadsIt(bool read)
+    {
+        var body = Loop(Xor, after: read ? static code => code.Local(CilOperation.LoadLocal, Counter).Op(CilOperation.Pop) : null);
+
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+            .Rewrite(body);
+
+        var stores = result.Instructions.Count(static instruction =>
+            instruction is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: Counter } });
+        Assert.Equal(read ? 3 : 2, stores);
+        var exit = result.Instructions.Single(static instruction => instruction.Operation == CilOperation.BranchIfLessThanSigned);
+        Assert.Contains(result.Instructions, instruction =>
+            instruction is { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var target } } &&
+            target == exit.NextOffset);
+    }
+
+    // A copy (here of argument 1's element) gets the last element after the folds only where code outside the loop
+    // reads it, as the loop leaves it; one nothing reads keeps only the loop's own write. Its array is tested for null
+    // and range either way, so the loop runs, and throws, wherever its access would.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACopyGetsTheLastElementOnlyWhereCodeOutsideTheLoopReadsIt(bool read)
+    {
+        var body = Loop(
+            static code => Xor(code).Local(CilOperation.LoadArgument, 1).Local(CilOperation.LoadLocal, Counter)
+                .Op(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(Int32)).Local(CilOperation.StoreLocal, Copy),
+            after: read ? static code => code.Local(CilOperation.LoadLocal, Copy).Op(CilOperation.Pop) : null);
+
+        var result = new ReductionLoopRewriter(new OperandCalledMethodResolver(), new Helpers(), new Helpers(), enabled: true)
+            .Rewrite(body);
+
+        var instructions = result.Instructions;
+        Assert.Equal(read ? 2 : 1, instructions.Count(static instruction =>
+            instruction is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: Copy } }));
+        Assert.Equal(read ? 3 : 2, instructions.Count(static instruction => instruction.Operation == CilOperation.LoadArrayElement));
+        Assert.Contains(Enumerable.Range(1, instructions.Length - 1), index =>
+            instructions[index].Operation == CilOperation.BranchIfFalse &&
+            instructions[index - 1] is { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: 1 } });
+    }
+
+    [Theory]
+    [InlineData("Xor32", 1, 8)]
+    [InlineData("Or64", 8, 8)]
+    [InlineData("And32", 4, 8)]
+    [InlineData("Max32", 2, 16)]
+    [InlineData("Sum32", 4, 32)]
+    [InlineData("Sum64", 4, 64)]
+    [InlineData("Sum64", 8, 256)]
+    [InlineData("Min64", 8, 64)]
+    public void EachReductionHasItsMinimumCount(string helper, int elementSize, int minimum) =>
+        Assert.Equal(minimum, ReductionLoopRewriter.MinimumCount(helper, elementSize));
+
+    [Fact]
+    public void OnlyAReductionHasAMinimumCount() =>
+        Assert.Throws<ArgumentOutOfRangeException>(() => ReductionLoopRewriter.MinimumCount("Fill", 4));
+
     private static CilMethodBody Shape(string shape) => shape switch
     {
         "xor" => Loop(code => code.Fold(Int32, CilOperation.BitwiseXor)),
@@ -115,16 +226,18 @@ public sealed class ReductionLoopRewriterTests
         HolderType, [], new MethodSignatureModel(Int32, []));
 
     // static void Run(int[] a, int[] b, int n): i = 0; goto test; start: body;
-    // i = i + 1; test: if (i < bound) goto start; return. The bound is n unless
-    // given.
-    private static CilMethodBody Loop(Func<CilBuilder, CilBuilder> body, Func<CilBuilder, CilBuilder>? bound = null)
+    // i = i + 1; test: if (i < bound) goto start; [after;] return. The bound is n
+    // unless given.
+    private static CilMethodBody Loop(Func<CilBuilder, CilBuilder> body, Func<CilBuilder, CilBuilder>? bound = null,
+        Func<CilBuilder, CilBuilder>? after = null)
     {
         var code = new CilBuilder().Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, Counter)
             .Branch(CilOperation.Branch, "test").Label("start");
         body(code).Local(CilOperation.LoadLocal, Counter).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add)
             .Local(CilOperation.StoreLocal, Counter).Label("test").Local(CilOperation.LoadLocal, Counter);
         (bound ?? (static bound => bound.Local(CilOperation.LoadArgument, 2)))(code);
-        var instructions = code.Branch(CilOperation.BranchIfLessThanSigned, "start").Return().Build();
+        code.Branch(CilOperation.BranchIfLessThanSigned, "start");
+        var instructions = (after ?? (static code => code))(code).Return().Build();
         var array = CliTypeIdentity.SzArray(Int32);
         var method = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Run", true,
             new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [array, array, Int32]), 1);

@@ -17,6 +17,7 @@ public sealed class StaticFieldInitializationClassifier(ITypeRepository types, I
         MethodDefinitionModel accessor,
         CliTypeIdentity? accessorDeclaringType,
         ImmutableArray<CilInstruction> body,
+        ArrayBoundsProof? proof,
         CilInstruction access)
     {
         ArgumentNullException.ThrowIfNull(accessor);
@@ -25,6 +26,8 @@ public sealed class StaticFieldInitializationClassifier(ITypeRepository types, I
             return false;
         var owner = Owner(access, _fields);
         return IsOwnInstanceMethod(accessor, accessorDeclaringType, owner) ||
+            proof is not null && proof.Instructions == body && proof.Contains(access) &&
+            proof.ProvesInitialized(access.Offset) ||
             // An access at the body's entry runs before everything else in it,
             // and when its check fails the method leaves before any other access.
             // Only the entry accesses before this one have run, so of two entry

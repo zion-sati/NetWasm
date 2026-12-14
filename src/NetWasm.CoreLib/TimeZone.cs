@@ -1,5 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Copied from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce src/libraries/System.Private.CoreLib/src/System/TimeZone.cs
 
 using System.Globalization;
 using System.Threading;
@@ -12,33 +13,22 @@ namespace System
     [Obsolete("System.TimeZone has been deprecated. Investigate the use of System.TimeZoneInfo instead.")]
     public abstract class TimeZone
     {
-        protected TimeZone() { }
-
-        // Legacy current-system projection needs a faithful adapter for the
-        // selected transition catalog. Do not invent adjustment-rule data.
-        private static volatile TimeZone? currentTimeZone;
+        private static TimeZone? currentTimeZone;
 
         // Private object for locking instead of locking on a public type for SQL reliability work.
-        private static object? s_InternalSyncObject;
+        private static object InternalSyncObject =>
+            field ?? Interlocked.CompareExchange(ref field, new object(), null) ?? field;
 
-        private static object InternalSyncObject
+        protected TimeZone()
         {
-            get
-            {
-                if (s_InternalSyncObject == null)
-                {
-                    object o = new object();
-                    Threading.Interlocked.CompareExchange<object?>(ref s_InternalSyncObject, o, null);
-                }
-                return s_InternalSyncObject;
-            }
         }
 
-        // Upstream's: a CurrentSystemTimeZone over TimeZoneInfo.Local, cached.
         public static TimeZone CurrentTimeZone
         {
             get
             {
+                // Grabbing the cached value is required at the top of this function so that
+                // we don't incur a race condition with the ResetTimeZone method below.
                 TimeZone? tz = currentTimeZone;
                 if (tz == null)
                 {
@@ -48,7 +38,22 @@ namespace System
                         tz = currentTimeZone;
                     }
                 }
+
                 return tz;
+            }
+        }
+
+        // This method is called by CultureInfo.ClearCachedData in response to control panel
+        // change events.  It must be synchronized because otherwise there is a race condition
+        // with the CurrentTimeZone property above.
+        internal static void ResetTimeZone()
+        {
+            if (currentTimeZone != null)
+            {
+                lock (InternalSyncObject)
+                {
+                    currentTimeZone = null;
+                }
             }
         }
 
@@ -78,9 +83,9 @@ namespace System
             {
                 return new DateTime(DateTime.MaxTicks, DateTimeKind.Utc);
             }
-            if (tickCount < DateTime.MinValue.Ticks)
+            if (tickCount < DateTime.MinTicks)
             {
-                return new DateTime(DateTime.MinValue.Ticks, DateTimeKind.Utc);
+                return new DateTime(DateTime.MinTicks, DateTimeKind.Utc);
             }
             return new DateTime(tickCount, DateTimeKind.Utc);
         }

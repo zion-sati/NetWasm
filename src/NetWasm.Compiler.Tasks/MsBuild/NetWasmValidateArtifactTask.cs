@@ -47,9 +47,10 @@ public sealed class NetWasmValidateArtifactTask : CompilerArtifactManifestTaskBa
             Log.LogError($"NWSDK003: NetWasm artifact manifest is stale because {stale.Reason}; rebuild the application.");
             return false;
         }
-        catch (Exception)
+        catch (Exception exception)
         {
-            Log.LogError("NWSDK003: NetWasm artifact manifest is missing, invalid, or stale; rebuild the application.");
+            Log.LogError("NWSDK003: NetWasm artifact manifest is missing, invalid, or stale; rebuild the application. " +
+                TaskFailureText.Describe(exception));
             return false;
         }
     }

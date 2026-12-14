@@ -39,6 +39,38 @@ public static class WasmModuleInspection
         return [];
     }
 
+    // The module's function exports by name, each with its function index.
+    public static IReadOnlyDictionary<string, uint> ReadFunctionExports(ReadOnlySpan<byte> module)
+    {
+        var exports = new Dictionary<string, uint>(StringComparer.Ordinal);
+        var reader = new Reader(module);
+        Assert.True(reader.ReadBytes(Header.Length).SequenceEqual(Header));
+        while (!reader.IsAtEnd)
+        {
+            var sectionId = reader.ReadByte();
+            var section = new Reader(reader.ReadBytes(reader.ReadUnsigned()));
+            if (sectionId != 7)
+            {
+                continue;
+            }
+
+            var count = section.ReadUnsigned();
+            for (var index = 0u; index < count; index++)
+            {
+                var name = section.ReadString();
+                var kind = section.ReadByte();
+                var item = section.ReadUnsigned();
+                if (kind == 0)
+                {
+                    exports.Add(name, item);
+                }
+            }
+            Assert.True(section.IsAtEnd);
+        }
+
+        return exports;
+    }
+
     // The field names of the module's function imports.
     public static IReadOnlySet<string> ReadFunctionImportNames(ReadOnlySpan<byte> module) =>
         new HashSet<string>(ReadFunctionImports(module).Select(import => import.Name), StringComparer.Ordinal);

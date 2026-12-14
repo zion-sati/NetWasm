@@ -24,20 +24,18 @@ const request = (overrides = {}) => ({
   ...overrides,
 });
 
-test("selects and snapshots one explicit non-UTC timezone sidecar", () => {
+test("selects and snapshots the deployment's timezone sidecar", () => {
   const source = request();
   const selection = selectProgramSidecars(source);
 
   assert.equal(Object.isFrozen(selection), true);
   assert.equal(Object.isFrozen(selection.artifacts), true);
   assert.equal(Object.isFrozen(selection.artifacts[0]), true);
-  assert.equal(selection.timeZone, "Australia/Melbourne");
+  assert.deepEqual(Object.keys(selection), ["artifacts"]);
   assert.deepEqual(selection.artifacts, [source.artifacts[1]]);
   assert.notEqual(selection.artifacts[0], source.artifacts[1]);
 
-  source.environment[0].value = "UTC";
   source.artifacts[1].relativePath = "changed.tz-info";
-  assert.equal(selection.timeZone, "Australia/Melbourne");
   assert.equal(selection.artifacts[0].relativePath, "publish/My App.wasm.tz-info");
 });
 
@@ -51,11 +49,9 @@ test("selects the symbols sidecars with or without time zone data", () => {
   const withoutTimeZone = selectProgramSidecars(request({
     runtimeFeatures: [], artifacts: [application(), typeSymbols, methodSymbols], environment: [],
   }));
-  assert.equal(withoutTimeZone.timeZone, null);
   assert.deepEqual(withoutTimeZone.artifacts, [typeSymbols, methodSymbols]);
 
   const withTimeZone = selectProgramSidecars(request({ artifacts: [application(), sidecar(), typeSymbols] }));
-  assert.equal(withTimeZone.timeZone, "Australia/Melbourne");
   assert.deepEqual(withTimeZone.artifacts, [typeSymbols, sidecar()]);
 
   for (const invalid of [
@@ -71,14 +67,15 @@ test("selects the symbols sidecars with or without time zone data", () => {
   })), /only one type-symbols artifact/);
 });
 
-test("does not select a sidecar for unreachable, absent, or canonical UTC local time", () => {
+// Desktop .NET finds every zone of its data in any local zone, and its local time is UTC when TZ names none: the
+// deployment's time zone data is mounted whatever TZ names, and a deployment without it runs in UTC.
+test("selects the deployment's timezone sidecar whatever TZ names", () => {
+  for (const environment of [[], [{ name: "TZ", value: "UTC" }], [{ name: "TZ", value: "Etc/UTC" }],
+    [{ name: "TZ", value: "" }], [{ name: "TZ", value: "Pacific/Not_A_Zone" }], [{ name: "OTHER", value: "" }]]) {
+    assert.deepEqual(selectProgramSidecars(request({ environment })).artifacts, [sidecar()]);
+  }
   assert.equal(selectProgramSidecars(request({ runtimeFeatures: [], artifacts: [application()] })), null);
-  assert.equal(selectProgramSidecars(request({ environment: [] })), null);
-  assert.equal(selectProgramSidecars(request({ environment: [{ name: "TZ", value: "UTC" }] })), null);
-  assert.equal(selectProgramSidecars(request({ environment: [{ name: "TZ", value: "Etc/UTC" }] })), null);
-  assert.equal(selectProgramSidecars(request({
-    environment: [{ name: "OTHER", value: "" }],
-  })), null);
+  assert.equal(selectProgramSidecars(request({ artifacts: [application()] })), null);
 });
 
 test("rejects invalid selection request shapes", () => {
@@ -95,7 +92,7 @@ test("rejects invalid selection request shapes", () => {
   assert.throws(() => selectProgramSidecars(withAccessor), /request/);
 
   const nullPrototype = Object.assign(Object.create(null), request({ environment: [] }));
-  assert.equal(selectProgramSidecars(nullPrototype), null);
+  assert.deepEqual(selectProgramSidecars(nullPrototype).artifacts, [sidecar()]);
 });
 
 test("requires an exact supported runtime-feature inventory", () => {
@@ -111,7 +108,7 @@ test("requires an exact supported runtime-feature inventory", () => {
     /unique/);
 });
 
-test("requires exact unique environment entries and rejects an empty TZ", () => {
+test("requires exact unique environment entries", () => {
   for (const environment of [null, {}, "TZ"]) {
     assert.throws(() => selectProgramSidecars(request({ environment })), /environment.*explicit/);
   }
@@ -138,9 +135,6 @@ test("requires exact unique environment entries and rejects an empty TZ", () => 
   assert.throws(() => selectProgramSidecars(request({ environment: [
     { name: "TZ", value: "UTC" }, { name: "TZ", value: "Etc/UTC" },
   ] })), /unique/);
-  assert.throws(
-    () => selectProgramSidecars(request({ environment: [{ name: "TZ", value: "" }] })),
-    /must not be empty/);
 });
 
 test("requires one application and canonical unique artifact identities", () => {
@@ -181,7 +175,4 @@ test("binds timezone artifacts to local-time and the adjacent schema-1 contract"
       () => selectProgramSidecars(request({ artifacts: [application(), invalidSidecar] })),
       /adjacent schema-1/);
   }
-  assert.throws(
-    () => selectProgramSidecars(request({ artifacts: [application()] })),
-    /non-UTC TZ requires/);
 });

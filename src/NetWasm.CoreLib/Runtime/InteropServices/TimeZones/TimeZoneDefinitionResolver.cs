@@ -4,21 +4,22 @@
 namespace System.Runtime.InteropServices.TimeZones
 {
     using System.Collections.Generic;
+    using System.IO;
 
     internal sealed class TimeZoneDefinitionResolver : ITimeZoneDefinitionResolver
     {
         private readonly TimeZoneAsset _asset;
-        private readonly ITimeZoneTransitionTableReader _transitions;
+        private readonly ITimeZoneTzifReader _tzif;
         private readonly Dictionary<string, TimeZoneAssetEntry> _zones;
         private readonly Dictionary<string, TimeZoneDefinition> _definitions =
             new Dictionary<string, TimeZoneDefinition>(StringComparer.Ordinal);
 
         internal TimeZoneDefinitionResolver(
             TimeZoneAsset asset,
-            ITimeZoneTransitionTableReader transitions)
+            ITimeZoneTzifReader tzif)
         {
             _asset = asset ?? throw new ArgumentNullException();
-            _transitions = transitions ?? throw new ArgumentNullException();
+            _tzif = tzif ?? throw new ArgumentNullException();
             _zones = new Dictionary<string, TimeZoneAssetEntry>(
                 asset.Zones.Length,
                 StringComparer.Ordinal);
@@ -40,14 +41,10 @@ namespace System.Runtime.InteropServices.TimeZones
             }
             if (!_zones.TryGetValue(name, out var zone))
             {
-                throw new PlatformNotSupportedException(
-                    "Timezone asset does not contain TZ='" + name + "'.");
+                // As desktop .NET opens a zone's file in its zoneinfo directory.
+                throw new FileNotFoundException(SR.Format(SR.IO_FileNotFound_FileName, name), name);
             }
-            definition = new TimeZoneDefinition(
-                zone.Name,
-                zone.InitialOffsetSeconds,
-                zone.InitialDaylightSavingTime,
-                _transitions.Read(_asset, zone));
+            definition = _tzif.Read(zone.Name, _asset.ReadPayload(zone));
             _definitions.Add(name, definition);
             return definition;
         }

@@ -89,7 +89,7 @@ public sealed class BranchValueFrameCompilationTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "BranchFrameArguments.EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3));
-        var method = Assert.Single(compilation.Program.Methods.Values, method => method.Method.Definition.Name == name);
+        var method = Assert.Single(compilation.Program.Methods.Values, method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == name);
         var structured = new ValidatedStructuredMethodBuilderFactory()
             .Create(BranchPrefixDuplicationPolicy.Speed).Build(method.ControlFlow);
 

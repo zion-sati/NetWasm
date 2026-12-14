@@ -3,7 +3,9 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel.Inlining;
+using NetWasm.Compiler.ComponentModel.Layout;
 using NetWasm.Compiler.ComponentModel.Node;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ComponentModel.Tests;
@@ -68,6 +70,52 @@ public sealed class ComponentCoreModuleOptimizerTests
         Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, converge: true);
 
         Assert.Equal(["input", "-O3", "--converge", "--remove-unused-module-elements"], stages.Arguments.Take(4));
+    }
+
+    // Merging needs Binaryen's GC feature for typed function references; Oz's passes merge already, the other presets
+    // are asked to, and the output is validated with function references.
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz, false)]
+    [InlineData(FinalWasmOptimization.O3, true)]
+    [InlineData(FinalWasmOptimization.Os, true)]
+    [InlineData(FinalWasmOptimization.O1, true)]
+    public void AProjectThatMergesSimilarFunctionsEnablesFunctionReferences(
+        FinalWasmOptimization optimization, bool askedForTheMerge)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize(
+            "input", "output", ComponentTarget.Wasm32Wasi02, optimization, mergeSimilarFunctions: true);
+
+        Assert.Contains("--enable-gc", stages.Arguments);
+        Assert.Equal(askedForTheMerge, stages.Arguments.Contains("--merge-similar-functions"));
+        Assert.Equal(["--output", "output"], stages.Arguments.TakeLast(2));
+        Assert.True(stages.FunctionReferences);
+    }
+
+    [Fact]
+    public void AProjectThatDoesNotMergeKeepsFunctionReferencesOut()
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.Oz);
+
+        Assert.DoesNotContain("--enable-gc", stages.Arguments);
+        Assert.DoesNotContain("--merge-similar-functions", stages.Arguments);
+        Assert.False(stages.FunctionReferences);
+    }
+
+    // O0 runs no Binaryen passes, so there is nothing to merge, as there is nothing to converge.
+    [Fact]
+    public void O0IgnoresTheMerge()
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize(
+            "input", "output", ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O0, mergeSimilarFunctions: true);
+
+        Assert.Equal(["exists", "validate", "cleanup"], stages.Calls);
+        Assert.False(stages.FunctionReferences);
     }
 
     // A Debug build that is optimized keeps its name section: wasm-opt writes names with --debuginfo and drops them
@@ -212,24 +260,159 @@ public sealed class ComponentCoreModuleOptimizerTests
         Assert.Empty(stages.Calls);
     }
 
+    // The layout runs on the module the last wasm-opt pass wrote, after the annotation cleanup and before the
+    // validation, which checks what it wrote.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void AFallThroughLayoutLaysOutTheOptimizedModuleBeforeValidation(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+            loopBranchLayout: LoopBranchLayoutPolicy.FallThrough);
+
+        Assert.Equal(["exists", "optimize", "cleanup", "layout", "validate"], stages.Calls);
+        Assert.Equal(("output", "output"), stages.Layout);
+        Assert.Equal("output", stages.ValidationPath);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    public void WithoutTheOptimizerAFallThroughLayoutLaysOutTheCleanedModuleAndValidatesIt(
+        FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+            loopBranchLayout: LoopBranchLayoutPolicy.FallThrough);
+
+        Assert.Equal(["exists", "validate", "cleanup", "layout", "validate"], stages.Calls);
+        Assert.Equal(("output", "output"), stages.Layout);
+        Assert.Equal("output", stages.ValidationPath);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void ADisabledLayoutLeavesTheModuleToWasmOpt(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization);
+
+        Assert.DoesNotContain("layout", stages.Calls);
+        Assert.Null(stages.Layout);
+    }
+
+    [Fact]
+    public void LayoutFailureStopsValidation()
+    {
+        var failure = new IOException("layout failure");
+        var stages = new RecordingStages { LayoutFailure = failure };
+
+        Assert.Same(failure, Assert.Throws<IOException>(() => Create(stages).Optimize("input", "output",
+            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, loopBranchLayout: LoopBranchLayoutPolicy.FallThrough)));
+
+        Assert.Equal(["exists", "optimize", "cleanup", "layout"], stages.Calls);
+        Assert.Null(stages.ValidationPath);
+    }
+
+    [Fact]
+    public void AnUndefinedLayoutStopsAllCapabilities()
+    {
+        var stages = new RecordingStages();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Create(stages).Optimize("input", "output",
+            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3, loopBranchLayout: (LoopBranchLayoutPolicy)42));
+
+        Assert.Empty(stages.Calls);
+    }
+
+    // The operand order runs on the module the last wasm-opt pass wrote, before the layout, which would otherwise lay
+    // out code whose operands then move.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1)]
+    [InlineData(FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    public void OperandsAreOrderedAfterWasmOptAndBeforeTheLayout(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+            loopBranchLayout: LoopBranchLayoutPolicy.FallThrough,
+            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
+
+        Assert.Equal(["exists", "optimize", "cleanup", "order", "layout", "validate"], stages.Calls);
+        Assert.Equal(("output", "output"), stages.OperandOrder);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O0)]
+    public void WithoutTheOptimizerAnOperandOrderOrdersTheCleanedModuleAndValidatesIt(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization,
+            commutativeOperandOrder: CommutativeOperandOrderPolicy.ByLocal);
+
+        Assert.Equal(["exists", "validate", "cleanup", "order", "validate"], stages.Calls);
+        Assert.Equal(("output", "output"), stages.OperandOrder);
+    }
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void ADisabledOperandOrderLeavesTheModuleToWasmOpt(FinalWasmOptimization optimization)
+    {
+        var stages = new RecordingStages();
+
+        Create(stages).Optimize("input", "output", ComponentTarget.Wasm32Wasi02, optimization);
+
+        Assert.DoesNotContain("order", stages.Calls);
+        Assert.Null(stages.OperandOrder);
+    }
+
+    [Fact]
+    public void AnUndefinedOperandOrderStopsAllCapabilities()
+    {
+        var stages = new RecordingStages();
+
+        Assert.Throws<ArgumentOutOfRangeException>(() => Create(stages).Optimize("input", "output",
+            ComponentTarget.Wasm32Wasi02, FinalWasmOptimization.O3,
+            commutativeOperandOrder: (CommutativeOperandOrderPolicy)42));
+
+        Assert.Empty(stages.Calls);
+    }
+
     [Fact]
     public void ConstructorRejectsMissingCapabilities()
     {
         var stages = new RecordingStages();
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(null!, stages, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, null!, stages, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, null!, stages));
-        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, null!));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(null!, stages, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, null!, stages, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, null!, stages, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, null!, stages, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, null!, stages));
+        Assert.Throws<ArgumentNullException>(() => new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, null!));
         Assert.Empty(stages.Calls);
     }
 
     private static IComponentCoreModuleOptimizer Create(RecordingStages stages) =>
         Assert.IsAssignableFrom<IComponentCoreModuleOptimizer>(
-            new ComponentCoreModuleOptimizer(stages, stages, stages, stages));
+            new ComponentCoreModuleOptimizer(stages, stages, stages, stages, stages, stages));
 
     private sealed class RecordingStages : IBinaryenToolRunner, IFileExistence,
-        IWasmCoreModuleValidator, IWasmCoreModuleInlineAnnotationEditor
+        IWasmCoreModuleValidator, IWasmCoreModuleInlineAnnotationEditor, IWasmCoreModuleLoopBranchLayoutEditor,
+        IWasmCoreModuleCommutativeOperandOrderEditor
     {
+        public Exception? LayoutFailure { get; init; }
+        public (string, string)? Layout { get; private set; }
+        public (string, string)? OperandOrder { get; private set; }
+
         public List<string> Calls { get; } = [];
         public bool Exists { get; init; } = true;
         public ToolResult Result { get; init; } = new(0, "", "");
@@ -238,6 +421,7 @@ public sealed class ComponentCoreModuleOptimizerTests
         public string? InspectedPath { get; private set; }
         public string? ValidationPath { get; private set; }
         public ComponentTarget? ValidationTarget { get; private set; }
+        public bool FunctionReferences { get; private set; }
         public (string, string)? AnnotationCleanup { get; private set; }
         public ImmutableArray<string> Arguments { get; private set; } = [];
 
@@ -256,11 +440,12 @@ public sealed class ComponentCoreModuleOptimizerTests
             return Result;
         }
 
-        public void Validate(string path, ComponentTarget target)
+        public void Validate(string path, ComponentTarget target, bool functionReferences = false)
         {
             Calls.Add("validate");
             ValidationPath = path;
             ValidationTarget = target;
+            FunctionReferences = functionReferences;
             if (ValidationFailure is not null) throw ValidationFailure;
         }
 
@@ -270,6 +455,21 @@ public sealed class ComponentCoreModuleOptimizerTests
             Calls.Add("cleanup");
             AnnotationCleanup = (inputPath, outputPath);
             if (AnnotationCleanupFailure is not null) throw AnnotationCleanupFailure;
+        }
+
+        WasmLoopBranchLayoutCounts IWasmCoreModuleLoopBranchLayoutEditor.LayOut(string inputPath, string outputPath)
+        {
+            Calls.Add("layout");
+            Layout = (inputPath, outputPath);
+            if (LayoutFailure is not null) throw LayoutFailure;
+            return new(Exits: 1);
+        }
+
+        int IWasmCoreModuleCommutativeOperandOrderEditor.Order(string inputPath, string outputPath)
+        {
+            Calls.Add("order");
+            OperandOrder = (inputPath, outputPath);
+            return 1;
         }
     }
 }

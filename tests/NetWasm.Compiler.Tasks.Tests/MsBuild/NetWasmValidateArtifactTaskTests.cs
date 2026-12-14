@@ -32,7 +32,7 @@ public sealed class NetWasmValidateArtifactTaskTests
     }
 
     [Fact]
-    public void ExecuteReportsStaleArtifactsWithoutLeakingFailureDetails()
+    public void ExecuteReportsAnUnreadableManifestWithItsCause()
     {
         var build = new RecordingBuildEngine();
         var task = new NetWasmValidateArtifactTask(
@@ -47,7 +47,12 @@ public sealed class NetWasmValidateArtifactTaskTests
 
         Assert.False(task.Execute());
         var error = Assert.Single(build.Errors);
-        Assert.Equal("NWSDK003: NetWasm artifact manifest is missing, invalid, or stale; rebuild the application.", error.Message);
+        Assert.StartsWith(
+            "NWSDK003: NetWasm artifact manifest is missing, invalid, or stale; rebuild the application. " +
+            "System.InvalidOperationException",
+            error.Message,
+            StringComparison.Ordinal);
+        Assert.Contains("   at ", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

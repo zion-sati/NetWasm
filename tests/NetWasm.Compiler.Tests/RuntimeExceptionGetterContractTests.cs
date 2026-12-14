@@ -9,9 +9,10 @@ using NetWasm.Compiler.Tests.Correctness;
 namespace NetWasm.Compiler.Tests;
 
 // managed.throw takes a kind's tag where an exception would go and throws what
-// the kind's getter in CoreLib's RuntimeExceptionHelpers returns: every kind has
-// one, of no parameters, and every tag is below the limit managed.throw tells
-// tags from objects by. The frozen OutOfMemoryException comes from
+// the kind's getter in CoreLib's RuntimeExceptionHelpers returns, or, for a kind
+// that stops the program, traps after the getter's report: every kind has one,
+// of no parameters, and every tag is below the limit managed.throw tells tags
+// from objects by. The frozen OutOfMemoryException comes from
 // PreallocatedOutOfMemoryException.GetInstance and carries the HResult its
 // constructor gives.
 public sealed class RuntimeExceptionGetterContractTests
