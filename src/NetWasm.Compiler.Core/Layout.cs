@@ -354,6 +354,10 @@ public static class RuntimeAbi
     public const string RuntimeReportUnobservedTaskException = "report_unobserved_task_exception";
     public const string RuntimeReportUnhandledException = "report_unhandled_exception";
     public const string RuntimeReportDispatchMiss = "report_dispatch_miss";
+    public const string RuntimeStackCheckDepthEnter = "stack_check_depth_enter";
+    public const string RuntimeStackCheckDepthLeave = "stack_check_depth_leave";
+    public const string RuntimeStackCheckDepthRise = "stack_check_depth_rise";
+    public const string RuntimeStackCheckDepthAnchor = "stack_check_depth_anchor";
     public const string RuntimeReportTerminalException = "report_terminal_exception_v2";
     public const string RuntimeCaptureManagedException = "capture_managed_exception_v1";
     public const string RuntimeRaiseTerminalException = "raise_terminal_exception";

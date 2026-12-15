@@ -94,7 +94,8 @@ internal sealed class WasmModulePlanner(
             calledIntrinsics.Overlaps(EventLoopCollectionIntrinsics),
             calledIntrinsics.Contains(RuntimeIntrinsic.GcCollectYoung),
             request.SharedArrays is not null,
-            calledIntrinsics.Contains(RuntimeIntrinsic.ReportDispatchMiss));
+            calledIntrinsics.Contains(RuntimeIntrinsic.ReportDispatchMiss),
+            calledIntrinsics.Contains(RuntimeIntrinsic.StackCheckDepthRise));
         var selectedRuntimeImports = runtimeImports.Resolve(runtimeImportSelection);
         var runtimeImportCount = selectedRuntimeImports.Length;
         var interopImports = interopImportPlanner.Build(request, runtimeImportCount);

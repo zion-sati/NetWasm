@@ -353,6 +353,13 @@ internal sealed class WasmModuleEmitter(
                 .Distinct(StringComparer.Ordinal)
                 .Order(StringComparer.Ordinal)];
         }
+        if (plan.RuntimeImportSelection.IncludeStackCheckDepth)
+        {
+            runtimeFeatures = [.. runtimeFeatures
+                .Append(NetWasmRuntimeFeatureIds.StackCheckDepth)
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)];
+        }
         if (plan.RuntimeImportSelection.IncludeYoungCollection)
         {
             runtimeFeatures = [.. runtimeFeatures

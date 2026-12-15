@@ -167,6 +167,8 @@ internal ref struct UnitFingerprintBuilder
         Add(body.PinnedLocals.Order());
         // localsinit decides what localloc and the value frame's entry zero.
         Add(body.InitializesLocals);
+        // A method that checks the execution stack counts itself in its prologue and returns.
+        Add(body.ChecksExecutionStack);
         Add(body.ExceptionRegions.Length);
         foreach (var region in body.ExceptionRegions)
         {

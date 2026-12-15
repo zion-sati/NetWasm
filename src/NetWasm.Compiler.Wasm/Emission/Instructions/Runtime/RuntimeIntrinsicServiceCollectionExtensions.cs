@@ -79,6 +79,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<RecordReferenceWritesIntrinsicEmitter>();
         services.AddSingleton<GcObjectGenerationIntrinsicEmitter>();
         services.AddSingleton<GcCollectYoungIntrinsicEmitter>();
+        services.AddSingleton<StackCheckDepthRiseIntrinsicEmitter>();
+        services.AddSingleton<StackCheckDepthAnchorIntrinsicEmitter>();
         services.AddSingleton<GcCollectWhenIdleIntrinsicEmitter>();
         services.AddSingleton<GcCollectWhenQuietIntrinsicEmitter>();
         services.AddSingleton<IValueTypeEqualityFieldPlanner,
@@ -289,6 +291,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         AddRegistration<RecordReferenceWritesIntrinsicEmitter>(services, RuntimeIntrinsic.RecordReferenceWrites);
         AddRegistration<GcObjectGenerationIntrinsicEmitter>(services, RuntimeIntrinsic.GcObjectGeneration);
         AddRegistration<GcCollectYoungIntrinsicEmitter>(services, RuntimeIntrinsic.GcCollectYoung);
+        AddRegistration<StackCheckDepthRiseIntrinsicEmitter>(services, RuntimeIntrinsic.StackCheckDepthRise);
+        AddRegistration<StackCheckDepthAnchorIntrinsicEmitter>(services, RuntimeIntrinsic.StackCheckDepthAnchor);
         AddRegistration<GcCollectWhenIdleIntrinsicEmitter>(services, RuntimeIntrinsic.GcCollectWhenIdle);
         AddRegistration<GcCollectWhenQuietIntrinsicEmitter>(services, RuntimeIntrinsic.GcCollectWhenQuiet);
         AddRegistration<StructMarshallingConstructIntrinsicEmitter>(services, RuntimeIntrinsic.StructMarshallingConstruct);

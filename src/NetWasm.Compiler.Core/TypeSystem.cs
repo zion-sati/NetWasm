@@ -1423,6 +1423,10 @@ public enum RuntimeIntrinsic
     GcObjectGeneration,
     // A collection of the youngest generation (GC.Collect(0) under a collector with generations).
     GcCollectYoung,
+    // The runtime's count of running methods that check the execution stack: its rise since the anchor, and the
+    // anchor (EngineStack.DepthRise and DepthAnchor).
+    StackCheckDepthRise,
+    StackCheckDepthAnchor,
     // An event loop's idle and quiet collections (GCCollectionRuntime.CollectWhenIdle and CollectWhenQuiet).
     GcCollectWhenIdle,
     GcCollectWhenQuiet,

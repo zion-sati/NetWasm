@@ -337,7 +337,21 @@ internal static class WasmRuntimeImports
                 CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.NativeInt))),
         new(RuntimeImportSymbol.ReportDispatchMiss, new WasmFunctionImport(
             RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeReportDispatchMiss,
-            WasmFunctionType.Create(CliValueKind.Void)))
+            WasmFunctionType.Create(CliValueKind.Void))),
+        // A program whose methods check the execution stack in a JavaScript host counts them as they run: each such
+        // method enters and leaves the count, and EngineStack reads its rise and anchors it.
+        new(RuntimeImportSymbol.StackCheckDepthEnter, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStackCheckDepthEnter,
+            WasmFunctionType.Create(CliValueKind.Void))),
+        new(RuntimeImportSymbol.StackCheckDepthLeave, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStackCheckDepthLeave,
+            WasmFunctionType.Create(CliValueKind.Void))),
+        new(RuntimeImportSymbol.StackCheckDepthRise, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStackCheckDepthRise,
+            WasmFunctionType.Create(CliValueKind.I4))),
+        new(RuntimeImportSymbol.StackCheckDepthAnchor, new WasmFunctionImport(
+            RuntimeAbi.RuntimeModule, RuntimeAbi.RuntimeStackCheckDepthAnchor,
+            WasmFunctionType.Create(CliValueKind.Void))),
     ];
 
     private static RuntimeImportBinding[] CreateCoreBindings() =>

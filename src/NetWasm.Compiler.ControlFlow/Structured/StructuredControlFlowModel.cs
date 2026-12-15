@@ -28,6 +28,9 @@ public sealed record StructuredMethodHeader(
     // Whether locals start zeroed and localloc returns zeroed memory: the body's localsinit flag.
     public bool InitializesLocals { get; init; }
 
+    // Whether the method checks the execution stack, so its prologue and returns count it (CilMethodBody).
+    public bool ChecksExecutionStack { get; init; }
+
     // The header structuring gives a method body.
     public static StructuredMethodHeader Of(CilMethodBody source)
     {
@@ -43,6 +46,7 @@ public sealed record StructuredMethodHeader(
             ArrayBoundsProof = source.ArrayBoundsProof,
             IntegerCheckProof = source.IntegerCheckProof,
             InitializesLocals = source.InitializesLocals,
+            ChecksExecutionStack = source.ChecksExecutionStack,
         };
     }
 }

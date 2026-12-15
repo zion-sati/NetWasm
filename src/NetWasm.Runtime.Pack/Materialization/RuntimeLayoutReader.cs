@@ -132,6 +132,7 @@ internal sealed class RuntimeLayoutReader : IRuntimeLayoutReader
             "random-seed",
             "reference-write-barrier",
             "shared-arrays",
+            "stack-check-depth",
             "structured-command-diagnostics",
             "uninitialized-arrays",
             "weak-handles",

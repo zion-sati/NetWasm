@@ -74,6 +74,9 @@ var arrayElementReferences = new Map();
 var typeObjects = new Map();
 var exceptionFrames = [];
 var stackTraceFrames = [];
+// The count of running methods that check the execution stack, and its anchor (stack_check_depth_*).
+var stackCheckDepth = 0;
+var stackCheckLow = 0;
 var stackTraceSymbols = new Map();
 var stackTraceExceptionFieldOffset = null;
 var stackTraceStringTypeId = 0;
@@ -1252,6 +1255,15 @@ var runtimeValues = {
   // The runtime writes the stop's line (runtime_environment_contract.mjs checks its text); the oracle writes a stand-in
   // to the host's standard error, where a test reads that the program reported the stop before its trap.
   report_dispatch_miss() { process.stderr.write("dispatch miss report\n"); },
+  // As native_runtime.c counts the running methods that check the execution stack (EngineStack): the rise since the
+  // anchor, which a leave below it moves down. Unsigned 32-bit counts that wrap, of which only the difference is read.
+  stack_check_depth_enter() { stackCheckDepth = (stackCheckDepth + 1) >>> 0; },
+  stack_check_depth_leave() {
+    stackCheckDepth = (stackCheckDepth - 1) >>> 0;
+    if (((stackCheckDepth - stackCheckLow) | 0) < 0) stackCheckLow = stackCheckDepth;
+  },
+  stack_check_depth_rise() { return (stackCheckDepth - stackCheckLow) | 0; },
+  stack_check_depth_anchor() { stackCheckLow = stackCheckDepth; },
   is_assignable: isAssignable,
   register_shared_arrays: registerSharedArrays,
   is_assignable_shared: isAssignable,
@@ -1629,6 +1641,8 @@ function resetRuntimeState() {
   typeObjects = new Map();
   exceptionFrames = [];
   stackTraceFrames = [];
+  stackCheckDepth = 0;
+  stackCheckLow = 0;
   stackTraceSymbols = new Map(hostMethodSymbols);
   stackTraceExceptionFieldOffset = null;
   stackTraceStringTypeId = 0;

@@ -90,7 +90,8 @@ internal sealed class ReachableMethodAnalyzerFactory(
                 new TypeSwitches.TypeComparisonSiteFinder(calledMethods,
                     new Constants.PureReferenceComparisonClassifier(new CalleeMethodBodyReader(methodBodies),
                         calledMethods, typeDefinitions, methods, new SharedReturnEpilogueRewriter(), intrinsics)),
-                new DominatorTreeBuilder())),
+                new DominatorTreeBuilder()),
+            new ExecutionStackCheckClassifier(types, calledMethods, new CalleeMethodBodyReader(methodBodies))),
             _logger, new CompilerDiagnosticProvenanceBinder());
 
     // The managed optimizer's closing proof passes, from the same factories under the same settings and services: a

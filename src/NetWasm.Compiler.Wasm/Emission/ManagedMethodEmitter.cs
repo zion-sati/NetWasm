@@ -263,6 +263,8 @@ internal sealed class ManagedMethodEmitter(
             CallResultLanes = callResultLanes,
             StackTraceMethodId = stackTraceMethodId,
             JoinsCallerStackTraceFrame = method.LoopTwinOf is not null,
+            CountsStackChecks = emissionStructure.Header.ChecksExecutionStack &
+                runtimeImportSelection.IncludeStackCheckDepth & method.LoopTwinOf is null,
             RuntimeImportSelection = runtimeImportSelection,
             ManagedThrowFunction = managedThrowFunction,
             AuthoritativeRootSlots = authoritative.Slots,

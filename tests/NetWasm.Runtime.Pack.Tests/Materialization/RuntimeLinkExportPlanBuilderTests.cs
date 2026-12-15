@@ -43,6 +43,10 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         var builder = new RuntimeLinkExportPlanBuilder();
         var manifestExports = ImmutableArray.Create(
             "initialize",
+            "stack_check_depth_anchor",
+            "stack_check_depth_enter",
+            "stack_check_depth_leave",
+            "stack_check_depth_rise",
             "ephemeron_handle_get_key",
             "ephemeron_handle_get_value",
             "ephemeron_handle_new",
@@ -169,6 +173,18 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         });
         Assert.Contains("--export=gc_collect_young", young.Arguments);
         Assert.DoesNotContain("--export=gc_object_generation", young.Arguments);
+        Assert.DoesNotContain(young.Arguments, argument => argument.Contains("stack_check", StringComparison.Ordinal));
+
+        // The depth count only where a program checks the execution stack in a JavaScript host (EngineStack).
+        var stackChecks = builder.Build(new(manifestExports, [])
+        {
+            RuntimeFeatures = ["stack-check-depth"],
+        });
+        Assert.Contains("--export=stack_check_depth_enter", stackChecks.Arguments);
+        Assert.Contains("--export=stack_check_depth_leave", stackChecks.Arguments);
+        Assert.Contains("--export=stack_check_depth_rise", stackChecks.Arguments);
+        Assert.Contains("--export=stack_check_depth_anchor", stackChecks.Arguments);
+        Assert.DoesNotContain("--export=gc_collect_young", stackChecks.Arguments);
 
         // Every feature, as the runtime pack's complete runtime lists them.
         var everything = builder.Build(new(manifestExports, [])
@@ -186,6 +202,7 @@ public sealed class RuntimeLinkExportPlanBuilderTests
         Assert.Contains("--export=object_clone", everything.Arguments);
         Assert.Contains("--export=random_seed", everything.Arguments);
         Assert.Contains("--export=allocate_uninitialized_value_array", everything.Arguments);
+        Assert.Contains("--export=stack_check_depth_rise", everything.Arguments);
     }
 
     [Fact]

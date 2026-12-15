@@ -58,5 +58,13 @@ internal sealed class MethodFrameExitEmitter(
                 context.StackTraceMethodId,
                 context.RuntimeImportSelection);
         }
+        if (context.CountsStackChecks)
+        {
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.Call,
+                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
+                    RuntimeImportSymbol.StackCheckDepthLeave,
+                    context.RuntimeImportSelection))));
+        }
     }
 }

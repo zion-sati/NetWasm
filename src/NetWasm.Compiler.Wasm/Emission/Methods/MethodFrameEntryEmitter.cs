@@ -40,6 +40,14 @@ internal sealed class MethodFrameEntryEmitter(
                 context.StackTraceMethodId,
                 context.RuntimeImportSelection);
         }
+        if (context.CountsStackChecks)
+        {
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.Call,
+                WasmInstructionOperand.Unsigned((uint)runtimeImports.Resolve(
+                    RuntimeImportSymbol.StackCheckDepthEnter,
+                    context.RuntimeImportSelection))));
+        }
 
         // A lazy frame is entered where the method first publishes a root; its local starts 0.
         if (context.RootSlotCount != 0 && context.LazyRootFrame is null)

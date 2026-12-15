@@ -18,6 +18,8 @@ public static class NetWasmRuntimeFeatureIds
     public const string ReferenceWriteBarrier = "reference-write-barrier";
     // The program allocates shared arrays (SharedArrayShapes): their casts, copies and stores.
     public const string SharedArrays = "shared-arrays";
+    // The program counts the methods that check the execution stack (EngineStack): the runtime's depth count.
+    public const string StackCheckDepth = "stack-check-depth";
     public const string StructuredCommandDiagnostics = "structured-command-diagnostics";
     public const string UninitializedArrays = "uninitialized-arrays";
     public const string WeakHandles = "weak-handles";
@@ -35,6 +37,7 @@ public static class NetWasmRuntimeFeatureIds
         RandomSeed,
         ReferenceWriteBarrier,
         SharedArrays,
+        StackCheckDepth,
         StructuredCommandDiagnostics,
         UninitializedArrays,
         WeakHandles,

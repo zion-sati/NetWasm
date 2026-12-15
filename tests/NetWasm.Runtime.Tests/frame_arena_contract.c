@@ -434,8 +434,53 @@ static void exception_frame_rewinds(void)
     stack_trace_frame_capacity = 0;
 }
 
+/* The count of running methods that check the execution stack, which CoreLib's EngineStack reads as a rise since the
+ * host last answered: entering raises it, leaving lowers it, and a leave below the anchor moves the anchor down, so a
+ * later descent rises from there. An exception that skips leaves only leaves the count higher, and the counts wrap. */
+static void stack_check_depth_count(void)
+{
+    stack_check_depth_anchor();
+    assert(stack_check_depth_rise() == 0);
+    stack_check_depth_enter();
+    stack_check_depth_enter();
+    assert(stack_check_depth_rise() == 2);
+    stack_check_depth_anchor();
+    assert(stack_check_depth_rise() == 0);
+    stack_check_depth_enter();
+    assert(stack_check_depth_rise() == 1);
+    /* Below the anchor: the levels it was set in have returned, and the low-water mark follows. */
+    stack_check_depth_leave();
+    stack_check_depth_leave();
+    stack_check_depth_leave();
+    assert(stack_check_depth_rise() == 0);
+    stack_check_depth_enter();
+    stack_check_depth_enter();
+    assert(stack_check_depth_rise() == 2);
+    /* An exception skipped these two leaves: the count stays where it was, which only asks the host sooner. */
+    stack_check_depth_anchor();
+    for (int level = 0; level < 300; level++) stack_check_depth_enter();
+    assert(stack_check_depth_rise() == 300);
+    stack_check_depth_anchor();
+    assert(stack_check_depth_rise() == 0);
+    /* Both counts wrap as unsigned values; only their difference is read. */
+    stack_check_depth = UINT32_MAX - 1;
+    stack_check_depth_anchor();
+    stack_check_depth_enter();
+    stack_check_depth_enter();
+    stack_check_depth_enter();
+    assert(stack_check_depth == 1 && stack_check_depth_rise() == 3);
+    stack_check_depth_leave();
+    stack_check_depth_leave();
+    stack_check_depth_leave();
+    stack_check_depth_leave();
+    assert(stack_check_depth == UINT32_MAX - 2 && stack_check_depth_rise() == 0);
+    stack_check_depth = 0;
+    stack_check_depth_anchor();
+}
+
 int main(void)
 {
+    stack_check_depth_count();
     root_frames();
     netwasm_address_t empty = root_frame_enter(0);
     assert(empty != 0 && root_slot_count() == 0);

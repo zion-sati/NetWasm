@@ -30,7 +30,10 @@ internal readonly record struct RuntimeImportSelection(
     bool IncludeSharedArrays = false,
     // The program can reach a dispatch miss (RuntimeExceptionHelpers.ReportDispatchMiss), whose stop the runtime
     // reports.
-    bool IncludeDispatchMissReport = false)
+    bool IncludeDispatchMissReport = false,
+    // The program checks the execution stack in a JavaScript host (EngineStack), so its methods that check count
+    // themselves as they run.
+    bool IncludeStackCheckDepth = false)
 {
     // The runtime's cast of an object: the form that also reads a shared array's element where the program has them.
     public RuntimeImportSymbol IsAssignable =>
@@ -81,6 +84,9 @@ internal readonly record struct RuntimeImportSelection(
             (RuntimeImportSymbol.CollectWhenIdle or RuntimeImportSymbol.CollectWhenQuiet)) &&
         (IncludeUnhandledExceptionHint || symbol != RuntimeImportSymbol.ReportUnhandledException) &&
         (IncludeDispatchMissReport || symbol != RuntimeImportSymbol.ReportDispatchMiss) &&
+        (IncludeStackCheckDepth || symbol is not
+            (RuntimeImportSymbol.StackCheckDepthEnter or RuntimeImportSymbol.StackCheckDepthLeave or
+             RuntimeImportSymbol.StackCheckDepthRise or RuntimeImportSymbol.StackCheckDepthAnchor)) &&
         (IncludeTerminalExceptionRaise ||
             symbol != RuntimeImportSymbol.ManagedTerminalExceptionRaise) &&
         (ModuleProfile == WasmModuleProfile.ComponentCoreModule

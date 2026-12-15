@@ -53,6 +53,11 @@ internal sealed record MethodEmissionContext(
     // locations under: it enters and leaves no frame of its own.
     public bool JoinsCallerStackTraceFrame { get; init; }
 
+    // The method checks the execution stack in a program that counts such methods (EngineStack): its prologue enters
+    // the runtime's count and each return leaves it. A loop twin runs in its caller's level and a filter funclet in
+    // none, so neither counts.
+    public bool CountsStackChecks { get; init; }
+
     // Which loops test their condition before entry and at the bottom of each iteration.
     public LoopRotationPolicy LoopRotation { get; init; }
 

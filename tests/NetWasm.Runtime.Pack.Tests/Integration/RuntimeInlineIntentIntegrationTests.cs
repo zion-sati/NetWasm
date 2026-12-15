@@ -21,13 +21,18 @@ public sealed class RuntimeInlineIntentIntegrationTests
     private static readonly string[] ExpectedExports =
         ["allocate_object", "allocate_object_fallback", "allocate_string", "allocation_run",
          "allocation_runs_enabled", "allocation_slot", "gc_handle_new", "gc_handle_release",
-         "record_reference_write", "root_frame_enter", "root_frame_leave", "value_frame_enter",
+         "record_reference_write", "root_frame_enter", "root_frame_leave", "stack_check_depth_anchor",
+         "stack_check_depth_enter", "stack_check_depth_leave", "stack_check_depth_rise", "value_frame_enter",
          "value_frame_enter_mapped", "value_frame_leave", "value_frame_leave_mapped"];
 
     // The write barrier is linked only into the runtime of a program built for NetWasmGen, which records its
     // stores of references; its intent has nothing to annotate in any other.
     private const string WriteBarrier = "record_reference_write";
-    private static readonly string[] RecordsReferenceWrites = ["reference-write-barrier"];
+    // The depth count is linked only into the runtime of a program that checks the execution stack in a JavaScript
+    // host (EngineStack). The cells built for NetWasmGen ask for it too, so each gated export is seen both ways.
+    private static readonly string[] StackCheckDepth =
+        ["stack_check_depth_anchor", "stack_check_depth_enter", "stack_check_depth_leave", "stack_check_depth_rise"];
+    private static readonly string[] RecordsReferenceWrites = ["reference-write-barrier", "stack-check-depth"];
 
     [Theory]
     [InlineData("wasm32", false)]
@@ -66,8 +71,9 @@ public sealed class RuntimeInlineIntentIntegrationTests
         Assert.All(manifest.InlineIntents, intent =>
             Assert.Equal(RuntimeFunctionInlinePreference.Aggressive, intent.Preference));
         Assert.Equal(generations, evidence.Exports.ContainsKey(WriteBarrier));
+        Assert.All(StackCheckDepth, name => Assert.Equal(generations, evidence.Exports.ContainsKey(name)));
         var expectedIndices = ExpectedExports
-            .Where(name => generations || name != WriteBarrier)
+            .Where(name => generations || (name != WriteBarrier && !StackCheckDepth.Contains(name)))
             .Select(name => evidence.Exports[name])
             .Order()
             .ToArray();
@@ -139,9 +145,10 @@ public sealed class RuntimeInlineIntentIntegrationTests
         var mergedPath = request.OutputPath;
 
         var evidence = ReadEvidence(File.ReadAllBytes(mergedPath));
-        // This program is not built for NetWasmGen, so its runtime has no write barrier to carry a hint.
+        // This program is not built for NetWasmGen and checks no execution stack, so its runtime has neither the write
+        // barrier nor the depth count to carry a hint.
         var expectedExports = optimization == FinalWasmOptimization.O3
-            ? ExpectedExports.Where(name => name != WriteBarrier)
+            ? ExpectedExports.Where(name => name != WriteBarrier && !StackCheckDepth.Contains(name))
             : ["application_inline_candidate"];
         var expectedIndices = expectedExports
             .Select(name => evidence.Exports[name])

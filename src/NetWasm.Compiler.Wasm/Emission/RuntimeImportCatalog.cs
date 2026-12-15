@@ -124,6 +124,10 @@ internal enum RuntimeImportSymbol
     ArrayCopyShared,
     ArraySetValueShared,
     ReportDispatchMiss,
+    StackCheckDepthEnter,
+    StackCheckDepthLeave,
+    StackCheckDepthRise,
+    StackCheckDepthAnchor,
 }
 
 internal readonly record struct RuntimeImportBinding(
@@ -210,5 +214,6 @@ internal sealed class RuntimeImportCatalog : IRuntimeImportResolver
             IncludeObjectClone: true,
             IncludeUninitializedArrays: true,
             IncludeSharedArrays: true,
-            IncludeDispatchMissReport: true);
+            IncludeDispatchMissReport: true,
+            IncludeStackCheckDepth: true);
 }

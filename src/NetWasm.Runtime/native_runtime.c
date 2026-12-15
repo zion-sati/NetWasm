@@ -401,6 +401,44 @@ void stack_trace_frame_leave(u32 method_id)
     stack_trace_frame_top--;
 }
 
+/* How many methods that check the execution stack (RuntimeHelpers.TryEnsureSufficientExecutionStack, or a method
+   that only forwards it) are running: the compiler enters one in such a method's prologue and leaves it at each of
+   its returns. And the fewest that have run since CoreLib's last anchor: every one above that was entered since, and
+   checked the stack as it was. An exception that passes through such a method skips its leave, so the count can run
+   ahead of the calls but never behind them, and a rise measured from it only grows: CoreLib then asks the host
+   sooner. Both wrap around as unsigned counts; only their difference is read. */
+static u32 stack_check_depth;
+static u32 stack_check_low;
+
+NETWASM_EXPORT("stack_check_depth_enter")
+void stack_check_depth_enter(void)
+{
+    stack_check_depth++;
+}
+
+NETWASM_EXPORT("stack_check_depth_leave")
+void stack_check_depth_leave(void)
+{
+    stack_check_depth--;
+    if ((int32_t)(stack_check_depth - stack_check_low) < 0) {
+        stack_check_low = stack_check_depth;
+    }
+}
+
+/* How many of the running methods that check were entered since the anchor and are still running. */
+NETWASM_EXPORT("stack_check_depth_rise")
+u32 stack_check_depth_rise(void)
+{
+    return stack_check_depth - stack_check_low;
+}
+
+/* Starts the rise at the current depth, where the host has just answered for the stack. */
+NETWASM_EXPORT("stack_check_depth_anchor")
+void stack_check_depth_anchor(void)
+{
+    stack_check_low = stack_check_depth;
+}
+
 static int grow_stack_trace_symbols(u32 method_id)
 {
     u32 capacity = stack_trace_symbol_capacity == 0 ? 32 :

@@ -282,6 +282,12 @@ public sealed record CilMethodBody(
     // and localloc returns zeroed memory (ECMA-335 II.24.4.4, III.3.47).
     public bool InitializesLocals { get; init; }
 
+    // Set on a body that checks the execution stack in a JavaScript host: it calls RuntimeHelpers'
+    // TryEnsureSufficientExecutionStack or EnsureSufficientExecutionStack, or a method that only forwards one, or holds
+    // such a call inlined. Emission counts such a method as it runs (EngineStack), which the checks read
+    // (ExecutionStackCheckClassifier).
+    public bool ChecksExecutionStack { get; init; }
+
     // Set when the method's IL names a member its declaring type lacks: the body then only throws
     // MissingMethodException or MissingFieldException, as .NET throws when it first compiles such a method.
     public MissingMemberReference? MissingMember { get; init; }

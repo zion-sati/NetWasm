@@ -68,6 +68,7 @@ NetWasm.Compiler.Tests.Analysis.DiagnosticReachableMethodAnalyzerTests
 NetWasm.Compiler.Tests.Analysis.ElementwiseCilTests
 NetWasm.Compiler.Tests.Analysis.EmptyFinallyRemoverTests
 NetWasm.Compiler.Tests.Analysis.ExceptionRegionNestingTests
+NetWasm.Compiler.Tests.Analysis.ExecutionStackCheckClassifierTests
 NetWasm.Compiler.Tests.Analysis.FeatureSwitchStubRuleTests
 NetWasm.Compiler.Tests.Analysis.FinallyClonerTests
 NetWasm.Compiler.Tests.Analysis.GenericConstraintValidatingImportClassifierTests

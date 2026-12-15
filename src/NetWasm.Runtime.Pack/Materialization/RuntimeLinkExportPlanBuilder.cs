@@ -16,6 +16,7 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
     private const string RandomSeedFeature = "random-seed";
     private const string ReferenceWriteBarrierFeature = "reference-write-barrier";
     private const string SharedArraysFeature = "shared-arrays";
+    private const string StackCheckDepthFeature = "stack-check-depth";
     private const string UninitializedArraysFeature = "uninitialized-arrays";
     private const string EphemeronHandlesFeature = "ephemeron-handles";
     private const string FinalizationFeature = "finalization";
@@ -153,6 +154,12 @@ internal sealed class RuntimeLinkExportPlanBuilder : IRuntimeLinkExportPlanBuild
         {
             exports = exports.Remove("register_shared_arrays").Remove("is_assignable_shared")
                 .Remove("array_copy_shared").Remove("array_set_value_shared");
+        }
+        // Only a program that checks the execution stack in a JavaScript host counts the methods that check it.
+        if (!request.RuntimeFeatures.Contains(StackCheckDepthFeature))
+        {
+            exports = exports.Remove("stack_check_depth_enter").Remove("stack_check_depth_leave")
+                .Remove("stack_check_depth_rise").Remove("stack_check_depth_anchor");
         }
         return exports;
     }

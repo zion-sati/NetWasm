@@ -23,7 +23,8 @@ internal sealed class ReachableMethodAnalyzer(
     ITypedStackValidatorFactory stackValidators,
     IControlFlowGraphBuilder graphBuilder,
     IReachabilityInstructionAnalyzer instructionAnalyzer,
-    TypeSwitches.ITypeSwitchPartitioner typeSwitches) : IReachableMethodAnalyzer
+    TypeSwitches.ITypeSwitchPartitioner typeSwitches,
+    IExecutionStackCheckClassifier? stackChecks = null) : IReachableMethodAnalyzer
 {
     public ReachableMethodAnalysis Analyze(ReachableMethodRequest request)
     {
@@ -70,6 +71,15 @@ internal sealed class ReachableMethodAnalyzer(
         if (!ReferenceEquals(reachable, body))
         {
             body = reachable;
+            graph = graphBuilder.Build(body);
+            validated = stackValidators.Create(types, fields, methods).Validate(graph);
+            managed = new(request.Method, validated);
+        }
+        // A final body that checks the execution stack is counted as it runs (ExecutionStackCheckClassifier); the graph
+        // is built again only for the few that change.
+        if (stackChecks is not null && stackChecks.ChecksExecutionStack(request.Method, body) != body.ChecksExecutionStack)
+        {
+            body = body with { ChecksExecutionStack = !body.ChecksExecutionStack };
             graph = graphBuilder.Build(body);
             validated = stackValidators.Create(types, fields, methods).Validate(graph);
             managed = new(request.Method, validated);

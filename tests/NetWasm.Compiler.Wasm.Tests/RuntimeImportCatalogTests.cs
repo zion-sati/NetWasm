@@ -129,6 +129,10 @@ public sealed class RuntimeImportCatalogTests
             RuntimeAbi.RuntimeArrayCopyShared,
             RuntimeAbi.RuntimeArraySetValueShared,
             RuntimeAbi.RuntimeReportDispatchMiss,
+            RuntimeAbi.RuntimeStackCheckDepthEnter,
+            RuntimeAbi.RuntimeStackCheckDepthLeave,
+            RuntimeAbi.RuntimeStackCheckDepthRise,
+            RuntimeAbi.RuntimeStackCheckDepthAnchor,
         };
 
         Assert.Equal(expectedNames, catalog.Imports.Select(import => import.Name));

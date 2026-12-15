@@ -126,6 +126,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                 ("System.Buffer", "RecordReferenceWrites") => RuntimeIntrinsic.RecordReferenceWrites,
                 ("System.GCGenerationRuntime", "Of") => RuntimeIntrinsic.GcObjectGeneration,
                 ("System.GCCollectionRuntime", "CollectYoung") => RuntimeIntrinsic.GcCollectYoung,
+                ("System.Runtime.CompilerServices.EngineStack", "DepthRise") => RuntimeIntrinsic.StackCheckDepthRise,
+                ("System.Runtime.CompilerServices.EngineStack", "DepthAnchor") => RuntimeIntrinsic.StackCheckDepthAnchor,
                 ("System.GCCollectionRuntime", "CollectWhenIdle") => RuntimeIntrinsic.GcCollectWhenIdle,
                 ("System.GCCollectionRuntime", "CollectWhenQuiet") => RuntimeIntrinsic.GcCollectWhenQuiet,
                 ("System.Runtime.InteropServices.StructureMarshallingRuntime", "Construct") =>
