@@ -18,7 +18,12 @@ export function isStackExhaustion(error) {
       : name === "InternalError" && message === "too much recursion")) {
       return true;
     }
-    error = Object.hasOwn(error, "cause") ? error.cause : null;
+    try {
+      error = Object.hasOwn(error, "cause") ? error.cause : null;
+    } catch {
+      // A cause that can't be read, as a proxy's or a throwing getter's, names nothing.
+      return false;
+    }
   }
   return false;
 }

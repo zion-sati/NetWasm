@@ -49,10 +49,21 @@ test("vouches for the full grant again a few questions after the recursion retur
   assert.deepEqual(answers, [0, 32, 64, 128, stackLevelGrant, stackLevelGrant]);
 });
 
-test("leaves errors other than stack exhaustion to the caller", (t) => {
+// The probe takes Reflect.apply when it loads, so a copy loaded while it throws something else shows the error left to
+// the caller; the copy loaded first keeps the real one.
+test("leaves errors other than stack exhaustion to the caller", async (t) => {
   const failure = new TypeError("not a stack");
+  const registry = globalThis[Symbol.for("netwasm.host.optionalServices")];
+  const served = registry.stack_headroom_levels;
   t.mock.method(Reflect, "apply", () => { throw failure; });
-  assert.throws(() => stackHeadroomLevels(), error => error === failure);
+  try {
+    const copy = await import("./engine-stack.mjs?apply-throws");
+    assert.throws(() => copy.stackHeadroomLevels(), error => error === failure);
+  } finally {
+    registry.stack_headroom_levels = served;
+  }
+  t.mock.restoreAll();
+  assert.equal(stackHeadroomLevels(), stackLevelGrant);
 });
 
 // A generated entry imports this module only for a program that checks the stack; loading it is what serves the check.

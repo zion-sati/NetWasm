@@ -681,6 +681,24 @@ internal static class CompilerTestSupport
             System.Globalization.CultureInfo.InvariantCulture);
     }
 
+    // Runs a program whose host answers its checks of the execution stack with the given levels, in order, the last
+    // repeated, instead of trying the engine's stack.
+    internal static int ExecuteWithStackHeadroomAnswers(
+        byte[] module,
+        string directory,
+        WasmTarget target,
+        int staticDataEnd,
+        IReadOnlyList<int> stackHeadroomAnswers) =>
+        ExecuteWithStandardWasiNodeCore(
+            module,
+            directory,
+            "0",
+            target,
+            staticDataEnd,
+            ImmutableDictionary<string, string>.Empty,
+            null,
+            stackHeadroomAnswers: stackHeadroomAnswers).GetProperty("value").GetInt32();
+
     // Runs a program code splitting cut (docs/code-splitting.md): the oracle links the pieces into the main module
     // before the entry runs, or, when piecesLinked is false, links none, for main-module code that needs no piece.
     internal static int ExecuteSplitWithStandardWasiNode(
@@ -793,7 +811,8 @@ internal static class CompilerTestSupport
         bool splitPiecesLinked = true,
         IReadOnlyList<string>? splitPieceNames = null,
         string expectedKind = "value",
-        Action<string>? standardError = null)
+        Action<string>? standardError = null,
+        IReadOnlyList<int>? stackHeadroomAnswers = null)
     {
         var modulePath = Path.Combine(directory, $"application-{target}.wasm");
         var configurationPath = Path.Combine(directory, $"wasi-host-{target}.json");
@@ -828,6 +847,7 @@ internal static class CompilerTestSupport
             entryExportName,
             entryInvocationCount,
             inputArgument,
+            stackHeadroomAnswers,
         }));
         var oraclePath = Path.Combine(
             AppContext.BaseDirectory,

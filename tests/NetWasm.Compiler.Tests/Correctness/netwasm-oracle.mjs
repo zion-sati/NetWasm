@@ -1399,7 +1399,15 @@ function stackFits(frames) {
     throw error;
   }
 }
+// A test can give the answers instead, in order, the last repeated: a host's answer is the program's to check.
+var stackHeadroomAnswers = Array.isArray(hostConfiguration.stackHeadroomAnswers)
+  ? hostConfiguration.stackHeadroomAnswers
+  : null;
+var stackHeadroomQuestions = 0;
 function stackHeadroomLevels() {
+  if (stackHeadroomAnswers !== null) {
+    return stackHeadroomAnswers[Math.min(stackHeadroomQuestions++, stackHeadroomAnswers.length - 1)];
+  }
   if (stackFits(10)) return 256;
   return stackFits(2) ? 0 : -1;
 }

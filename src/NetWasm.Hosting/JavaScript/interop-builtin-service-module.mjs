@@ -5,8 +5,14 @@ import { resolveGlobalJavaScriptImport } from "./javascript-import-resolver.mjs"
 import { createLazyPieceServices } from "./lazy-piece-loader.mjs";
 import { ManagedMemoryView } from "./managed-memory-view.mjs";
 import { writeString } from "./managed-interop-memory-codec.mjs";
+import { NetWasmHostError } from "./managed-errors.mjs";
 
 const builtinModule = "netwasm.host.v1";
+// The services an optional host module registers under this symbol when the host loads it, and the only names read
+// from there: engine-stack.mjs, which a generated entry loads only for a program that checks the stack. Reading only
+// these keeps script sharing the page from replacing any other service through the registry.
+const optionalServiceRegistry = Symbol.for("netwasm.host.optionalServices");
+const optionalServiceNames = ["stack_headroom_levels"];
 const requestKeys = [
   "builtinServices",
   "consumerModules",
@@ -56,9 +62,7 @@ export function createInteropBuiltinServiceModule(request) {
     },
   };
   const generatedServices = {
-    // Those whose modules the host loaded, as engine-stack.mjs for a program that checks the stack: a generated entry
-    // loads such a module only for a program that uses it.
-    ...globalThis[Symbol.for("netwasm.host.optionalServices")],
+    ...readOptionalServices(request.contract.imports),
     ...createGeneratedHostServices(request.consumerModules),
     ...createLazyPieceServices(request.readInstance),
     ...request.errors.services,
@@ -73,6 +77,25 @@ export function createInteropBuiltinServiceModule(request) {
     }
   }
   return builtins;
+}
+
+// The optional services the program imports, from the modules the host loaded. A program that imports one its host
+// did not load fails here, by name, rather than when the engine links it or at its first check.
+function readOptionalServices(imports) {
+  const registry = globalThis[optionalServiceRegistry];
+  const services = {};
+  for (const name of optionalServiceNames) {
+    if (!imports.some(descriptor => descriptor.module === builtinModule && descriptor.name === name)) continue;
+    const service = registry !== null && typeof registry === "object" && Object.hasOwn(registry, name)
+      ? registry[name]
+      : undefined;
+    if (typeof service !== "function") {
+      throw new NetWasmHostError(`the program checks the execution stack, and its host did not load engine-stack.mjs `
+        + `to serve ${builtinModule}.${name}`);
+    }
+    services[name] = service;
+  }
+  return services;
 }
 
 // JSObject's property access, as .NET's browser runtime serves it. Each typed getter or setter is its own import; the

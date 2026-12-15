@@ -80,6 +80,10 @@ for, however often the same levels check, as building a `Regex` does; a
 recursion that goes deeper asks again. An answer also expires after four
 checks for each level it vouched for, which bounds the stack the count can't
 see, such as a method that recurses through a helper that checks and returns.
+CoreLib trusts no answer beyond the host's largest grant (256 levels), and
+takes any negative answer as a refusal. A host that runs a program that checks
+must have loaded the probe: one that didn't fails before the program runs,
+naming `engine-stack.mjs`.
 
 A check then costs about 11 ns in Node.js. Building a `Regex` checks about a
 hundred times, so it costs about 1.4 µs more; `NonBacktracking` also

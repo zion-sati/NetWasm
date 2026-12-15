@@ -29,18 +29,20 @@ const headroomFrames = stackHeadroomBytes / bytesPerFrame;
 const grantFrames = [stackLevelGrant, 128, 64, 32, 0].map(
   grant => headroomFrames + grant * stackBytesPerLevel / bytesPerFrame);
 let frameArguments = null;
+// Taken when the module loads, so that script the page runs later can't change what a probe calls.
+const apply = Reflect.apply;
 
 // The frames still to nest. They are counted on the way back, so that an optimizing engine keeps every one.
 let framesLeft = 0;
 function nest(list) {
-  return --framesLeft <= 0 ? 1 : Reflect.apply(nest, undefined, list) + 1;
+  return --framesLeft <= 0 ? 1 : apply(nest, undefined, list) + 1;
 }
 
 function fits(frames) {
   if (frameArguments === null) warmUp();
   framesLeft = frames;
   try {
-    return Reflect.apply(nest, undefined, frameArguments) === frames;
+    return apply(nest, undefined, frameArguments) === frames;
   } catch (error) {
     if (isStackExhaustion(error)) return false;
     throw error;
@@ -56,7 +58,7 @@ function warmUp() {
   one[0] = one;
   for (let i = 0; i < probeWarmUpRuns; i++) {
     framesLeft = 2;
-    Reflect.apply(nest, undefined, one);
+    apply(nest, undefined, one);
   }
   frameArguments = new Array(argumentsPerFrame).fill(0);
   frameArguments[0] = frameArguments;

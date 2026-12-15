@@ -27,6 +27,10 @@ namespace System.Runtime.CompilerServices
         // to about 2 ns each.
         private const int ChecksPerLevel = 4;
 
+        // The most levels an answer vouches for: the host's largest grant. A host's answer is not trusted beyond it, so
+        // ChecksPerLevel times it can't overflow.
+        private const int MaxVouchedLevels = 256;
+
         // The levels the last answer vouched for, or -1 when no answer vouches.
         private static int s_vouchedLevels = -1;
         private static int s_checksLeft;
@@ -37,7 +41,7 @@ namespace System.Runtime.CompilerServices
             {
                 return true;
             }
-            int levels = HeadroomLevels();
+            int levels = Math.Min(HeadroomLevels(), MaxVouchedLevels);
             if (levels < 0)
             {
                 s_vouchedLevels = -1;

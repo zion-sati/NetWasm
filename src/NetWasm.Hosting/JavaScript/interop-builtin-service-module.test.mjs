@@ -101,14 +101,38 @@ test("serves the global object and the host's bound modules", () => {
 // that loaded the engine-stack probe serves it: a generated entry loads it only for a program that checks the stack.
 test("serves the engine stack's headroom once its probe is loaded", async () => {
   const descriptors = [Object.freeze({ module: "netwasm.host.v1", name: "stack_headroom_levels" })];
-  assert.equal(Object.hasOwn(createInteropBuiltinServiceModule(createFixture(descriptors).request),
-    "stack_headroom_levels"), false);
+  // A program that checks, in a host that didn't load the probe, fails by name before it runs.
+  assert.throws(() => createInteropBuiltinServiceModule(createFixture(descriptors).request),
+    { name: "NetWasmHostError", message: /did not load engine-stack\.mjs to serve netwasm\.host\.v1\.stack_headroom_levels/ });
 
   const { stackLevelGrant, stackHeadroomLevels } = await import("./engine-stack.mjs");
   const builtins = createInteropBuiltinServiceModule(createFixture(descriptors).request);
 
   assert.strictEqual(builtins.stack_headroom_levels, stackHeadroomLevels);
   assert.equal(builtins.stack_headroom_levels(), stackLevelGrant);
+  // A program that doesn't check gets no such service.
+  assert.equal(Object.hasOwn(createInteropBuiltinServiceModule(createFixture().request), "stack_headroom_levels"),
+    false);
+});
+
+// Only the probe's own service is read from the registry: a name registered there can't replace another service.
+test("reads nothing but the probe's service from the optional-service registry", async () => {
+  await import("./engine-stack.mjs");
+  const registry = globalThis[Symbol.for("netwasm.host.optionalServices")];
+  const injected = () => 13;
+  registry.interop_string_length = injected;
+  registry.host_global_this = injected;
+  try {
+    const descriptors = ["interop_string_length", "host_global_this"]
+      .map(name => Object.freeze({ module: "netwasm.host.v1", name }));
+    const builtins = createInteropBuiltinServiceModule(createFixture(descriptors).request);
+
+    assert.notStrictEqual(builtins.interop_string_length, injected);
+    assert.strictEqual(builtins.host_global_this(), globalThis);
+  } finally {
+    delete registry.interop_string_length;
+    delete registry.host_global_this;
+  }
 });
 
 // interop_copy_string_utf16 is called once per string JavaScript gives managed code, with the destination string

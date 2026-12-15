@@ -54,6 +54,49 @@ public sealed class ExecutionStackCheckCountingCompilationTests
             result.StaticDataEnd));
     }
 
+    // A host's answer is not trusted past the host's largest grant: an answer of over a billion levels, whose expiry
+    // would overflow, vouches for 256, and the next check past them asks again. A negative answer refuses.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void AnAnswerPastTheLargestGrantVouchesForTheLargestGrant(WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("StackCheckAnswerRange", """
+            using System.Runtime.CompilerServices;
+            public static class EntryPoint
+            {
+                private static int depth;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Recurse()
+                {
+                    RuntimeHelpers.EnsureSufficientExecutionStack();
+                    depth++;
+                    Recurse();
+                }
+
+                public static int Run(int input)
+                {
+                    try
+                    {
+                        Recurse();
+                    }
+                    catch (System.InsufficientExecutionStackException)
+                    {
+                    }
+                    return depth * 10 + (RuntimeHelpers.TryEnsureSufficientExecutionStack() ? 1 : 0);
+                }
+            }
+            """);
+        var result = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Target: target));
+
+        // 0x4000_0100 levels times four checks each wraps to 1,024 checks: unclamped, 1,025 levels would pass.
+        Assert.Equal(2570, ExecuteWithStackHeadroomAnswers(result.ApplicationModule, assets.Directory, target,
+            result.StaticDataEnd, [0x4000_0100, -7]));
+    }
+
     // A program that checks no stack links nothing of the count, so its module is what it was before the count.
     [Fact]
     public void AProgramWithoutChecksHasNoCount()

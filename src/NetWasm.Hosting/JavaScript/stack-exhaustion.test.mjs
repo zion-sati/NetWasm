@@ -29,6 +29,9 @@ test("recognizes each engine's stack exhaustion, directly or as a cause", () => 
 
 test("does not mistake other failures for stack exhaustion", () => {
   const unreadable = new Proxy({}, { get() { throw new Error("unreadable"); } });
+  // A cause that can't be read: a proxy that throws when asked for its own properties, and a throwing getter.
+  const closed = new Proxy({}, { getOwnPropertyDescriptor() { throw new Error("closed"); } });
+  const throwingCause = Object.defineProperty(new Error("outer"), "cause", { get() { throw new Error("no"); } });
   const cycle = new Error("cycle");
   cycle.cause = new Error("back", { cause: cycle });
   let deep = new RangeError("Maximum call stack size exceeded");
@@ -43,6 +46,8 @@ test("does not mistake other failures for stack exhaustion", () => {
     Object.assign(new Error("too much recursion!"), { name: "InternalError" }),
     { name: "RangeError", message: 7 },
     unreadable,
+    closed,
+    throwingCause,
     cycle,
     deep,
   ].entries()) {
