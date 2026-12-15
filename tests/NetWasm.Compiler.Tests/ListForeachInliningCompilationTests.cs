@@ -14,7 +14,8 @@ using static CompilerTestSupport;
 // A foreach over a List<T> calls its struct enumerator's MoveNext on the address of a local in every iteration. At O3
 // MoveNext, with its version check, inlines into the loop, as .NET's JIT inlines it, and the enumerator's fields stay in
 // locals; a change to the list during the walk still ends it with InvalidOperationException. A user's struct enumerator
-// of the same shape inlines as well; one whose MoveNext loops is left to the other tiers and still walks as on desktop.
+// of the same shape inlines as well, as does one whose MoveNext loops (HashCollectionForeachInliningCompilationTests),
+// and it still walks as on desktop.
 public sealed class ListForeachInliningCompilationTests
 {
     private const string Source = """
@@ -236,7 +237,7 @@ public sealed class ListForeachInliningCompilationTests
             }
         }
 
-        // A struct enumerator whose MoveNext loops over empty slots, as Dictionary's does: it stays a call.
+        // A struct enumerator whose MoveNext loops over empty slots, as Dictionary's does.
         public sealed class Sparse
         {
             private readonly int[] _slots;

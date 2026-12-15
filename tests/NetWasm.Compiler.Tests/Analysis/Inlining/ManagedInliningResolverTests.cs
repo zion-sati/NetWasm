@@ -748,6 +748,62 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(isStatic.Resolver().Resolve(isStatic.Request() with { InLoop = true, LocalAddressArguments = [0] }));
     }
 
+    // A value type's instance method whose result is the condition of the caller's loop, called on the address of one of
+    // the caller's locals, as a foreach calls MoveNext: the speed policy takes it within 192 IL bytes even where it loops
+    // itself, as the hash collections' enumerators skip free entries, under the receiver tier's other rules. A call that
+    // is not the loop's condition keeps the receiver tier's forward branches and 128 bytes.
+    [Theory]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 59, true)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 96, true)]
+    [InlineData(ReceiverBodyShape.BackwardBranch, 97, false)]
+    [InlineData(ReceiverBodyShape.ThrowHelper, 96, true)]
+    [InlineData(ReceiverBodyShape.Straight, 97, false)]
+    [InlineData(ReceiverBodyShape.Throws, 59, false)]
+    [InlineData(ReceiverBodyShape.Allocates, 59, false)]
+    [InlineData(ReceiverBodyShape.Call, 59, false)]
+    [InlineData(ReceiverBodyShape.ManyBranches, 59, false)]
+    public void ALoopTakesAValueTypesLoopingMethodWhoseResultIsItsCondition(
+        ReceiverBodyShape shape, int instructions, bool resolves)
+    {
+        // Two IL bytes an instruction: 96 instructions are the 192 bytes.
+        Fixture Callee(ManagedMethodInliningPolicy policy, bool valueType = true, bool instance = true) =>
+            new(byReferenceParameter: false, instance: instance, valueType: valueType,
+                instructions: Spaced(ReceiverBody(shape, instructions), 2))
+            {
+                Policy = policy,
+                CalleeShape = shape == ReceiverBodyShape.Call
+                    ? (false, ManagedInliningResolver.SmallBodyInstructionLimit + 1, 1)
+                    : null,
+            };
+
+        var callee = Callee(ManagedMethodInliningPolicy.Speed);
+        var request = callee.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] };
+        Assert.Equal(resolves, callee.Resolver().Resolve(request) is not null);
+        Assert.Equal(resolves, callee.Resolver().Resolve(request with { Nested = true }) is not null);
+        Assert.Null(callee.Resolver().Resolve(request with { Nested = true, SmallOnly = true }));
+
+        // Past the receiver tier's 128 bytes, or looping, it stays a call where its result is not the loop's condition.
+        if (shape == ReceiverBodyShape.BackwardBranch || instructions > 64)
+        {
+            Assert.Null(callee.Resolver().Resolve(request with { ConditionsLoop = false }));
+        }
+        // Outside a loop, or on an address that is not a local's, it stays a call.
+        Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
+        Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
+        Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
+        // The size policies keep it a call.
+        foreach (var policy in new[] { ManagedMethodInliningPolicy.Loops, ManagedMethodInliningPolicy.Aggressive })
+        {
+            var sized = Callee(policy);
+            Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+        }
+        // A reference type's method, or a static one, does not receive a local's address as its instance.
+        var reference = Callee(ManagedMethodInliningPolicy.Speed, valueType: false);
+        Assert.Null(reference.Resolver().Resolve(reference.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+        var isStatic = Callee(ManagedMethodInliningPolicy.Speed, instance: false);
+        Assert.Null(isStatic.Resolver().Resolve(isStatic.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
+    }
+
     // Counts every instruction, including the final return. Each shape starts with a forward branch over its failed
     // path, as a check does.
     private static ImmutableArray<CilInstruction> ReceiverBody(ReceiverBodyShape shape, int count)

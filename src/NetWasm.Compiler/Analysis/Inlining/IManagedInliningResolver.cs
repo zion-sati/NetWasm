@@ -24,6 +24,10 @@ internal sealed record ManagedInliningRequest(
     // A backward branch of the caller spans the call, so it runs repeatedly.
     public bool InLoop { get; init; }
 
+    // The call's result is the condition of a backward branch right after it, which goes round the loop again when it
+    // is true, as the call of a foreach's MoveNext is.
+    public bool ConditionsLoop { get; init; }
+
     // The positions, among the callee's parameters, of the arguments that are the address of one of the caller's
     // locals or arguments, which the caller keeps in memory while the callee is a call, and in registers once it is
     // inlined.
