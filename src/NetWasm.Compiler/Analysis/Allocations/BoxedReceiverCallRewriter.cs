@@ -142,8 +142,7 @@ internal sealed class BoxedReceiverCallRewriter(
                 {
                     Add(CilOperation.Constrained, new CilOperand.TypeIdentity(receiver), instruction.SourceOffset);
                 }
-                Add(instruction.Operation, RenumberedInstructions.Operand(instruction.Operand, starts), instruction.SourceOffset,
-                    instruction.CallSite);
+                Keep(instruction);
             }
         }
 
@@ -155,14 +154,24 @@ internal sealed class BoxedReceiverCallRewriter(
             ExceptionRegions = [.. body.ExceptionRegions.Select(region => RenumberedInstructions.Region(region, starts))],
         };
 
-        void Add(CilOperation operation, CilOperand operand, int sourceOffset, long site = 0)
+        void Add(CilOperation operation, CilOperand operand, int sourceOffset)
         {
             rewritten.Add(new CilInstruction(rewritten.Count, rewritten.Count + 1, operation, operand)
             {
                 OriginalOffset = sourceOffset,
-                CallSite = site,
             });
         }
+
+        // An instruction the rewrite keeps keeps what it carries: its line, its call site, and whether it is a
+        // lowered runtime-async method's suspension return, which may leave a protected block (CilInstruction.Suspends).
+        void Keep(CilInstruction instruction) =>
+            rewritten.Add(instruction with
+            {
+                Offset = rewritten.Count,
+                NextOffset = rewritten.Count + 1,
+                OriginalOffset = instruction.SourceOffset,
+                Operand = RenumberedInstructions.Operand(instruction.Operand, starts),
+            });
     }
 
     private sealed record Site(int Box, int? Cast, int Call, CliTypeIdentity Type);

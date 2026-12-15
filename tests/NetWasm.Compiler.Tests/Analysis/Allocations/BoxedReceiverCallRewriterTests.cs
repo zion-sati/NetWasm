@@ -22,6 +22,30 @@ public sealed class BoxedReceiverCallRewriterTests
         new(new(Assembly, 0x06000002), ValueKey, "Area", false, AreaSignature, 1) { IsVirtual = true };
     private static readonly CilOperand Area = new CilOperand.MethodInstance(new(Declaration, Shape, [], AreaSignature));
 
+    // A lowered runtime-async method's suspension return that the rewrite keeps is still one, with its line: without
+    // the mark, a suspension inside a try read as a return leaving the try (NW1002).
+    [Fact]
+    public void KeptInstructionsKeepASuspensionReturnAndItsLine()
+    {
+        var body = Body(
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.Box, new CilOperand.TypeIdentity(Value)),
+            I(2, CilOperation.CastClass, new CilOperand.TypeIdentity(Shape)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(4, CilOperation.CallVirtual, Area),
+            I(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(7)),
+            I(6, CilOperation.Return) with { Suspends = true, SequencePointOffset = 9 },
+            I(7, CilOperation.Return));
+
+        var result = new Fixture().Rule().Rewrite(body);
+
+        Assert.NotSame(body, result);
+        var suspension = Assert.Single(result.Instructions, static instruction => instruction.Suspends);
+        Assert.Equal(CilOperation.Return, suspension.Operation);
+        Assert.Equal(6, suspension.SourceOffset);
+        Assert.Equal(9, suspension.SequencePointOffset);
+    }
+
     [Fact]
     public void ABoxThatOnlyCarriesTheReceiverBecomesACopyWithAConstrainedCall()
     {

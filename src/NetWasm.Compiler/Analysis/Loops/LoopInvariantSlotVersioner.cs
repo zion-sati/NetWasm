@@ -88,8 +88,9 @@ internal sealed class LoopInvariantSlotVersioner(
     {
         var instructions = body.Instructions;
         var list = new List<CilInstruction>();
-        void Add(CilOperation operation, CilOperand operand, int? line = null, long site = 0) =>
-            list.Add(new CilInstruction(0, 1, operation, operand) { SequencePointOffset = line, CallSite = site });
+        // A copy of a lowered runtime-async method's suspension return is one too (CilInstruction.Suspends).
+        void Add(CilOperation operation, CilOperand operand, int? line = null, long site = 0, bool suspends = false) =>
+            list.Add(new CilInstruction(0, 1, operation, operand) { SequencePointOffset = line, CallSite = site, Suspends = suspends });
         var failure = new CilOperand.BranchTarget(int.MinValue);
         foreach (var slot in loop.Slots)
         {
@@ -119,7 +120,7 @@ internal sealed class LoopInvariantSlotVersioner(
                 indices[target] is var destination && destination >= loop.Head && destination <= loop.Back
                     ? RenumberedInstructions.Local(positions[destination])
                     : instruction.Operand;
-            Add(instruction.Operation, operand, instruction.LineOffset, instruction.CallSite);
+            Add(instruction.Operation, operand, instruction.LineOffset, instruction.CallSite, instruction.Suspends);
             if (Mark(instruction, marks) is { } mark) Add(CilOperation.Call, mark, instruction.LineOffset);
         }
         // A loop left past its branch back carries on after it.
