@@ -152,8 +152,10 @@ component), which an application can replace with its own.
 
 The timer entry in this profile means `TimeProvider`, `ITimer`,
 `PeriodicTimer`, `System.Threading.Timer`, cancellation deadlines and
-framework-owned delay/wait timers. `TaskFactory` is absent; use the retained
-direct `Task` APIs and reactor continuations.
+framework-owned delay/wait timers. `TaskFactory` (`Task.Factory`,
+`StartNew`, `ContinueWhenAll`/`ContinueWhenAny` and `FromAsync`) runs its work
+on the reactor like the direct `Task` APIs; `TaskCreationOptions.LongRunning`
+does not start a thread.
 
 This table describes the public managed compatibility boundary. It does not
 forbid Hosting from using a capability internally, nor does it turn every
