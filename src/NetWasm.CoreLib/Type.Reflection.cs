@@ -623,8 +623,8 @@ public partial class Type : IReflect
 
     public MethodInfo? GetMethod(string name, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, DefaultLookup, null, types, modifiers);
 
-    // The compiler answers this call, and the GetProperty and GetField overloads below, when its arguments but the type
-    // are constants (RuntimeTypeMethodLookupReducer), which it finds only while the call is not inlined.
+    // The compiler answers this call, and the GetProperty and GetField overloads below, on typeof(X) with constant
+    // arguments (RuntimeTypeMethodLookupReducer), which it finds only while the call is not inlined.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, bindingAttr, binder, CallingConventions.Any, types, modifiers);
 

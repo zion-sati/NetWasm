@@ -994,9 +994,9 @@ internal sealed class ReceiverFlowSummarizer(
         // only the query's fallback body, which throws. What the call returns is a top bounded by its return type, so a
         // call on it (a foreach over GetCustomAttributes<T> dispatching GetEnumerator) takes every target the bound
         // admits once the answer constructs the array, instead of none.
-        // So is a Type.GetMethod, GetProperty or GetField whose arguments but the type are constants, on typeof(X) or
-        // x.GetType() (RuntimeTypeMethodLookupReducer): its MethodInfo, PropertyInfo or FieldInfo is a descriptor the
-        // flow does not see either.
+        // So is a Type.GetMethod, GetProperty or GetField on typeof(X) whose arguments are constants
+        // (RuntimeTypeMethodLookupReducer): its MethodInfo, PropertyInfo or FieldInfo is a descriptor the flow does not
+        // see either.
         private const string AnsweredLaterCause = "reflection query answered after the flow";
 
         private static bool AnsweredAfterTheFlow(MethodInstanceModel callee) =>
