@@ -308,16 +308,22 @@ lambda expression works, and of any other delegate-typed expression throws
 `Type.GetMethod(name, bindingAttr, binder, types, modifiers)` whose name,
 flags and parameter types are constants (`typeof(T)`, or
 `typeof(T).MakeByRefType()`), and whose binder and modifiers are null, returns
-the `MethodInfo` desktop returns, on any `Type`, including one only the run
-knows (`obj.GetType()`): the most derived class's method of that name and those
-exact parameter types, a private or static one only on the type itself, or
-null. It throws `PlatformNotSupportedException` for a type where a method of
+the `MethodInfo` desktop returns when the method that calls it shows where its
+`Type` came from: `typeof(T)`, or `obj.GetType()` on a value whose static type
+the program's allocated types are checked against. The answer is the most
+derived class's method of that name and those exact parameter types, a private
+or static one only on the type itself, or null. For `typeof(T)` it is found
+when compiling; for `obj.GetType()`, among only the allocated types that
+`obj`'s static type admits, so classes the receiver cannot be cost the lookup
+nothing. A `Type` that arrives as an argument, from a field or from another
+call is not followed, and the lookup on it throws `PlatformNotSupportedException`
+as before. It also throws `PlatformNotSupportedException` for a type where a method of
 that name and parameter count that merely accepts those types, or a generic
 method of that name, could change the binder's answer, and for flags other than
 `DeclaredOnly`, `Instance`, `Static`, `Public` and `NonPublic`.
 
-`Type.GetProperty` and `Type.GetField` are answered the same way when their
-name is a constant, with constant flags (`GetField(name)` and
+`Type.GetProperty` and `Type.GetField` are answered the same way, on the same
+receivers, when their name is a constant, with constant flags (`GetField(name)` and
 `GetProperty(name)` use `Instance | Static | Public`), and for `GetProperty` a
 constant return type and index parameter types (`typeof(T)`, `new[] { ... }`,
 `Type.EmptyTypes`) and a null binder and modifiers. `GetField` returns the most

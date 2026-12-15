@@ -14,9 +14,9 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Analysis.MethodLookups;
 
 // Mediator: t.GetMethod(name, flags, null, new[] { typeof(A), typeof(B).MakeByRefType(), ... }, null) whose name, flags
-// and parameter types are constants is answered on any Type, one known only at run time included, from the program's
-// own classes. It is how a library asks which class declares the override of a virtual method its object runs (Jint's
-// ObjectInstance asks it of every class of object it creates).
+// and parameter types are constants is answered from the types whose Type objects can reach t, and only those. It is
+// how a library asks which class declares the override of a virtual method its object runs (Jint's ObjectInstance
+// asks it of every class of object it creates).
 //
 // Type.GetProperty (a name, with flags, a return type and index parameter types when given) and Type.GetField (a name,
 // with flags when given) are answered the same way, where their arguments but the Type are constants. A field is the
@@ -25,23 +25,33 @@ namespace NetWasm.Compiler.Analysis.MethodLookups;
 // indexer). A PropertyInfo is the descriptor of the property's accessor (an ldtoken of it) asked for its property, as
 // an expression tree's property access gets it; a FieldInfo is an ldtoken of the field.
 //
-// Every argument but t is a constant, so the classes that declare a method of that name and those exact parameter types
-// are known when compiling. The call becomes a walk up t's base types that compares each with those classes (by their
-// static Type objects, as typeof gives them) and answers the first one's method, or null. That is .NET's answer:
-// exact parameter types are the most specific a binder can match, so a declaring class's exact method wins over any
-// overload that only accepts them, and a derived class's declaration hides its base class's. A private method, or a
-// static one, counts only on t itself, as a lookup on a derived type does not find it. The answer is the method's
-// MethodInfo, as an ldtoken of the method gives it, so only the methods a lookup answers get one.
+// What a lookup costs follows the types it is used on. The receiver t is read where the method makes it:
+// - typeof(X), or a GetType() whose object's exact type is known (ExactObjectTypeRewriter), names one type. The call is
+//   answered when compiling: it becomes X's member (its MethodInfo, PropertyInfo or FieldInfo) or null, with no walk.
+// - x.GetType() makes the Type of one of the program's allocated types that x's static type admits, as
+//   SoleAllocatedTypeProgramReducer reads it. Only those types are cases: the call becomes a walk up t's base types that
+//   compares each with the classes among them that declare a matching member (by their static Type objects, as typeof
+//   gives them) and answers the first one's member, or null. Where the static type admits one allocated type, that
+//   type is named and answered directly.
+// - A local the method stores once, with one of those, is read through.
+// Any other receiver (a Type passed in as an argument, read from a field or returned by a call) is not answered: the
+// compiler does not follow Type objects across methods, so every type in the program could reach it, and the call
+// keeps its run-time path, which throws PlatformNotSupportedException.
+//
+// The answer is .NET's: exact parameter types are the most specific a binder can match, so a declaring class's exact
+// method wins over any overload that only accepts them, and a derived class's declaration hides its base class's. A
+// private method, or a static one, counts only on t itself, as a lookup on a derived type does not find it. The
+// answer is the member's descriptor, as an ldtoken of it gives it, so only the members a lookup answers get one.
 //
 // A call is declined, and keeps its run-time path, when its arguments are not those constants, when its flags ask
-// for anything but DeclaredOnly, Instance, Static, Public and NonPublic, or when a class of the program has a method of
-// that name and parameter count that would leave the binder a choice this does not make: a generic method, or another
-// overload where no exact method is found first; for a property, visible properties of that name that differ in
-// signature where no exact index parameter match is found (desktop throws AmbiguousMatchException or binds by
-// assignability there).
+// for anything but DeclaredOnly, Instance, Static, Public and NonPublic, or when a class the receiver can be has a
+// method of that name and parameter count that would leave the binder a choice this does not make: a generic method,
+// or another overload where no exact method is found first; for a property, visible properties of that name that
+// differ in signature where no exact index parameter match is found (desktop throws AmbiguousMatchException or binds
+// by assignability there). In a walk, only the types with such a choice throw; a named type with one is not answered.
 //
-// The program's classes grow as the answers reach new code, so each round lowers a call again from the method's own
-// body; a body whose cases are unchanged is left as it is, which ends the reduction.
+// The program's allocated types grow as the answers reach new code, so each round lowers a call again from the
+// method's own body; a body whose cases are unchanged is left as it is, which ends the reduction.
 internal sealed class RuntimeTypeMethodLookupReducer(
     ICalledMethodResolver calls,
     IControlFlowGraphBuilder graphs,
@@ -54,6 +64,8 @@ internal sealed class RuntimeTypeMethodLookupReducer(
     IAttributeQueryBodyRewriter bodies,
     IFieldRepository fields,
     IMetadataPropertyAccessorResolver propertyAccessors,
+    ITypeRelationshipClassifier relationships,
+    ITypeRelationshipKeyResolver relationshipKeys,
     MethodInstanceModel associatedPropertyGetter,
     MethodInstanceModel baseTypeGetter,
     MethodInstanceModel nullReferenceConstructor,
@@ -75,10 +87,14 @@ internal sealed class RuntimeTypeMethodLookupReducer(
     {
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(roots);
-        var runtimeTypes = program.RuntimeTypes.Concat(program.AllocatedTypes)
-            .Distinct()
-            .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)
-            .ToImmutableArray();
+        // The types an object's GetType() can answer: the program's allocated types, boxed value types among them, and
+        // the types GetUninitializedObject creates.
+        var allocated = new AssignableCandidateIndex<CliTypeIdentity>(
+            program.AllocatedTypes.Concat(program.UninitializedObjectTypes)
+                .Distinct()
+                .OrderBy(type => type.CanonicalName, StringComparer.Ordinal)
+                .ToArray(),
+            type => type, relationshipKeys);
         var declarations = new Declarations();
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
@@ -87,7 +103,7 @@ internal sealed class RuntimeTypeMethodLookupReducer(
             var name = method.Method.CanonicalName;
             var previous = _lowered.GetValueOrDefault(name) is { } lowered && Carries(method.Body, lowered) ? lowered : null;
             var source = previous?.Source ?? method.Body;
-            if (Lower(source, runtimeTypes, declarations) is not { } next ||
+            if (Lower(method.Method, source, allocated, declarations) is not { } next ||
                 previous is not null && previous.Cases.SequenceEqual(next.Cases))
             {
                 continue;
@@ -99,8 +115,9 @@ internal sealed class RuntimeTypeMethodLookupReducer(
     }
 
     private LoweredBody? Lower(
+        MethodInstanceModel method,
         CilMethodBody body,
-        ImmutableArray<CliTypeIdentity> runtimeTypes,
+        AssignableCandidateIndex<CliTypeIdentity> allocated,
         Declarations declarations)
     {
         var sites = body.Instructions
@@ -125,18 +142,48 @@ internal sealed class RuntimeTypeMethodLookupReducer(
             {
                 continue;
             }
-            var (entries, unanswered) = Entries(lookup, runtimeTypes, declarations);
-            // The constant arguments go; the receiver stays on the stack for the walk.
+            if (ReceiverOf(method, producers, index, arguments.Length, allocated) is not { } receiver)
+            {
+                continue;
+            }
+            AttributeCilFragment fragment;
+            string answer;
+            if (receiver.Named is { } named)
+            {
+                // One type: its member, or null, now; a type the binder would have a choice for keeps the call.
+                if (Unanswerable(named, lookup))
+                {
+                    continue;
+                }
+                var (entry, declined) = Resolve(named, lookup, declarations);
+                if (declined)
+                {
+                    continue;
+                }
+                fragment = Direct(entry, receiver.MayBeNull, getMethod, nextLocal);
+                answer = $"={named.CanonicalName}:{entry?.Name}";
+            }
+            else
+            {
+                var (entries, unanswered) = Entries(lookup, receiver.Candidates, declarations);
+                // A shared array's Type object is its element's array type, which no static Type object compares equal to.
+                if (unanswered.Any(type => type.Shape is CliTypeShape.SzArray or CliTypeShape.Array))
+                {
+                    continue;
+                }
+                fragment = Walk(lookup, entries, unanswered, getMethod, nextLocal);
+                answer = $"{string.Join(",", entries.Select(entry => entry.Name))}" +
+                    $"|{string.Join(",", unanswered.Select(type => type.CanonicalName))}";
+            }
+            // The constant arguments go; the receiver stays on the stack for the answer.
             for (var producer = first; producer < index; producer++)
             {
                 replacements.Add(body.Instructions[producer].Offset,
                     new([new(0, 1, CilOperation.Nop, new CilOperand.None())], [], 0));
             }
-            var fragment = Walk(lookup, entries, unanswered, getMethod, nextLocal);
             replacements.Add(call.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
-            cases.Add($"{call.Offset}:{string.Join(",", entries.Select(entry => entry.Name))}" +
-                $"|{string.Join(",", unanswered.Select(type => type.CanonicalName))}");
+            cases.Add($"{call.Offset}:{answer}");
             answered.Add(call.SourceOffset);
         }
         return replacements.Count == 0
@@ -209,11 +256,19 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         // The array, whose first instruction is read: its element types, or none for Type.EmptyTypes or Array.Empty<Type>().
         ImmutableArray<CliTypeIdentity>? ReadTypes(CilInstruction? start)
         {
-            if (start is { Operation: CilOperation.LoadStaticField, Operand: CilOperand.Entity entity })
+            // Type.EmptyTypes, or Array.Empty<Type>() inlined to its EmptyArray<T>.Value, of the core library that declares
+            // Type.
+            if (start is { Operation: CilOperation.LoadStaticField } load &&
+                load.Operand switch
+                {
+                    CilOperand.Entity entity => fields.GetField(entity.Key),
+                    CilOperand.FieldInstance instance => instance.Value.Definition,
+                    _ => null,
+                } is { } field)
             {
-                // Type.EmptyTypes, of the core library that declares Type.
-                return fields.GetField(entity.Key) is { Name: "EmptyTypes", IsStatic: true } &&
-                    entity.Key.Assembly == baseTypeGetter.Definition.Key.Assembly
+                return field.IsStatic && field.Key.Assembly == baseTypeGetter.Definition.Key.Assembly &&
+                    (field.Name == "EmptyTypes" ||
+                        field.Name == "Value" && symbols.Format(field.DeclaringType).EndsWith("EmptyArray`1", StringComparison.Ordinal))
                     ? ImmutableArray<CliTypeIdentity>.Empty
                     : null;
             }
@@ -257,31 +312,25 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         }
     }
 
-    // The classes whose member a lookup can answer, each with that member, and the run-time types for which the binder
-    // would have a choice this does not make.
+    // The classes among the receiver's candidates whose member a lookup can answer, each with that member, and the
+    // candidates for which the binder would have a choice this does not make.
     private (ImmutableArray<Entry> Entries, ImmutableArray<CliTypeIdentity> Unanswered) Entries(
         Lookup lookup,
-        ImmutableArray<CliTypeIdentity> runtimeTypes,
+        ImmutableArray<CliTypeIdentity> candidates,
         Declarations declarations)
     {
         var entries = new Dictionary<CliTypeIdentity, Entry>();
         var unanswered = new List<CliTypeIdentity>();
-        foreach (var runtimeType in runtimeTypes)
+        foreach (var candidate in candidates)
         {
-            if (runtimeType.ContainsGenericParameters ||
-                lookup.Kind != LookupKind.Method && Chain(runtimeType).Any(IsOpenDefinition))
+            if (Unanswerable(candidate, lookup))
             {
                 continue;
             }
-            var (entry, declined) = lookup.Kind switch
-            {
-                LookupKind.Field => ResolveField(runtimeType, lookup, declarations),
-                LookupKind.Property => ResolveProperty(runtimeType, lookup, declarations),
-                _ => ResolveMethod(runtimeType, lookup, declarations),
-            };
+            var (entry, declined) = Resolve(candidate, lookup, declarations);
             if (declined)
             {
-                unanswered.Add(runtimeType);
+                unanswered.Add(candidate);
             }
             else if (entry is not null)
             {
@@ -290,6 +339,135 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         }
         return ([.. entries.Values.OrderBy(entry => entry.Type.CanonicalName, StringComparer.Ordinal)],
             [.. unanswered.OrderBy(type => type.CanonicalName, StringComparer.Ordinal)]);
+    }
+
+    // A type whose members have no types to answer with: one with generic parameters left, or, for a property or a
+    // field, one with a generic definition among its base types.
+    private bool Unanswerable(CliTypeIdentity type, Lookup lookup) =>
+        type.ContainsGenericParameters || lookup.Kind != LookupKind.Method && Chain(type).Any(IsOpenDefinition);
+
+    // What the lookup answers on a Type of exactly this type, and whether the binder would have a choice there instead.
+    private (Entry?, bool) Resolve(CliTypeIdentity type, Lookup lookup, Declarations declarations) => lookup.Kind switch
+    {
+        LookupKind.Field => ResolveField(type, lookup, declarations),
+        LookupKind.Property => ResolveProperty(type, lookup, declarations),
+        _ => ResolveMethod(type, lookup, declarations),
+    };
+
+    // The types whose Type objects can be the call's receiver, where the method shows them: one type it names, or the
+    // allocated types the static type of an object asked for its type admits. Null for a receiver it does not show.
+    private Receiver? ReceiverOf(
+        MethodInstanceModel method,
+        StackSlotProducers producers,
+        int call,
+        int argumentCount,
+        AssignableCandidateIndex<CliTypeIdentity> allocated)
+    {
+        var instructions = producers.Body.Instructions;
+        if (!producers.Stacks.TryGetValue(instructions[call].Offset, out var stack) ||
+            producers.Find(call, stack.Length - argumentCount - 1) is not { } producer)
+        {
+            return null;
+        }
+        var mayBeNull = false;
+        // A local stored once, whose address is not taken, holds that store's value or its default, null.
+        if (instructions[producer] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } })
+        {
+            var stores = instructions
+                .Select((instruction, index) => (Instruction: instruction, Index: index))
+                .Where(site => site.Instruction is
+                {
+                    Operation: CilOperation.StoreLocal or CilOperation.LoadLocalAddress,
+                    Operand: CilOperand.Index { Value: var target },
+                } && target == local)
+                .ToArray();
+            if (stores is not [{ Instruction.Operation: CilOperation.StoreLocal, Index: var store }] ||
+                producers.FindTop(store) is not { } stored ||
+                instructions[stored].Operation == CilOperation.LoadLocal)
+            {
+                return null;
+            }
+            producer = stored;
+            mayBeNull = true;
+        }
+        switch (instructions[producer])
+        {
+            case { Operation: CilOperation.MaterializeType } when producer > 0 && !producers.Enters(producer) &&
+                instructions[producer - 1] is { Operation: CilOperation.LoadTypeToken, Operand: CilOperand.TypeIdentity token }:
+                return Named(token.Value);
+            case { Operation: CilOperation.GetObjectType, Operand: CilOperand.ExactType exact }
+                when !SharedArrayShapes.IsShared(exact.Value):
+                return Named(exact.Value);
+            // A constrained GetType: of a value type, that type; of Nullable<T>, T's or a throw, which is left alone.
+            case { Operation: CilOperation.GetObjectType, Operand: CilOperand.TypeIdentity constrained }:
+                return Closed(constrained.Value) switch
+                {
+                    { Shape: CliTypeShape.GenericInstantiation, ElementType.FullName: "System.Nullable`1" } => null,
+                    { IsValueType: true } valueType => Named(valueType),
+                    var reference => Admitted(reference),
+                };
+            case { Operation: CilOperation.GetObjectType, Operand: CilOperand.None }:
+                return producers.FindTop(producer) is { } value && StaticType(method, producers.Body, instructions[value]) is { } type
+                    ? Admitted(type)
+                    : null;
+            default:
+                return null;
+        }
+
+        Receiver? Named(CliTypeIdentity type) => Closed(type) is { ContainsGenericParameters: false } closed
+            ? new(closed, [], mayBeNull)
+            : null;
+
+        // The allocated types the static type admits; one alone is named, as SoleAllocatedTypeProgramReducer names it.
+        Receiver? Admitted(CliTypeIdentity type)
+        {
+            type = Closed(type);
+            if (type.ContainsGenericParameters || type.Shape == CliTypeShape.ManagedByReference)
+            {
+                return null;
+            }
+            ImmutableArray<CliTypeIdentity> admitted = [.. allocated.Candidates(type)
+                .Where(candidate => relationships.Classify(candidate, type).IsAssignmentCompatible)];
+            return admitted is [var sole] && !SharedArrayShapes.IsShared(sole)
+                ? Named(sole)
+                : new(null, admitted, mayBeNull);
+        }
+
+        // The type with the method instance's type arguments for its type's and its own generic parameters.
+        CliTypeIdentity Closed(CliTypeIdentity type) => type.ContainsGenericParameters
+            ? type.Substitute(method.DeclaringType.Shape == CliTypeShape.GenericInstantiation ? method.DeclaringType.TypeArguments : [],
+                method.MethodArguments)
+            : type;
+    }
+
+    // The static type of the value an instruction pushes: `this` or an argument, a local, a field, a cast's type or a
+    // call's return type. Null for any other.
+    private CliTypeIdentity? StaticType(MethodInstanceModel method, CilMethodBody body, CilInstruction value)
+    {
+        switch (value)
+        {
+            case { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } }:
+                if (!method.Definition.IsStatic)
+                {
+                    if (argument == 0)
+                    {
+                        return method.DeclaringType;
+                    }
+                    argument--;
+                }
+                return method.Signature.ParameterSignatureTypes[argument];
+            case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } }
+                when (uint)local < (uint)body.LocalSignatureTypes.Length:
+                return body.LocalSignatureTypes[local];
+            case { Operation: CilOperation.CastClass, Operand: CilOperand.TypeIdentity cast }:
+                return cast.Value;
+            case { Operation: CilOperation.LoadField or CilOperation.LoadStaticField, Operand: CilOperand.Entity entity }:
+                return fields.GetField(entity.Key).SignatureType;
+            case { Operation: CilOperation.Call or CilOperation.CallVirtual } when calls.Resolve(value) is { } called:
+                return called.Signature.ReturnSignatureType;
+            default:
+                return null;
+        }
     }
 
     private (Entry?, bool) ResolveMethod(CliTypeIdentity runtimeType, Lookup lookup, Declarations declarations)
@@ -543,6 +721,65 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         return false;
     }
 
+    // The answer on one named type: the receiver goes (a local's, after its null check), then its member or null.
+    private AttributeCilFragment Direct(Entry? entry, bool mayBeNull, MethodInstanceModel getMethod, int firstLocal)
+    {
+        var instructions = ImmutableArray.CreateBuilder<CilInstruction>();
+        if (mayBeNull)
+        {
+            Emit(CilOperation.StoreLocal, new CilOperand.Index(firstLocal));
+            Emit(CilOperation.LoadLocal, new CilOperand.Index(firstLocal));
+            var toAnswer = Emit(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(0));
+            Emit(CilOperation.NewObject, new CilOperand.MethodInstance(nullReferenceConstructor));
+            Emit(CilOperation.Throw, new CilOperand.None());
+            instructions[toAnswer] = instructions[toAnswer] with { Operand = new CilOperand.BranchTarget(instructions.Count) };
+        }
+        else
+        {
+            Emit(CilOperation.Pop, new CilOperand.None());
+        }
+        if (entry is null)
+        {
+            Emit(CilOperation.LoadNull, new CilOperand.None());
+        }
+        else
+        {
+            EmitMember(instructions, entry);
+        }
+        return new(instructions.ToImmutable(), mayBeNull ? [getMethod.DeclaringType] : [], 2);
+
+        int Emit(CilOperation operation, CilOperand operand)
+        {
+            var offset = instructions.Count;
+            instructions.Add(new(offset, offset + 1, operation, operand));
+            return offset;
+        }
+    }
+
+    // The member's descriptor: the declaring type's handle selects the member's instantiation, as
+    // GetMethodFromHandle(method, type) does; a property's is its accessor's descriptor asked for its property, as an
+    // expression tree's property access reads it.
+    private void EmitMember(ImmutableArray<CilInstruction>.Builder instructions, Entry entry)
+    {
+        if (entry.Field is { } field)
+        {
+            Emit(CilOperation.LoadFieldToken, new CilOperand.FieldInstance(field));
+            Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(entry.Type));
+            Emit(CilOperation.MaterializeField, new CilOperand.Index(2));
+            return;
+        }
+        Emit(CilOperation.LoadMethodToken, new CilOperand.MethodInstance(entry.Method!));
+        Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(entry.Type));
+        Emit(CilOperation.MaterializeMethod, new CilOperand.Index(2));
+        if (entry.IsProperty)
+        {
+            Emit(CilOperation.CallVirtual, new CilOperand.MethodInstance(associatedPropertyGetter));
+        }
+
+        void Emit(CilOperation operation, CilOperand operand) =>
+            instructions.Add(new(instructions.Count, instructions.Count + 1, operation, operand));
+    }
+
     // The receiver to a local; a null one throws as the call would. Then, from the receiver up its base types, the
     // first class among the entries answers its method; past the last base type (or the receiver alone, for
     // DeclaredOnly) the answer is null.
@@ -597,24 +834,7 @@ internal sealed class RuntimeTypeMethodLookupReducer(
                 Emit(CilOperation.CompareEqual, new CilOperand.None());
                 toNextOwn = Emit(CilOperation.BranchIfFalse, new CilOperand.BranchTarget(0));
             }
-            // The declaring type's handle selects the method's instantiation, as GetMethodFromHandle(method, type) does.
-            if (entry.Field is { } field)
-            {
-                Emit(CilOperation.LoadFieldToken, new CilOperand.FieldInstance(field));
-                Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(entry.Type));
-                Emit(CilOperation.MaterializeField, new CilOperand.Index(2));
-            }
-            else
-            {
-                Emit(CilOperation.LoadMethodToken, new CilOperand.MethodInstance(entry.Method!));
-                Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(entry.Type));
-                Emit(CilOperation.MaterializeMethod, new CilOperand.Index(2));
-                if (entry.IsProperty)
-                {
-                    // The accessor's descriptor knows its property, as an expression tree's property access reads it.
-                    Emit(CilOperation.CallVirtual, new CilOperand.MethodInstance(associatedPropertyGetter));
-                }
-            }
+            EmitMember(instructions, entry);
             Emit(CilOperation.StoreLocal, new CilOperand.Index(result));
             toEnd.Add(Emit(CilOperation.Branch, new CilOperand.BranchTarget(0)));
             Target(toNext);
@@ -707,6 +927,10 @@ internal sealed class RuntimeTypeMethodLookupReducer(
 
         public bool IsProperty { get; init; }
     }
+
+    // The types whose Type objects can be a lookup's receiver: one named type, or the candidates a walk compares; and
+    // whether the receiver is a local's, which may still be null.
+    private sealed record Receiver(CliTypeIdentity? Named, ImmutableArray<CliTypeIdentity> Candidates, bool MayBeNull);
 
     private sealed record LoweredBody(CilMethodBody Source, CilMethodBody Body, ImmutableArray<string> Cases,
         ImmutableHashSet<int> Answered);

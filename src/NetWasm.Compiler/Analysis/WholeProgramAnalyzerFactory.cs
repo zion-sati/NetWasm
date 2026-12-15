@@ -192,6 +192,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 fieldRepository,
                 new MetadataPropertyAccessorResolver(
                     [.. metadata.Assemblies.SelectMany(assembly => assembly.Properties.Values)], methodInstances),
+                relationships, relationshipKeys,
                 methodInstances.ResolveMethodInstance(associatedProperty.Key.Assembly,
                     associatedProperty.Key.MetadataToken, associatedProperty.Name, 0),
                 methodInstances.ResolveMethodInstance(baseType.Key.Assembly, baseType.Key.MetadataToken, baseType.Name, 0),
@@ -220,7 +221,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         // again.
         growing.Add(parts.RuntimeTypeAttributeQueries);
         // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
-        // answer on a Type known only at run time from the classes that declare such a member, which the reductions'
+        // answer on typeof(X), or on x.GetType() from the allocated types x's static type admits, which the reductions'
         // rewrites can add.
         growing.Add(RuntimeTypeMethodLookups());
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
