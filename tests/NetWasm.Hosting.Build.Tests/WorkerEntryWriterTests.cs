@@ -141,6 +141,10 @@ public sealed class WorkerEntryWriterTests
             "...Object.fromEntries(Object.entries(imports0).filter(([name, value]) => name !== \"createWorkerImports\" && (typeof value === \"function\" || value !== null && typeof value === \"object\"))),",
             File.ReadAllText(output), StringComparison.Ordinal);
         Assert.Throws<ArgumentException>(() => new WorkerEntryWriter().WriteHost(Request(bindsModule: false)));
+        Assert.DoesNotContain("engine-stack", File.ReadAllText(output), StringComparison.Ordinal);
+
+        new WorkerEntryWriter().WriteHost(Request(bindsModule: true) with { ProbesEngineStack = true });
+        Assert.Contains("import \"netwasm:runtime/engine-stack\";", File.ReadAllText(output), StringComparison.Ordinal);
     }
 
     [Fact]

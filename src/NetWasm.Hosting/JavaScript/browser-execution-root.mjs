@@ -5,6 +5,9 @@ import { createBrowserArtifactStrategyRegistry } from "./browser-artifact-strate
 import { createBrowserExecutionComposition } from "./browser-execution-composition.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { prepareRawNetWasmInterop } from "./raw-interop-preparation.mjs";
+// This host serves any program, so it loads the engine-stack probe a generated entry loads only for a program that
+// checks the stack.
+import "./engine-stack.mjs";
 
 export function createBrowserNetWasmExecution(options) {
   return createBrowserExecutionComposition(

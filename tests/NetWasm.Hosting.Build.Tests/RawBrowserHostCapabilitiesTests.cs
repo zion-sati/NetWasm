@@ -129,4 +129,32 @@ public sealed class RawBrowserHostCapabilitiesTests
         File.WriteAllText(catalogPath, "export const platformProviderCatalog = {};\n");
         Assert.Throws<InvalidOperationException>(() => RawBrowserHostCapabilities.Select(hosting, []));
     }
+
+    // Only a program that checks the engine's stack loads the probe: other programs ship none of it.
+    [Fact]
+    public void TheEngineStackProbeLoadsOnlyForAProgramThatChecksTheStack()
+    {
+        var hosting = HostingCatalogFixture.ShippedHostingRoot();
+        var plain = RawBrowserHostCapabilities.Select(hosting, MinimalPageModules);
+        var probing = plain with { ProbesEngineStack = true };
+        string Browser(RawBrowserHostCapabilities capabilities)
+        {
+            var source = new StringBuilder();
+            BrowserHostSource.AppendRawImports(source, JavaScriptRuntime.Page, capabilities);
+            return source.ToString();
+        }
+        string Node(RawBrowserHostCapabilities capabilities)
+        {
+            var source = new StringBuilder();
+            BrowserHostSource.AppendNodeRawImports(source, hosting, capabilities, validate: false);
+            return source.ToString();
+        }
+
+        Assert.False(plain.ProbesEngineStack);
+        Assert.DoesNotContain("engine-stack", Browser(plain), StringComparison.Ordinal);
+        Assert.DoesNotContain("engine-stack", Node(plain), StringComparison.Ordinal);
+        Assert.Contains("import \"netwasm:runtime/engine-stack\";", Browser(probing), StringComparison.Ordinal);
+        Assert.Contains($"import \"{new Uri(Path.Combine(hosting, "engine-stack.mjs")).AbsoluteUri}\";",
+            Node(probing), StringComparison.Ordinal);
+    }
 }

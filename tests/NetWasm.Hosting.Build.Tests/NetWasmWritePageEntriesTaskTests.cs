@@ -82,6 +82,27 @@ public sealed class NetWasmWritePageEntriesTaskTests
 
         Assert.Equal(new BrowserJavaScriptModule("host_ui", Path.GetFullPath("host-ui.mjs")),
             Assert.Single(Assert.IsType<PageHostEntryRequest>(writer.Host).Modules));
+        Assert.False(writer.Host.ProbesEngineStack);
+    }
+
+    // The compiler records stack-check-depth for a program that checks the engine's stack: its host loads the probe.
+    [Theory]
+    [InlineData("stack-check-depth", true)]
+    [InlineData("local-time", false)]
+    public void HostTaskLoadsTheEngineStackProbeForAProgramThatChecksTheStack(string feature, bool probes)
+    {
+        var writer = new RecordingWriter();
+        var task = new NetWasmWritePageHostEntryTask(writer)
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            OutputPath = Path.GetFullPath("page-entry.mjs"),
+            Network = "denyAll",
+            RuntimeFeatures = [new TaskItem("finalization"), new TaskItem(feature)],
+        };
+
+        Assert.True(task.Execute());
+
+        Assert.Equal(probes, Assert.IsType<PageHostEntryRequest>(writer.Host).ProbesEngineStack);
     }
 
     // A module only a JSHost.ImportAsync call names is a use: the host binds it whole for the import.

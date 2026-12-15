@@ -35,6 +35,8 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
     public bool Randomness { get; set; }
     public ITaskItem[] RequiredImportModules { get; set; } = [];
     public bool ValidateDeploymentManifest { get; set; } = true;
+    // The compiler's runtime features: stack-check-depth when the program checks the engine's stack.
+    public ITaskItem[] RuntimeFeatures { get; set; } = [];
     // browser, or node for a host that Node.js code imports.
     public string Platform { get; set; } = "browser";
 
@@ -74,7 +76,10 @@ public sealed class NetWasmWritePageHostEntryTask : Microsoft.Build.Utilities.Ta
                 Randomness,
                 [.. RequiredImportModules.Select(item => item.ItemSpec)],
                 ValidateDeploymentManifest,
-                platform));
+                platform)
+            {
+                ProbesEngineStack = NetWasmWriteWorkerHostEntryTask.ChecksEngineStack(RuntimeFeatures),
+            });
             return true;
         }
         catch (Exception exception)

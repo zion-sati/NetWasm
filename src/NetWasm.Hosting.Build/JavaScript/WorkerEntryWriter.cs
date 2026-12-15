@@ -51,7 +51,11 @@ public sealed record WorkerHostEntryRequest(
     string Network,
     bool Randomness,
     ImmutableArray<string> RequiredImportModules,
-    bool ValidateDeploymentManifest);
+    bool ValidateDeploymentManifest)
+{
+    /// <summary>Whether the program checks the engine's stack, so the host loads the engine-stack probe.</summary>
+    public bool ProbesEngineStack { get; init; }
+}
 
 public sealed record WorkerClientEntryRequest(
     string WorkerFileName,
@@ -77,7 +81,8 @@ public sealed partial class WorkerEntryWriter : IWorkerEntryWriter
     {
         ValidateHost(request);
         var imports = request.Imports.OrderBy(binding => binding.Module, StringComparer.Ordinal).ToArray();
-        var capabilities = RawBrowserHostCapabilities.Select(request.HostingJavaScriptRoot, request.RequiredImportModules);
+        var capabilities = RawBrowserHostCapabilities.Select(request.HostingJavaScriptRoot, request.RequiredImportModules)
+            with { ProbesEngineStack = request.ProbesEngineStack };
         var source = new StringBuilder();
         AppendLine(source, $"import {{ bindWorkerImports, createBrowserRawExportSession, createWorkerSessionHost, mergeEnvironment }} from {JavaScriptRuntime.Quoted(JavaScriptRuntime.Worker)};");
         BrowserHostSource.AppendRawImports(source, JavaScriptRuntime.Worker, capabilities);

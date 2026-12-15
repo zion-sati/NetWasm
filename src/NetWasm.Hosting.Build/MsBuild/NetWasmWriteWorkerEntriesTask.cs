@@ -36,6 +36,8 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
     public bool Randomness { get; set; }
     public ITaskItem[] RequiredImportModules { get; set; } = [];
     public bool ValidateDeploymentManifest { get; set; } = true;
+    // The compiler's runtime features: stack-check-depth when the program checks the engine's stack.
+    public ITaskItem[] RuntimeFeatures { get; set; } = [];
 
     public override bool Execute()
     {
@@ -82,7 +84,10 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
                 Network,
                 Randomness,
                 [.. RequiredImportModules.Select(item => item.ItemSpec)],
-                ValidateDeploymentManifest));
+                ValidateDeploymentManifest)
+            {
+                ProbesEngineStack = ChecksEngineStack(RuntimeFeatures),
+            });
             return true;
         }
         catch (Exception exception)
@@ -99,6 +104,10 @@ public sealed class NetWasmWriteWorkerHostEntryTask : Microsoft.Build.Utilities.
             ? throw new ArgumentException($"Worker item metadata '{name}' is required.")
             : value;
     }
+
+    // The compiler records stack-check-depth for a program that checks the engine's stack.
+    internal static bool ChecksEngineStack(ITaskItem[] runtimeFeatures) =>
+        runtimeFeatures.Any(item => item.ItemSpec == RawBrowserHostCapabilities.StackCheckDepthFeature);
 }
 
 public sealed class NetWasmWriteWitWorkerHostEntryTask : Microsoft.Build.Utilities.Task

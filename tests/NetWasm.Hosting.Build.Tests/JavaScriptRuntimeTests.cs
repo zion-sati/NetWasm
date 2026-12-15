@@ -35,7 +35,7 @@ public sealed class JavaScriptRuntimeTests
         JavaScriptRuntime.WriteFacades(facades, Path.Combine(directory.Path, "hosting"));
 
         Assert.Equal(
-            ["filesystem", "http", "manifest-validator", "page", "worker", "worker-client"],
+            ["engine-stack", "filesystem", "http", "manifest-validator", "page", "worker", "worker-client"],
             Directory.EnumerateFiles(facades, "*.mjs").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
         Assert.True(File.Exists(Path.Combine(facades, "notes.txt")));
         var page = File.ReadAllText(Path.Combine(facades, "page.mjs"));
@@ -46,6 +46,10 @@ public sealed class JavaScriptRuntimeTests
         Assert.DoesNotContain("wasi-filesystem", page, StringComparison.Ordinal);
         var filesystem = File.ReadAllText(Path.Combine(facades, "filesystem.mjs"));
         Assert.Contains("export { createWasiFilesystem } from", filesystem, StringComparison.Ordinal);
+        var engineStack = File.ReadAllText(Path.Combine(facades, "engine-stack.mjs"));
+        Assert.StartsWith("import \"file://", engineStack, StringComparison.Ordinal);
+        Assert.Contains("/hosting/engine-stack.mjs\";", engineStack, StringComparison.Ordinal);
+        Assert.DoesNotContain("engine-stack", page, StringComparison.Ordinal);
         Assert.Equal("netwasm:runtime/worker-client", JavaScriptRuntime.Specifier(JavaScriptRuntime.WorkerClient));
     }
 

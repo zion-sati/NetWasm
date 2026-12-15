@@ -64,6 +64,7 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         Assert.True(task.Execute());
 
         var imports = Assert.IsType<WorkerHostEntryRequest>(writer.Host).Imports;
+        Assert.False(writer.Host.ProbesEngineStack);
         Assert.Equal(["consumer.worker", "host_ui"], imports.Select(binding => binding.Module));
         Assert.All(imports, binding => Assert.True(binding.BindsModule));
         Assert.Equal(["increment"], imports[0].Functions.ToArray());
@@ -278,6 +279,23 @@ public sealed class NetWasmWriteWorkerEntriesTaskTests
         var item = new TaskItem(include);
         foreach (var (name, value) in metadata) item.SetMetadata(name, value);
         return item;
+    }
+
+    [Fact]
+    public void HostTaskLoadsTheEngineStackProbeForAProgramThatChecksTheStack()
+    {
+        var writer = new RecordingWriter();
+        var task = new NetWasmWriteWorkerHostEntryTask(writer)
+        {
+            HostingJavaScriptRoot = Path.GetFullPath("hosting"),
+            OutputPath = Path.GetFullPath("worker-entry.mjs"),
+            Network = "denyAll",
+            RuntimeFeatures = [new TaskItem("stack-check-depth")],
+        };
+
+        Assert.True(task.Execute());
+
+        Assert.True(Assert.IsType<WorkerHostEntryRequest>(writer.Host).ProbesEngineStack);
     }
 
     private sealed class RecordingWriter : IWorkerEntryWriter

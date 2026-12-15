@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 import { resolveGlobalJavaScriptImport } from "./javascript-import-resolver.mjs";
-import { stackHeadroomLevels } from "./engine-stack.mjs";
 import { createLazyPieceServices } from "./lazy-piece-loader.mjs";
 import { ManagedMemoryView } from "./managed-memory-view.mjs";
 import { writeString } from "./managed-interop-memory-codec.mjs";
@@ -57,6 +56,9 @@ export function createInteropBuiltinServiceModule(request) {
     },
   };
   const generatedServices = {
+    // Those whose modules the host loaded, as engine-stack.mjs for a program that checks the stack: a generated entry
+    // loads such a module only for a program that uses it.
+    ...globalThis[Symbol.for("netwasm.host.optionalServices")],
     ...createGeneratedHostServices(request.consumerModules),
     ...createLazyPieceServices(request.readInstance),
     ...request.errors.services,
@@ -86,8 +88,6 @@ function createGeneratedHostServices(modules) {
     // completes with.
     host_global_this: () => globalThis,
     host_module: name => Object.hasOwn(modules, name) ? modules[name] : null,
-    // RuntimeHelpers.TryEnsureSufficientExecutionStack: how many levels the engine's stack has room for.
-    stack_headroom_levels: stackHeadroomLevels,
     object_has_property: (self, name) => name in self,
     object_type_of_property: (self, name) => typeof self[name],
     object_get_boolean: getProperty,

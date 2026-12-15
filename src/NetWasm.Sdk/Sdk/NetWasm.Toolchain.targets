@@ -1320,6 +1320,8 @@
     <NetWasmReadCompilerBuildMetadataTask MetadataPath="$(NetWasmCompilerMetadataPath)">
       <Output TaskParameter="Target" PropertyName="_NetWasmWorkerCompilerTarget" />
       <Output TaskParameter="DeploymentRuntimeFeatures" ItemName="_NetWasmWorkerRuntimeFeature" />
+      <!-- All of them: a host entry loads the engine-stack probe only for a program with stack-check-depth. -->
+      <Output TaskParameter="RuntimeFeatures" ItemName="_NetWasmJavaScriptHostRuntimeFeature" />
     </NetWasmReadCompilerBuildMetadataTask>
     <Error Code="NWSDK050"
            Condition="'$(_NetWasmWorkerCompilerTarget)' != '$(NetWasmTarget)'"
@@ -1368,6 +1370,7 @@
                                    Network="$(NetWasmNetworkPolicy)"
                                    Randomness="$(NetWasmRandomness)"
                                    RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
+                                   RuntimeFeatures="@(_NetWasmJavaScriptHostRuntimeFeature)"
                                    ValidateDeploymentManifest="$(NetWasmValidateDeploymentManifest)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptPageHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
@@ -1397,6 +1400,7 @@
                                    Network="$(NetWasmNetworkPolicy)"
                                    Randomness="$(NetWasmRandomness)"
                                    RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
+                                   RuntimeFeatures="@(_NetWasmJavaScriptHostRuntimeFeature)"
                                    ValidateDeploymentManifest="$(NetWasmValidateDeploymentManifest)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptNodeHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"
@@ -1418,6 +1422,7 @@
                                      Network="$(NetWasmNetworkPolicy)"
                                      Randomness="$(NetWasmRandomness)"
                                      RequiredImportModules="@(_NetWasmWorkerRequiredImportModule)"
+                                     RuntimeFeatures="@(_NetWasmJavaScriptHostRuntimeFeature)"
                                      ValidateDeploymentManifest="$(NetWasmValidateDeploymentManifest)" />
     <NetWasmBundleJavaScriptTask Condition="'$(_NetWasmJavaScriptWorkerHost)' == 'true'"
                                 NodePath="$(NetWasmNodePath)"

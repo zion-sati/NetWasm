@@ -21,6 +21,7 @@ internal static class JavaScriptRuntime
     public const string ManifestValidator = "manifest-validator";
     public const string Filesystem = "filesystem";
     public const string Http = "http";
+    public const string EngineStack = "engine-stack";
 
     private const string SpecifierPrefix = "netwasm:runtime/";
 
@@ -72,6 +73,8 @@ internal static class JavaScriptRuntime
                 $"export {{ createBrowserSidecarMaterializer }} from {Hosting("browser-sidecar-materializer.mjs")};",
             ],
             [Http] = [$"export {{ createWasiHttpFetch }} from {Hosting("wasi-http-fetch.mjs")};"],
+            // Loading the probe serves stack_headroom_levels; only a program that checks the stack imports it.
+            [EngineStack] = [$"import {Hosting("engine-stack.mjs")};"],
         };
 
         Directory.CreateDirectory(directory);

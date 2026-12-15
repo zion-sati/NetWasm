@@ -136,6 +136,15 @@ public sealed partial class PageEntryWriterTests
         Assert.DoesNotContain("createWasiFilesystem", plain, StringComparison.Ordinal);
         Assert.DoesNotContain("createWasiHttpFetch", plain, StringComparison.Ordinal);
         Assert.DoesNotContain("validateDeploymentManifest", plain, StringComparison.Ordinal);
+        Assert.DoesNotContain("engine-stack", plain, StringComparison.Ordinal);
+
+        new PageEntryWriter().WriteHost(HostRequest(directory.Path, output, validate: false) with
+        {
+            Platform = PageHostPlatform.Node,
+            ProbesEngineStack = true,
+        });
+        Assert.Contains($"import \"{new Uri(Path.Combine(hosting, "engine-stack.mjs")).AbsoluteUri}\";",
+            File.ReadAllText(output), StringComparison.Ordinal);
     }
 
     // DateTime and DateTimeOffset cross as a JavaScript Date, and nullables as T | null.

@@ -7,6 +7,9 @@ import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { createRawExecutionStrategy } from "./raw-execution-strategy.mjs";
 import { prepareRawNetWasmInterop } from "./raw-interop-preparation.mjs";
 import { createSelectedArtifactStrategyResolver } from "./selected-artifact-strategy-resolver.mjs";
+// This host serves any program, so it loads the engine-stack probe a generated entry loads only for a program that
+// checks the stack.
+import "./engine-stack.mjs";
 
 export function createLocalRawNetWasmExecution(options) {
   return createLocalExecutionComposition(

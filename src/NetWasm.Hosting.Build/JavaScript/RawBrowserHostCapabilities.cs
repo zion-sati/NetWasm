@@ -10,13 +10,22 @@ namespace NetWasm.Hosting.Build.JavaScript;
 /// What a raw page or worker host bundles for one application: the platform
 /// providers for the WASI interfaces its raw bindings require, the filesystem
 /// scope only when it links a filesystem interface, and HTTP over fetch only
-/// when it links wasi:http.
+/// when it links wasi:http, and the engine-stack probe only when it checks
+/// the stack.
 /// </summary>
 internal sealed record RawBrowserHostCapabilities(
     bool LinksFilesystem,
     string ProviderCatalogJson)
 {
     public bool LinksHttp { get; init; }
+
+    /// <summary>
+    /// Whether the program checks the engine's stack, as CoreLib does in a JavaScript host: the compiler records the
+    /// runtime feature stack-check-depth (NetWasmRuntimeFeatureIds.StackCheckDepth) for such a program.
+    /// </summary>
+    public bool ProbesEngineStack { get; init; }
+
+    public const string StackCheckDepthFeature = "stack-check-depth";
 
     private const string CatalogFileName = "platform-provider-catalog.generated.mjs";
     private const string CatalogPrefix = "export const platformProviderCatalog = deepFreeze(";

@@ -85,8 +85,10 @@ A check then costs about 11 ns in Node.js. Building a `Regex` checks about a
 hundred times, so it costs about 1.4 µs more; `NonBacktracking` also
 checks while matching, each time it reaches a state it hasn't built yet. A
 method that checks pays two small calls into the runtime each time it runs. A
-program that never checks pays nothing: its code and its runtime are the same
-as without this, and its host makes the probe on the first check.
+program that never checks pays almost nothing: its code and its runtime are the
+same as without this, and a published host bundles the probe only for a program
+that checks (about 1 KB of minified JavaScript, in a page a file of its own),
+so the host of one that never checks grows by only 79 bytes.
 
 What a vouched check can't see is stack used without checking: if code that
 never checks, such as JavaScript recursion calling back into .NET, uses most

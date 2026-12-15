@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 // The engine's call stack, which Wasm code can neither read nor recover from exhausting: the engine's stack-overflow
-// error passes through a Wasm catch_all. JavaScript can catch it, so the host answers for the program.
+// error passes through a Wasm catch_all. JavaScript can catch it, so the host answers for the program. Only a program
+// that checks the stack loads this module: it serves stack_headroom_levels once loaded.
+
+import { isStackExhaustion } from "./stack-exhaustion.mjs";
 
 // The room RuntimeHelpers.TryEnsureSufficientExecutionStack promises: NativeAOT's MinExecutionStackSize for 32-bit
 // targets, 64 KiB.
@@ -77,26 +80,7 @@ export function stackHeadroomLevels() {
   return -1;
 }
 
-// The error an engine throws when its call stack runs out: V8's and JavaScriptCore's RangeError "Maximum call stack
-// size exceeded", SpiderMonkey's InternalError "too much recursion". A wrapper's cause counts.
-export function isStackExhaustion(error) {
-  for (let current = error, depth = 0; current !== null && typeof current === "object" && depth < 8; depth++) {
-    if (isEngineStackError(current)) return true;
-    current = Object.hasOwn(current, "cause") ? current.cause : null;
-  }
-  return false;
-}
-
-function isEngineStackError(error) {
-  let name;
-  let message;
-  try {
-    name = error.name;
-    message = error.message;
-  } catch {
-    return false;
-  }
-  if (typeof message !== "string") return false;
-  return (name === "RangeError" && message.startsWith("Maximum call stack size exceeded"))
-    || (name === "InternalError" && message === "too much recursion");
-}
+// RuntimeHelpers.TryEnsureSufficientExecutionStack asks this. The services an optional host module adds are found by a
+// registered symbol, not by a module both import: a module they share would be a file of its own that every page loads.
+(globalThis[Symbol.for("netwasm.host.optionalServices")] ??= Object.create(null))
+  .stack_headroom_levels = stackHeadroomLevels;

@@ -105,6 +105,10 @@ internal static class BrowserHostSource
             source.Append("import { createWasiHttpFetch } from ")
                 .Append(JavaScriptRuntime.Quoted(JavaScriptRuntime.Http)).AppendLine(";");
         }
+        if (capabilities.ProbesEngineStack)
+        {
+            source.Append("import ").Append(JavaScriptRuntime.Quoted(JavaScriptRuntime.EngineStack)).AppendLine(";");
+        }
     }
 
     /// <summary>
@@ -129,6 +133,10 @@ internal static class BrowserHostSource
             Import("createBrowserSidecarMaterializer", "browser-sidecar-materializer.mjs");
         }
         if (capabilities.LinksHttp) Import("createWasiHttpFetch", "wasi-http-fetch.mjs");
+        if (capabilities.ProbesEngineStack)
+        {
+            source.Append("import ").Append(ModuleSpecifier(Path.Combine(hostingRoot, "engine-stack.mjs"))).AppendLine(";");
+        }
         if (validate) Import("validateDeploymentManifest", "deployment-manifest-validator.mjs");
     }
 

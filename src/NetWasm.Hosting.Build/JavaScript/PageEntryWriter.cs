@@ -20,7 +20,11 @@ public sealed record PageHostEntryRequest(
     bool Randomness,
     ImmutableArray<string> RequiredImportModules,
     bool ValidateDeploymentManifest,
-    PageHostPlatform Platform = PageHostPlatform.Browser);
+    PageHostPlatform Platform = PageHostPlatform.Browser)
+{
+    /// <summary>Whether the program checks the engine's stack, so the host loads the engine-stack probe.</summary>
+    public bool ProbesEngineStack { get; init; }
+}
 
 /// <summary>Where a page host runs: a browser page, or Node.js code that imports it.</summary>
 public enum PageHostPlatform
@@ -69,7 +73,8 @@ public sealed partial class PageEntryWriter : IPageEntryWriter
     {
         ValidateHost(request);
         var modules = request.Modules.OrderBy(module => module.Module, StringComparer.Ordinal).ToArray();
-        var capabilities = RawBrowserHostCapabilities.Select(request.HostingJavaScriptRoot, request.RequiredImportModules);
+        var capabilities = RawBrowserHostCapabilities.Select(request.HostingJavaScriptRoot, request.RequiredImportModules)
+            with { ProbesEngineStack = request.ProbesEngineStack };
         var source = new StringBuilder();
         if (request.Platform == PageHostPlatform.Node)
         {

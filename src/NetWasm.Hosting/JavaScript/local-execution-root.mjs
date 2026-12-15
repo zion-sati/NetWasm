@@ -5,6 +5,9 @@ import { createLocalArtifactStrategyRegistry } from "./local-artifact-strategy-r
 import { createLocalExecutionComposition } from "./local-execution-composition.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { prepareRawNetWasmInterop } from "./raw-interop-preparation.mjs";
+// This host serves any program, so it loads the engine-stack probe a generated entry loads only for a program that
+// checks the stack.
+import "./engine-stack.mjs";
 
 export function createLocalNetWasmExecution(options) {
   return createLocalExecutionComposition(

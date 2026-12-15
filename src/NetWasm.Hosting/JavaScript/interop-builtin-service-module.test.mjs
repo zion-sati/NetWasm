@@ -8,7 +8,6 @@ import {
   createInteropBuiltinServiceModule,
   createJavaScriptValueServices,
 } from "./interop-builtin-service-module.mjs";
-import { stackLevelGrant, stackHeadroomLevels } from "./engine-stack.mjs";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
 import { createJavaScriptErrorChannel } from "./javascript-error-channel.mjs";
 
@@ -98,10 +97,15 @@ test("serves the global object and the host's bound modules", () => {
   assert.equal(builtins.host_module("toString"), null);
 });
 
-// RuntimeHelpers.TryEnsureSufficientExecutionStack's answer, which Wasm code can't find out for itself.
-test("serves the engine stack's headroom", () => {
-  const fixture = createFixture([Object.freeze({ module: "netwasm.host.v1", name: "stack_headroom_levels" })]);
-  const builtins = createInteropBuiltinServiceModule(fixture.request);
+// RuntimeHelpers.TryEnsureSufficientExecutionStack's answer, which Wasm code can't find out for itself. Only a host
+// that loaded the engine-stack probe serves it: a generated entry loads it only for a program that checks the stack.
+test("serves the engine stack's headroom once its probe is loaded", async () => {
+  const descriptors = [Object.freeze({ module: "netwasm.host.v1", name: "stack_headroom_levels" })];
+  assert.equal(Object.hasOwn(createInteropBuiltinServiceModule(createFixture(descriptors).request),
+    "stack_headroom_levels"), false);
+
+  const { stackLevelGrant, stackHeadroomLevels } = await import("./engine-stack.mjs");
+  const builtins = createInteropBuiltinServiceModule(createFixture(descriptors).request);
 
   assert.strictEqual(builtins.stack_headroom_levels, stackHeadroomLevels);
   assert.equal(builtins.stack_headroom_levels(), stackLevelGrant);
