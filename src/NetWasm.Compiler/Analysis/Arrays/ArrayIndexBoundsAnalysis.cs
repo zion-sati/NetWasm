@@ -15,8 +15,8 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 // locals or arguments, bounds the index by the array's length along the edge where that holds: blt.un and bgt.un (length
 // first) when taken, bge.un and ble.un (length first) when not. ldlen threw on a null array before the branch, so the
 // array is not null there. The operands are int32 or native ints: the validated stack compares a length, converted to
-// either, only with another such, and a length, below 2^31, converts to the same value. A branch whose edges both
-// reach one block bounds nothing.
+// either, only with another such or, as a native int, with an address, which bounds nothing; a length, below 2^31,
+// converts to the same value. A branch whose edges both reach one block bounds nothing.
 //
 // A bound holds where an instruction starts when it holds along every path to it: the greatest solution of In(b) = the
 // intersection, over b's predecessors p, of In(p) less the bounds on the slots p stores, plus the bound p's branch gives
@@ -148,7 +148,12 @@ internal sealed class ArrayIndexBoundsAnalysis(IStackEffectResolver stackEffects
     {
         var reachable = graph.ReachableBlocks;
         var roots = new HashSet<int> { graph.Entry.Index };
-        foreach (var region in graph.MethodBody.ExceptionRegions) roots.Add(graph.GetBlockAtOffset(region.HandlerOffset).Index);
+        foreach (var region in graph.MethodBody.ExceptionRegions)
+        {
+            roots.Add(graph.GetBlockAtOffset(region.HandlerOffset).Index);
+            // A filter's first block is a root even when a branch within the filter also enters it.
+            if (region.FilterOffset is int filter) roots.Add(graph.GetBlockAtOffset(filter).Index);
+        }
         // null stands for every bound, where the greatest solution starts; a root holds none.
         var entries = new Dictionary<int, ImmutableHashSet<ArrayIndexBound>?>();
         foreach (var block in reachable) entries[block] = roots.Contains(block) ? [] : null;
@@ -160,11 +165,9 @@ internal sealed class ArrayIndexBoundsAnalysis(IStackEffectResolver stackEffects
             {
                 if (roots.Contains(block)) continue;
                 ImmutableHashSet<ArrayIndexBound>? meet = null;
-                var entered = false;
                 foreach (var predecessor in graph.Predecessors[block].Concat(graph.FinallyPredecessors[block]))
                 {
                     if (!reachable.Contains(predecessor)) continue;
-                    entered = true;
                     if (entries[predecessor] is not { } holding) continue;
                     var exit = kills.TryGetValue(predecessor, out var stored)
                         ? holding.Except(holding.Where(bound => stored.Contains(bound.Array) || stored.Contains(bound.Index)))
@@ -172,15 +175,14 @@ internal sealed class ArrayIndexBoundsAnalysis(IStackEffectResolver stackEffects
                     if (guards.TryGetValue(predecessor, out var guard) && guard.Successor == block) exit = exit.Add(guard.Bound);
                     meet = meet is null ? exit : meet.Intersect(exit);
                 }
-                // A block no reached block enters, as a filter's first, holds nothing.
-                if (!entered) meet = [];
                 if (meet is null || entries[block] is { } previous && previous.SetEquals(meet)) continue;
                 entries[block] = meet;
                 changed = true;
             }
         }
-        // Every reached block has a path from a root, so each has a solution by now; one without would hold nothing.
-        return entries.ToDictionary(static entry => entry.Key, static entry => entry.Value ?? []);
+        // Reaching starts only at the roots and follows only these edges, so every other reached block has a reached
+        // predecessor, and by induction from the roots each has a solution by now.
+        return entries.ToDictionary(static entry => entry.Key, static entry => entry.Value!);
     }
 
     private static Slot? Stored(CilInstruction instruction) => instruction switch

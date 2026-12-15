@@ -163,6 +163,33 @@ public sealed class ArrayIndexBoundsAnalysisTests
         Assert.Empty(bounds[10]);
     }
 
+    // A filter's first block starts with no bound even when a branch within the filter also enters it, and a guard in
+    // the filter bounds the index after it.
+    [Fact]
+    public void AFilterThatBranchesBackToItsStartStartsWithNoBoundAndKeepsItsOwnGuard()
+    {
+        // try { 0 leave 13 } filter { 1 ldarg.1; 2 ldarg.0; 3 ldlen; 4 conv.i4; 5 bge.un 1; 6 nop; 7 pop; 8 ldc.i4 1;
+        // 9 endfilter } handler { 10 pop; 11 leave 13 } 12 nop; 13 ret
+        var flow = Flow(
+        [
+            (CilOperation.Leave, Target(13), []),
+            (CilOperation.LoadArgument, Index(1), [Reference]), (CilOperation.LoadArgument, Index(0), [Reference, Integer]),
+            (CilOperation.LoadArrayLength, None, [Reference, Integer, Reference]),
+            (CilOperation.ConvertInt32, None, [Reference, Integer, Native]),
+            (CilOperation.BranchIfGreaterThanOrEqualUnsigned, Target(1), [Reference, Integer, Integer]),
+            (CilOperation.Nop, None, [Reference]), (CilOperation.Pop, None, [Reference]),
+            (CilOperation.LoadInt32, new CilOperand.ConstantI4(1), []), (CilOperation.EndFilter, None, [Integer]),
+            (CilOperation.Pop, None, [Reference]), (CilOperation.Leave, Target(13), []),
+            (CilOperation.Nop, None, []), (CilOperation.Return, None, []),
+        ], [new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 1, 10, 2, null, 1)]);
+
+        var bounds = BoundsAt(flow, 1, 6, 11);
+
+        Assert.Empty(bounds[1]);
+        Assert.Equal(ArgumentBound, Assert.Single(bounds[6]));
+        Assert.Empty(bounds[11]);
+    }
+
     // Only a branch on an int32 or native int index read from a slot and a length read from a slot's array bounds an
     // index, and only where its edges go to different blocks.
     [Theory]
@@ -179,6 +206,9 @@ public sealed class ArrayIndexBoundsAnalysisTests
         var data = new TheoryData<(CilOperation, CilOperand, ImmutableArray<CliValueKind>)[]>();
         // A long index and length: ldarg.1; ldarg.0; ldlen; conv.i8; bge.un 6; nop; ret
         data.Add(Guard((CilOperation.LoadArgument, Index(1), []), (CilOperation.ConvertInt64, None, [Long, Native]), [Long, Long]));
+        // An address, which the validated stack lets a native int meet: ldloc.0; ldarg.0; ldlen; conv.i; bge.un 6; nop; ret
+        data.Add(Guard((CilOperation.LoadLocal, Index(0), []), (CilOperation.ConvertNativeInt, None, [Address, Native]),
+            [Address, Native]));
         // A constant index: ldc.i4 3; ldarg.0; ldlen; conv.i4; bge.un 6; nop; ret
         data.Add(Guard((CilOperation.LoadInt32, new CilOperand.ConstantI4(3), []), (CilOperation.ConvertInt32, None, [Integer, Native]),
             [Integer, Integer]));
