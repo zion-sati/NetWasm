@@ -29,19 +29,24 @@ internal sealed class AttributeQueryFallbackClassifier(
     CliTypeIdentity objectType,
     CliTypeIdentity? assemblyType,
     CliTypeIdentity? moduleType,
-    CliTypeIdentity? parameterInfoType) : IAttributeQueryFallbackClassifier
+    CliTypeIdentity? parameterInfoType,
+    // The reducer's own decision on a query on an assembly known only at run time, asked again here so the report gives
+    // the reason it declined; null where the compile has no such lowering.
+    IRuntimeAssemblyAttributeQueryAcceptor? runtimeAssemblyQueries = null) : IAttributeQueryFallbackClassifier
 {
-    public AttributeQueryFallback? Classify(AttributeQueryReference reference, IEnumerable<CliTypeIdentity> runtimeTypes)
+    public AttributeQueryFallback? Classify(AttributeQueryReference reference, IEnumerable<CliTypeIdentity> runtimeTypes,
+        RuntimeAssemblyFacts? assemblies = null)
     {
         ArgumentNullException.ThrowIfNull(reference);
         ArgumentNullException.ThrowIfNull(runtimeTypes);
-        var fallback = Fallback(reference, runtimeTypes);
+        var fallback = Fallback(reference, runtimeTypes, assemblies);
         return fallback is not null && Receiver(reference) is { } receiver
             ? fallback with { AnsweringType = Answering(receiver, runtimeTypes) }
             : fallback;
     }
 
-    private AttributeQueryFallback? Fallback(AttributeQueryReference reference, IEnumerable<CliTypeIdentity> runtimeTypes)
+    private AttributeQueryFallback? Fallback(AttributeQueryReference reference, IEnumerable<CliTypeIdentity> runtimeTypes,
+        RuntimeAssemblyFacts? assemblies)
     {
         switch (reference.Instruction.Operation)
         {
@@ -107,6 +112,14 @@ internal sealed class AttributeQueryFallbackClassifier(
                 var targetType = call.Api == AttributeQueryApiKind.Instance
                     ? reference.Method.DeclaringType
                     : reference.Method.Signature.ParameterSignatureTypes[0];
+                // A sealed filter on an assembly known only at run time is answered unless the program's assemblies
+                // cannot answer it; the report gives that reason.
+                if (targetType.Equals(assemblyType) && runtimeAssemblyQueries is not null && assemblies is not null &&
+                    runtimeAssemblyQueries.Decide(reference.Method, call, stack, assemblies) is
+                        RuntimeAssemblyAttributeQueryDecision.Declined { Reason: var reason })
+                {
+                    return new(AttributeQueryFallbackKind.RunTimeAssembly, reason);
+                }
                 return new(targetType.Equals(assemblyType) ? AttributeQueryFallbackKind.RunTimeAssembly
                     : targetType.Equals(moduleType) ? AttributeQueryFallbackKind.RunTimeModule
                     : targetType.FullName == "System.Reflection.ICustomAttributeProvider"

@@ -99,9 +99,40 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     [Fact]
     public void AssemblySourcesNeedNoModuleMembers()
     {
-        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true);
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: 3);
 
         Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
+    }
+
+    // With assembly sources, queries on an assembly known only at run time compose their lowering, which resolves the
+    // three methods by which the dispatch reaches the Assembly objects it compares with: RuntimeAssembly.Find,
+    // Assembly.GetEntryAssembly() and Type.Assembly.
+    [Fact]
+    public void RunTimeAssemblyQueriesResolveTheMethodsTheDispatchCalls()
+    {
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: 3);
+
+        Assert.IsType<AttributeQueryMethodSpecializer>(fixture.Create());
+        Assert.Equal(["Find", "GetEntryAssembly", "get_Assembly"],
+            fixture.MethodResolutions.Select(method => method.Name).Order(StringComparer.Ordinal));
+    }
+
+    // A core library with assembly sources ships with the compiler, so RuntimeAssembly.Find, Assembly.GetEntryAssembly()
+    // and the type table's EntryAssembly reader are contract members: one without any of them does not match the
+    // compiler, and the build fails naming the member rather than leaving the queries at their run-time paths. The
+    // instance Find beside the static one is not it.
+    [Theory]
+    [InlineData(0, "System.Reflection.RuntimeAssembly must define exactly one 'Find' static method")]
+    [InlineData(1, "System.Reflection.Assembly must define exactly one 'GetEntryAssembly' static method")]
+    [InlineData(2, "System.RuntimeTypeTable must define exactly one 'EntryAssembly' static method")]
+    public void RunTimeAssemblyQueriesNeedTheirContractMembers(int members, string message)
+    {
+        using var fixture = new Fixture(withAssembly: true, withAssemblyOf: true, withTypeAssembly: true, assemblyQueryMembers: members);
+
+        var error = Assert.Throws<CompilerException>(() => fixture.Create());
+
+        Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+        Assert.Equal(message, error.Diagnostic.Message);
     }
 
     private sealed class Fixture : IDisposable, IMethodSpecializer, ITypeRepository, IFieldRepository,
@@ -118,8 +149,12 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal MethodInstanceModel? Query { get; set; }
         internal int ConstructorResolutions { get; private set; }
         internal int Specializations { get; private set; }
+        internal List<MethodDefinitionModel> MethodResolutions { get; } = [];
 
-        internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false)
+        // assemblyQueryMembers: 1 adds RuntimeAssembly.Find, 2 also Assembly.GetEntryAssembly(), 3 also the type table's
+        // EntryAssembly reader; Find beside a same-named instance method, which is not the one.
+        internal Fixture(bool withAssembly = false, bool withAssemblyOf = false, bool withTypeAssembly = false,
+            int assemblyQueryMembers = 0)
         {
             // A metadata-only in-memory assembly exercises factory composition;
             // behavioral inputs are supplied through the interfaces below.
@@ -146,8 +181,13 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             AddType("System", "AttributeUsageAttribute");
             AddType("System", "Action`1", ("Other", false, 0), (".ctor", false, 0));
             AddType("System.Runtime.CompilerServices", "RuntimeCustomAttributes", ("Other", true, 0), ("ApplySetter", true, 0));
-            if (withAssembly) AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0));
-            if (withAssemblyOf) AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0));
+            if (withAssembly && assemblyQueryMembers >= 2)
+                AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0), ("GetEntryAssembly", true, 0));
+            else if (withAssembly) AddType("System.Reflection", "Assembly", ("GetCustomAttributes", false, 0));
+            if (withAssemblyOf && assemblyQueryMembers >= 1)
+                AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0), ("Find", false, 0), ("Find", true, 1));
+            else if (withAssemblyOf) AddType("System.Reflection", "RuntimeAssembly", ("Of", true, 0));
+            if (assemblyQueryMembers >= 3) AddType("System", "RuntimeTypeTable", ("EntryAssembly", true, 0));
             var image = new BlobBuilder();
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new()).Serialize(image);
             _image = image.ToArray();
@@ -200,6 +240,13 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             string methodDisplayName, int ilOffset, CliGenericContext? genericContext = null)
         {
             var method = GetMethod(new(source, metadataToken));
+            if (methodDisplayName is "get_Assembly" or "GetEntryAssembly" or "Find")
+            {
+                // The methods a query on an assembly known only at run time calls to reach the Assembly it compares with.
+                Assert.Equal(methodDisplayName, method.Name);
+                MethodResolutions.Add(method);
+                return new(method, GetTypeIdentity(method.DeclaringType), [], method.Signature);
+            }
             // The exceptions the lowered queries throw: an ambiguous singular query, and a run-time Type query's null
             // target (ArgumentNullException(paramName) for Attribute's statics and the extensions).
             var declaring = _assembly.Types.Values.Single(type => type.Key == method.DeclaringType).FullName;

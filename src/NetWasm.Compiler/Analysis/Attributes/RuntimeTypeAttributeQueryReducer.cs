@@ -27,6 +27,11 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 // only that branch reaches (System.Text.Json's polymorphism options, built only from a [JsonPolymorphic] that no type
 // carries), in place. The body is also optimized again (OptimizesAgain): an answer of no attributes is an empty array,
 // and only the optimizer's inlining of its enumerator lets a foreach over it go.
+//
+// A query whose target is an assembly known only at run time (Assembly.GetCustomAttribute<X>(), as a library reads its
+// own version from an Assembly it is handed) becomes a switch over the program's assemblies that carry X, in the same
+// way (RuntimeAssemblyAttributeQueryAcceptor). Without assemblyQueries and assemblyFacts (a core library without
+// assembly sources) such a query keeps its run-time path.
 internal sealed class RuntimeTypeAttributeQueryReducer(
     ICalledMethodResolver calls,
     IAttributeQueryClassifier classifier,
@@ -40,7 +45,9 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
     MethodInstanceModel ambiguityConstructor,
     MethodInstanceModel nullReferenceConstructor,
     MethodInstanceModel argumentNullConstructor,
-    IMethodRewriteRule folding) : IReachableProgramReducer
+    IMethodRewriteRule folding,
+    IRuntimeAssemblyAttributeQueryAcceptor? assemblyQueries = null,
+    IRuntimeAssemblyFactsReader? assemblyFacts = null) : IReachableProgramReducer
 {
     // What each round lowered, by method, for the next round. An entry holds only while the program carries its
     // rewrite: a later closure build (a second analysis of the same program) starts from the bodies as read, and its
@@ -52,6 +59,9 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         ArgumentNullException.ThrowIfNull(program);
         ArgumentNullException.ThrowIfNull(roots);
         var runtimeTypes = program.RuntimeTypes.Concat(program.AllocatedTypes).ToImmutableHashSet();
+        // Read again each round, as the run-time types are: the closure can reach a new assembly reader, entry point reader
+        // or run-time type, and the cases then grow.
+        var assemblies = assemblyFacts?.Read(program) ?? RuntimeAssemblyFacts.None;
         var result = ImmutableDictionary.CreateBuilder<string, CilMethodBody>(StringComparer.Ordinal);
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(body => body.Method.CanonicalName))
@@ -59,8 +69,17 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
             var name = method.Method.CanonicalName;
             var previous = _lowered.GetValueOrDefault(name) is { } lowered && Carries(method.Body, lowered) ? lowered : null;
             var source = previous?.Source ?? method.Body;
-            if (Lower(source, runtimeTypes) is not { } next ||
-                previous is not null && previous.Cases.SequenceEqual(next.Cases))
+            var next = Lower(source, runtimeTypes, assemblies);
+            if (next is null && previous is not null)
+            {
+                // A later round declines every query an earlier one answered (an attribute it now selects cannot be built,
+                // or the program now creates an Assembly class of its own): the body goes back to the calls, which keep
+                // their run-time paths and are reported (NW1019).
+                _lowered.Remove(name);
+                result.Add(name, previous.Source);
+                continue;
+            }
+            if (next is null || previous is not null && previous.Cases.SequenceEqual(next.Cases))
             {
                 continue;
             }
@@ -70,7 +89,8 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
         return result.ToImmutable();
     }
 
-    private LoweredBody? Lower(CilMethodBody body, ImmutableHashSet<CliTypeIdentity> runtimeTypes)
+    private LoweredBody? Lower(CilMethodBody body, ImmutableHashSet<CliTypeIdentity> runtimeTypes,
+        RuntimeAssemblyFacts assemblies)
     {
         var queries = new List<(CilInstruction Instruction, MethodInstanceModel Method, AttributeQueryCall Call)>();
         foreach (var instruction in body.Instructions)
@@ -100,7 +120,8 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
             switch (acceptor.Decide(call, stack, runtimeTypes))
             {
                 case RuntimeTypeAttributeQueryDecision.Answered { Query: var query, Cases: var found }:
-                    fragment = dispatch.Build(new(call, ArgumentTypes(method), found, Otherwise(query),
+                    fragment = dispatch.Build(new(call, ArgumentTypes(method),
+                        ImmutableArray<RuntimeAttributeCase>.CastUp(found), Otherwise(query),
                         query.InheritConstant, query.ResultArrayType, ambiguityConstructor,
                         method.Definition.IsStatic ? argumentNullConstructor : nullReferenceConstructor,
                         method.Definition.IsStatic ? "element" : null, nextLocal));
@@ -113,6 +134,17 @@ internal sealed class RuntimeTypeAttributeQueryReducer(
                     answers.Answer(call, stack, nextLocal) is AttributeQueryAnswer.Answered { Fragment: var answered }:
                     fragment = answered;
                     cases.Add($"{instruction.Offset}:compile time");
+                    break;
+                // An assembly known only at run time: a switch over the program's assemblies that carry the attribute.
+                // Its cases are named by assembly: a comparand an earlier round chose stays valid as the program grows.
+                case RuntimeTypeAttributeQueryDecision.NotRunTimeType when assemblyQueries?.Decide(method, call, stack,
+                    assemblies) is RuntimeAssemblyAttributeQueryDecision.Answered { Query: var query, Cases: var found }:
+                    fragment = dispatch.Build(new(call, ArgumentTypes(method),
+                        ImmutableArray<RuntimeAttributeCase>.CastUp(found), Otherwise(query),
+                        query.InheritConstant, query.ResultArrayType, ambiguityConstructor,
+                        method.Definition.IsStatic ? argumentNullConstructor : nullReferenceConstructor,
+                        method.Definition.IsStatic ? "element" : null, nextLocal));
+                    cases.Add($"{instruction.Offset}:assemblies {string.Join(",", found.Select(found => found.Assembly.Name))}");
                     break;
                 // A query this declines keeps its run-time path; the settled program's report says why (NW1019).
                 default:

@@ -37,6 +37,21 @@ public sealed class UnplannedAttributeQueryDescriberTests
         Assert.Contains("such as the program's Fixtures.Owner", report.Outcome, StringComparison.Ordinal);
     }
 
+    // A query on an assembly known only at run time gives the program's reason where its assemblies declined a sealed
+    // filter, and otherwise says that its filter takes more than one attribute type.
+    [Fact]
+    public void ARunTimeAssemblyQuerySaysWhyItsAssembliesDidNotAnswerIt()
+    {
+        var declined = Describe(new AttributeQueryFallback(AttributeQueryFallbackKind.RunTimeAssembly, "a reason"));
+        var broad = Describe(new AttributeQueryFallback(AttributeQueryFallbackKind.RunTimeAssembly));
+
+        Assert.Equal("its target is an assembly known only at run time and a reason", declined.Reason);
+        Assert.Equal("Query typeof(T).Assembly or Assembly.GetExecutingAssembly().", declined.Remedy);
+        Assert.Equal("its target is an assembly known only at run time and its filter is not one sealed attribute type, " +
+            "which would build every matching attribute of every assembly the program has", broad.Reason);
+        Assert.Equal("Filter by the sealed attribute type the code needs, or query typeof(T).Assembly.", broad.Remedy);
+    }
+
     private static UnplannedAttributeQuery Describe(AttributeQueryFallback fallback)
     {
         var holder = Method("Holder", 1);

@@ -277,6 +277,81 @@ public sealed class RuntimeTypeAttributeQueryTests
         AssertOptimizedAgain(fixture.Output, fixture.Reduce()[fixture.Name]);
     }
 
+    // A query on an assembly known only at run time is the run-time assembly lowering's: its cases are the assemblies it
+    // answered with, and the dispatch throws ArgumentNullException or NullReferenceException on a null target as for a
+    // Type.
+    [Fact]
+    public void TheReducerAnswersARunTimeAssemblyQueryWithItsAssemblyCases()
+    {
+        var found = new RuntimeAssemblyAttributeCase(Assembly, [(CilOperation.LoadNull, new CilOperand.None())],
+            Found(AttributeQueryOperation.GetMany));
+        var fixture = new ReducerFixture
+        {
+            ProofKind = AttributeValueKind.Unknown,
+            AssemblyDecision = new RuntimeAssemblyAttributeQueryDecision.Answered(new(new(AttributeQueryOperation.GetMany, 1, 0,
+                null, null), null, Marker, false), [found]),
+        };
+
+        var reduced = fixture.Reduce();
+
+        AssertOptimizedAgain(fixture.Output, reduced[fixture.Name]);
+        Assert.Same(fixture.Facts, fixture.DecidedWith);
+        Assert.Equal(2, fixture.Requests.Count);
+        Assert.All(fixture.Requests, request => Assert.Equal([found], request.Cases));
+        Assert.Equal([ReducerFixture.Argument, null], fixture.Requests.Select(request => request.NullArgumentName));
+        Assert.Equal([fixture.ArgumentNull, fixture.NullReference], fixture.Requests.Select(request => request.NullTargetException));
+        Assert.All(fixture.Requests, request => Assert.False(request.InheritConstant));
+    }
+
+    // A compile without the run-time assembly lowering (a core library without assembly sources) leaves a query that
+    // is not on a run-time Type as it is.
+    [Fact]
+    public void WithoutAnAssemblyAcceptorANonTypeQueryKeepsItsCall()
+    {
+        var fixture = new ReducerFixture { ProofKind = AttributeValueKind.Unknown };
+
+        Assert.Empty(fixture.Reduce());
+        Assert.Empty(fixture.Requests);
+    }
+
+    // A later round that declines every query an earlier round answered puts the body's calls back, which keep their
+    // run-time paths; the round after it has nothing to reduce.
+    [Fact]
+    public void ALaterRoundThatDeclinesEveryQueryRestoresTheCalls()
+    {
+        var fixture = new ReducerFixture
+        {
+            ProofKind = AttributeValueKind.Unknown,
+            AssemblyDecision = new RuntimeAssemblyAttributeQueryDecision.Answered(new(new(AttributeQueryOperation.GetMany, 1, 0,
+                null, null), null, Marker, null), []),
+        };
+        fixture.Reduce();
+        fixture.Current = fixture.Output;
+        fixture.AssemblyDecision = new RuntimeAssemblyAttributeQueryDecision.Declined("own class");
+
+        var restored = fixture.Reduce();
+
+        Assert.Same(fixture.Body, restored[fixture.Name]);
+        fixture.Current = fixture.Body;
+        Assert.Empty(fixture.Reduce());
+    }
+
+    // The settled program's report reads the program's assembly facts once, for every query's fallback classifier, so a
+    // declined query on a run-time assembly says why; a compile without the run-time assembly lowering reads none. (The
+    // fixture's queries are none of CoreLib's query APIs, so no query is classified here.)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void TheReportReadsTheProgramsAssemblyFactsOnce(bool withFacts)
+    {
+        var fixture = new ReducerFixture();
+        var finder = new UnplannedAttributeQueryFinder(fixture, fixture, fixture, null!, null!, withFacts ? fixture : null);
+
+        Assert.Empty(finder.Find(fixture.Program()));
+
+        Assert.Equal(withFacts ? 1 : 0, fixture.FactReads);
+    }
+
     // The reducer's rewrite, folded, and marked for the optimizer: an answer of no attributes is an empty array that only
     // inlining its enumerator lets a foreach over it go.
     private static void AssertOptimizedAgain(CilMethodBody folded, CilMethodBody reduced)
@@ -328,7 +403,8 @@ public sealed class RuntimeTypeAttributeQueryTests
 
     private static RuntimeTypeAttributeDispatchRequest Request(ImmutableArray<RuntimeTypeAttributeCase> cases,
         MethodInstanceModel nullTarget, string? nullArgumentName) =>
-        new(ManyCall, [TypeType, Marker, Bool], cases, None(AttributeQueryOperation.GetMany), null,
+        new(ManyCall, [TypeType, Marker, Bool], ImmutableArray<RuntimeAttributeCase>.CastUp(cases),
+            None(AttributeQueryOperation.GetMany), null,
             CliTypeIdentity.SzArray(Marker), null, nullTarget, nullArgumentName, 4);
 
     private static MethodInstanceModel Method(string name, int token, bool isStatic, params CliTypeIdentity[] parameters)
@@ -423,7 +499,7 @@ public sealed class RuntimeTypeAttributeQueryTests
     private sealed class ReducerFixture : ICalledMethodResolver, IAttributeQueryClassifier, IControlFlowGraphBuilder,
         ITypedStackValidator, IAttributeProvenanceAnalyzer, IRuntimeTypeAttributeQueryResolver,
         IRuntimeTypeAttributeCandidateSelector, IRuntimeTypeAttributeDispatchBuilder, IAttributeQueryBodyRewriter,
-        IAttributeQueryCompileTimeAnswerer
+        IAttributeQueryCompileTimeAnswerer, IRuntimeAssemblyAttributeQueryAcceptor, IRuntimeAssemblyFactsReader
     {
         private readonly MethodInstanceModel _caller = Method("Caller", 1, isStatic: true);
         private readonly MethodInstanceModel _staticQuery = Method("GetCustomAttributes", 2, isStatic: true, TypeType);
@@ -457,6 +533,13 @@ public sealed class RuntimeTypeAttributeQueryTests
         internal string Name => _caller.CanonicalName;
         internal const string Argument = "element";
         internal string? Missing { get; init; }
+        // The queries' target proof: a run-time Type, or (Unknown) an assembly the run-time assembly lowering decides,
+        // which is composed only where AssemblyDecision is set.
+        internal AttributeValueKind ProofKind { get; init; } = AttributeValueKind.RuntimeType;
+        internal RuntimeAssemblyAttributeQueryDecision? AssemblyDecision { get; set; }
+        internal RuntimeAssemblyFacts Facts { get; } = RuntimeAssemblyFacts.None with { HoldsAssemblies = true };
+        internal RuntimeAssemblyFacts? DecidedWith { get; private set; }
+        internal int FactReads { get; private set; }
         internal MethodInstanceModel Ambiguity { get; } = Method(".ctor", 20, isStatic: false);
         internal MethodInstanceModel NullReference { get; } = Method(".ctor", 21, isStatic: false);
         internal MethodInstanceModel ArgumentNull { get; } = Method(".ctor", 22, isStatic: false);
@@ -469,7 +552,21 @@ public sealed class RuntimeTypeAttributeQueryTests
 
         internal RuntimeTypeAttributeQueryReducer Create() => _reducer ??= new(this, this, this, this, this,
             new RuntimeTypeAttributeQueryAcceptor(this, this), this, this,
-            this, Ambiguity, NullReference, ArgumentNull, new PassThrough());
+            this, Ambiguity, NullReference, ArgumentNull, new PassThrough(),
+            AssemblyDecision is null ? null : this, AssemblyDecision is null ? null : this);
+
+        public RuntimeAssemblyFacts Read(ReachableProgram program)
+        {
+            FactReads++;
+            return Facts;
+        }
+
+        public RuntimeAssemblyAttributeQueryDecision Decide(MethodInstanceModel method, AttributeQueryCall call,
+            ImmutableArray<AttributeValueProof> stack, RuntimeAssemblyFacts assemblies)
+        {
+            DecidedWith = assemblies;
+            return AssemblyDecision!;
+        }
 
         // These tests read the lowering itself; the folding after it is the specializer's own.
         private sealed class PassThrough : IMethodRewriteRule
@@ -523,7 +620,7 @@ public sealed class RuntimeTypeAttributeQueryTests
 
         public ImmutableDictionary<int, ImmutableArray<AttributeValueProof>> Analyze(ValidatedControlFlowGraph controlFlow)
         {
-            ImmutableArray<AttributeValueProof> proof = [new(AttributeValueKind.RuntimeType)];
+            ImmutableArray<AttributeValueProof> proof = [new(ProofKind)];
             return Missing == "proofs"
                 ? ImmutableDictionary<int, ImmutableArray<AttributeValueProof>>.Empty
                 : ImmutableDictionary<int, ImmutableArray<AttributeValueProof>>.Empty.Add(1, proof).Add(3, proof);

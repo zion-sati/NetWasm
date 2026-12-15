@@ -15,10 +15,11 @@ using static CompilerTestSupport;
 // Every reached attribute query the compiler cannot answer keeps its run-time path, which throws
 // PlatformNotSupportedException, and the build warns NW1019 for it with the reason: a filter known only at run time, a
 // member target, a Type known only at run time with a filter that takes every attribute, an assembly known only at run
-// time, an open generic target, a Type's own query with a filter that is not an attribute type, a delegate to the query,
+// time with a filter that takes more than one attribute type, an open generic target, a Type's own query with a filter that is not an attribute type, a delegate to the query,
 // a method handle to it (an expression tree), and an overload taking a ParameterInfo. A query the run-time Type reducer
 // answers, and one that throws what desktop throws first (a null target or filter, an interface filter for Attribute's
-// statics), warn nothing. A query through an interface or a virtual method on a target the compile cannot name says it
+// statics), warn nothing. The program's assemblies answer a query on an assembly known only at run time with a sealed
+// filter, unless the program creates an Assembly class of its own, which answers the query itself. A query through an interface or a virtual method on a target the compile cannot name says it
 // throws only on the runtime's own reflection objects where the program creates a class that answers it itself. A query
 // in a branch the whole-program optimizations fold away (O2 and up, Os, Oz) warns only where the branch stays.
 public sealed class UnansweredAttributeQueryCompilationTests
@@ -28,7 +29,7 @@ public sealed class UnansweredAttributeQueryCompilationTests
         ("RunTimeFilter", "its filter is not a Type the compile knows"),
         ("MemberTarget", "its target is a member the compile cannot prove to be a Type"),
         ("EveryAttribute", "its target is a Type known only at run time and its filter takes every attribute"),
-        ("RunTimeAssembly", "its target is an assembly known only at run time"),
+        ("RunTimeAssembly", "its target is an assembly known only at run time and its filter is not one sealed attribute type"),
         ("OpenTarget", "its target is an open generic type"),
         ("NotAnAttributeFilter", "its filter is not an attribute type, an interface or object"),
         ("Indirect", "a delegate or function pointer hides its target and filter from the compile"),
@@ -155,6 +156,53 @@ public sealed class UnansweredAttributeQueryCompilationTests
             result.StaticDataEnd));
     }
 
+    // A program that creates its own Assembly class: a query on an assembly known only at run time keeps its run-time path,
+    // where that class answers it itself, and the build says why. The runtime's own Assembly objects throw.
+    [Fact]
+    public void AnAssemblyQueryKeepsItsRunTimePathWhereTheProgramHasItsOwnAssemblyClass()
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var application = assets.CompileSource("OwnAssembly", """
+            using System;
+            using System.Reflection;
+            using System.Runtime.CompilerServices;
+            [assembly: AssemblyInformationalVersion("1.0.0")]
+            namespace OwnAssembly;
+            public sealed class Custom : Assembly
+            {
+                // Attribute's statics cast the answer to Attribute[], as desktop's do.
+                public override object[] GetCustomAttributes(Type attributeType, bool inherit) =>
+                    new Attribute[] { new AssemblyInformationalVersionAttribute("custom") };
+            }
+            public static class EntryPoint
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static string? Version(Assembly assembly) =>
+                    assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+
+                public static int Run(int input)
+                {
+                    if (Version(new Custom()) != "custom") return 1;
+                    try { Version(typeof(EntryPoint).Assembly); return 2; }
+                    catch (PlatformNotSupportedException) { }
+                    return input + 1;
+                }
+            }
+            """);
+
+        var result = Compile(new(application, [assets.CoreLib], "OwnAssembly.EntryPoint", "Run", []), logs);
+
+        var warning = Assert.Single(logs.Entries, entry => entry.Level == LogLevel.Warning);
+        Assert.Equal("NW1019", warning.Id.Name);
+        Assert.StartsWith("OwnAssembly.EntryPoint::Version ", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("its target is an assembly known only at run time and the program creates an Assembly class of " +
+            "its own, which answers the query itself", warning.Message, StringComparison.Ordinal);
+        Assert.Contains("such as the program's OwnAssembly.Custom", warning.Message, StringComparison.Ordinal);
+        Assert.Equal(4, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, 3, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+    }
+
     private const string Source = """
         using System;
         using System.Linq.Expressions;
@@ -194,7 +242,7 @@ public sealed class UnansweredAttributeQueryCompilationTests
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static object? RunTimeAssembly(Assembly assembly) =>
-                assembly.GetCustomAttributes(typeof(MarkerAttribute), false);
+                assembly.GetCustomAttributes(typeof(Attribute), false);
 
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static object? OpenTarget() => typeof(Generic<>).GetCustomAttributes(typeof(MarkerAttribute), false);

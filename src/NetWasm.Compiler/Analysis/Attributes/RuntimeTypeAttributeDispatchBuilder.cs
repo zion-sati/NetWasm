@@ -11,7 +11,8 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Attributes;
 namespace NetWasm.Compiler.Analysis.Attributes;
 
 // Composite builder: the query's arguments go to locals, a null target throws as the call would, and the target is
-// compared with each case's static Type object (typeof, which neither allocates nor throws) in turn. The first match
+// compared by reference with each case's comparand in turn: a Type's static Type object (typeof), or an assembly's one
+// Assembly object (RuntimeAssemblyAttributeCase), neither of which allocates or throws. The first match
 // runs that case's ordinary query fragment over the reloaded arguments; no match runs Otherwise's. The cases share
 // their locals by type (SharedLocals).
 internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuilder fragments) :
@@ -50,8 +51,10 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
         foreach (var dispatchCase in request.Cases)
         {
             Emit(CilOperation.LoadLocal, new CilOperand.Index(request.FirstLocal));
-            Emit(CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(dispatchCase.Type));
-            Emit(CilOperation.MaterializeType, new CilOperand.TypeIdentity(dispatchCase.Type));
+            foreach (var (operation, operand) in dispatchCase.Comparand)
+            {
+                Emit(operation, operand);
+            }
             Emit(CilOperation.CompareEqual, new CilOperand.None());
             var toNext = Emit(CilOperation.BranchIfFalse, new CilOperand.BranchTarget(0));
             Answer(dispatchCase.Selection);
@@ -97,7 +100,8 @@ internal sealed class RuntimeTypeAttributeDispatchBuilder(IAttributeQueryCilBuil
         {
             var offset = instructions.Count;
             instructions.Add(new(offset, offset + 1, operation, operand));
-            // Two values at most are live here: the target and its comparand (a token, then its Type).
+            // Two values at most are live here: the target and its comparand (a token, then its Type, then its Assembly;
+            // or a name, then its Assembly).
             maxStack = Math.Max(maxStack, 2);
             return offset;
         }
