@@ -193,6 +193,68 @@ public sealed class ExceptionGroupStructurerCoverageTests
         }
     }
 
+    [Theory]
+    [InlineData(6, 7)]
+    [InlineData(8, 10)]
+    public void NestedContinuationsPastTheNextChildEndAtTheirScopeUnlessTheyLeaveIt(int childTarget, int outerEnd)
+    {
+        // A parent try (1..6) holds two child trys (2 and 4). The first child leaves past the second, to 6, which is
+        // still in the parent's protected code: its code ends where that code does (7), as code past it is reached only
+        // by leaving the parent. A leave to 8 leaves the parent too and may run to the method's end (10).
+        var regions = ImmutableArray.Create(
+            new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 6, 7, 1, null, null),
+            new CilExceptionRegion(CilExceptionRegionKind.Finally, 2, 1, 3, 1, null, null),
+            new CilExceptionRegion(CilExceptionRegionKind.Finally, 4, 1, 5, 1, null, null));
+        var state = CreateState(regions);
+        var extents = new RecordingContinuationExtentFinder();
+        var structurer = new ExceptionGroupStructurer(
+            new ExceptionScopeFinder(),
+            new UnusedLoopContinuationBuilder(),
+            new NonNestedFlowClassifier(),
+            new EmptyBlockRangeStructurer(),
+            new LeaveTargetsByTry(new Dictionary<int, int[]> { [1] = [8], [2] = [childTarget], [4] = [6] }),
+            new TerminalContinuationFinder(),
+            extents);
+
+        structurer.Structure(state, regions);
+
+        var firstChild = extents.Calls.Single(call => call.Targets.SequenceEqual([childTarget]) && call.Start == 4);
+        Assert.Equal((4, outerEnd), (firstChild.Boundary, firstChild.OuterEnd));
+        // The second child, whose leave stays before its boundary (the scope's end), and the parent, at the top level.
+        Assert.Contains((7, 7), extents.Calls.Where(call => call.Start == 6).Select(call => (call.Boundary, call.OuterEnd)));
+        Assert.Contains((10, 10), extents.Calls.Where(call => call.Start == 8).Select(call => (call.Boundary, call.OuterEnd)));
+    }
+
+    [Fact]
+    public void ChildContinuationsPlaceTheLaterChildrenOfTheirScope()
+    {
+        // The first child's continuation (to 6) runs past the second child's try (4): while it is structured, block 4
+        // names the second child's group, so the range places it there rather than running through its blocks. The
+        // second child's own continuation sees no other child, and none is left named once the children are built.
+        var regions = ImmutableArray.Create(
+            new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 6, 7, 1, null, null),
+            new CilExceptionRegion(CilExceptionRegionKind.Finally, 2, 1, 3, 1, null, null),
+            new CilExceptionRegion(CilExceptionRegionKind.Finally, 4, 1, 5, 1, null, null));
+        var state = CreateState(regions);
+        var ranges = new EntryRecordingBlockRangeStructurer();
+        var structurer = new ExceptionGroupStructurer(
+            new ExceptionScopeFinder(),
+            new UnusedLoopContinuationBuilder(),
+            new NonNestedFlowClassifier(),
+            ranges,
+            new LeaveTargetsByTry(new Dictionary<int, int[]> { [1] = [8], [2] = [6], [4] = [7] }),
+            new TerminalContinuationFinder(),
+            new BoundaryContinuationExtentFinder());
+
+        var parent = Assert.Single(structurer.Structure(state, regions));
+
+        var firstChild = ranges.NamedGroups[6];
+        Assert.Equal(4, Assert.Single(firstChild).Value.TryOffset);
+        Assert.Equal(4, firstChild.Single().Key);
+        Assert.Empty(ranges.NamedGroups[7]);
+        Assert.Equal([parent.TryOffset], state.ExceptionGroupsByEntry.Values.Select(group => group.TryOffset));
+    }
+
     private static ControlFlowStructuringState CreateState(
         ImmutableArray<CilExceptionRegion> regions,
         ImmutableHashSet<int>? reachable = null)
@@ -240,6 +302,33 @@ public sealed class ExceptionGroupStructurerCoverageTests
     {
         public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int start, int boundary, int methodEnd) =>
             runsPast || targets.Any(target => target > boundary) ? methodEnd : boundary;
+    }
+
+    // Records each call and ends continuations as BoundaryContinuationExtentFinder does.
+    private sealed class RecordingContinuationExtentFinder : IContinuationExtentFinder
+    {
+        public List<(int[] Targets, int Start, int Boundary, int OuterEnd)> Calls { get; } = [];
+
+        public int End(ControlFlowGraph graph, IReadOnlyCollection<int> targets, int start, int boundary, int methodEnd)
+        {
+            Calls.Add(([.. targets], start, boundary, methodEnd));
+            return targets.Any(target => target > boundary) ? methodEnd : boundary;
+        }
+    }
+
+    // Records, per continuation entry, the groups the state names by entry block while the continuation is structured.
+    private sealed class EntryRecordingBlockRangeStructurer : IBlockRangeStructurer
+    {
+        public Dictionary<int, Dictionary<int, StructuredExceptionGroupDraft>> NamedGroups { get; } = [];
+
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int offset, int length) =>
+            StructuredSequenceDraft.Empty;
+
+        public StructuredSequenceDraft Structure(ControlFlowStructuringState state, int entry, int start, int end)
+        {
+            NamedGroups[entry] = new Dictionary<int, StructuredExceptionGroupDraft>(state.ExceptionGroupsByEntry);
+            return StructuredSequenceDraft.Empty;
+        }
     }
 
     private sealed class RecordingLoopContinuationBuilder : ILoopContinuationBuilder
