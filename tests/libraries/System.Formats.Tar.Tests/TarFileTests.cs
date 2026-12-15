@@ -358,21 +358,15 @@ public sealed class TarFileTests
             var links = Path.Combine(root, "links");
             Directory.CreateDirectory(links);
             archive.Position = 0;
-            if (Port)
-            {
-                var exception = Assert.Throws<PlatformNotSupportedException>(() => TarFile.ExtractToDirectory(archive, links, overwriteFiles: false));
-                // NetWasm's Release builds use resource keys for messages (UseSystemResourceKeys).
-                var keys = AppContext.TryGetSwitch("System.Resources.UseSystemResourceKeys", out var useKeys) && useKeys;
-                await Assert.That(exception.Message).Contains(keys ? "NetWasm_HardLinks_NotSupported" : "TarHardLinkMode.CopyContents");
-                archive.Position = 0;
-                await Assert.That(async () => await TarFile.ExtractToDirectoryAsync(archive, Path.Combine(root, "links"), overwriteFiles: true))
-                    .Throws<PlatformNotSupportedException>();
-            }
-            else
-            {
-                TarFile.ExtractToDirectory(archive, links, overwriteFiles: false);
-                await Assert.That(File.ReadAllText(Path.Combine(links, "alias.txt"))).IsEqualTo("shared");
-            }
+#if NETWASM
+            Assert.Throws<IOException>(() => TarFile.ExtractToDirectory(archive, links, overwriteFiles: false));
+            archive.Position = 0;
+            await Assert.That(async () => await TarFile.ExtractToDirectoryAsync(archive, links, overwriteFiles: true))
+                .Throws<IOException>();
+#else
+            TarFile.ExtractToDirectory(archive, links, overwriteFiles: false);
+            await Assert.That(File.ReadAllText(Path.Combine(links, "alias.txt"))).IsEqualTo("shared");
+#endif
 
             await Assert.That(File.ReadAllText(Path.Combine(links, "original.txt"))).IsEqualTo("shared");
         }

@@ -1,8 +1,8 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// NetWasm adaptation: WASI has no device files, FIFOs or hard links (NetWasm's link() fails with ENOTSUP), and a
-// library cannot reach CoreLib's Interop.Sys. Devices and FIFOs throw what upstream's Windows build throws; a hard
-// link kept as a link throws PlatformNotSupportedException naming TarHardLinkMode.CopyContents, which works.
+// NetWasm adaptation: WASI has no device files or FIFOs, and a library cannot reach CoreLib's Interop.Sys. Devices and
+// FIFOs throw what upstream's Windows build throws. Hard links are upstream's File.CreateHardLink, which on NetWasm
+// fails with an IOException (its link() returns ENOTSUP).
 
 using System.Diagnostics;
 using System.IO;
@@ -33,16 +33,16 @@ namespace System.Formats.Tar
             Debug.Assert(EntryType is TarEntryType.Fifo);
             throw new InvalidOperationException(SR.IO_FifoFiles_NotSupported);
         }
+#pragma warning restore IDE0060
 
-        // NetWasm: File.CreateHardLink fails with an IOException that only says "not supported", so say what works.
+        // Unix specific implementation of the method that extracts the current entry as a hard link.
         private void ExtractAsHardLink(string targetFilePath, string hardLinkFilePath)
         {
             Debug.Assert(EntryType is TarEntryType.HardLink);
             Debug.Assert(!string.IsNullOrEmpty(targetFilePath));
             Debug.Assert(!string.IsNullOrEmpty(hardLinkFilePath));
-            throw new PlatformNotSupportedException(SR.NetWasm_HardLinks_NotSupported);
+            File.CreateHardLink(hardLinkFilePath, targetFilePath);
         }
-#pragma warning restore IDE0060
 
         // On Unix-like systems no explicit step is needed to make a file sparse: the kernel
         // creates a hole whenever a write is preceded by a seek past the previous end. Most

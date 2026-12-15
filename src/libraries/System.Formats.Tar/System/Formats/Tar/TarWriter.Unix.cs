@@ -28,9 +28,6 @@ namespace System.Formats.Tar
         // write, as Linux's default umask does, keeps a tool that restores modes from making the files world-writable.
         private const UnixFileMode DefaultUMask = UnixFileMode.GroupWrite | UnixFileMode.OtherWrite;
 
-        // Upstream's Windows build: files have no mode there, so it writes rwxr-xr-x.
-        private const UnixFileMode DefaultWindowsMode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute | UnixFileMode.GroupRead | UnixFileMode.GroupExecute | UnixFileMode.OtherRead | UnixFileMode.OtherExecute;
-
         // Creates an entry for writing using the specified path and entryName. If this is being called from an async method, FileOptions should contain Asynchronous.
         private TarEntry ConstructEntryForWriting(string fullPath, string entryName, FileOptions fileOptions)
         {
@@ -75,10 +72,7 @@ namespace System.Formats.Tar
             // If the user wants to set atime and ctime, they can do so by constructing the entry manually from the file and
             // then setting the values.
 
-            // NetWasm: never Windows; the test suite's coverage run builds this file for desktop .NET, which can be, and
-            // there it takes the mode upstream's Windows build writes.
-            entry._header._mode = (int)(entryType == TarEntryType.SymbolicLink ? SymbolicLinkMode :
-                OperatingSystem.IsWindows() ? DefaultWindowsMode : File.GetUnixFileMode(fullPath) & ~DefaultUMask);
+            entry._header._mode = (int)(entryType == TarEntryType.SymbolicLink ? SymbolicLinkMode : File.GetUnixFileMode(fullPath) & ~DefaultUMask);
 
             // NetWasm: the effective user owns every entry and has no name; there are no groups.
             entry._header._uid = 0;

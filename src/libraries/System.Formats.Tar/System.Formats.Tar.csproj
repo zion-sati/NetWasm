@@ -4,7 +4,7 @@
        Common holds the shared files upstream links in from src/libraries/Common/src; System/SR.cs holds the strings of
        upstream's Strings.resx. TarEntry.Unix.cs, TarHelpers.Unix.cs and TarWriter.Unix.cs are rewritten without
        Interop.Sys, which a library cannot reach on NetWasm: WASI has no permissions, owners, hard links, devices or
-       FIFOs, so extraction applies no modes, a hard link kept as a link throws PlatformNotSupportedException, devices
+       FIFOs, so extraction applies no modes, a hard link kept as a link throws IOException, devices
        and FIFOs throw as on Windows, and an entry built from a file takes the mode and times NetWasm reports. Each
        file's header says what it changes. The assembly keeps upstream's identity (the Open key, version 11.0.0.0), so
        a package compiled against Microsoft's System.Formats.Tar binds to it. -->

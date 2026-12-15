@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// The strings System.Formats.Tar uses, from its Strings.resx at dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce,
-// and NetWasm's one string for a hard link it cannot create.
+// The strings System.Formats.Tar uses, from its Strings.resx at dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 
 namespace System
 {
@@ -99,8 +98,5 @@ namespace System
         internal static string TarSizeFieldTooLargeForEntryType => UsingResourceKeys() ? "TarSizeFieldTooLargeForEntryType" : "The value of the size field for the current entry of type '{0}' is greater than the expected length.";
         internal static string TarStreamSeekabilityUnsupportedCombination => UsingResourceKeys() ? "TarStreamSeekabilityUnsupportedCombination" : "Cannot write the unseekable data stream of entry '{0}' into an unseekable archive stream.";
         internal static string TarUnexpectedMetadataEntry => UsingResourceKeys() ? "TarUnexpectedMetadataEntry" : "A metadata entry of type '{0}' was unexpectedly found after a metadata entry of type '{1}'.";
-
-        // NetWasm: WASI hosts give NetWasm no way to create a hard link.
-        internal static string NetWasm_HardLinks_NotSupported => UsingResourceKeys() ? "NetWasm_HardLinks_NotSupported" : "Hard links cannot be created on this platform. Extract with TarExtractOptions.HardLinkMode set to TarHardLinkMode.CopyContents to write the linked file's contents instead.";
     }
 }
