@@ -407,6 +407,74 @@ public sealed class RuntimeAsyncExecutionTests
         Assert.Equal(["total 15", "after resuming"], output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
     }
 
+    // Rewrites that renumber a lowered body after the lowering, here an enum's Equals compared by value
+    // (EnumEqualsCallRewriter) and a value type's call through an interface on its box (BoxedReceiverCallRewriter),
+    // keep its suspension returns, so a suspension inside a try still compiles (NW1002 before, at O0 as at Oz).
+    private const string RewrittenTrySource = """
+        using System;
+        using System.Threading.Tasks;
+
+        public enum Mode { Immediate, Queued }
+
+        public interface IShape { int Area(); }
+
+        public readonly struct Square(int side) : IShape { public int Area() => side * side; }
+
+        public static class Program
+        {
+            private static Mode s_mode = Mode.Immediate;
+
+            private static async Task<int> Enter()
+            {
+                try
+                {
+                    await Task.Yield();
+                    return Mode.Immediate.Equals(s_mode) ? 42 : 0;
+                }
+                catch (InvalidOperationException)
+                {
+                    return -1;
+                }
+            }
+
+            private static async Task<int> Area<T>(T shape)
+            {
+                try
+                {
+                    await Task.Yield();
+                    return ((IShape)shape!).Area();
+                }
+                catch (InvalidOperationException)
+                {
+                    return -1;
+                }
+            }
+
+            public static async Task Main()
+            {
+                Console.WriteLine(await Enter());
+                Console.WriteLine(await Area(new Square(6)));
+            }
+        }
+        """;
+
+    [Theory]
+    [InlineData(FinalWasmOptimization.None)]
+    [InlineData(FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.Oz, true)]
+    public async Task SuspensionsInsideATryOutlastRewritesOfTheLoweredBody(FinalWasmOptimization optimization, bool stateMachines = false)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSourceWithCompiler("RuntimeAsyncRewrittenTry", RewrittenTrySource, TestAssets.RepositorySdkVersion,
+            "latest", true, features: Features(stateMachines));
+        var component = await Package(assets, assembly, optimization, stateMachines);
+
+        var (exitCode, output) = await Run(assets.Root, component);
+
+        Assert.True(exitCode == 0, output);
+        Assert.Equal(["42", "36"], output.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+    }
+
     // Async methods with more parameters than a frame's resumer delegate takes (Func<T1, ..., T16, TResult>) resume
     // through a resumption stub the compiler provides: static, instance, on a struct, generic, and a plain Task. Each
     // suspends and reads its arguments after resuming. Desktop .NET prints the same.

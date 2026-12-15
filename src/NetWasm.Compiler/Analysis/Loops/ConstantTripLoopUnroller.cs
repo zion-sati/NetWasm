@@ -165,6 +165,8 @@ internal sealed class ConstantTripLoopUnroller(bool enabled) : IConstantTripLoop
             {
                 SequencePointOffset = copied?.LineOffset,
                 CallSite = copied?.CallSite ?? 0,
+                // A copy of a lowered runtime-async method's suspension return is one too (CilInstruction.Suspends).
+                Suspends = copied?.Suspends ?? false,
             });
         for (var value = loop.Start; value <= loop.End; value++)
         {

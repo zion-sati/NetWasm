@@ -104,6 +104,34 @@ public sealed class LoopInvariantSlotVersionerTests
             result.Instructions.Count(static instruction => instruction.CallSite == 0));
     }
 
+    // A lowered runtime-async method's suspension return in the loop is one in the copy too (CilInstruction.Suspends):
+    // without the mark, a suspension inside a try read as a return leaving the try (NW1002). The loop's body returns
+    // its sum where the sum is not zero.
+    [Fact]
+    public void TheCopyKeepsASuspensionReturn()
+    {
+        (CilOperation, CilOperand)[] returning =
+        [
+            .. Sum[..Head],
+            Local(1), (CilOperation.BranchIfTrue, Target(Head + 3)), Local(1), (CilOperation.Return, None),
+            (CilOperation.Nop, None), (CilOperation.Nop, None),
+            .. Sum[(Head + 6)..],
+        ];
+        var body = Body(returning);
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(Head + 3, body.Instructions[Head + 3] with { Suspends = true }),
+        };
+
+        var result = Versioner(new Planner(SumLoop)).Rewrite(body);
+
+        Assert.NotSame(body, result);
+        var suspensions = result.Instructions.Where(static instruction => instruction.Suspends).ToArray();
+        Assert.Equal(2, suspensions.Length);
+        Assert.All(suspensions, static instruction => Assert.Equal(CilOperation.Return, instruction.Operation));
+        Assert.False(result.Instructions[^1].Suspends);
+    }
+
     // A copied load of an address slot is marked with the address's element type; loads of other slots are not.
     [Fact]
     public void MarksTheCopysLoadsOfAnAddressSlot()

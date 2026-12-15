@@ -45,15 +45,42 @@ public sealed class ConstantTripLoopUnrollerTests
         Assert.All(Enumerable.Range(0, body.Instructions.Length), index => CallSiteStamps.Copies(body, unrolled, index));
     }
 
-    // i in local 0, sum in local 1; the argument is the starting sum.
-    private static CilMethodBody Body()
+    // A lowered runtime-async method's suspension return in the body is one in every copy (CilInstruction.Suspends):
+    // without the mark, a suspension inside a try read as a return leaving the try (NW1002).
+    [Fact]
+    public void EachCopyKeepsASuspensionReturn()
     {
-        var code = new CilBuilder()
+        var body = Body(returnsFromTheBody: true);
+        var suspension = body.Instructions.First(static instruction => instruction.Operation == CilOperation.Return);
+        body = body with
+        {
+            Instructions = body.Instructions.Replace(suspension, suspension with { Suspends = true }),
+        };
+
+        var unrolled = new ConstantTripLoopUnroller(enabled: true).Rewrite(body);
+
+        Assert.NotSame(body, unrolled);
+        var returns = unrolled.Instructions.Where(static instruction => instruction.Operation == CilOperation.Return).ToArray();
+        Assert.Equal(4, returns.Length);
+        Assert.Equal([true, true, true, false], returns.Select(static instruction => instruction.Suspends));
+    }
+
+    // i in local 0, sum in local 1; the argument is the starting sum. With returnsFromTheBody, the body returns the sum
+    // when the call answers zero.
+    private static CilMethodBody Body(bool returnsFromTheBody = false)
+    {
+        var builder = new CilBuilder()
             .Local(CilOperation.LoadArgument, 0).Local(CilOperation.StoreLocal, 1)
             .Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, 0)
             .Branch(CilOperation.Branch, "condition")
             .Label("head").Local(CilOperation.LoadLocal, 1).Local(CilOperation.LoadLocal, 0)
-            .Op(CilOperation.Call, new CilOperand.MethodInstance(Step)).Local(CilOperation.StoreLocal, 1)
+            .Op(CilOperation.Call, new CilOperand.MethodInstance(Step)).Local(CilOperation.StoreLocal, 1);
+        if (returnsFromTheBody)
+        {
+            builder = builder.Local(CilOperation.LoadLocal, 1).Branch(CilOperation.BranchIfTrue, "next")
+                .Local(CilOperation.LoadLocal, 1).Return().Label("next");
+        }
+        var code = builder
             .Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0)
             .Label("condition").Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 3)
             .Branch(CilOperation.BranchIfLessThanSigned, "head")

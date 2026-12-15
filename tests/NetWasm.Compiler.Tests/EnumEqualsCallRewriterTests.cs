@@ -39,6 +39,26 @@ public sealed class EnumEqualsCallRewriterTests
         Assert.Equal([1, 1, 0, 0, 0, 1], Enumerable.Range(0, 6).Select(index => CallSiteStamps.Copies(body, result, index)));
     }
 
+    // A lowered runtime-async method's suspension return that the rewrite keeps is still one, with its line: without
+    // the mark, a suspension inside a try read as a return leaving the try (NW1002).
+    [Fact]
+    public void KeptInstructionsKeepASuspensionReturnAndItsLine()
+    {
+        var body = Body(Shade);
+        body = body with
+        {
+            Instructions = [.. body.Instructions[..^1], body.Instructions[^1] with { Suspends = true, SequencePointOffset = 9 }],
+        };
+
+        var result = Rule("System.Object", isEnum: true).Rewrite(body);
+
+        Assert.NotSame(body, result);
+        Assert.Equal(CilOperation.Return, result.Instructions[^1].Operation);
+        Assert.True(result.Instructions[^1].Suspends);
+        Assert.Equal(9, result.Instructions[^1].SequencePointOffset);
+        Assert.Single(result.Instructions, static instruction => instruction.Suspends);
+    }
+
     // A struct that is no enum and a primitive keep their call.
     [Theory]
     [InlineData(false)]
