@@ -1382,7 +1382,7 @@ var coreLibInteropValues = Object.fromEntries([
   "error_pending_managed", "error_pending_message", "error_same", "error_take", "value_copy", "value_release",
 ].map(name => [name, unusedInterop(name)]));
 // As NetWasm's JavaScript hosts answer it (Hosting's engine-stack.mjs), without its smaller grants near the limit: the
-// further checks 320 KiB of the engine's stack vouches for (256), none when only 64 KiB is left, or -1 when less is.
+// further levels 320 KiB of the engine's stack vouches for (256), none when only 64 KiB is left, or -1 when less is.
 // Frames of 4,096 arguments (32 KiB) are nested, the list made on the first check.
 var stackFrameArguments = null;
 var stackFramesLeft = 0;
@@ -1399,13 +1399,13 @@ function stackFits(frames) {
     throw error;
   }
 }
-function stackHeadroomChecks() {
+function stackHeadroomLevels() {
   if (stackFits(10)) return 256;
   return stackFits(2) ? 0 : -1;
 }
 var host = createDeclaredOracleImports("netwasm.host.v1", {
   ...coreLibInteropValues,
-  stack_headroom_checks: stackHeadroomChecks,
+  stack_headroom_levels: stackHeadroomLevels,
   ...splitHostValues,
   write_i32: zero,
   // Report through the oracle observation, not an ignored host callback.

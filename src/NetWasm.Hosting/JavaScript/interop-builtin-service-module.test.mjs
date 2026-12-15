@@ -8,7 +8,7 @@ import {
   createInteropBuiltinServiceModule,
   createJavaScriptValueServices,
 } from "./interop-builtin-service-module.mjs";
-import { stackCheckGrant, stackHeadroomChecks } from "./engine-stack.mjs";
+import { stackLevelGrant, stackHeadroomLevels } from "./engine-stack.mjs";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
 import { createJavaScriptErrorChannel } from "./javascript-error-channel.mjs";
 
@@ -100,11 +100,11 @@ test("serves the global object and the host's bound modules", () => {
 
 // RuntimeHelpers.TryEnsureSufficientExecutionStack's answer, which Wasm code can't find out for itself.
 test("serves the engine stack's headroom", () => {
-  const fixture = createFixture([Object.freeze({ module: "netwasm.host.v1", name: "stack_headroom_checks" })]);
+  const fixture = createFixture([Object.freeze({ module: "netwasm.host.v1", name: "stack_headroom_levels" })]);
   const builtins = createInteropBuiltinServiceModule(fixture.request);
 
-  assert.strictEqual(builtins.stack_headroom_checks, stackHeadroomChecks);
-  assert.equal(builtins.stack_headroom_checks(), stackCheckGrant);
+  assert.strictEqual(builtins.stack_headroom_levels, stackHeadroomLevels);
+  assert.equal(builtins.stack_headroom_levels(), stackLevelGrant);
 });
 
 // interop_copy_string_utf16 is called once per string JavaScript gives managed code, with the destination string

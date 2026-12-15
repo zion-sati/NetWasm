@@ -478,6 +478,7 @@ NetWasm.Compiler.Tests.EqualityComparerCompilationTests
 NetWasm.Compiler.Tests.ExceptionFilterTemporaryCompilationTests
 NetWasm.Compiler.Tests.ExceptionTerminationCompilationTests
 NetWasm.Compiler.Tests.ExecutingAssemblyCallRewriterTests
+NetWasm.Compiler.Tests.ExecutionStackCheckCountingCompilationTests
 NetWasm.Compiler.Tests.ExplicitLayoutClassCompilationTests
 NetWasm.Compiler.Tests.ExplicitValueLayoutResolverTests
 NetWasm.Compiler.Tests.ExportInitializationCompilationTests

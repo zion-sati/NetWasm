@@ -6,30 +6,30 @@ import test from "node:test";
 
 import {
   isStackExhaustion,
-  stackBytesPerCheck,
-  stackCheckGrant,
+  stackBytesPerLevel,
+  stackLevelGrant,
   stackHeadroomBytes,
-  stackHeadroomChecks,
+  stackHeadroomLevels,
 } from "./engine-stack.mjs";
 
 test("promises NativeAOT's 32-bit minimum execution stack", () => {
   assert.equal(stackHeadroomBytes, 64 * 1024);
-  assert.equal(stackCheckGrant, 256);
-  assert.equal(stackBytesPerCheck, 1024);
+  assert.equal(stackLevelGrant, 256);
+  assert.equal(stackBytesPerLevel, 1024);
 });
 
-test("vouches for further checks at a shallow depth, however often it is asked", () => {
+test("vouches for further levels at a shallow depth, however often it is asked", () => {
   // Enough calls for the engine to optimize the probe; it must still use the stack it tries.
-  for (let i = 0; i < 20_000; i++) assert.equal(stackHeadroomChecks(), stackCheckGrant);
+  for (let i = 0; i < 20_000; i++) assert.equal(stackHeadroomLevels(), stackLevelGrant);
 });
 
 // Recursion that asks at every level is vouched for less and less, then not at all, then told no while the stack still
 // has room, so it stops without exhausting it.
 function descendUntilRefused(answers) {
   function descend() {
-    const checks = stackHeadroomChecks();
-    if (answers.at(-1) !== checks) answers.push(checks);
-    if (checks < 0) return descendWithoutAsking(200);
+    const levels = stackHeadroomLevels();
+    if (answers.at(-1) !== levels) answers.push(levels);
+    if (levels < 0) return descendWithoutAsking(200);
     return descend();
   }
   function descendWithoutAsking(depth) {
@@ -38,22 +38,22 @@ function descendUntilRefused(answers) {
   return descend();
 }
 
-test("vouches for fewer checks near the limit, then runs out of headroom, before the engine's stack runs out", () => {
+test("vouches for fewer levels near the limit, then runs out of headroom, before the engine's stack runs out", () => {
   const answers = [];
   assert.equal(descendUntilRefused(answers), 200);
-  assert.deepEqual(answers, [stackCheckGrant, 128, 64, 32, 0, -1]);
+  assert.deepEqual(answers, [stackLevelGrant, 128, 64, 32, 0, -1]);
 });
 
 test("vouches for the full grant again a few questions after the recursion returns", () => {
   descendUntilRefused([]);
-  const answers = Array.from({ length: 6 }, () => stackHeadroomChecks());
-  assert.deepEqual(answers, [0, 32, 64, 128, stackCheckGrant, stackCheckGrant]);
+  const answers = Array.from({ length: 6 }, () => stackHeadroomLevels());
+  assert.deepEqual(answers, [0, 32, 64, 128, stackLevelGrant, stackLevelGrant]);
 });
 
 test("leaves errors other than stack exhaustion to the caller", (t) => {
   const failure = new TypeError("not a stack");
   t.mock.method(Reflect, "apply", () => { throw failure; });
-  assert.throws(() => stackHeadroomChecks(), error => error === failure);
+  assert.throws(() => stackHeadroomLevels(), error => error === failure);
 });
 
 test("recognizes each engine's stack exhaustion, directly or as a cause", () => {

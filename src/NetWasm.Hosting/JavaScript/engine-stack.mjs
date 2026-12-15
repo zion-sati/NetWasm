@@ -7,12 +7,12 @@
 // The room RuntimeHelpers.TryEnsureSufficientExecutionStack promises: NativeAOT's MinExecutionStackSize for 32-bit
 // targets, 64 KiB.
 export const stackHeadroomBytes = 64 * 1024;
-// Checking costs about as much as the stack it tries, so far from the limit one check also vouches for the next
-// stackCheckGrant checks, if each uses at most stackBytesPerCheck before the next: a recursion that checks at every
-// level asks the host once in that many levels. Closer to the limit it vouches for fewer, and with only the headroom
-// left, for none.
-export const stackCheckGrant = 256;
-export const stackBytesPerCheck = 1024;
+// Checking costs about as much as the stack it tries, so far from the limit an answer also vouches for
+// stackLevelGrant further levels of methods that check the stack, if each uses at most stackBytesPerLevel: CoreLib
+// counts the levels and asks again only above them. Closer to the limit it vouches for fewer, and with only the
+// headroom left, for none.
+export const stackLevelGrant = 256;
+export const stackBytesPerLevel = 1024;
 
 // Applying a function to an argument list puts the whole list on the stack, or throws the engine's stack-overflow
 // error when it doesn't fit. A probe nests applications of 4,096 arguments (32 KiB) each: V8 applies longer lists on
@@ -21,10 +21,10 @@ export const stackBytesPerCheck = 1024;
 const argumentsPerFrame = 4096;
 const bytesPerFrame = argumentsPerFrame * 8;
 const headroomFrames = stackHeadroomBytes / bytesPerFrame;
-// The frames each grant tries, largest first: the headroom and room for that many further checks. The last vouches
+// The frames each grant tries, largest first: the headroom and room for that many further levels. The last vouches
 // for none.
-const grantFrames = [stackCheckGrant, 128, 64, 32, 0].map(
-  grant => headroomFrames + grant * stackBytesPerCheck / bytesPerFrame);
+const grantFrames = [stackLevelGrant, 128, 64, 32, 0].map(
+  grant => headroomFrames + grant * stackBytesPerLevel / bytesPerFrame);
 let frameArguments = null;
 
 // The frames still to nest. They are counted on the way back, so that an optimizing engine keeps every one.
@@ -45,7 +45,7 @@ function fits(frames) {
 }
 
 // SpiderMonkey's interpreter keeps a function's arguments off the native stack, which Wasm code uses: there a probe of
-// 64 KiB used about 5 KiB of it, and Firefox's first probe vouched for 256 checks with 100 KiB left. Its compiled
+// 64 KiB used about 5 KiB of it, and Firefox's first probe vouched for 256 levels with 100 KiB left. Its compiled
 // code puts them on the native stack. So the first check runs the probe enough times, with lists of one argument (the
 // list itself), for any engine to compile it, before any probe counts.
 function warmUp() {
@@ -64,13 +64,13 @@ const probeWarmUpRuns = 200;
 // tries one larger grant per question, and one that has returned from there gets back to the largest in a few.
 let firstGrant = 0;
 
-// How many further checks may pass without asking, or -1 when the engine's stack lacks the headroom at the caller's
-// depth. Any other error is the caller's.
-export function stackHeadroomChecks() {
+// How many further levels the engine's stack has room for, or -1 when it lacks the headroom at the caller's depth.
+// Any other error is the caller's.
+export function stackHeadroomLevels() {
   for (let grant = firstGrant; grant < grantFrames.length; grant++) {
     if (fits(grantFrames[grant])) {
       firstGrant = Math.max(grant - 1, 0);
-      return (grantFrames[grant] - headroomFrames) * bytesPerFrame / stackBytesPerCheck;
+      return (grantFrames[grant] - headroomFrames) * bytesPerFrame / stackBytesPerLevel;
     }
   }
   firstGrant = grantFrames.length - 1;
