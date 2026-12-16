@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -15,59 +16,73 @@ using static CompilerTestSupport;
 public sealed class RuntimeTypeMethodLookupCompilationTests
 {
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void AConstantLookupOnTypeofFindsTheMostDerivedDeclaration(WasmTarget target) =>
-        AssertRuns(target, "MethodLookupProbe", Source);
+    [MemberData(nameof(Levels))]
+    public void AConstantLookupOnTypeofFindsTheMostDerivedDeclaration(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "MethodLookupProbe", Source);
 
     // A lookup the binder could answer otherwise throws PlatformNotSupportedException, as does one whose arguments are
     // not the constants the compiler reads; desktop .NET answers these. An overload that cannot accept the arguments
     // leaves no choice, and is answered.
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void ALookupWithAChoiceForTheBinderThrows(WasmTarget target) =>
-        AssertRuns(target, "MethodLookupDeclined", DeclinedSource);
+    [MemberData(nameof(Levels))]
+    public void ALookupWithAChoiceForTheBinderThrows(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "MethodLookupDeclined", DeclinedSource);
 
     // GetProperty and GetField with a constant name (and flags, return type and index parameter types) answer the same way:
     // the most derived declaration the type sees, a private or static one only on the type itself.
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void AConstantPropertyOrFieldLookupOnTypeofFindsTheDeclaration(WasmTarget target) =>
-        AssertRuns(target, "MemberLookupProbe", MemberSource);
+    [MemberData(nameof(Levels))]
+    public void AConstantPropertyOrFieldLookupOnTypeofFindsTheDeclaration(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "MemberLookupProbe", MemberSource);
 
     // A property or field lookup the binder could answer otherwise throws PlatformNotSupportedException, as does one
     // whose arguments are not the constants the compiler reads (desktop throws AmbiguousMatchException for some).
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void APropertyOrFieldLookupWithAChoiceForTheBinderThrows(WasmTarget target) =>
-        AssertRuns(target, "MemberLookupDeclined", MemberDeclinedSource);
+    [MemberData(nameof(Levels))]
+    public void APropertyOrFieldLookupWithAChoiceForTheBinderThrows(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "MemberLookupDeclined", MemberDeclinedSource);
 
     // Only typeof(X) is answered: a Type from an object's GetType() (this, a value of one known class or of several), an
     // argument, a field, a local or a join throws, where desktop answers.
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void ALookupOnAnyOtherReceiverThrows(WasmTarget target) =>
-        AssertRuns(target, "LookupReceivers", ReceiverSource);
+    [MemberData(nameof(Levels))]
+    public void ALookupOnAnyOtherReceiverThrows(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "LookupReceivers", ReceiverSource);
 
     // Edge cases, each checked against desktop's binder: a non-public member stays hidden without NonPublic, names match
     // exactly (case and all), flags without Instance or Static find nothing, an interface's lookup does not reach
     // object's members, value types, core library types and constants answer, and a null name throws as desktop does.
     [Theory]
-    [InlineData(WasmTarget.Wasm32)]
-    [InlineData(WasmTarget.Wasm64)]
-    public void ALookupOnTypeofAnswersEdgeCasesAsDesktopDoes(WasmTarget target) =>
-        AssertRuns(target, "LookupEdges", EdgeSource);
+    [MemberData(nameof(Levels))]
+    public void ALookupOnTypeofAnswersEdgeCasesAsDesktopDoes(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "LookupEdges", EdgeSource);
 
-    private static void AssertRuns(WasmTarget target, string name, string source)
+    // The answer may not depend on the optimization level: [] compiles to Array.Empty<Type>(), a call that only O3 and Oz
+    // inline. Every level runs on wasm32, and the two ends of the range on wasm64.
+    public static TheoryData<WasmTarget, FinalWasmOptimization> Levels => new()
+    {
+        { WasmTarget.Wasm32, FinalWasmOptimization.O0 },
+        { WasmTarget.Wasm32, FinalWasmOptimization.O1 },
+        { WasmTarget.Wasm32, FinalWasmOptimization.O3 },
+        { WasmTarget.Wasm32, FinalWasmOptimization.Os },
+        { WasmTarget.Wasm32, FinalWasmOptimization.Oz },
+        { WasmTarget.Wasm64, FinalWasmOptimization.O0 },
+        { WasmTarget.Wasm64, FinalWasmOptimization.Oz },
+    };
+
+    // An empty parameter list is the same however it is written: [], Array.Empty<Type>(), Type.EmptyTypes and new Type[0],
+    // as a method's, a property's and a constructor-less lookup's.
+    [Theory]
+    [MemberData(nameof(Levels))]
+    public void AnEmptyParameterListIsAnsweredHoweverItIsWritten(WasmTarget target, FinalWasmOptimization optimization) =>
+        AssertRuns(target, optimization, "EmptyListForms", EmptyListSource);
+
+    private static void AssertRuns(WasmTarget target, FinalWasmOptimization optimization, string name, string source)
     {
         using var assets = TestAssets.Create();
         var application = assets.CompileSource(name, source);
         var result = NetWasmCompiler.Compile(new(application, [assets.CoreLib, .. TestAssets.FrameworkAssemblies(assets.Root)],
-            $"{name}.EntryPoint", "Run", [new("run", $"{name}.EntryPoint", "Run")], Target: target,
+            $"{name}.EntryPoint", "Run", [new("run", $"{name}.EntryPoint", "Run")], Target: target, Optimization: optimization,
             WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
             WitWorld: "netwasm:platform@1.0.0/platform"));
 
@@ -739,6 +754,76 @@ public sealed class RuntimeTypeMethodLookupCompilationTests
                 checks |= Declined(() => Stored.GetMethod("Get", Public, null, [typeof(string), typeof(string)], null)) << 11;
                 checks |= Declined(() => leaf.GetType().GetMethod("Get", Public, null, [typeof(string), typeof(string)], null)) << 12;
                 return checks == 8191 ? input + 1 : -checks;
+            }
+        }
+        """;
+    // The same lookups with each spelling of "no parameters": none may differ from the others, at any level.
+    private const string EmptyListSource = """
+        using System;
+        using System.Reflection;
+        using System.Runtime.CompilerServices;
+
+        namespace EmptyListForms;
+
+        public class Base
+        {
+            public int Count => 1;
+            public int this[int index] => index;
+            public int Total() => 1;
+        }
+
+        public sealed class Leaf : Base
+        {
+            public new int Total() => 2;
+        }
+
+        public static class EntryPoint
+        {
+            private const BindingFlags Public = BindingFlags.Instance | BindingFlags.Public;
+
+            // A list another method returns is not a constant, so the lookup keeps its run-time path; NoInlining keeps
+            // the call from being replaced by the list at the levels that inline.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Type[] None() => Array.Empty<Type>();
+
+            // Named as Array's, but not the core library's.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static T[] Empty<T>() => new T[0];
+
+            public static int Run(int input)
+            {
+                var checks = 0;
+                // A method, through each spelling.
+                if (typeof(Leaf).GetMethod("Total", Public, null, [], null)?.DeclaringType == typeof(Leaf)) checks |= 1;
+                if (typeof(Leaf).GetMethod("Total", Public, null, Array.Empty<Type>(), null)?.DeclaringType == typeof(Leaf)) checks |= 2;
+                if (typeof(Leaf).GetMethod("Total", Public, null, Type.EmptyTypes, null)?.DeclaringType == typeof(Leaf)) checks |= 4;
+                if (typeof(Leaf).GetMethod("Total", Public, null, new Type[0], null)?.DeclaringType == typeof(Leaf)) checks |= 8;
+                // An inherited method, and the object's own.
+                if (typeof(Leaf).GetMethod("ToString", Public, null, [], null)?.DeclaringType == typeof(object)) checks |= 16;
+                // A property with an empty index list, and one whose list is not empty.
+                if (typeof(Leaf).GetProperty("Count", typeof(int), [])?.DeclaringType == typeof(Base)) checks |= 32;
+                if (typeof(Leaf).GetProperty("Count", typeof(int), Array.Empty<Type>())?.DeclaringType == typeof(Base)) checks |= 64;
+                if (typeof(Leaf).GetProperty("Item", typeof(int), [typeof(int)])?.DeclaringType == typeof(Base)) checks |= 128;
+                // The empty list no lookup answers, as desktop answers: a method with no such overload.
+                if (typeof(Leaf).GetMethod("Missing", Public, null, Array.Empty<Type>(), null) is null) checks |= 256;
+                // A list a method returns is not a constant, whatever the method is named.
+                try
+                {
+                    typeof(Leaf).GetMethod("Total", Public, null, None(), null);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    checks |= 512;
+                }
+                try
+                {
+                    typeof(Leaf).GetMethod("Total", Public, null, Empty<Type>(), null);
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    checks |= 1024;
+                }
+                return checks == 2047 ? input + 1 : -checks;
             }
         }
         """;

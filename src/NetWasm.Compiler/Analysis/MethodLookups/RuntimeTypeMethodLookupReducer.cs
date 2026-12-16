@@ -121,8 +121,8 @@ internal sealed class RuntimeTypeMethodLookupReducer(
 
     // The call's constant arguments, as C# compiles them: ldstr name; ldc.i4 flags; ldnull for a binder; a return type
     // (ldnull, or typeof(T)); the Type[] built in place (ldc.i4 n; newarr Type; then for each element dup; ldc.i4 i;
-    // typeof(T) [.MakeByRefType()]; stelem.ref), or Type.EmptyTypes; ldnull for modifiers. They must follow one another,
-    // with nothing branching into them, from the name to the call.
+    // typeof(T) [.MakeByRefType()]; stelem.ref), or Type.EmptyTypes or Array.Empty<Type>(); ldnull for modifiers. They
+    // must follow one another, with nothing branching into them, from the name to the call.
     private (Lookup?, int) ReadLookup(
         StackSlotProducers producers, int call, int slot, LookupKind kind, ImmutableArray<LookupArgument> arguments)
     {
@@ -173,10 +173,18 @@ internal sealed class RuntimeTypeMethodLookupReducer(
 
         CilInstruction? Next() => Peek() is { } instruction ? instructions[position++] : null;
 
-        // The array, whose first instruction is read: its element types, or none for Type.EmptyTypes or Array.Empty<Type>()
-        // inlined to its EmptyArray<T>.Value, of the core library that declares Type.
+        // The array, whose first instruction is read: its element types, or none for Type.EmptyTypes or Array.Empty<Type>(),
+        // as a call or inlined to its EmptyArray<T>.Value, of the core library that declares Type (whose only Empty<T>
+        // is Array's). A program must answer the same at every optimization level, and only some inline that call.
         ImmutableArray<CliTypeIdentity>? ReadTypes(CilInstruction? start)
         {
+            if (start is { Operation: CilOperation.Call })
+            {
+                return calls.Resolve(start) is { Definition.Name: "Empty", MethodArguments.Length: 1 } empty &&
+                    empty.Definition.Key.Assembly == associatedPropertyGetter.Definition.Key.Assembly
+                    ? ImmutableArray<CliTypeIdentity>.Empty
+                    : null;
+            }
             if (start is { Operation: CilOperation.LoadStaticField, Operand: var operand })
             {
                 var field = operand is CilOperand.FieldInstance instance
