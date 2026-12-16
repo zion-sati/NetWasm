@@ -98,6 +98,8 @@ export function createWasiFilesystem(request) {
           const target = openMemory(directory, segments);
           return typeof target === "string" ? err(target) : ok(memoryStat(target));
         }
+        // The directory itself: its own status, as stat gives it, whether or not links are followed.
+        if (segments.length === 0) return ok(hostStat(hostFiles.statSync(directory.host)));
         if (flagSet(pathFlags, "symlinkFollow")) {
           const target = openHost(directory, segments, true);
           return typeof target === "string" ? err(target) : ok(hostStat(hostFiles.statSync(target.host)));
@@ -220,7 +222,7 @@ export function createWasiFilesystem(request) {
 
     readlinkAt(path) {
       return withPath(this, path, false, (directory, segments) => {
-        if (directory.host === undefined) return err("invalid");
+        if (directory.host === undefined || segments.length === 0) return err("invalid");
         return ok(hostFiles.readlinkSync(hostChild(directory, segments)));
       });
     }
