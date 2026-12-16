@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
+import re
 import json
 import os
 from pathlib import Path
@@ -145,6 +147,55 @@ def receipt_from_archive(archive: bytes) -> dict[str, object]:
     return value
 
 
+def _impact_classifier():
+    """eng/classify-ci-impact.py, the fail-closed classifier pull requests use."""
+    path = Path(__file__).with_name("classify-ci-impact.py")
+    spec = importlib.util.spec_from_file_location("classify_ci_impact", path)
+    if spec is None or spec.loader is None:
+        raise ValueError(f"cannot load {path}")
+    module = sys.modules.get(spec.name)
+    if module is None:
+        module = importlib.util.module_from_spec(spec)
+        # Registered first: its dataclasses look their module up while the module runs.
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+    return module
+
+
+def _has_object(root: Path, name: str) -> bool:
+    return subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", name], capture_output=True,
+    ).returncode == 0
+
+
+def tested_tree(root: Path, receipt: dict[str, object], pull_request_head: str) -> str | None:
+    """The tree the receipt's run tested, as a local object: the pull request's head merged onto the base the run
+    recorded, rebuilt with git merge-tree, and only if that is exactly the tree the receipt names."""
+    tree = receipt.get("checkedOutTree")
+    base = receipt.get("pullRequestBase")
+    if not isinstance(tree, str) or not re.fullmatch(r"[0-9a-f]{40}", tree):
+        return None
+    if _has_object(root, f"{tree}^{{tree}}"):
+        return tree
+    if not isinstance(base, str) or not _has_object(root, f"{base}^{{commit}}"):
+        return None
+    merged = subprocess.run(
+        ["git", "-C", str(root), "merge-tree", "--write-tree", base, pull_request_head],
+        capture_output=True, text=True,
+    )
+    if merged.returncode != 0:
+        return None
+    rebuilt = merged.stdout.split("\n", 1)[0].strip()
+    return tree if rebuilt == tree else None
+
+
+def only_documentation_between(root: Path, tested: str, target: str) -> bool:
+    """True when git diff between the tested tree and the target changes documentation only, under the same
+    fail-closed classification pull requests use; anything else needs its own run."""
+    classifier = _impact_classifier()
+    return classifier.classify(classifier.collect_changes(root, tested, target)) == "docs"
+
+
 def find_qualification(
     root: Path,
     repository: str,
@@ -157,9 +208,10 @@ def find_qualification(
     if len(parents) != 2:
         return None
     pull_request_head = parents[1]
+    # The pull request's run tested the pull request merged into its base at that time, and its receipt names that
+    # tree. It qualifies this merge when that tree is this merge's tree, whether or not the pull request's own head
+    # already held the base.
     tree = git(root, "rev-parse", f"{commit}^{{tree}}")
-    if tree != git(root, "rev-parse", f"{pull_request_head}^{{tree}}"):
-        return None
 
     query = urlencode({
         "event": "pull_request",
@@ -191,11 +243,18 @@ def find_qualification(
             if not isinstance(download, str):
                 continue
             receipt = receipt_from_archive(api_bytes(download))
+            receipt_tree = receipt.get("checkedOutTree")
+            if receipt_tree != tree:
+                # The base moved before the merge, so the run tested another tree. It still qualifies this merge
+                # when git diff from the tree it tested to this one changes documentation only.
+                tested = tested_tree(root, receipt, pull_request_head)
+                if tested is None or not only_documentation_between(root, tested, commit):
+                    continue
             validate_receipt(
                 receipt,
                 repository=repository,
                 pull_request_head=pull_request_head,
-                tree=tree,
+                tree=receipt_tree if isinstance(receipt_tree, str) else "",
                 workflow_sha256=workflow_digest,
                 run_id=run_id,
             )
