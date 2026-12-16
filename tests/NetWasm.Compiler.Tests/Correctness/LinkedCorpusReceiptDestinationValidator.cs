@@ -53,8 +53,15 @@ internal sealed class LinkedCorpusReceiptDestinationValidator(
         // A root is never a link, and Windows does not open a drive root as one: ResolveLinkTarget throws
         // DirectoryNotFoundException for C:\.
         if (directory.Parent is not { } parent) return directory.FullName;
+        // A volume mounted in a folder is a link whose final target is that folder itself: following it would
+        // never end, and the folder's own path is already the resolved one.
         var target = directory.ResolveLinkTarget(returnFinalTarget: true);
-        if (target is not null) return Resolve(new DirectoryInfo(target.FullName));
+        if (target is not null && !SamePath(target.FullName, directory.FullName))
+            return Resolve(new DirectoryInfo(target.FullName));
         return Path.Combine(Resolve(parent), directory.Name);
     }
+
+    private static bool SamePath(string left, string right) => string.Equals(
+        Path.TrimEndingDirectorySeparator(left), Path.TrimEndingDirectorySeparator(right),
+        OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
 }
