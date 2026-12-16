@@ -267,5 +267,74 @@ class FindQualificationAcrossABaseThatMovedTests(unittest.TestCase):
         self.assertIsNone(self.qualify({"docs/a.md": "# A, revised\n"}, receipt_base="first"))
 
 
+class FindRunQualificationTests(unittest.TestCase):
+    """A release reusing a green Validation or Coverage run, in a real repository."""
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files, message):
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def find(self, release_change, *, run=None, receipt_change=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.root = Path(temporary)
+            self.git("init", "-q", "-b", "main")
+            self.git("config", "user.email", "ci@example.invalid")
+            self.git("config", "user.name", "CI")
+            workflow = Path(".github/workflows/coverage.yml")
+            tested = self.commit({str(workflow): "name: Coverage\n", "src/A.cs": "class A {}\n",
+                                  "docs/a.md": "# A\n"}, "validated")
+            receipt = QUALIFICATION.create_run_receipt(self.root, "zion-sati/NetWasm", workflow, "7", "1")
+            if release_change:
+                self.commit(release_change, "after validation")
+            receipt.update(receipt_change or {})
+            listed = {"id": 7, "conclusion": "success", "event": "push",
+                      "head_repository": {"full_name": "zion-sati/NetWasm"}}
+            listed.update(run or {})
+            responses = iter([
+                {"workflow_runs": [listed]},
+                {"artifacts": [{"name": "coverage-qualification", "expired": False, "archive_download_url": "d"}]},
+            ])
+            self.tested = tested
+            return QUALIFICATION.find_run_qualification(
+                self.root, "zion-sati/NetWasm", workflow, "coverage-qualification", "2026-12-09T00:00:00Z",
+                lambda _url: next(responses), lambda _url: archive(receipt),
+            )
+
+    def test_the_validated_commit_itself_is_reused(self):
+        self.assertEqual(7, self.find(None))
+
+    def test_release_notes_added_after_validation_keep_the_run(self):
+        self.assertEqual(7, self.find({"docs/releases/0.17.2.md": "# 0.17.2\n"}))
+
+    def test_code_added_after_validation_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({"src/A.cs": "class A { int x; }\n"}))
+
+    def test_a_workflow_change_after_validation_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({".github/workflows/coverage.yml": "name: Coverage, changed\n"}))
+
+    def test_only_green_push_or_dispatch_runs_of_this_repository_count(self):
+        self.assertIsNone(self.find(None, run={"conclusion": "failure"}))
+        self.assertIsNone(self.find(None, run={"event": "pull_request"}))
+        self.assertIsNone(self.find(None, run={"head_repository": {"full_name": "someone/fork"}}))
+
+    def test_a_commit_this_clone_cannot_get_is_not_reused(self):
+        self.assertIsNone(self.find(None, receipt_change={"testedCommit": "1" * 40}))
+
+    def test_a_receipt_for_another_run_or_tree_fails_loudly(self):
+        with self.assertRaises(ValueError):
+            self.find(None, receipt_change={"workflowRunId": "8"})
+        with self.assertRaises(ValueError):
+            self.find(None, receipt_change={"testedTree": "2" * 40})
+        with self.assertRaises(ValueError):
+            self.find(None, receipt_change={"workflowSha256": "3" * 64})
+
+
 if __name__ == "__main__":
     unittest.main()

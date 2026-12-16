@@ -2,7 +2,8 @@
 # Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 # SPDX-License-Identifier: MIT
 
-"""Create and resolve exact-tree NetWasm CI qualification receipts."""
+"""Create and resolve exact-tree NetWasm CI qualification receipts: a pull request's CI run, which a push to main
+may reuse, and a whole Validation or Coverage run, which a release may reuse."""
 
 from __future__ import annotations
 
@@ -262,6 +263,105 @@ def find_qualification(
     return None
 
 
+RUN_RECEIPT_KIND = "workflow-run"
+HEX_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def create_run_receipt(
+    root: Path, repository: str, workflow: Path, run_id: str, run_attempt: str,
+) -> dict[str, object]:
+    """What a whole Validation or Coverage run tested: the commit and tree checked out at root."""
+    commit = git(root, "rev-parse", "HEAD")
+    return {
+        "schemaVersion": SCHEMA_VERSION,
+        "kind": RUN_RECEIPT_KIND,
+        "repository": repository,
+        "workflow": workflow.as_posix(),
+        "workflowSha256": sha256(root / workflow),
+        "testedCommit": commit,
+        "testedTree": git(root, "rev-parse", f"{commit}^{{tree}}"),
+        "workflowRunId": str(run_id),
+        "workflowRunAttempt": str(run_attempt),
+    }
+
+
+def _workflow_digest_at(root: Path, commit: str, workflow: Path) -> str | None:
+    shown = subprocess.run(
+        ["git", "-C", str(root), "show", f"{commit}:{workflow.as_posix()}"], capture_output=True,
+    )
+    return hashlib.sha256(shown.stdout).hexdigest() if shown.returncode == 0 else None
+
+
+def _local_commit(root: Path, commit: str) -> bool:
+    if _has_object(root, f"{commit}^{{commit}}"):
+        return True
+    fetched = subprocess.run(
+        ["git", "-C", str(root), "fetch", "-q", "--no-tags", "origin", commit], capture_output=True,
+    )
+    return fetched.returncode == 0 and _has_object(root, f"{commit}^{{commit}}")
+
+
+def find_run_qualification(
+    root: Path,
+    repository: str,
+    workflow: Path,
+    artifact: str,
+    oldest: str,
+    api_json: Callable[[str], dict[str, object]],
+    api_bytes: Callable[[str], bytes],
+) -> int | None:
+    """A green run of workflow in this repository, started at or after oldest (an ISO 8601 time), whose receipt says
+    it tested the commit checked out at root, or a commit whose git diff to it changes documentation only."""
+    source = git(root, "rev-parse", "HEAD")
+    source_tree = git(root, "rev-parse", f"{source}^{{tree}}")
+    query = urlencode({"status": "success", "created": f">={oldest}", "per_page": 30})
+    runs_url = f"https://api.github.com/repos/{repository}/actions/workflows/{workflow.name}/runs?{query}"
+    runs = api_json(runs_url).get("workflow_runs", [])
+    if not isinstance(runs, list):
+        raise ValueError("GitHub workflow-runs response is malformed")
+    for run in runs:
+        if not isinstance(run, dict) or run.get("conclusion") != "success":
+            continue
+        if run.get("event") not in ("push", "workflow_dispatch"):
+            continue
+        if (run.get("head_repository") or {}).get("full_name") != repository:
+            continue
+        run_id = run.get("id")
+        if not isinstance(run_id, int):
+            continue
+        artifacts = api_json(
+            f"https://api.github.com/repos/{repository}/actions/runs/{run_id}/artifacts"
+        ).get("artifacts", [])
+        if not isinstance(artifacts, list):
+            continue
+        for entry in artifacts:
+            if not isinstance(entry, dict) or entry.get("name") != artifact or entry.get("expired") is True:
+                continue
+            download = entry.get("archive_download_url")
+            if not isinstance(download, str):
+                continue
+            receipt = receipt_from_archive(api_bytes(download))
+            expected = {
+                "schemaVersion": SCHEMA_VERSION,
+                "kind": RUN_RECEIPT_KIND,
+                "repository": repository,
+                "workflow": workflow.as_posix(),
+                "workflowRunId": str(run_id),
+            }
+            if any(receipt.get(name) != value for name, value in expected.items()):
+                raise ValueError(f"run receipt does not match its run {run_id}: {receipt}")
+            tested = receipt.get("testedCommit")
+            if not isinstance(tested, str) or not HEX_COMMIT.fullmatch(tested) or not _local_commit(root, tested):
+                continue
+            # The receipt must describe the commit it names.
+            if (git(root, "rev-parse", f"{tested}^{{tree}}") != receipt.get("testedTree")
+                    or _workflow_digest_at(root, tested, workflow) != receipt.get("workflowSha256")):
+                raise ValueError(f"run receipt of {run_id} does not describe {tested}")
+            if receipt.get("testedTree") == source_tree or only_documentation_between(root, tested, source):
+                return run_id
+    return None
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=True)
@@ -277,6 +377,19 @@ def main() -> int:
     find.add_argument("--root", type=Path, default=Path.cwd())
     find.add_argument("--repository", required=True)
     find.add_argument("--workflow", type=Path, required=True)
+    create_run = subparsers.add_parser("create-run")
+    create_run.add_argument("--root", type=Path, default=Path.cwd())
+    create_run.add_argument("--repository", required=True)
+    create_run.add_argument("--workflow", type=Path, required=True)
+    create_run.add_argument("--run-id", required=True)
+    create_run.add_argument("--run-attempt", required=True)
+    create_run.add_argument("--output", type=Path, required=True)
+    find_run = subparsers.add_parser("find-run")
+    find_run.add_argument("--root", type=Path, default=Path.cwd())
+    find_run.add_argument("--repository", required=True)
+    find_run.add_argument("--workflow", type=Path, required=True)
+    find_run.add_argument("--artifact", required=True)
+    find_run.add_argument("--oldest", required=True, help="ISO 8601 time; older runs are not reused")
     args = parser.parse_args()
 
     try:
@@ -288,11 +401,23 @@ def main() -> int:
             )
             args.output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
             return 0
+        if args.command == "create-run":
+            receipt = create_run_receipt(
+                args.root.resolve(), args.repository, args.workflow, args.run_id, args.run_attempt,
+            )
+            args.output.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+            return 0
         api = GitHubApi(os.environ.get("GITHUB_TOKEN", ""))
-        run_id = find_qualification(
-            args.root.resolve(), args.repository, args.workflow,
-            api.json, api.bytes,
-        )
+        if args.command == "find-run":
+            run_id = find_run_qualification(
+                args.root.resolve(), args.repository, args.workflow, args.artifact, args.oldest,
+                api.json, api.bytes,
+            )
+        else:
+            run_id = find_qualification(
+                args.root.resolve(), args.repository, args.workflow,
+                api.json, api.bytes,
+            )
         if run_id is None:
             return 1
         print(run_id)

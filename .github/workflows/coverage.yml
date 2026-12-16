@@ -76,3 +76,33 @@ jobs:
           path: ${{ runner.temp }}/coverage/
           if-no-files-found: warn
           retention-days: 90
+
+  # What this run tested, written only when every job above passed, so a release of the same source (or one whose
+  # git diff from it changes documentation only) reuses this run: release.yml's qualified job.
+  qualification:
+    name: Run receipt
+    needs: [full-suite, coverage]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the tested source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Write the run receipt
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/qualification"
+          python3 eng/ci-qualification.py create-run \
+            --repository "$GITHUB_REPOSITORY" \
+            --workflow .github/workflows/coverage.yml \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --output "$RUNNER_TEMP/qualification/ci-qualification.json"
+      - name: Retain the run receipt
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: coverage-qualification
+          path: ${{ runner.temp }}/qualification/ci-qualification.json
+          if-no-files-found: error
+          retention-days: 14
