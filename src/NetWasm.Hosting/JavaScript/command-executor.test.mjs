@@ -84,6 +84,30 @@ test("an exit, a managed failure, a cancellation or a bad exit code reports noth
   assert.equal(reports.mock.callCount(), 0);
 });
 
+// Wasm code can't catch the engine's stack overflow, so it ends the command; the result names it.
+test("maps the engine's stack exhaustion to its own host failure, and reports its stack", async t => {
+  const reports = t.mock.method(console, "error", () => {});
+  function recurse(depth) {
+    return recurse(depth + 1) + 1;
+  }
+  for (const run of [
+    () => recurse(0),
+    () => { throw new Error("wrapped", { cause: new RangeError("Maximum call stack size exceeded") }); },
+  ]) {
+    const result = await executeCommand({ run });
+    assert.equal(result.completionKind, "hostFailure");
+    assert.equal(result.primaryFailure.code, "host.stack-exhausted");
+    assert.match(result.primaryFailure.message, /call stack/u);
+  }
+  assert.equal(reports.mock.callCount(), 2);
+  for (const [index, call] of reports.mock.calls.entries()) {
+    assert.match(call.arguments[0], /host\.stack-exhausted/u, `report ${index}`);
+    // The caught error itself, so the console prints its stack and cause chain.
+    assert.ok(call.arguments[1] instanceof Error, `report ${index}`);
+    assert.equal(typeof call.arguments[1].stack, "string", `report ${index}`);
+  }
+});
+
 test("classifies only branded terminal evidence as a managed failure", async () => {
   const result = await executeCommand({
     run() {

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+import { isStackExhaustion } from "./stack-exhaustion.mjs";
 import {
   failedExecutionResult,
   normalExecutionResult,
@@ -44,6 +45,16 @@ export async function executeCommand(request = {}) {
         "execution",
         "managed.failure",
         "The managed command failed.");
+    }
+    // The engine ended the command for running out of call stack, which Wasm code can't catch: most often, recursion
+    // deeper than the engine's stack. Its own code says so, and its stack goes to the diagnostics like any other.
+    if (isStackExhaustion(cause)) {
+      reportUnexpectedFailure("host.stack-exhausted", cause);
+      return failedExecutionResult(
+        "hostFailure",
+        "execution",
+        "host.stack-exhausted",
+        "The command ran out of the engine's call stack, as recursion too deep for it does.");
     }
     reportUnexpectedFailure("host.command-invoke", cause);
     return failedExecutionResult(
