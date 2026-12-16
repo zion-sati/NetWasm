@@ -70,6 +70,7 @@
     <Project Path="src/libraries/System.Net.Primitives/System.Net.Primitives.csproj" />
     <Project Path="src/libraries/System.Net.Requests/System.Net.Requests.csproj" />
     <Project Path="src/libraries/System.Net.Security/System.Net.Security.csproj" />
+    <Project Path="src/libraries/System.Net.ServerSentEvents/System.Net.ServerSentEvents.csproj" />
     <Project Path="src/libraries/System.Net.WebHeaderCollection/System.Net.WebHeaderCollection.csproj" />
     <Project Path="src/libraries/System.Net.WebProxy/System.Net.WebProxy.csproj" />
     <Project Path="src/libraries/System.Net.WebSockets.Client/System.Net.WebSockets.Client.csproj" />

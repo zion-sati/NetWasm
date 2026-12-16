@@ -274,32 +274,92 @@ jobs:
           retention-days: 90
           overwrite: true
 
+  # A green Validation or Coverage run of this repository from the last 7 days
+  # (a validate/** push, or one started by hand) counts for a preview tag when
+  # git diff from the commit it tested to the tag's changes documentation only,
+  # or nothing: eng/ci-qualification.py find-run, with the classifier pull
+  # requests use, and the receipt each run writes when all its jobs pass.
+  # Whatever it cannot prove runs again below.
+  qualified:
+    name: Reuse earlier validation and coverage
+    if: contains(github.event.release.tag_name || inputs.tag, '-preview.')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      validation_run: ${{ steps.find.outputs.validation_run }}
+      coverage_run: ${{ steps.find.outputs.coverage_run }}
+    steps:
+      - name: Check out release infrastructure
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: infrastructure
+      - name: Check out release source
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.event.release.tag_name || inputs.tag }}
+          fetch-depth: 0
+          path: source
+      - name: Find green runs of this source
+        id: find
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          oldest="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          for workflow in validation coverage; do
+            if run="$(python3 infrastructure/eng/ci-qualification.py find-run \
+                --root source \
+                --repository "$GITHUB_REPOSITORY" \
+                --workflow ".github/workflows/$workflow.yml" \
+                --artifact "$workflow-qualification" \
+                --oldest "$oldest")"; then
+              echo "Reusing $workflow run $run."
+              echo "${workflow}_run=$run" >> "$GITHUB_OUTPUT"
+            else
+              echo "No $workflow run to reuse: it runs for this tag."
+            fi
+          done
+
   # The compiler validation (.github/workflows/validation.yml): the GC stress
   # sweeps, the O3 corpus, the dev-loop levels and the verified compiled-unit
   # corpus; and the full suite with coverage (.github/workflows/coverage.yml). A
-  # validate/** branch also runs both before its pull request. They start with
-  # the package build for a preview tag, and the release train is retained only
-  # after both pass, so a stable promotion never needs them again.
+  # validate/** branch also runs both before its pull request. Each runs for a
+  # preview tag unless the qualified job found a run to reuse, and the release
+  # train is retained only after both pass, so a stable promotion never needs
+  # them again.
   validation:
     name: Validation
-    if: contains(github.event.release.tag_name || inputs.tag, '-preview.')
+    needs: qualified
+    if: >-
+      ${{ !cancelled() && contains(github.event.release.tag_name || inputs.tag, '-preview.') &&
+          needs.qualified.outputs.validation_run == '' }}
     uses: ./.github/workflows/validation.yml
     with:
       ref: ${{ github.event.release.tag_name || inputs.tag }}
 
   coverage:
     name: Coverage
-    if: contains(github.event.release.tag_name || inputs.tag, '-preview.')
+    needs: qualified
+    if: >-
+      ${{ !cancelled() && contains(github.event.release.tag_name || inputs.tag, '-preview.') &&
+          needs.qualified.outputs.coverage_run == '' }}
     uses: ./.github/workflows/coverage.yml
     with:
       ref: ${{ github.event.release.tag_name || inputs.tag }}
 
   aggregate:
-    needs: [build, host-tools, validation, coverage]
+    needs: [build, host-tools, qualified, validation, coverage]
     if: >-
       ${{ always() && needs.build.result == 'success' &&
           ((needs.build.outputs.mode == 'build' && needs.host-tools.result == 'success' &&
-            needs.validation.result == 'success' && needs.coverage.result == 'success') ||
+            (needs.validation.result == 'success' ||
+             (needs.validation.result == 'skipped' && needs.qualified.outputs.validation_run != '')) &&
+            (needs.coverage.result == 'success' ||
+             (needs.coverage.result == 'skipped' && needs.qualified.outputs.coverage_run != ''))) ||
            (needs.build.outputs.mode != 'build' && needs.host-tools.result == 'skipped' &&
             contains(fromJSON('["success", "skipped"]'), needs.validation.result) &&
             contains(fromJSON('["success", "skipped"]'), needs.coverage.result))) }}
@@ -412,8 +472,16 @@ jobs:
         with:
           name: coverage-report
           path: artifacts/coverage
+      - name: Download the reused coverage run's badge
+        if: needs.coverage.result == 'skipped' && needs.qualified.outputs.coverage_run != ''
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: coverage-report
+          path: artifacts/coverage
+          run-id: ${{ needs.qualified.outputs.coverage_run }}
+          github-token: ${{ github.token }}
       - name: Attach the coverage badge to the preview GitHub Release
-        if: needs.coverage.result == 'success'
+        if: needs.coverage.result == 'success' || needs.qualified.outputs.coverage_run != ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

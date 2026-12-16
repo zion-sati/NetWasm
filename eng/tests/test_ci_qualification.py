@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -134,6 +135,205 @@ class CiQualificationTests(unittest.TestCase):
             finally:
                 QUALIFICATION.git = original_git
         self.assertEqual(42, run_id)
+
+    def find(self, receipt_trees, merge_tree="tree", head_tree="behind"):
+        """Runs find_qualification over one run per receipt tree, for a merge whose pull request head has head_tree."""
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            workflow = Path(".github/workflows/ci.yml")
+            (root / workflow).parent.mkdir(parents=True)
+            (root / workflow).write_text("name: CI\n")
+            digest = hashlib.sha256((root / workflow).read_bytes()).hexdigest()
+            receipts = {
+                f"download-{run}": {
+                    "schemaVersion": 1,
+                    "repository": "zion-sati/NetWasm",
+                    "eventName": "pull_request",
+                    "pullRequestHead": "head",
+                    "checkedOutTree": tree,
+                    "workflowSha256": digest,
+                    "workflowRunId": str(run),
+                }
+                for run, tree in enumerate(receipt_trees, start=40)
+            }
+            def api_json(url):
+                if "/runs?" in url:
+                    return {"workflow_runs": [{"id": run, "head_sha": "head"} for run in range(40, 40 + len(receipt_trees))]}
+                run = int(url.split("/runs/")[1].split("/")[0])
+                return {"artifacts": [{
+                    "name": QUALIFICATION.ARTIFACT_NAME,
+                    "expired": False,
+                    "archive_download_url": f"download-{run}",
+                }]}
+            original_git = QUALIFICATION.git
+            QUALIFICATION.git = lambda _root, *args: {
+                ("rev-parse", "HEAD"): "merge",
+                ("rev-list", "--parents", "-n", "1", "merge"): "merge base head",
+                ("rev-parse", "merge^{tree}"): merge_tree,
+                ("rev-parse", "head^{tree}"): head_tree,
+            }[args]
+            try:
+                return QUALIFICATION.find_qualification(
+                    root, "zion-sati/NetWasm", workflow, api_json, lambda url: archive(receipts[url]),
+                )
+            finally:
+                QUALIFICATION.git = original_git
+
+    def test_a_pull_request_behind_its_base_qualifies_the_tree_its_run_tested(self):
+        # The pull request's head lacks the base's later commits, but its run tested the merge, whose tree this is.
+        self.assertEqual(40, self.find(["tree"]))
+
+    def test_a_run_whose_base_moved_before_the_merge_does_not_qualify_it(self):
+        self.assertIsNone(self.find(["older-merge"]))
+
+    def test_a_later_run_that_tested_the_merged_tree_qualifies_it(self):
+        self.assertEqual(41, self.find(["older-merge", "tree"]))
+
+    def test_a_receipt_for_the_merged_tree_must_still_match_everything_else(self):
+        with self.assertRaises(ValueError):
+            QUALIFICATION.validate_receipt(
+                {"schemaVersion": 1, "repository": "someone/else", "eventName": "pull_request",
+                 "pullRequestHead": "head", "checkedOutTree": "tree", "workflowSha256": "x", "workflowRunId": "40"},
+                repository="zion-sati/NetWasm", pull_request_head="head", tree="tree", workflow_sha256="x", run_id=40,
+            )
+
+
+class FindQualificationAcrossABaseThatMovedTests(unittest.TestCase):
+    """A pull request whose base gained commits between its run and its merge, in a real repository."""
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files, message):
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def qualify(self, main_change, receipt_base=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.root = Path(temporary)
+            self.git("init", "-q", "-b", "main")
+            self.git("config", "user.email", "ci@example.invalid")
+            self.git("config", "user.name", "CI")
+            workflow = Path(".github/workflows/ci.yml")
+            base = self.commit({str(workflow): "name: CI\n", "src/A.cs": "class A {}\n", "docs/a.md": "# A\n"}, "base")
+            self.git("checkout", "-q", "-b", "feature")
+            head = self.commit({"src/B.cs": "class B {}\n"}, "pull request")
+            self.git("checkout", "-q", "main")
+            run_base = self.commit({"docs/b.md": "# B\n"}, "main before the run")
+            # The pull request's run tested head merged onto run_base, a tree no commit here has.
+            tested = subprocess.run(["git", "-C", str(self.root), "merge-tree", "--write-tree", run_base, head],
+                                    check=True, capture_output=True, text=True).stdout.split("\n", 1)[0]
+            self.commit(main_change, "main moves on")
+            self.git("merge", "-q", "--no-ff", "-m", "merge", "feature")
+            # The run's own test-merge commit is not in this clone, only what rebuilds it.
+            receipt = {
+                "schemaVersion": 1,
+                "repository": "zion-sati/NetWasm",
+                "eventName": "pull_request",
+                "pullRequestHead": head,
+                "pullRequestBase": {"first": base, None: run_base}.get(receipt_base, receipt_base),
+                "checkedOutTree": tested,
+                "workflowSha256": hashlib.sha256((self.root / workflow).read_bytes()).hexdigest(),
+                "workflowRunId": "42",
+            }
+            subprocess.run(["git", "-C", str(self.root), "gc", "-q", "--prune=now"], check=True)
+            self.assertFalse(QUALIFICATION._has_object(self.root, f"{tested}^{{tree}}"))
+            responses = iter([
+                {"workflow_runs": [{"id": 42, "head_sha": head}]},
+                {"artifacts": [{"name": QUALIFICATION.ARTIFACT_NAME, "expired": False, "archive_download_url": "d"}]},
+            ])
+            return QUALIFICATION.find_qualification(
+                self.root, "zion-sati/NetWasm", workflow, lambda _url: next(responses), lambda _url: archive(receipt),
+            )
+
+    def test_documentation_that_landed_meanwhile_keeps_the_run(self):
+        self.assertEqual(42, self.qualify({"docs/a.md": "# A, revised\n"}))
+
+    def test_code_that_landed_meanwhile_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.qualify({"src/A.cs": "class A { int x; }\n"}))
+
+    def test_documentation_beside_code_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.qualify({"docs/a.md": "# A, revised\n", "src/C.cs": "class C {}\n"}))
+
+    def test_a_receipt_whose_base_does_not_rebuild_its_tree_does_not_qualify(self):
+        self.assertIsNone(self.qualify({"docs/a.md": "# A, revised\n"}, receipt_base="0" * 40))
+
+    def test_a_receipt_whose_base_rebuilds_another_tree_does_not_qualify(self):
+        # A real commit, but head merged onto it is not the tree the receipt says the run tested.
+        self.assertIsNone(self.qualify({"docs/a.md": "# A, revised\n"}, receipt_base="first"))
+
+
+class FindRunQualificationTests(unittest.TestCase):
+    """A release reusing a green Validation or Coverage run, in a real repository."""
+
+    def git(self, *args):
+        return subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+    def commit(self, files, message):
+        for path, text in files.items():
+            (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / path).write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", message)
+        return self.git("rev-parse", "HEAD")
+
+    def find(self, release_change, *, run=None, receipt_change=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            self.root = Path(temporary)
+            self.git("init", "-q", "-b", "main")
+            self.git("config", "user.email", "ci@example.invalid")
+            self.git("config", "user.name", "CI")
+            workflow = Path(".github/workflows/coverage.yml")
+            tested = self.commit({str(workflow): "name: Coverage\n", "src/A.cs": "class A {}\n",
+                                  "docs/a.md": "# A\n"}, "validated")
+            receipt = QUALIFICATION.create_run_receipt(self.root, "zion-sati/NetWasm", workflow, "7", "1")
+            if release_change:
+                self.commit(release_change, "after validation")
+            receipt.update(receipt_change or {})
+            listed = {"id": 7, "conclusion": "success", "event": "push",
+                      "head_repository": {"full_name": "zion-sati/NetWasm"}}
+            listed.update(run or {})
+            responses = iter([
+                {"workflow_runs": [listed]},
+                {"artifacts": [{"name": "coverage-qualification", "expired": False, "archive_download_url": "d"}]},
+            ])
+            self.tested = tested
+            return QUALIFICATION.find_run_qualification(
+                self.root, "zion-sati/NetWasm", workflow, "coverage-qualification", "2026-12-09T00:00:00Z",
+                lambda _url: next(responses), lambda _url: archive(receipt),
+            )
+
+    def test_the_validated_commit_itself_is_reused(self):
+        self.assertEqual(7, self.find(None))
+
+    def test_release_notes_added_after_validation_keep_the_run(self):
+        self.assertEqual(7, self.find({"docs/releases/0.17.2.md": "# 0.17.2\n"}))
+
+    def test_code_added_after_validation_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({"src/A.cs": "class A { int x; }\n"}))
+
+    def test_a_workflow_change_after_validation_needs_a_run_of_its_own(self):
+        self.assertIsNone(self.find({".github/workflows/coverage.yml": "name: Coverage, changed\n"}))
+
+    def test_only_green_push_or_dispatch_runs_of_this_repository_count(self):
+        self.assertIsNone(self.find(None, run={"conclusion": "failure"}))
+        self.assertIsNone(self.find(None, run={"event": "pull_request"}))
+        self.assertIsNone(self.find(None, run={"head_repository": {"full_name": "someone/fork"}}))
+
+    def test_a_commit_this_clone_cannot_get_is_not_reused(self):
+        self.assertIsNone(self.find(None, receipt_change={"testedCommit": "1" * 40}))
+
+    def test_a_receipt_for_another_run_or_tree_fails_loudly(self):
+        with self.assertRaises(ValueError):
+            self.find(None, receipt_change={"workflowRunId": "8"})
+        with self.assertRaises(ValueError):
+            self.find(None, receipt_change={"testedTree": "2" * 40})
+        with self.assertRaises(ValueError):
+            self.find(None, receipt_change={"workflowSha256": "3" * 64})
 
 
 if __name__ == "__main__":

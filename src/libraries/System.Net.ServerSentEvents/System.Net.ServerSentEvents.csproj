@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The server-sent events parser and formatter, ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce
+       (src/libraries/System.Net.ServerSentEvents/src). System/Net/ServerSentEvents holds upstream's files, unchanged;
+       Common holds ArrayBuffer, which upstream links in from src/libraries/Common/src; System/SR.cs holds the strings
+       of upstream's Strings.resx. The assembly keeps upstream's identity (the Open key, version 11.0.0.0), so a package
+       compiled against Microsoft's System.Net.ServerSentEvents binds to it. The parser's only synchronization, the
+       Interlocked.Exchange that lets a parser be enumerated once, is already a plain load and store on NetWasm (the
+       compiler's InterlockedCallRewriter), so the sources need no single-thread change. -->
+  <PropertyGroup>
+    <StrongNameKeyId>Open</StrongNameKeyId>
+    <AssemblyName>System.Net.ServerSentEvents</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Sources: every .cs file under this folder, in path order. -->
+    <Compile Include="Common/System/Net/ArrayBuffer.cs" />
+    <Compile Include="System/Net/ServerSentEvents/Helpers.cs" />
+    <Compile Include="System/Net/ServerSentEvents/PooledByteBufferWriter.cs" />
+    <Compile Include="System/Net/ServerSentEvents/SseFormatter.cs" />
+    <Compile Include="System/Net/ServerSentEvents/SseItem.cs" />
+    <Compile Include="System/Net/ServerSentEvents/SseItemParser.cs" />
+    <Compile Include="System/Net/ServerSentEvents/SseParser.cs" />
+    <Compile Include="System/Net/ServerSentEvents/SseParser_1.cs" />
+    <Compile Include="System/Net/ServerSentEvents/ThrowHelper.cs" />
+    <Compile Include="System/SR.cs" />
+    <!-- Upstream also references System.Threading, System.Runtime and System.Runtime.InteropServices; on NetWasm the
+         types the library takes from them are in CoreLib, so System.Memory (IBufferWriter<T>) is the only library it
+         needs. -->
+    <ProjectReference Include="../System.Memory/System.Memory.csproj" />
+  </ItemGroup>
+</Project>

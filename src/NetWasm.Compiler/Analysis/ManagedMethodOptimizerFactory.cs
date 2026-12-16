@@ -256,7 +256,8 @@ internal sealed class ManagedMethodOptimizerFactory(
                 objects ? NullChecks.ObjectNullCheckEliminatorFactory.Planner(dominance, calledMethods, intrinsics) : null,
                 addresses
                     ? new NullChecks.ByRefNullCheckPlanner(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics,
-                        KindRanges(calledMethods), nativeIntegerSize)
+                        KindRanges(calledMethods), new Arrays.ArrayIndexBoundsAnalysis(new StackEffectResolver(calledMethods)),
+                        nativeIntegerSize)
                     : null,
                 ArrayLoopVersioner.LoopInstructionBudget),
             settings.LoopVersionPlacement == LoopVersionPlacementPolicy.MethodTwin

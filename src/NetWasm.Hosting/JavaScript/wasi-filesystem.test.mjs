@@ -83,6 +83,12 @@ test("reads granted host files through preopened directories", async () => {
     assert.equal(status.val.size, 5n);
     assert.equal(typeof status.val.dataModificationTimestamp.seconds, "bigint");
     assert.equal((await directory.stat()).val.type.tag, "directory");
+    // The granted directory itself, by "." or "" and with or without following links.
+    for (const path of [".", "", "sub/.."]) {
+      assert.equal((await directory.statAt(noFlags, path)).val.type.tag, "directory");
+      assert.equal((await directory.statAt(Object.freeze({ symlinkFollow: true }), path)).val.type.tag, "directory");
+    }
+    assert.deepEqual(await directory.readlinkAt("."), error("invalid"));
 
     const large = (await directory.openAt(noFlags, "sub/b.txt", noFlags, read)).val;
     assert.equal((await readAll(large.readViaStream(0n))).bytes.length, 80_000);
@@ -106,6 +112,21 @@ test("reads granted host files through preopened directories", async () => {
     assert.equal(await file.isSameObject(file), true);
     assert.equal(await file.isSameObject(large), false);
     await filesystem.dispose();
+    await filesystem.dispose();
+  });
+});
+
+test("a granted host path that is a link to a directory stats as a directory", async () => {
+  await withDirectory(async root => {
+    const link = join(root, "..", "linked");
+    await symlink(root, link, "dir");
+    const filesystem = createWasiFilesystem(Object.freeze({
+      hostFiles,
+      preopens: Object.freeze([Object.freeze({ access: "readOnly", guestPath: "/tmp", hostPath: link })]),
+    }));
+    const [[directory]] = filesystem.preopens.getDirectories();
+    assert.equal((await directory.statAt(noFlags, ".")).val.type.tag, "directory");
+    assert.equal((await directory.statAt(noFlags, "a.txt")).val.type.tag, "regular-file");
     await filesystem.dispose();
   });
 });

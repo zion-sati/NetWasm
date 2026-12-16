@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -18,7 +19,7 @@ internal sealed class ByRefNullCheckEliminatorFactory : IByRefNullCheckEliminato
         return new ByRefNullCheckEliminator(graphs, stacks,
             new ByRefNullCheckPlanner(dominance, new StackEffectResolver(calledMethods), calledMethods, intrinsics,
                 new IntegerRangeAnalysis(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance),
-                nativeIntegerSize),
+                new ArrayIndexBoundsAnalysis(new StackEffectResolver(calledMethods)), nativeIntegerSize),
             settings.ByRefNullCheckElimination != ByRefNullCheckEliminationPolicy.Disabled);
     }
 }

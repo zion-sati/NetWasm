@@ -11,8 +11,9 @@
   <ItemGroup>
     <Compile Include="System/SR.cs" />
     <Compile Include="System/HResults.cs" />
-    <!-- System.Data.Common at dotnet/runtime 811225a4, copied verbatim and adapted where marked "NetWasm:"; the
-         .NET 5+ batching, data-source and savepoint members are left out to keep netstandard 2.1's membership. -->
+    <!-- System.Data.Common at dotnet/runtime 811225a4, copied verbatim and adapted where marked "NetWasm:". The
+         provider model (DbConnection, DbDataSource, DbBatch, DbTransaction's savepoints and the rest) is .NET 11's,
+         which providers built for .NET 6 or later bind to. -->
     <Compile Include="Common/System/**/*.cs" />
     <Compile Include="System/Data/**/*.cs" />
     <Compile Include="System/Xml/**/*.cs" />
