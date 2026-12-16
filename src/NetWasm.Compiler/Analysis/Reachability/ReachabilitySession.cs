@@ -513,6 +513,14 @@ internal sealed class ReachabilitySession : IDisposable
         {
             AddConstructedType(parameter);
         }
+        // A Type.GetProperty a reducer answers later (RuntimeTypeMethodLookupReducer) returns a property descriptor, whose
+        // accessors are method descriptors; the program constructs their classes now, so a call on the result is not
+        // taken to have no receiver before the answer exists.
+        if (MethodLookups.MethodLookupApis.Describe(target) is { Kind: MethodLookups.LookupKind.Property })
+        {
+            AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Property);
+            AddDescriptorImplementationType(Layout.MemberDescriptorTypes.Method);
+        }
         if (operation != CilOperation.NewObject)
         {
             return;

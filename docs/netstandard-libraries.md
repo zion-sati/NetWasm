@@ -27,8 +27,10 @@ it, keeps working. The families a library meets most often:
 
 - **Reflection.** Looking up members at run time (`Type.GetConstructors`, `GetMethod`, `GetProperties`, `GetFields`),
   `GetTypeInfo()` discovery, a type's `Assembly` and attribute flags, custom attribute queries whose target is found
-  at run time, and `Type.GetType(string)`. Attribute queries the compiler can bound, and type names read from a
-  `Type` value, are supported; see the [support status](support-status.md). Newtonsoft.Json is the common case: it
+  at run time, and `Type.GetType(string)`. Attribute queries the compiler can bound, a `GetMethod`, `GetProperty` or
+  `GetField` on a `typeof(T)` receiver whose name (and flags, parameter types or return type) are constants, and type
+  names read from a `Type` value, are supported; the same lookups on a `Type` from `obj.GetType()`, an argument or a
+  field throw. See the [support status](support-status.md). Newtonsoft.Json is the common case: it
   builds, but it finds an object's properties and constructors at run time, and its `JsonWriter` reads
   `JsonToken`'s fields the same way when first used, so serializing objects and writing any JSON throw. Use
   System.Text.Json with source generation instead.

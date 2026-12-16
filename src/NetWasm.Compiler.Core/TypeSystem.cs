@@ -726,6 +726,8 @@ public sealed record FieldDefinitionModel(
     public System.Runtime.InteropServices.UnmanagedType? MarshalAsArraySubType { get; init; }
     // A private field, which Marshal.OffsetOf on a derived class does not find.
     public bool IsPrivate { get; init; }
+    // A public field, which Type.GetField finds with BindingFlags.Public rather than NonPublic.
+    public bool IsPublic { get; init; }
     public CliTypeIdentity SignatureType { get; init; } =
         CliTypeIdentity.FromStackKind(FieldType);
 
@@ -828,6 +830,8 @@ public sealed record MethodDefinitionModel(
     public bool IsSynchronized { get; init; }
     // StackTraceHiddenAttribute on the method or its declaring type.
     public bool IsStackTraceHidden { get; init; }
+    // Private accessibility, which a member lookup on a derived type does not find.
+    public bool IsPrivate { get; init; }
     // IntrinsicAttribute on a core library method. .NET's JIT expands the intrinsics it recognizes in place, so where
     // this compiler keeps the managed body, a small one is inlined as AggressiveInlining asks; a large body is a
     // software fallback, which the JIT calls.
@@ -992,6 +996,7 @@ public sealed record MethodInstanceModel(
             Definition.IsNoInlining == other.Definition.IsNoInlining &
             Definition.IsSynchronized == other.Definition.IsSynchronized &
             Definition.IsStackTraceHidden == other.Definition.IsStackTraceHidden &
+            Definition.IsPrivate == other.Definition.IsPrivate &
             Definition.IsIntrinsic == other.Definition.IsIntrinsic &
             Definition.UnsafeAccessor == other.Definition.UnsafeAccessor &
             Definition.NativeImport == other.Definition.NativeImport &

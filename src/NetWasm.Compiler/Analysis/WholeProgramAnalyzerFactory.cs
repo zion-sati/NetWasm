@@ -172,6 +172,21 @@ internal sealed class WholeProgramAnalyzerFactory(
         var types = parts.Types;
         IMethodRewriteRule ConstantCalls() => parts.ConstantCalls();
         var constantCallFolding = parts.ConstantCallFolding;
+        IReachableProgramReducer RuntimeTypeMethodLookups()
+        {
+            var associatedProperty = typeFinder.FindType("System.Reflection.MethodInfo").Methods
+                .Select(methodRepository.GetMethod)
+                .Single(method => method.Name == "get_AssociatedProperty" && !method.IsStatic);
+            return new MethodLookups.RuntimeTypeMethodLookupReducer(calls, new ControlFlowGraphBuilderFactory().Create(),
+                new TypedStackValidatorFactory(new StackTypeCompatibilityValidator())
+                    .Create(typeRepository, fieldRepository, methodRepository),
+                baseTypes, typeDefinitions, methodRepository, methodInstances, symbols, new AttributeQueryBodyRewriter(),
+                fieldRepository,
+                new MetadataPropertyAccessorResolver(
+                    [.. metadata.Assemblies.SelectMany(assembly => assembly.Properties.Values)], methodInstances),
+                methodInstances.ResolveMethodInstance(associatedProperty.Key.Assembly,
+                    associatedProperty.Key.MetadataToken, associatedProperty.Name, 0));
+        }
         var reducers = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
         // The calls the one-method rewrite renames, which the receiver flow's replays match to the first build's.
         var renamedCalls = new ReceiverFlow.RenamedCalls();
@@ -191,6 +206,9 @@ internal sealed class WholeProgramAnalyzerFactory(
         // follows the reductions' rewrites, which can change the program's run-time types: each round lowers the query
         // again.
         growing.Add(parts.RuntimeTypeAttributeQueries);
+        // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
+        // answer on typeof(X), with descriptors that reach X's member.
+        growing.Add(RuntimeTypeMethodLookups());
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,

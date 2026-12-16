@@ -307,6 +307,50 @@ delegate. `Expression.Invoke` of a
 lambda expression works, and of any other delegate-typed expression throws
 `PlatformNotSupportedException`.
 
+`Type.GetMethod(name, bindingAttr, binder, types, modifiers)` on a `typeof(X)`
+receiver, whose name, flags and parameter types are constants (`typeof(T)`, or
+`typeof(T).MakeByRefType()`), and whose binder and modifiers are null, returns
+the `MethodInfo` desktop returns, found when compiling: the most derived
+class's method of that name and those exact parameter types, a private or
+static one only on `X` itself, or null. Only a `typeof(X)` receiver written at
+the call is answered. A `Type` that arrives any other way (`obj.GetType()`, an
+argument, a field, a local or another call) is not, and the lookup on it throws
+`PlatformNotSupportedException`: looking members up by name on any `Type` is
+reflection NetWasm does not support, as trimmed and Native AOT apps cannot rely
+on it for an unannotated `Type` either (the trimmer warns about those lookups).
+On `typeof(X)` the lookup also throws
+`PlatformNotSupportedException` where a method of that name and parameter count
+that merely accepts those types, or a generic method of that name, could change
+the binder's answer, for a generic type definition such as `typeof(List<>)`,
+and for flags other than `DeclaredOnly`, `Instance`, `Static`, `Public` and
+`NonPublic`.
+
+`Type.GetProperty` and `Type.GetField` are answered the same way, on a
+`typeof(X)` receiver only, when their name is a constant, with constant flags
+(`GetField(name)` and `GetProperty(name)` use `Instance | Static | Public`), and
+for `GetProperty` a constant return type and index parameter types
+(`typeof(T)`, `new[] { ... }`, `Type.EmptyTypes`) and a null binder and
+modifiers. `GetField` returns the most derived field of that name the flags
+find. `GetProperty` returns the `PropertyInfo` of the one signature the visible
+properties of that name share (a derived property that overrides or hides one
+of the same type replaces it), or, with index parameter types, of the indexer
+whose index parameters are exactly those types, or null. As with `GetMethod`, a
+private or static member counts only on `X` itself. Unsupported flags, a
+non-constant argument, and a property lookup the binder would decide otherwise
+throw `PlatformNotSupportedException`: properties of that name with different
+signatures (desktop throws `AmbiguousMatchException`, or binds by assignability
+when a return type is given), and an indexer that merely accepts the index
+types. `TypeInfo.GetDeclaredProperty` and `GetDeclaredField` and
+`RuntimeReflectionExtensions.GetRuntimeProperty` and `GetRuntimeField` pass the
+name on from library code, so they are not answered, as `GetDeclaredMethod` and
+`GetRuntimeMethod` are not. Any other member lookup on a `Type` (`GetMethods`,
+`GetProperties`, `GetFields`, and these three on any receiver but `typeof(X)` or
+with a non-constant argument) throws `PlatformNotSupportedException`. A program
+carries a `MethodInfo`, `PropertyInfo` or `FieldInfo` only for the members such
+a lookup names. The answer describes the member (its name, type, declaring type
+and parameters); `MethodInfo.Invoke`, `PropertyInfo.GetValue` and `SetValue` on
+it still throw `PlatformNotSupportedException`.
+
 ## Complete / supported package profiles
 
 ### `System.IO.Hashing` and `System.Formats.Cbor`

@@ -795,7 +795,7 @@ internal sealed class ReceiverFlowSummarizer(
                 Site(FlowSiteKind.Dispatch, key, callee, receiver, arguments, returnsReference ? result : null);
                 // A query dispatched on a run-time Type (MemberInfo.GetCustomAttributes(Type, bool) reaches RuntimeType's)
                 // is answered after the flow as a direct one is: its result is also a top bounded by its return type.
-                if (returnsReference && AttributeQueryApis.IsQuery(callee)) Seed(result, returned, AnsweredLaterCause);
+                if (returnsReference && AnsweredAfterTheFlow(callee)) Seed(result, returned, AnsweredLaterCause);
                 PushResult(returnsReference, result, returned);
                 return;
             }
@@ -834,7 +834,7 @@ internal sealed class ReceiverFlowSummarizer(
                 Push(value);
                 return;
             }
-            if (returnsReference && AttributeQueryApis.IsQuery(callee))
+            if (returnsReference && AnsweredAfterTheFlow(callee))
             {
                 Push(WithDeclared(Slot.Of(new FlowSource.Top(AnsweredLater(returned))), returned));
                 return;
@@ -994,7 +994,13 @@ internal sealed class ReceiverFlowSummarizer(
         // only the query's fallback body, which throws. What the call returns is a top bounded by its return type, so a
         // call on it (a foreach over GetCustomAttributes<T> dispatching GetEnumerator) takes every target the bound
         // admits once the answer constructs the array, instead of none.
-        private const string AnsweredLaterCause = "attribute query answered after the flow";
+        // So is a Type.GetMethod, GetProperty or GetField on typeof(X) whose arguments are constants
+        // (RuntimeTypeMethodLookupReducer): its MethodInfo, PropertyInfo or FieldInfo is a descriptor the flow does not
+        // see either.
+        private const string AnsweredLaterCause = "reflection query answered after the flow";
+
+        private static bool AnsweredAfterTheFlow(MethodInstanceModel callee) =>
+            AttributeQueryApis.IsQuery(callee) || MethodLookups.MethodLookupApis.IsLookup(callee);
 
         private static FlowBound AnsweredLater(CliTypeIdentity returned) => FlowBound.Of(returned, AnsweredLaterCause);
 

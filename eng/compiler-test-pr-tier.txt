@@ -667,6 +667,7 @@ NetWasm.Compiler.Tests.RuntimeTypeAssemblyResolverTests
 NetWasm.Compiler.Tests.RuntimeTypeAttributeQueryTests
 NetWasm.Compiler.Tests.RuntimeTypeFactsClosurePlannerTests
 NetWasm.Compiler.Tests.RuntimeTypeFactsEncodingTests
+NetWasm.Compiler.Tests.RuntimeTypeMethodLookupCompilationTests
 NetWasm.Compiler.Tests.RvaPointerSpanRewriterTests
 NetWasm.Compiler.Tests.RvaSpanLocalEliminatorTests
 NetWasm.Compiler.Tests.SharedObjectDispatchResolverTests

@@ -581,8 +581,10 @@ public partial class Type : IReflect
 
     public virtual EventInfo[] GetEvents(BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public FieldInfo? GetField(string name) => GetField(name, DefaultLookup);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public virtual FieldInfo? GetField(string name, BindingFlags bindingAttr) => throw UnsupportedMemberLookup();
 
     public FieldInfo[] GetFields() => GetFields(DefaultLookup);
@@ -621,6 +623,9 @@ public partial class Type : IReflect
 
     public MethodInfo? GetMethod(string name, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, DefaultLookup, null, types, modifiers);
 
+    // The compiler answers this call, and the GetProperty and GetField overloads below, on typeof(X) with constant
+    // arguments (RuntimeTypeMethodLookupReducer), which it finds only while the call is not inlined.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Binder? binder, Type[] types, ParameterModifier[]? modifiers) => GetMethod(name, bindingAttr, binder, CallingConventions.Any, types, modifiers);
 
     public MethodInfo? GetMethod(string name, BindingFlags bindingAttr, Binder? binder, CallingConventions callConvention, Type[] types, ParameterModifier[]? modifiers)
@@ -709,8 +714,10 @@ public partial class Type : IReflect
         return TypesOf(ids, count);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name) => GetProperty(name, DefaultLookup);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -718,6 +725,7 @@ public partial class Type : IReflect
         return GetPropertyImpl(name, bindingAttr, null, null, null, null);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name, Type? returnType)
     {
         ArgumentNullException.ThrowIfNull(name);
@@ -725,12 +733,16 @@ public partial class Type : IReflect
         return GetPropertyImpl(name, DefaultLookup, null, returnType, null, null);
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name, Type[] types) => GetProperty(name, null, types);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name, Type? returnType, Type[] types) => GetProperty(name, returnType, types, null);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name, Type? returnType, Type[] types, ParameterModifier[]? modifiers) => GetProperty(name, DefaultLookup, null, returnType, types, modifiers);
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     public PropertyInfo? GetProperty(string name, BindingFlags bindingAttr, Binder? binder, Type? returnType, Type[] types, ParameterModifier[]? modifiers)
     {
         ArgumentNullException.ThrowIfNull(name);
