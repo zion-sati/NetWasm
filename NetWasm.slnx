@@ -46,6 +46,7 @@
     <Project Path="src/libraries/System.Diagnostics.TraceSource/System.Diagnostics.TraceSource.csproj" />
     <Project Path="src/libraries/System.Drawing.Primitives/System.Drawing.Primitives.csproj" />
     <Project Path="src/libraries/System.Formats.Asn1/System.Formats.Asn1.csproj" />
+    <Project Path="src/libraries/System.Formats.Tar/System.Formats.Tar.csproj" />
     <Project Path="src/libraries/System.IO.Compression.Brotli/System.IO.Compression.Brotli.csproj" />
     <Project Path="src/libraries/System.IO.Compression.ZipFile/System.IO.Compression.ZipFile.csproj" />
     <Project Path="src/libraries/System.IO.Compression/System.IO.Compression.csproj" />

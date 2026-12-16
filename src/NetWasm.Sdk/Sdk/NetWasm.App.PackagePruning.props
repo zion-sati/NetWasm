@@ -38,6 +38,7 @@
     <PrunePackageReference Include="System.Drawing.Primitives" Version="4.3.0" />
     <PrunePackageReference Include="System.Dynamic.Runtime" Version="4.3.0" />
     <PrunePackageReference Include="System.Formats.Asn1" Version="11.0.1" />
+    <PrunePackageReference Include="System.Formats.Tar" Version="11.0.1" />
     <PrunePackageReference Include="System.Globalization" Version="4.3.0" />
     <PrunePackageReference Include="System.Globalization.Calendars" Version="4.3.0" />
     <PrunePackageReference Include="System.Globalization.Extensions" Version="4.3.0" />

@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- TAR archives, ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce
+       (src/libraries/System.Formats.Tar/src), upstream's -unix build. System/Formats/Tar holds upstream's files;
+       Common holds the shared files upstream links in from src/libraries/Common/src; System/SR.cs holds the strings of
+       upstream's Strings.resx. TarEntry.Unix.cs, TarHelpers.Unix.cs and TarWriter.Unix.cs are rewritten without
+       Interop.Sys, which a library cannot reach on NetWasm: WASI has no permissions, owners, hard links, devices or
+       FIFOs, so extraction applies no modes, a hard link kept as a link throws IOException, devices
+       and FIFOs throw as on Windows, and an entry built from a file takes the mode and times NetWasm reports. Each
+       file's header says what it changes. The assembly keeps upstream's identity (the Open key, version 11.0.0.0), so
+       a package compiled against Microsoft's System.Formats.Tar binds to it. -->
+  <PropertyGroup>
+    <StrongNameKeyId>Open</StrongNameKeyId>
+    <AssemblyName>System.Formats.Tar</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Sources: every .cs file under this folder, in path order. -->
+    <Compile Include="Common/System/IO/Archiving.Utils.Unix.cs" />
+    <Compile Include="Common/System/IO/Archiving.Utils.cs" />
+    <Compile Include="Common/System/IO/PathInternal.CaseSensitivity.cs" />
+    <Compile Include="Common/System/IO/PathInternal.Unix.cs" />
+    <Compile Include="Common/System/IO/PathInternal.cs" />
+    <Compile Include="Common/System/IO/SubReadStream.cs" />
+    <Compile Include="Common/System/ReadWriteAdapter.cs" />
+    <Compile Include="Common/System/Text/ValueStringBuilder.cs" />
+    <Compile Include="System/Formats/Tar/FieldLengths.cs" />
+    <Compile Include="System/Formats/Tar/FieldLocations.cs" />
+    <Compile Include="System/Formats/Tar/GnuSparseStream.cs" />
+    <Compile Include="System/Formats/Tar/GnuTarEntry.cs" />
+    <Compile Include="System/Formats/Tar/PaxGlobalExtendedAttributesTarEntry.cs" />
+    <Compile Include="System/Formats/Tar/PaxTarEntry.cs" />
+    <Compile Include="System/Formats/Tar/PosixTarEntry.cs" />
+    <Compile Include="System/Formats/Tar/TarEntry.Unix.cs" />
+    <Compile Include="System/Formats/Tar/TarEntry.cs" />
+    <Compile Include="System/Formats/Tar/TarEntryFormat.cs" />
+    <Compile Include="System/Formats/Tar/TarEntryType.cs" />
+    <Compile Include="System/Formats/Tar/TarExtractOptions.cs" />
+    <Compile Include="System/Formats/Tar/TarFile.cs" />
+    <Compile Include="System/Formats/Tar/TarHardLinkMode.cs" />
+    <Compile Include="System/Formats/Tar/TarHeader.Read.cs" />
+    <Compile Include="System/Formats/Tar/TarHeader.Write.cs" />
+    <Compile Include="System/Formats/Tar/TarHeader.cs" />
+    <Compile Include="System/Formats/Tar/TarHelpers.Unix.cs" />
+    <Compile Include="System/Formats/Tar/TarHelpers.cs" />
+    <Compile Include="System/Formats/Tar/TarReader.cs" />
+    <Compile Include="System/Formats/Tar/TarWriter.Unix.cs" />
+    <Compile Include="System/Formats/Tar/TarWriter.cs" />
+    <Compile Include="System/Formats/Tar/TarWriterOptions.cs" />
+    <Compile Include="System/Formats/Tar/UstarTarEntry.cs" />
+    <Compile Include="System/Formats/Tar/V7TarEntry.cs" />
+    <Compile Include="System/SR.cs" />
+    <!-- Upstream also references System.Memory, System.Runtime, System.Threading and the rest; on NetWasm the types
+         Tar takes from them are in CoreLib, so System.Collections (SortedDictionary) is the only library it needs. -->
+    <ProjectReference Include="../System.Collections/System.Collections.csproj" />
+  </ItemGroup>
+</Project>

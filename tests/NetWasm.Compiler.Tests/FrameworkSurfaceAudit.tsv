@@ -14,6 +14,8 @@ System.Data.Common	missing-member	M:System.Data.SqlTypes.SqlDecimal.WriteTdsValu
 System.Data.Common	missing-member	M:System.Data.SqlTypes.SqlMoney.FromTdsValue(System.Int64)	
 System.Data.Common	missing-member	M:System.Data.SqlTypes.SqlMoney.GetTdsValue	
 System.Diagnostics.TextWriterTraceListener	missing-type	T:System.Diagnostics.XmlWriterTraceListener	
+System.Formats.Tar	extra-member	M:System.Formats.Tar.TarEntry.get_FormatIsOctalOnly	
+System.Formats.Tar	extra-member	P:System.Formats.Tar.TarEntry.FormatIsOctalOnly	
 System.IO.Compression	not-upstream	T:System.IO.Compression.ZLibException	
 System.IO.Pipes	missing-member	M:System.IO.Pipes.NamedPipeClientStream.#ctor(System.String,System.String,System.IO.Pipes.PipeAccessRights,System.IO.Pipes.PipeOptions,System.Security.Principal.TokenImpersonationLevel,System.IO.HandleInheritability)	
 System.IO.Pipes	missing-type	T:System.IO.Pipes.PipeAccessRights	
