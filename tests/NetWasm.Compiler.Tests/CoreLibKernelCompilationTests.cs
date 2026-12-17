@@ -11,6 +11,116 @@ using static CompilerTestSupport;
 public sealed class CoreLibKernelCompilationTests
 {
     [Fact]
+    public void CompilerExecutesPayloadFreeWitFutureOperations()
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileSource(
+            "WitFutureFixture",
+            """
+            using System;
+            using System.IO;
+            using System.Runtime.InteropServices.WebAssembly;
+            using System.Threading.Tasks;
+
+            namespace WitFutureFixture;
+
+            public sealed class ImmediateFutureIntrinsics : WitFutureIntrinsics
+            {
+                private readonly bool _dropOnRead;
+
+                public ImmediateFutureIntrinsics(bool dropOnRead) =>
+                    _dropOnRead = dropOnRead;
+
+                public int Writes { get; private set; }
+                public int ReadableDrops { get; private set; }
+                public int WritableDrops { get; private set; }
+
+                public override long New() => ((long)2 << 32) | 1;
+
+                public override int Read(int readable, nuint buffer)
+                {
+                    if (readable != 1 || (!_dropOnRead && Writes != 1))
+                        throw new InvalidOperationException();
+
+                    return _dropOnRead ? 1 : 0;
+                }
+
+                public override int Write(int writable, nuint buffer)
+                {
+                    if (writable != 2)
+                        throw new InvalidOperationException();
+
+                    Writes++;
+                    return 0;
+                }
+
+                public override void DropReadable(int readable)
+                {
+                    if (readable != 1)
+                        throw new InvalidOperationException();
+
+                    ReadableDrops++;
+                }
+
+                public override void DropWritable(int writable)
+                {
+                    if (writable != 2)
+                        throw new InvalidOperationException();
+
+                    WritableDrops++;
+                }
+            }
+
+            public static class EntryPoint
+            {
+                public static int Run(int mode) => mode switch
+                {
+                    0 => RoundTrip().GetAwaiter().GetResult(),
+                    1 => DroppedRead().GetAwaiter().GetResult(),
+                    _ => -1,
+                };
+
+                private static async Task<int> RoundTrip()
+                {
+                    var intrinsics = new ImmediateFutureIntrinsics(dropOnRead: false);
+                    var readable = CanonicalAbi.LowerFuture(Task.CompletedTask, intrinsics);
+                    await CanonicalAbi.LiftFuture(readable, intrinsics);
+
+                    return intrinsics.Writes == 1 &&
+                        intrinsics.ReadableDrops == 1 &&
+                        intrinsics.WritableDrops == 1
+                        ? 0
+                        : -1;
+                }
+
+                private static async Task<int> DroppedRead()
+                {
+                    var intrinsics = new ImmediateFutureIntrinsics(dropOnRead: true);
+                    try
+                    {
+                        await CanonicalAbi.LiftFuture(1, intrinsics);
+                        return -1;
+                    }
+                    catch (IOException)
+                    {
+                        return intrinsics.ReadableDrops == 1 ? 0 : -2;
+                    }
+                }
+            }
+            """);
+
+        var result = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly,
+            [assets.CoreLib],
+            "WitFutureFixture.EntryPoint",
+            "Run",
+            []));
+
+        Assert.Equal(0, ExecuteWithNode(result.ApplicationModule, assets.Directory, 0));
+        Assert.Equal(0, ExecuteWithNode(result.ApplicationModule, assets.Directory, 1));
+    }
+
+    [Fact]
     public void CompilerExecutesGenericBucketAndEntryKernel()
     {
         using var assets = TestAssets.Create();
