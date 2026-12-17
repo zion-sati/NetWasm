@@ -180,27 +180,57 @@ namespace System.Text.Encodings.Web
 
             NotAscii:
 
-                if (!Rune.TryCreate(thisChar, out Rune scalarValue))
+                Rune scalarValue;
+                if (!char.IsSurrogate(thisChar))
                 {
-                    int srcIdxTemp = srcIdx + 1;
-                    if ((uint)source.Length > (uint)srcIdxTemp)
+                    // A non-surrogate char is a BMP scalar value by itself, so it needs no decoding: copy it if the
+                    // settings allow it, otherwise escape it. Upstream decodes every non-ASCII char with Rune.TryCreate
+                    // first. At NetWasm's default Oz level that's a call per char, and the allowed case also went
+                    // through Rune.TryEncodeToUtf16 with a sliced destination. IsCharAllowed and IsScalarValueAllowed
+                    // read the same bitmap, so this path allows and escapes exactly the chars upstream's does.
+                    if (_allowedBmpCodePoints.IsCharAllowed(thisChar))
                     {
-                        if (Rune.TryCreate(thisChar, source[srcIdxTemp], out scalarValue))
+                        if ((uint)destination.Length <= (uint)dstIdx)
                         {
-                            goto CheckWhetherScalarValueAllowed; // successfully extracted scalar value
+                            goto DestTooSmall;
                         }
-                    }
-                    else if (!isFinalBlock && char.IsHighSurrogate(thisChar))
-                    {
-                        goto NeedMoreData; // ended with a high surrogate, and caller said they'd provide more data
+
+                        destination[dstIdx++] = thisChar;
+                        srcIdx++;
+                        continue;
                     }
 
-                    scalarValue = Rune.ReplacementChar; // fallback char
+                    scalarValue = new Rune(thisChar);
                     goto MustEncodeNonAscii;
                 }
 
+                // thisChar is a surrogate here, since a non-surrogate took the path above, so upstream's
+                // Rune.TryCreate(thisChar) would always fail: decode a surrogate pair, or fall back to U+FFFD.
+                // The pair is decoded into its own local so that scalarValue's address is never taken. NetWasm keeps
+                // a local whose address is taken in memory for the whole method, which costs every escaped char a
+                // store and a load.
+                int srcIdxTemp = srcIdx + 1;
+                if ((uint)source.Length > (uint)srcIdxTemp)
+                {
+                    if (Rune.TryCreate(thisChar, source[srcIdxTemp], out Rune surrogatePair))
+                    {
+                        scalarValue = surrogatePair;
+                        goto CheckWhetherScalarValueAllowed; // successfully extracted scalar value
+                    }
+                }
+                else if (!isFinalBlock && char.IsHighSurrogate(thisChar))
+                {
+                    goto NeedMoreData; // ended with a high surrogate, and caller said they'd provide more data
+                }
+
+                scalarValue = Rune.ReplacementChar; // fallback char
+                goto MustEncodeNonAscii;
+
             CheckWhetherScalarValueAllowed:
 
+                // Only a surrogate pair reaches here now, since the path above handles every BMP char, and the
+                // allow list is a BMP bitmap that never allows a supplementary scalar value. So this check always
+                // fails. It stays as upstream wrote it, in case the allow list ever covers more than the BMP.
                 if (IsScalarValueAllowed(scalarValue))
                 {
                     if (!scalarValue.TryEncodeToUtf16(destination.Slice(dstIdx), out int utf16CodeUnitCount))
