@@ -64,6 +64,13 @@ calls `Handle`, and streams the response back with its status, headers and
 content. An exception that leaves `Handle` answers with `wasi:http`'s internal
 error, which hosts send as status 500.
 
+The generated handler owns both messages, as ASP.NET Core owns its requests:
+it disposes the request and the response once the host has the whole response.
+`Handle` need not read or dispose the request, and the response's content may
+stream from the request's, as an echo does. A request body nobody read is
+dropped then, which is what lets the host finish the request: Wasmtime keeps an
+instance for each request whose body is still open.
+
 While it handles a request, the service can call other services with
 `HttpClient` and use the other APIs its host grants; see
 [host capabilities](host-capabilities.md).

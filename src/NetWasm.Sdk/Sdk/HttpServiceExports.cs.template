@@ -2,7 +2,9 @@
 // NetWasm SDK: the wasi:http handler of a service component. The world's raw export
 // lifts the incoming request into an HttpRequestMessage, calls the application's Handle, and
 // writes the HttpResponseMessage back: its status, its headers (content headers included) and its
-// content as a streamed body. A Handle that throws answers with wasi:http's internal-error.
+// content as a streamed body. A Handle that throws answers with wasi:http's internal-error. The
+// bridge owns both messages: it disposes them once the response has been sent, which also drops
+// a request body the application did not read (the host holds the request until it is dropped).
 #nullable enable
 
 namespace __NAMESPACE__
@@ -29,24 +31,61 @@ namespace __NAMESPACE__.WasiHttp
     {
         public static async partial Task<WitResult<Response, WasiHttpTypesErrorCode>> Handle(Request request)
         {
+            var message = Lift(request);
             HttpResponseMessage response;
             try
             {
-                response = await global::__NAMESPACE__.ServiceExports.Handle(Lift(request)).ConfigureAwait(false);
+                response = await global::__NAMESPACE__.ServiceExports.Handle(message).ConfigureAwait(false);
             }
             catch (Exception exception)
             {
+                message.Dispose();
                 return InternalError(exception.Message);
             }
 
             try
             {
-                return await LowerAsync(response).ConfigureAwait(false);
+                var (lowered, sent) = await LowerAsync(response).ConfigureAwait(false);
+                if (sent is null)
+                {
+                    Release(message, response);
+                }
+                else
+                {
+                    _ = ReleaseWhenSent(sent, message, response);
+                }
+
+                return lowered;
             }
             catch (Exception exception)
             {
+                Release(message, response);
                 return InternalError(exception.Message);
             }
+        }
+
+        // The response body may still read the request's (an echo streams one into the other), so
+        // both are disposed only once the host has the whole response, or has given up on it.
+        private static async Task ReleaseWhenSent(
+            Task<WitResult<WitUnit, WasiHttpTypesErrorCode>> sent, HttpRequestMessage request, HttpResponseMessage response)
+        {
+            try
+            {
+                await sent.ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+            }
+            finally
+            {
+                Release(request, response);
+            }
+        }
+
+        private static void Release(HttpRequestMessage request, HttpResponseMessage response)
+        {
+            request.Dispose();
+            response.Dispose();
         }
 
         // The request's method, URI and headers are read before its body is taken, which consumes it.
@@ -84,7 +123,9 @@ namespace __NAMESPACE__.WasiHttp
             return message;
         }
 
-        private static async Task<WitResult<Response, WasiHttpTypesErrorCode>> LowerAsync(HttpResponseMessage response)
+        // The lowered response, and the host's word that it has been sent (none when it was not lowered).
+        private static async Task<(WitResult<Response, WasiHttpTypesErrorCode> Lowered, Task<WitResult<WitUnit, WasiHttpTypesErrorCode>>? Sent)> LowerAsync(
+            HttpResponseMessage response)
         {
             var headers = new List<(string, byte[])>();
             foreach (var header in response.Headers)
@@ -112,20 +153,20 @@ namespace __NAMESPACE__.WasiHttp
             var fields = WasiHttpTypesImports.FromList(headers.ToArray());
             if (!fields.IsOk)
             {
-                return InternalError("The response has a header wasi:http does not accept.");
+                return (InternalError("The response has a header wasi:http does not accept."), null);
             }
 
-            var (lowered, _) = WasiHttpTypesImports.ResponseNew(
+            var (lowered, sent) = WasiHttpTypesImports.ResponseNew(
                 fields.Ok,
                 new WitOption<Stream>(body),
                 Task.FromResult(WitResult<WitOption<Fields>, WasiHttpTypesErrorCode>.FromOk(WitOption<Fields>.None)));
             if (!WasiHttpTypesImports.SetStatusCode(lowered, unchecked((ushort)response.StatusCode)).IsOk)
             {
                 lowered.Dispose();
-                return InternalError("The response status code is not a valid HTTP status code.");
+                return (InternalError("The response status code is not a valid HTTP status code."), null);
             }
 
-            return WitResult<Response, WasiHttpTypesErrorCode>.FromOk(lowered);
+            return (WitResult<Response, WasiHttpTypesErrorCode>.FromOk(lowered), sent);
         }
 
         private static string MethodName(Method method) => method.Tag switch
