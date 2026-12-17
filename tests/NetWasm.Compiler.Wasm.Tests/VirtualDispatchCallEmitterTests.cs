@@ -1000,7 +1000,9 @@ public sealed class VirtualDispatchCallEmitterTests
         new ConstrainedReferenceReceiverEmitter(layouts),
         initialization ?? new StaticInitializationEmitter(new StaticInitializerGuardResolver(new FakeProgram(), new FakeProgram()),
             new NetWasm.Compiler.Wasm.Emission.Support.AddressInstructionEmitter(layouts)),
-        initializationTriggers ?? new MethodInitializationTriggerClassifier(new FakeProgram()), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(),
+        initializationTriggers ?? new MethodInitializationTriggerClassifier(
+            new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
+        new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory(),
         new NoReceiverFlowAudits());
 
     // These sites are not audited; ReceiverFlowAuditCompilationTests covers audited calls end to end.

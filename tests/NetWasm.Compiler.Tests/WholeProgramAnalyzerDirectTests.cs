@@ -1137,7 +1137,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 fieldRepository,
                 new FinalizerResolver(typeDefinitions, methods, baseTypes),
                 Imports,
-                new MethodInitializationTriggerClassifier(typeRepository),
+                new MethodInitializationTriggerClassifier(
+                    typeRepository, new PreciseStaticConstructorClassifier(methods)),
                 new NoIntrinsicAddressBodyPlanner(),
                 methodInstances,
                 methods,
