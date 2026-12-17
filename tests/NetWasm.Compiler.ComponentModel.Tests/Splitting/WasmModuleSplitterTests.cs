@@ -302,6 +302,8 @@ public sealed class WasmModuleSplitterTests
         { "two memories", Module(Types, Section(2, Vec(ImportMemory("env", "memory", 1))), Section(3, Vec(U(1), U(0))), Section(5, Vec(Limits(1))), Section(10, Vec(Body([], [0x00]), Body([], [])))),
             [[1]], 0, "code splitting needs a module with exactly one memory" },
         { "thrower past the last function", OneMemory(), [[1]], 2, "code splitting's not-loaded function is outside the module" },
+        { "typed references", Module(Section(1, Vec(FuncType([], []), [0x60, 1, 0x64, 0x00, 0])), Section(3, Vec(U(1), U(0))), Section(5, Vec(Limits(1))), Section(10, Vec(Body([], [0x00]), Body([], [])))),
+            [[1]], 0, "a core module uses typed references, which the merger does not renumber" },
     };
 
     [Theory]

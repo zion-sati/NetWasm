@@ -68,7 +68,7 @@ internal sealed class ConditionChainRewriter(IControlFlowGraphBuilder graphs, IT
         CilMethodBody body,
         Dictionary<int, int> indices,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int firstIndex)
     {
         var instructions = body.Instructions;

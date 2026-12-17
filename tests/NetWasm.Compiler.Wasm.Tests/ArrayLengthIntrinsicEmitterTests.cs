@@ -27,7 +27,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
                     new ImplicitExceptionEmitter(layouts),
                     CreateAddressInstructions(layouts))));
         var request = CreateRuntimeIntrinsicRequest(
-            RuntimeIntrinsic.ArrayLength,
+            RuntimeIntrinsic.ArrayNativeLength,
             [CliValueKind.ManagedReference]);
 
         emitter.Emit(request, GetCodeWriter(request.Instruction));
@@ -45,7 +45,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
         var layouts = new RecordingLayoutProvider();
         var addresses = new RecordingAddressInstructionEmitter();
         var exceptions = new RecordingImplicitExceptionEmitter();
-        var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayLength, [CliValueKind.ManagedReference]);
+        var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayNativeLength, [CliValueKind.ManagedReference]);
         request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
 
         new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses))
@@ -69,7 +69,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
                 new ArrayReceiverValidator(exceptions, addresses)),
         }.Single();
         var request = CreateRuntimeIntrinsicRequest(
-            RuntimeIntrinsic.ArrayLength,
+            RuntimeIntrinsic.ArrayNativeLength,
             [CliValueKind.ManagedReference]);
 
         emitter.EmitLength(request, GetCodeWriter(request.Instruction));
@@ -81,6 +81,32 @@ public sealed class ArrayLengthIntrinsicEmitterTests
         Assert.Contains((byte)layouts.ArrayLengthOffset, code);
     }
 
+    // The element count is stored unsigned and can pass int.MaxValue in a multidimensional array, so the native int the
+    // intrinsic returns widens it without its sign on wasm64.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void NativeLengthWidensTheStoredCountUnsignedOnWasm64(WasmTarget target)
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
+        var addresses = new RecordingAddressInstructionEmitter();
+        var exceptions = new RecordingImplicitExceptionEmitter();
+        var request = CreateRuntimeIntrinsicRequest(RuntimeIntrinsic.ArrayNativeLength,
+            [CliValueKind.ManagedReference]) with
+        { Target = WasmTargetLayout.For(target) };
+        request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
+        var writer = new RecordingInstructionWriter();
+
+        new ArrayLengthEmitter(layouts, new ArrayReceiverValidator(exceptions, addresses)).EmitLength(request, writer);
+
+        var code = writer.ToInstructions();
+        Assert.Equal(target == WasmTarget.Wasm64
+            ? [WasmOpcodes.LocalGet, WasmOpcodes.I32Load, WasmOpcodes.I64ExtendI32Unsigned, WasmOpcodes.LocalSet]
+            : [WasmOpcodes.LocalGet, WasmOpcodes.I32Load, WasmOpcodes.LocalSet], code.Select(item => item.Opcode));
+        Assert.Equal((uint)layouts.ArrayLengthOffset, code[1].Operand!.Offset);
+        Assert.Equal((uint)request.Local(0, CliValueKind.NativeInt), code[^1].Operand!.UnsignedValue);
+    }
+
     [Fact]
     public void IntrinsicAdapterDelegatesToLengthCapability()
     {
@@ -90,7 +116,7 @@ public sealed class ArrayLengthIntrinsicEmitterTests
             new ArrayLengthIntrinsicEmitter(capability),
         }.Single();
         var request = CreateRuntimeIntrinsicRequest(
-            RuntimeIntrinsic.ArrayLength,
+            RuntimeIntrinsic.ArrayNativeLength,
             [CliValueKind.ManagedReference]);
 
         emitter.Emit(request, GetCodeWriter(request.Instruction));

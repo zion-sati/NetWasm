@@ -10,6 +10,8 @@ internal static class ConstantBranchFoldingFactory
     public static ConstantBranchFolding Create(IControlFlowGraphBuilder graphs) =>
         new([
             new StoredParameterLoadForwarder(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
+            new ConstantBranchThreader(),
+            new ConstantJoinRewriter(),
             new ConstantBranchRewriter(graphs, new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance))),
             new ConstantSwitchRewriter(),
             new UnreachableInstructionRewriter(graphs),

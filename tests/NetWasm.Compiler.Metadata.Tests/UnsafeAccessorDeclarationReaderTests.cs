@@ -72,15 +72,64 @@ public sealed class UnsafeAccessorDeclarationReaderTests
         Assert.Null(result.TypeTranslations.Parameter(1));
     }
 
+    // A translated parameter marked In (C#'s in and ref readonly) is not stored back; the return value has no such mark.
     [Theory]
-    [InlineData("translation-malformed")]
-    [InlineData("translation-truncated")]
-    public void ATranslationThatNamesNoTypeIsMalformed(string shape)
+    [InlineData(false, ParameterAttributes.In, true)]
+    [InlineData(false, ParameterAttributes.Out, false)]
+    [InlineData(true, ParameterAttributes.In, false)]
+    public void RecordsWhichTranslatedParametersAreMarkedIn(bool returnParameter, ParameterAttributes attributes, bool isIn)
     {
-        using var fixture = Create(shape: shape);
+        using var fixture = Create(shape: "translation", returnParameter: returnParameter, parameterAttributes: attributes);
+        var translations = Read(fixture)!.TypeTranslations!;
+        Assert.Equal(isIn, translations.IsIn(0));
+        Assert.Equal(isIn ? 1 : 0, translations.InParameters.Length);
+    }
+
+    // The CLR reads the name from the blob whatever constructor the attribute names (caparser.h): a prolog, then a
+    // packed length and its UTF-8 bytes. A blob it cannot read is a failure of that position, at the call.
+    [Theory]
+    [InlineData("", UnsafeAccessorTypeNameError.InvalidBlob)]
+    [InlineData("01", UnsafeAccessorTypeNameError.InvalidBlob)]
+    [InlineData("0100", UnsafeAccessorTypeNameError.InvalidBlob)]
+    [InlineData("0200 01 41", UnsafeAccessorTypeNameError.InvalidBlob)]
+    [InlineData("0100 FF 0000", UnsafeAccessorTypeNameError.InvalidBlob)]
+    [InlineData("0100 05 4142", UnsafeAccessorTypeNameError.Overflow)]
+    [InlineData("0100 80", UnsafeAccessorTypeNameError.Overflow)]
+    [InlineData("0100 C0 0000", UnsafeAccessorTypeNameError.Overflow)]
+    [InlineData("0100 E0 000000", UnsafeAccessorTypeNameError.Overflow)]
+    [InlineData("0100 8003 4142", UnsafeAccessorTypeNameError.Overflow)]
+    [InlineData("0100 C0000003 4142", UnsafeAccessorTypeNameError.Overflow)]
+    public void ABlobWithoutAReadableNameRecordsWhyAtItsPosition(string blob, UnsafeAccessorTypeNameError error)
+    {
+        using var fixture = Create(shape: "translation", translationBlob: Convert.FromHexString(blob.Replace(" ", "")));
         var result = Read(fixture)!;
-        Assert.True(result.IsMalformed);
-        Assert.False(result.HasTypeTranslation);
+        Assert.False(result.IsMalformed);
+        Assert.True(result.HasTypeTranslation);
+        Assert.Equal([new UnsafeAccessorUnreadableTypeName(1, error)], result.TypeTranslations!.UnreadableNames);
+        Assert.Null(result.TypeTranslations.Parameter(0));
+        Assert.Equal(2, result.TypeTranslations.PositionCount);
+    }
+
+    [Theory]
+    [InlineData("0100 03 000000", "\0\0\0")]
+    [InlineData("0100 00", "")]
+    [InlineData("0100 8002 4142", "AB")]
+    [InlineData("0100 C0000002 4142 0000", "AB")]
+    [InlineData("0100 02 C3A9 0000", "\u00e9")]
+    public void ANameIsReadFromTheBlobWhateverTheConstructor(string blob, string name)
+    {
+        using var fixture = Create(shape: "translation-malformed", translationBlob: Convert.FromHexString(blob.Replace(" ", "")));
+        var result = Read(fixture)!;
+        Assert.Equal(System.Text.RegularExpressions.Regex.Unescape(name), result.TypeTranslations!.Parameter(0));
+        Assert.Empty(result.TypeTranslations.UnreadableNames);
+    }
+
+    [Fact]
+    public void ATruncatedBlobIsAnInvalidOne()
+    {
+        using var fixture = Create(shape: "translation-truncated");
+        Assert.Equal([new UnsafeAccessorUnreadableTypeName(1, UnsafeAccessorTypeNameError.InvalidBlob)],
+            Read(fixture)!.TypeTranslations!.UnreadableNames);
     }
 
     [Fact]
@@ -102,7 +151,8 @@ public sealed class UnsafeAccessorDeclarationReaderTests
     }
 
     private static Fixture Create(bool named = false, string? name = null,
-        string shape = "normal", bool constructorDefinition = false, bool returnParameter = false)
+        string shape = "normal", bool constructorDefinition = false, bool returnParameter = false,
+        ParameterAttributes parameterAttributes = ParameterAttributes.None, byte[]? translationBlob = null)
     {
         var metadata = new MetadataBuilder();
         var module = metadata.AddModule(0, metadata.GetOrAddString("Accessors"),
@@ -113,7 +163,7 @@ public sealed class UnsafeAccessorDeclarationReaderTests
             default, MetadataTokens.FieldDefinitionHandle(1), MetadataTokens.MethodDefinitionHandle(1));
         var signature = new BlobBuilder();
         new BlobEncoder(signature).MethodSignature().Parameters(0, result => result.Void(), _ => { });
-        var parameter = metadata.AddParameter(ParameterAttributes.None, default, returnParameter ? 0 : 1);
+        var parameter = metadata.AddParameter(parameterAttributes, default, returnParameter ? 0 : 1);
         var method = metadata.AddMethodDefinition(MethodAttributes.Public | MethodAttributes.Static,
             MethodImplAttributes.IL, metadata.GetOrAddString("Accessor"), metadata.GetOrAddBlob(signature),
             shape == "physical-body" ? 1 : 0, parameter);
@@ -181,10 +231,19 @@ public sealed class UnsafeAccessorDeclarationReaderTests
             var translationConstructor = metadata.AddMemberReference(translation, metadata.GetOrAddString(".ctor"),
                 metadata.GetOrAddBlob(translationSignature));
             var translationPayload = new BlobBuilder();
-            translationPayload.WriteUInt16(1);
-            if (shape == "translation-malformed") translationPayload.WriteInt32(3);
-            else if (shape != "translation-truncated") translationPayload.WriteSerializedString(TranslatedType);
-            if (shape != "translation-truncated") translationPayload.WriteUInt16(0);
+            if (translationBlob is not null)
+            {
+                translationPayload.WriteBytes(translationBlob);
+            }
+            else
+            {
+                translationPayload.WriteUInt16(1);
+                if (shape != "translation-truncated")
+                {
+                    translationPayload.WriteSerializedString(TranslatedType);
+                    translationPayload.WriteUInt16(0);
+                }
+            }
             metadata.AddCustomAttribute(parameter, translationConstructor, metadata.GetOrAddBlob(translationPayload));
         }
         var image = new BlobBuilder();

@@ -53,6 +53,67 @@ public sealed class ExceptionRegionBlocksTests
         }
     }
 
+    // Whether a range is a whole protected block or handler holding no other region's start, as a scan of every region
+    // says: regions drawn from a few ranges so that several share one, and ranges of no length among them.
+    [Fact]
+    public void SaysWhetherARangeHoldsNoOtherRegionAsAScanDoes()
+    {
+        var random = new Random(20261216);
+        var answers = new int[2];
+        for (var round = 0; round < 2000; round++)
+        {
+            var pool = Enumerable.Range(0, random.Next(1, 5))
+                .Select(_ => (Start: random.Next(30), Length: random.Next(0, 9)))
+                .ToArray();
+            var regions = Enumerable.Range(0, random.Next(1, 7)).Select(_ =>
+            {
+                var protectedRange = pool[random.Next(pool.Length)];
+                var handler = pool[random.Next(pool.Length)];
+                return new CilExceptionRegion(
+                    CilExceptionRegionKind.Catch,
+                    protectedRange.Start,
+                    protectedRange.Length,
+                    handler.Start,
+                    handler.Length,
+                    null,
+                    random.Next(5) == 0 ? random.Next(36) : null);
+            }).ToImmutableArray();
+            var ret = ControlFlowTestSupport.I(0, CilOperation.Return);
+            var body = ControlFlowTestSupport.Body(CliValueKind.Void, 0, [], ret) with { ExceptionRegions = regions };
+            var index = new ExceptionRegionBlocks(body, []);
+
+            var others = Enumerable.Range(0, 3).Select(_ => (Start: random.Next(36), Length: random.Next(0, 9)));
+            foreach (var (offset, length) in pool.Concat(others))
+            {
+                var expected = HoldsNoOtherRegion(regions, offset, length);
+                Assert.Equal(expected, index.HoldsNoOtherRegion(offset, length));
+                answers[expected ? 1 : 0]++;
+            }
+        }
+
+        Assert.True(answers[0] > 1000 && answers[1] > 1000, $"false {answers[0]}, true {answers[1]}");
+    }
+
+    private static bool HoldsNoOtherRegion(ImmutableArray<CilExceptionRegion> regions, int offset, int length)
+    {
+        var end = offset + length;
+        var whole = false;
+        foreach (var region in regions)
+        {
+            var asProtected = region.TryOffset == offset && region.TryLength == length;
+            var asHandler = region.HandlerOffset == offset && region.HandlerLength == length;
+            whole |= asProtected || asHandler;
+            if ((!asProtected && Inside(region.TryOffset)) || (!asHandler && Inside(region.HandlerOffset)) ||
+                (region.FilterOffset is int filter && Inside(filter)))
+            {
+                return false;
+            }
+        }
+        return whole;
+
+        bool Inside(int at) => at >= offset && at < end;
+    }
+
     // Nested regions, as valid IL has them: a protected block and its handler side by side, nested in an outer
     // protected block or handler, some sharing a protected block. The innermost range around a block decides.
     [Fact]

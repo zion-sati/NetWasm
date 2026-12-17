@@ -10,6 +10,7 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Metadata;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.Inlining;
 
@@ -69,6 +70,8 @@ internal sealed class ManagedInliningResolver(
     // examined as candidates whatever their shape.
     private readonly IMembership<(string Caller, string Callee)>? _programInlining = programInlining;
     private readonly ConcurrentDictionary<string, Candidate?> _chosenCandidates = new(StringComparer.Ordinal);
+    // Whether a value type's instance method uses its receiver only in place (InPlaceReceiver), by callee.
+    private readonly ConcurrentDictionary<string, bool> _receiversInPlace = new(StringComparer.Ordinal);
 
     // .NET's JIT always inlines a legal callee of up to 16 IL bytes, about
     // eight instructions. O3 trades size for speed, and sixteen measured faster
@@ -165,15 +168,7 @@ internal sealed class ManagedInliningResolver(
     // The plan for the call as a call to the method; a forwarder's call resolves once more, as a call to its callee.
     private ManagedInliningPlan? Resolve(ManagedInliningRequest request, MethodInstanceModel method, bool forwarded)
     {
-        // A method that needs the JavaScript host the program lacks stays a call, so NW1023 names it at every level.
-        if (!method.Definition.HasManagedBody ||
-            method.Definition.IsNoInlining ||
-            ReachabilityMarkers.ScansTypeTable(method) ||
-            method.Definition.RequiresJavaScriptHost ||
-            _handledCalls.Handles(method) ||
-            _initializationTriggers.Classify(method.Definition) && !TriggeredByCaller(request.Caller, method) ||
-            method.CanonicalName == request.Caller.CanonicalName ||
-            !HasSupportedCallMetadata(request.Call, method))
+        if (!MayInline(request.Caller, request.Call, method))
         {
             return null;
         }
@@ -200,8 +195,14 @@ internal sealed class ManagedInliningResolver(
         // The priority shapes are unbounded in size, so calls exposed by an
         // earlier round take only small and explicitly aggressive callees, and
         // not allocating ones: a lazily initialized getter inlined through its
-        // allocating initializer put that cold path into every caller.
-        if (request.SmallOnly && !chosen && !(small && !candidate.Allocates) ||
+        // allocating initializer put that cold path into every caller. A callee
+        // within the JIT's always-inline size passes too, as the JIT inlines one
+        // at any depth, also when specialization made it more instructions than
+        // a small callee: int.CompareTo's two ifs become two selects in 17, and
+        // it stayed a call four calls below a sort's binary-search loop, through
+        // the sort's span and comparer, taking the compared value's address at
+        // every step.
+        if (request.SmallOnly && !chosen && !(small && !candidate.Allocates || candidate.Always) ||
             !(_policy == ManagedMethodInliningPolicy.Aggressive
                 // Only what the callee asks for.
                 ? candidate.Requested
@@ -211,6 +212,7 @@ internal sealed class ManagedInliningResolver(
                 // does a small callee that receives an address, anywhere.
                 ? candidate.Requested || candidate.Accessor || candidate.Always ||
                   small && candidate.ReceivesAnAddress && !(request.Nested && candidate.Allocates) ||
+                  request.ReceiverCalls is { } receiverCalls && FreesTheLocal(request.Caller, receiverCalls) ||
                   request.InLoop && (small && !(request.Nested && candidate.Allocates) ||
                                      candidate.Leaf || candidate.LoopBody)
                 : chosen ||
@@ -235,6 +237,34 @@ internal sealed class ManagedInliningResolver(
         }
         return candidate.Plan;
     }
+
+    // A value type's instance method called on the address of one of the caller's locals keeps that local in memory,
+    // so the caller enters a value frame on every call: `"&lt;".AsSpan().TryCopyTo(destination)` keeps the literal's
+    // span there, and DefaultHtmlEncoder entered and left a frame for every char it escaped. Under the loops policy
+    // such calls inline where that frees the local: the body takes its address only as the receiver of calls like
+    // this one, and every one of them is a callee within the leaf budget that does not allocate, so the local splits
+    // into plain locals once all are inlined. Where one stays a call, inlining the others keeps the local in memory
+    // and only grows the caller. So does a callee that passes its receiver on, as BitVector256.Set passes its array's
+    // address to an InlineArray accessor: inlined, the caller passes the local's address in its place.
+    private bool FreesTheLocal(MethodInstanceModel caller, LocalReceiverCalls calls) =>
+        calls.Inlinable ??= calls.Calls.All(received =>
+            MayInline(caller, received.Call, received.Method) &&
+            _candidates.GetOrAdd(received.Method.CanonicalName, _ => Examine(received.Method)) is { Allocates: false } candidate &&
+            InstructionCount(candidate.Plan.Body) <= _leafBodyInstructionLimit &&
+            _receiversInPlace.GetOrAdd(received.Method.CanonicalName,
+                _ => InPlaceReceiver.Uses(candidate.Plan.Body, candidate.Plan.InstructionEntryStacks)));
+
+    // Whether the method may be inlined at the call at all, whatever the policy. A method that needs the JavaScript host
+    // the program lacks stays a call, so NW1023 names it at every level.
+    private bool MayInline(MethodInstanceModel caller, CilInstruction call, MethodInstanceModel method) =>
+        method.Definition.HasManagedBody &&
+        !method.Definition.IsNoInlining &&
+        !ReachabilityMarkers.ScansTypeTable(method) &&
+        !method.Definition.RequiresJavaScriptHost &&
+        !_handledCalls.Handles(method) &&
+        !(_initializationTriggers.Classify(method.Definition) && !TriggeredByCaller(caller, method)) &&
+        method.CanonicalName != caller.CanonicalName &&
+        HasSupportedCallMetadata(call, method);
 
     // A call that triggers its type's initialization stays a call, except a static method of the caller's own type:
     // the caller runs only once that type's initialization was triggered, so the call's trigger finds it run or
@@ -271,7 +301,7 @@ internal sealed class ManagedInliningResolver(
             ? TakesAnArgumentByReference(method)
             : method.DeclaringType.IsValueType && RemainingILBytes(read, body) <= ByReferenceBodyILBytes;
         var withinByReferenceBudget = RemainingILBytes(read, body) <= ByReferenceBodyILBytes;
-        var stacks = new Lazy<ImmutableDictionary<int, ImmutableArray<CliValueKind>>>(() => _bodyValidator.Validate(body));
+        var stacks = new Lazy<StackDictionary>(() => _bodyValidator.Validate(body));
         var small = IsSmall(body, _smallBodyInstructionLimit, stacks);
         var composesSmall = _policy == ManagedMethodInliningPolicy.Speed
             ? IsSmall(body, ComposedBodyInstructionLimit, stacks)
@@ -293,7 +323,7 @@ internal sealed class ManagedInliningResolver(
         var callsInlineNextRound = always && _policy == ManagedMethodInliningPolicy.Speed && CallsInlineNextRound(body);
         return chosen || priority || takesAnAddress || composesSmall || leaf || loopBody || forwardsTo is not null ||
             callsInlineNextRound || receiverLoopBody || loopCondition
-            ? new(new(method, body) { InstructionEntryStacks = stacks.Value }, requested, forwardsTo, priority,
+            ? new(new(method, body) { InstructionEntryStacks = stacks.Value, ILBytes = ilBytes }, requested, forwardsTo, priority,
                 accessor, small, composesSmall, leaf, loopBody, allocates, always, callsInlineNextRound,
                 TakesAnArgumentByReference(method) || !method.Definition.IsStatic && method.DeclaringType.IsValueType,
                 takesAnAddress, takesAnAddress ? LoopLoadedParameters(body) : [])
@@ -357,15 +387,17 @@ internal sealed class ManagedInliningResolver(
 
     // The IL bytes of a body as read whose code specialization left, as .NET's JIT measures a callee after ILLink has
     // removed the branches a feature switch decides: a branch a switch or constant decides leaves the code it cuts off
-    // as nops, and that code does not count. Each instruction as read spans its IL bytes, up to the next instruction
-    // in the decoder's numbering, which also ends an instruction the decoder expanded; in a body a switch's lowering
-    // renumbered, up to the next source offset, the last, a return, a byte. Every instruction a rewrite makes from one
-    // keeps its source offset, so that instruction counts once, and goes only when all of them are nops. A nop in the
-    // IL counts, so a body nothing was removed from measures one past its furthest IL offset.
+    // as nops, and that code does not count. Each instruction as read spans its IL bytes: in the decoder's numbering,
+    // up to the next instruction, which also ends an instruction the decoder expanded; in a body renumbered since (a
+    // switch's lowering, or a builder that laid the body out anew, as an async method's is), up to the next source
+    // offset, the last a byte, while an instruction the builder made from no IL (an async method's dispatch and
+    // suspensions, which .NET's JIT makes itself) spans nothing. Every instruction a rewrite makes from one keeps its
+    // source offset, so that instruction counts once, and goes only when all of them are nops. A nop in the IL counts,
+    // so a body nothing was removed from measures one past its furthest IL offset.
     private static int RemainingILBytes(CilMethodBody read, CilMethodBody body)
     {
         var spans = new Dictionary<int, int>();
-        if (read.Instructions.Any(static instruction => instruction.OriginalOffset is null))
+        if (InDecodersNumbering(read.Instructions))
         {
             foreach (var instruction in read.Instructions)
             {
@@ -375,7 +407,8 @@ internal sealed class ManagedInliningResolver(
         }
         else
         {
-            var starts = read.Instructions.Select(static instruction => instruction.SourceOffset).Distinct().Order().ToArray();
+            var starts = read.Instructions.Where(static instruction => instruction.OriginalOffset is not null)
+                .Select(static instruction => instruction.SourceOffset).Distinct().Order().ToArray();
             for (var index = 0; index < starts.Length; index++)
             {
                 spans[starts[index]] = index + 1 < starts.Length ? starts[index + 1] - starts[index] : 1;
@@ -389,6 +422,23 @@ internal sealed class ManagedInliningResolver(
                 .Select(static instruction => instruction.SourceOffset))
             .ToHashSet();
         return spans.Where(span => remaining.Contains(span.Key)).Sum(static span => span.Value);
+    }
+
+    // Whether the instructions are numbered as the decoder numbers them, by IL offset: an instruction the decoder expanded
+    // from one (it has an original offset) follows another from the same IL instruction, the first of which has none.
+    // A body renumbered since numbers its instructions by place, and the first that has an original offset, at the
+    // start or after one a builder made from no IL, does not follow one from its own IL instruction.
+    private static bool InDecodersNumbering(ImmutableArray<CilInstruction> instructions)
+    {
+        for (var index = 0; index < instructions.Length; index++)
+        {
+            if (instructions[index].OriginalOffset is { } source &&
+                (index == 0 || instructions[index - 1].SourceOffset != source))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     // A straight-line leaf makes no calls, not even to methods the compiler
@@ -520,7 +570,7 @@ internal sealed class ManagedInliningResolver(
     private bool IsSmall(
         CilMethodBody body,
         int limit,
-        Lazy<ImmutableDictionary<int, ImmutableArray<CliValueKind>>> stacks)
+        Lazy<StackDictionary> stacks)
     {
         if (!CountsAsSmall(body))
         {

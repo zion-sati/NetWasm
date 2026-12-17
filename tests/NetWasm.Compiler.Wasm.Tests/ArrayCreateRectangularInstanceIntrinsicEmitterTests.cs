@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -44,7 +45,8 @@ public sealed class ArrayCreateRectangularInstanceIntrinsicEmitterTests
             Target = WasmTargetLayout.For(target),
         };
         var emitter = Assert.IsAssignableFrom<IRuntimeIntrinsicEmitter>(new ArrayCreateRectangularInstanceIntrinsicEmitter(
-            descriptors, layout, layout, imports, roots, addresses, exceptions, new KeyedDispatchEmitter()));
+            descriptors, layout, layout, imports, roots, addresses, new RectangularArrayFailureEmitter(exceptions),
+            new KeyedDispatchEmitter()));
         var writer = new RecordingInstructionWriter();
 
         emitter.Emit(request, writer);
@@ -53,7 +55,13 @@ public sealed class ArrayCreateRectangularInstanceIntrinsicEmitterTests
         Assert.Same(request.Instruction, roots.Request);
         Assert.Equal([0], addresses.Constants);
         Assert.Equal([AddressOperation.EqualZero, AddressOperation.EqualZero], addresses.Operations);
-        Assert.Equal([ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.OutOfMemory], exceptions.Kinds);
+        // Each type throws the failure the allocator names: out of memory, a negative length or a lower bound past the end.
+        Assert.Equal(
+            Enumerable.Repeat(
+                new[] { ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow, ManagedExceptionKind.ArgumentOutOfRange },
+                2).SelectMany(kinds => kinds),
+            exceptions.Kinds);
+        Assert.Equal(2, code.Count(i => i.Opcode == WasmOpcodes.BranchTable));
         var calls = code.Where(i => i.Opcode == WasmOpcodes.Call).Select(i => i.Operand.UnsignedValue).ToArray();
         var bounded = (uint)imports.Resolve(RuntimeImportSymbol.AllocateBoundedRectangularArray, request.Instruction.Target.RuntimeImportSelection);
         var plain = (uint)imports.Resolve(RuntimeImportSymbol.AllocateRectangularArray, request.Instruction.Target.RuntimeImportSelection);
@@ -64,7 +72,8 @@ public sealed class ArrayCreateRectangularInstanceIntrinsicEmitterTests
         Assert.Contains(code, i => i.Opcode == WasmOpcodes.I32Constant && i.Operand.SignedValue == 77);
         Assert.Contains(code, i => i.Opcode == WasmOpcodes.I32Constant && i.Operand.SignedValue == 88);
         Assert.DoesNotContain(code, i => i.Opcode == WasmOpcodes.I32Constant && i.Operand.SignedValue is 76 or 66 or 89);
-        Assert.Equal(4, code.Count(i => i.Opcode == WasmOpcodes.LocalGet &&
+        // Each type's two allocator calls, then its failure read.
+        Assert.Equal(6, code.Count(i => i.Opcode == WasmOpcodes.LocalGet &&
             i.Operand.UnsignedValue == (uint)request.Local(2, CliValueKind.NativeInt)));
         Assert.Equal(2, code.Count(i => i.Opcode == WasmOpcodes.LocalGet &&
             i.Operand.UnsignedValue == (uint)request.Local(3, CliValueKind.I4)));

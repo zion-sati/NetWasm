@@ -744,9 +744,10 @@ public sealed class MemberDescriptorDataBuilderTests
         var declaringType = DeclaringType();
         var method = Instance(Method(0x06000002, "Run"), declaringType);
         var constructor = Instance(Method(0x06000001, ".ctor"), declaringType);
-        var layouts = Layouts(WasmTargetLayout.Wasm32, declaringType);
-        layouts.ValueLayoutState.Fields[RuntimeMethodDeclaringTypeFieldKey] =
-            new FieldLayout(WasmTargetLayout.Wasm32.ObjectHeaderSize + sizeof(int));
+        var layouts = Layouts(WasmTargetLayout.Wasm32, declaringType, fieldLayouts: new Dictionary<EntityKey, FieldLayout>
+        {
+            [RuntimeMethodDeclaringTypeFieldKey] = new FieldLayout(WasmTargetLayout.Wasm32.ObjectHeaderSize + sizeof(int)),
+        });
 
         AssertRuntimeContract(() => new MemberDescriptorDataBuilder(
             new DescriptorTypeFinder(),
@@ -803,7 +804,8 @@ public sealed class MemberDescriptorDataBuilderTests
     private static ManagedTypeLayouts Layouts(
         WasmTargetLayout target,
         CliTypeIdentity? declaringType = null,
-        CliTypeIdentity? constructedType = null)
+        CliTypeIdentity? constructedType = null,
+        IReadOnlyDictionary<EntityKey, FieldLayout>? fieldLayouts = null)
     {
         var values = new ManagedValueLayoutState();
         var i4 = CliTypeIdentity.FromStackKind(CliValueKind.I4);
@@ -886,7 +888,8 @@ public sealed class MemberDescriptorDataBuilderTests
                 var alignment = target.GetStorageAlignment(typeIdentity);
                 cursor = WasmTargetLayout.Align(cursor, alignment);
                 var size = target.GetStorageSize(typeIdentity);
-                values.Fields.Add(field, new FieldLayout(cursor)
+                // A field layout the test gives replaces the one the object layout places.
+                values.Fields.Add(field, fieldLayouts?.GetValueOrDefault(field) ?? new FieldLayout(cursor)
                 {
                     Size = size,
                     Type = typeIdentity,

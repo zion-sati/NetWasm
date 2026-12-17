@@ -13,6 +13,6 @@ public sealed class PreciseStaticConstructorClassifier(IMethodRepository methods
     public bool Classify(TypeDefinitionModel type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        return !type.IsBeforeFieldInit && type.Methods.Any(key => _methods.GetMethod(key).Name == ".cctor");
+        return !type.IsBeforeFieldInit && type.FindStaticConstructor(_methods) is not null;
     }
 }

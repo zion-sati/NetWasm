@@ -708,6 +708,78 @@ public sealed partial class SdkToolchainContractTests
             StringComparison.Ordinal);
     }
 
+    // A plain build of an application prepares no Node.js host; dotnet run prepares it in the call that computes its
+    // command, resolving references first without building referenced projects, and a test project or browser
+    // application prepares it as it builds. Every path resolves the build environment before the no-build check.
+    [Fact]
+    public void TheNodeHostIsPreparedForRunTestAndPublishNotForEveryBuild()
+    {
+        XNamespace ns = "http://schemas.microsoft.com/developer/msbuild/2003";
+        var targets = LoadSdkTarget("NetWasm.Toolchain.targets").Descendants(ns + "Target").ToArray();
+        XElement Target(string name) => Assert.Single(targets, target => (string?)target.Attribute("Name") == name);
+        string[] DependsOn(XElement target) => ((string?)target.Attribute("DependsOnTargets") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries);
+
+        var preparation = Target("NetWasmSdkPrepareLocalDeployment");
+        Assert.Null(preparation.Attribute("AfterTargets"));
+        Assert.Equal(["NetWasmSdkResolveBuildEnvironment", "NetWasmSdkValidateFinalArtifactForNoBuild"],
+            DependsOn(preparation).Take(2));
+
+        var inBuild = Target("_NetWasmPrepareHostInBuild");
+        Assert.Equal("NetWasmSdkComponentize", (string?)inBuild.Attribute("AfterTargets"));
+        Assert.Equal(["NetWasmSdkPrepareLocalDeployment"], DependsOn(inBuild));
+        Assert.Contains("'$(_NetWasmPrepareHostOnBuild)' == 'true'", (string?)inBuild.Attribute("Condition"),
+            StringComparison.Ordinal);
+        Assert.Contains("'$(NoBuild)' != 'true'", (string?)inBuild.Attribute("Condition"), StringComparison.Ordinal);
+
+        var forRun = Target("_NetWasmPrepareHostForRun");
+        Assert.Equal("ComputeRunArguments", (string?)forRun.Attribute("BeforeTargets"));
+        // References resolve as a no-build publish resolves them: as a build, without building referenced projects.
+        Assert.Equal(["BuildOnlySettings", "_PreventProjectReferencesFromBuilding", "ResolveReferences",
+            "NetWasmSdkPrepareLocalDeployment"], DependsOn(forRun));
+        Assert.Contains("'$(_NetWasmPrepareHostOnBuild)' != 'true'", (string?)forRun.Attribute("Condition"),
+            StringComparison.Ordinal);
+
+        var publish = Target("NetWasmSdkPublishPortable");
+        Assert.Contains("NetWasmSdkPrepareLocalDeployment", DependsOn(publish));
+    }
+
+    // A no-build publish prepares the deployment where it asks for it, and componentizes inside that preparation: the
+    // build's hook, which prepares the deployment after componentizing, stands aside then (MSB4006 otherwise). In a
+    // build the hook prepares it. Either way it is prepared once. The wiring is the SDK's; the targets do nothing else.
+    [Theory]
+    [InlineData("NetWasmSdkPrepareLocalDeployment", true)]
+    [InlineData("NetWasmSdkComponentize", false)]
+    public void TheDeploymentIsPreparedOnceByABuildOrANoBuildPublish(string entry, bool noBuild)
+    {
+        XNamespace ns = "http://schemas.microsoft.com/developer/msbuild/2003";
+        var targets = LoadSdkTarget("NetWasm.Toolchain.targets").Descendants(ns + "Target").ToArray();
+        XElement Wiring(string name) => new(ns + "Target",
+            Assert.Single(targets, target => (string?)target.Attribute("Name") == name).Attributes());
+        var preparation = Wiring("NetWasmSdkPrepareLocalDeployment");
+        preparation.Add(new XElement(ns + "ItemGroup", new XElement(ns + "_Prepared", new XAttribute("Include", "once"))));
+        var dependencies = ((string?)preparation.Attribute("DependsOnTargets") ?? string.Empty)
+            .Split(';', StringSplitOptions.RemoveEmptyEntries)
+            .Select(name => new XElement(ns + "Target", new XAttribute("Name", name)));
+        var project = new XDocument(new XElement(ns + "Project",
+            new XElement(ns + "PropertyGroup",
+                new XElement(ns + "NetWasmGuestFramework", "true"),
+                new XElement(ns + "OutputType", "Exe"),
+                new XElement(ns + "_NetWasmPrepareHostOnBuild", "true")),
+            preparation,
+            Wiring("_NetWasmPrepareHostInBuild"),
+            dependencies));
+        using var reader = project.CreateReader();
+        using var projects = new Microsoft.Build.Evaluation.ProjectCollection(
+            noBuild ? new Dictionary<string, string> { ["NoBuild"] = "true" } : null);
+        var instance = new Microsoft.Build.Evaluation.Project(reader, null, null, projects).CreateProjectInstance();
+        var logger = new ValidationErrorLogger();
+
+        Assert.True(instance.Build(entry, [logger]), string.Join(Environment.NewLine, logger.Messages));
+        Assert.Empty(logger.Codes);
+        Assert.Single(instance.GetItems("_Prepared"));
+    }
+
     // A command's asynchronous Main needs no contract setting: the toolchain packages every
     // command with its command world (netwasm:command, wasi:cli's command with wasi:http's
     // client) and compiles it against the platform world.

@@ -79,7 +79,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
     }
 
     // The entry stack of each of a body's instructions.
-    private ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validated(CilMethodBody body) =>
+    private StackDictionary Validated(CilMethodBody body) =>
         _stackValidator.Validate(_graphBuilder.Build(body)).InstructionEntryStacks;
 
     private readonly IManagedMethodInliner _inliner = inliner ??
@@ -167,7 +167,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
         var optimized = _staticDataViews.Optimize(method);
         var entryStacks = ReferenceEquals(optimized, method.Body)
             ? method.ControlFlow.InstructionEntryStacks
-            : ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
+            : StackDictionary.Empty;
         var settled = false;
         for (var depth = 0; depth < MaximumInliningDepth; depth++)
         {
@@ -180,7 +180,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
             if (!ReferenceEquals(reduced, optimized))
             {
                 optimized = reduced;
-                entryStacks = ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
+                entryStacks = StackDictionary.Empty;
             }
             // A field accessor becomes the field access it performs, so inlining
             // sees a read of the value rather than a call given its address. The
@@ -191,7 +191,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
             if (!ReferenceEquals(folded, optimized))
             {
                 optimized = folded;
-                entryStacks = ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
+                entryStacks = StackDictionary.Empty;
             }
             // The inliner reads each call's entry stack, as it inlines a value-type method or forwards an
             // address, so a body a rewrite above changed is validated again. A direct call keeps the stack
@@ -225,12 +225,12 @@ internal sealed class ManagedMethodOptimizationPipeline(
             optimized = _staticDataViews.Optimize(new(method.Method, validated));
             entryStacks = ReferenceEquals(optimized, inlined)
                 ? validated.InstructionEntryStacks
-                : ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty;
+                : StackDictionary.Empty;
         }
         // The last round's inlined calls have not been devirtualized yet.
         if (!settled)
         {
-            optimized = _devirtualizer.Rewrite(optimized, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
+            optimized = _devirtualizer.Rewrite(optimized, StackDictionary.Empty);
         }
         // Inlined callees leave receivers and allocations that nothing reads,
         // objects reached only for their fields, finally handlers with nothing

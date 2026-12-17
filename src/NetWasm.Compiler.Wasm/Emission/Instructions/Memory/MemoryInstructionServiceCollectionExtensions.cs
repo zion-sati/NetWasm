@@ -14,6 +14,7 @@ internal static class MemoryInstructionServiceCollectionExtensions
     {
         services.AddSingleton<IStaticInitializerGuardResolver, StaticInitializerGuardResolver>();
         services.AddSingleton<IStaticInitializationEmitter, StaticInitializationEmitter>();
+        services.AddSingleton<IPreciseStaticConstructorClassifier, PreciseStaticConstructorClassifier>();
         services.AddSingleton<IMethodInitializationTriggerClassifier, MethodInitializationTriggerClassifier>();
         services.AddSingleton<IStaticFieldInitializationClassifier, StaticFieldInitializationClassifier>();
         services.AddSingleton<IReferenceWriteBarrierEmitter, ReferenceWriteBarrierEmitter>();

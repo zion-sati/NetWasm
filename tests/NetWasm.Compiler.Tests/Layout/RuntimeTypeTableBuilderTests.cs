@@ -153,11 +153,13 @@ public sealed class RuntimeTypeTableBuilderTests
         CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(new AssemblyIdentity("System.Private.CoreLib"), "System", "Nullable`1", true), [underlying]);
 
     // A generic parameter is based on ValueType under the struct constraint and on Object otherwise,
-    // as .NET reports them, and takes its owner's attributes into its flags.
+    // as .NET reports them, and takes its owner's attributes into its flags; a program without
+    // ValueType's facts stops the build rather than give a struct-constrained parameter no base.
     [Theory]
-    [InlineData(0, 4)]
-    [InlineData(0x18, 5)]
-    public void AGenericParameterIsBasedOnObjectOrValueType(int attributes, int expectedBase)
+    [InlineData(0, 4, true)]
+    [InlineData(0x18, 5, true)]
+    [InlineData(0x18, -1, false)]
+    public void AGenericParameterIsBasedOnObjectOrValueType(int attributes, int expectedBase, bool valueTypeFacts)
     {
         var state = State();
         state.PendingTypeFacts[0] = state.PendingTypeFacts[0] with
@@ -167,12 +169,21 @@ public sealed class RuntimeTypeTableBuilderTests
         state.MetadataTypeDescriptors.Add(new(CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, false), 4));
         state.PendingTypeFacts.Add(new(CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, false),
             Definition("Object"), 4));
-        var valueType = CliTypeIdentity.Named(Assembly, "System", "ValueType", false);
-        state.MetadataTypeDescriptors.Add(new(valueType, 5));
-        state.PendingTypeFacts.Add(new(valueType, Definition("ValueType"), 5));
+        if (valueTypeFacts)
+        {
+            var valueType = CliTypeIdentity.Named(Assembly, "System", "ValueType", false);
+            state.MetadataTypeDescriptors.Add(new(valueType, 5));
+            state.PendingTypeFacts.Add(new(valueType, Definition("ValueType"), 5));
+        }
         var encoder = new CapturingEncoder();
+        var builder = Builder(Program(declaring: false) with { RequiresTypeFacts = true }, state, encoder);
 
-        Builder(Program(declaring: false) with { RequiresTypeFacts = true }, state, encoder).Build();
+        if (expectedBase < 0)
+        {
+            Assert.Throws<InvalidOperationException>(() => builder.Build());
+            return;
+        }
+        builder.Build();
 
         var parameter = Assert.Single(encoder.Request!.Entries, entry => entry.TypeId == 3);
         Assert.Equal(expectedBase, parameter.BaseTypeId);

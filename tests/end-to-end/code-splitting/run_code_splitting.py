@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -98,22 +99,36 @@ def main():
         run('restore', ['dotnet', 'restore', 'App.csproj', '--configfile', 'NuGet.Config', *properties])
         run('build', ['dotnet', 'build', 'App.csproj', '-c', args.configuration, '--no-restore',
                       '--disable-build-servers', *properties])
-        deployment = next((cell / 'bin' / args.configuration).glob('*/NodeSplit.netwasm'))
+        # dotnet run prepares the Node.js host, and prepares it again when it finds it changed; the checks that take
+        # pieces out of the deployment run the command it computes, which uses the host as it is.
+        lines = program('all', 'all')
+        # As dotnet run --no-build evaluates it; the properties are the one JSON object the call prints.
+        printed = '\n'.join(run('command', [
+            'dotnet', 'msbuild', 'App.csproj', '-nologo', '-t:ComputeRunArguments', '-p:NoBuild=true',
+            f'-p:Configuration={args.configuration}', *properties,
+            '-getProperty:RunCommand', '-getProperty:RunArguments']))
+        command = json.loads(printed[printed.index('{'):printed.rindex('}') + 1])['Properties']
+        # Windows paths keep their backslashes: the arguments are quoted, not escaped.
+        arguments = [quoted or bare for quoted, bare in re.findall(r'"([^"]*)"|(\S+)', command['RunArguments'])]
+        deployment = Path(arguments[0]).parent
+
+        def direct(name, mode):
+            return run(name, [command['RunCommand'], *arguments, mode])
+
         manifest = json.loads((deployment / 'deployment.json').read_text())
         pieces = sorted(a['relativePath'] for a in manifest['artifacts'] if a['role'] == 'lazy-piece')
         row['pieces'] = {name: (deployment / name).stat().st_size for name in pieces}
         row['application'] = (deployment / 'NodeSplit.wasm').stat().st_size
         assert pieces == (['NodeSplit.editor.lazy.wasm', 'NodeSplit.reports.lazy.wasm'] if split == 'true' else [])
-        lines = program('all', 'all')
         assert lines[0] == f'split={split.capitalize()}', lines
         outputs[variant] = lines[1:]
         if split == 'true':
             # A piece is read when the program first uses it, not before.
             (deployment / 'NodeSplit.editor.lazy.wasm').unlink()
-            assert program('reports-only', 'reports')[1:] == outputs[variant][:2]
+            assert direct('reports-only', 'reports')[1:] == outputs[variant][:2]
             (deployment / 'NodeSplit.reports.lazy.wasm').unlink()
-            assert program('main-only', 'main')[1:] == outputs[variant][:1]
-            missing = program('missing', 'missing')[2:]
+            assert direct('main-only', 'main')[1:] == outputs[variant][:1]
+            missing = direct('missing', 'missing')[2:]
             assert len(missing) == 2 and all(line.startswith('attempt ') for line in missing), missing
         # The Node.js JavaScript module host: the same code through open().
         run('module-restore', ['dotnet', 'restore', 'module/App.csproj', '--configfile', 'NuGet.Config', *properties])

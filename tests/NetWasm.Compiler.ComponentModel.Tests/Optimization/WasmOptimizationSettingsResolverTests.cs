@@ -725,32 +725,20 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.True(resolver.Resolve(FinalWasmOptimization.Oz, new(MergeSimilarFunctions: true)).MergeSimilarFunctions);
     }
 
-    // The loop layout reads modules without typed references, through which merged similar functions are called.
-    [Fact]
-    public void MergingSimilarFunctionsKeepsWasmOptsLoopLayout()
-    {
-        var resolver = new WasmOptimizationSettingsResolver();
-
-        Assert.Equal(LoopBranchLayoutPolicy.FallThrough, resolver.Resolve(FinalWasmOptimization.O3).LoopBranchLayout);
-        Assert.Equal(LoopBranchLayoutPolicy.FallThrough,
-            resolver.Resolve(FinalWasmOptimization.O3, new(MergeSimilarFunctions: false)).LoopBranchLayout);
-        Assert.Equal(LoopBranchLayoutPolicy.Disabled,
-            resolver.Resolve(FinalWasmOptimization.O3, new(MergeSimilarFunctions: true)).LoopBranchLayout);
-    }
-
-    // The operand order reads modules without typed references too.
+    // A merged similar function is called through a typed reference, which the loop layout and the operand order
+    // read, so merging similar functions keeps both.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void MergingSimilarFunctionsKeepsWasmOptsOperandOrder(FinalWasmOptimization preset)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MergingSimilarFunctionsKeepsTheLoopLayoutAndTheOperandOrder(bool merge)
     {
         var resolver = new WasmOptimizationSettingsResolver();
+        var options = new WasmOptimizationOverrides(MergeSimilarFunctions: merge);
 
-        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, resolver.Resolve(preset).CommutativeOperandOrder);
-        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal,
-            resolver.Resolve(preset, new(MergeSimilarFunctions: false)).CommutativeOperandOrder);
-        Assert.Equal(CommutativeOperandOrderPolicy.Disabled,
-            resolver.Resolve(preset, new(MergeSimilarFunctions: true)).CommutativeOperandOrder);
+        Assert.Equal(LoopBranchLayoutPolicy.FallThrough,
+            resolver.Resolve(FinalWasmOptimization.O3, options).LoopBranchLayout);
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, resolver.Resolve(FinalWasmOptimization.O1, options).CommutativeOperandOrder);
+        Assert.Equal(CommutativeOperandOrderPolicy.ByLocal, resolver.Resolve(FinalWasmOptimization.Oz, options).CommutativeOperandOrder);
     }
 
     [Theory]

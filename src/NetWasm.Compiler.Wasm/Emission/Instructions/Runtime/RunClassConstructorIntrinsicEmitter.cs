@@ -74,11 +74,9 @@ internal sealed class RunClassConstructorIntrinsicEmitter(
         CliTypeIdentity type,
         IEntryLookup<string, StaticInitializerGuard> guards)
     {
-        var initializer = definitions.ResolveTypeIdentity(type).Methods
-            .Select(methods.GetMethod)
-            .SingleOrDefault(method => method.Name == ".cctor");
-        if (initializer is null)
+        if (definitions.ResolveTypeIdentity(type).FindStaticConstructor(methods) is not { } initializerKey)
             return null;
+        var initializer = methods.GetMethod(initializerKey);
         var key = type.Shape == CliTypeShape.GenericInstantiation
             ? $"{type.CanonicalName}::0x{initializer.Key.MetadataToken:x8}"
             : StaticInitializerGuard.KeyFor(initializer.Key);

@@ -20,6 +20,8 @@ public sealed class SerializedTypeNameResolverTests
     [InlineData("Example.Same[,]", "[Source]Example.Same[,]")]
     [InlineData("Example.Same*", "[Source]Example.Same*")]
     [InlineData("Example.Same&", "[Source]Example.Same&")]
+    [InlineData("System.Int32, Facade", "primitive:i4")]
+    [InlineData("Example.Same, Facade, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a", "[Other]Example.Same")]
     public void ResolvesShapesAndAssemblyQualification(string name, string expected)
     {
         var (resolver, source) = Create();
@@ -75,7 +77,11 @@ public sealed class SerializedTypeNameResolverTests
             new Dictionary<int, MethodDefinitionModel>(), new Dictionary<int, System.Reflection.Metadata.EntityHandle>(),
             new Dictionary<int, ImmutableArray<System.Reflection.Metadata.EntityHandle>>())
         {
-            AssemblyIdentityAliases = new(ImmutableDictionary<string, string>.Empty.Add("Alias", "Other")),
+            // Facade forwards its types, as .NET's System.Runtime forwards to the core library.
+            AssemblyIdentityAliases = new(ImmutableDictionary<string, string>.Empty.Add("Alias", "Other"),
+                ImmutableDictionary<(AssemblyIdentity, string), AssemblyIdentity>.Empty
+                    .Add((new("Facade"), "System.Int32"), new("Core"))
+                    .Add((new("Facade"), "Example.Same"), new("Other"))),
         };
         return (resolver, source);
     }

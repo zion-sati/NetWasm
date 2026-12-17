@@ -19,8 +19,6 @@ internal sealed class ExceptionGroupParentMapBuilder(IExceptionScopeFinder excep
     public IReadOnlyDictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft?> Build(
         ImmutableArray<StructuredExceptionGroupDraft> exceptionGroups)
     {
-        var parents = new Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft?>(
-            ReferenceEqualityComparer.Instance);
         var sources = new Dictionary<StructuredExceptionGroupDraft, ExceptionGroupSource>(
             ReferenceEqualityComparer.Instance);
         foreach (var exceptionGroup in exceptionGroups)
@@ -36,6 +34,99 @@ internal sealed class ExceptionGroupParentMapBuilder(IExceptionScopeFinder excep
         var forms = new Dictionary<(int TryOffset, int TryLength), StructuredExceptionGroupDraft>();
         foreach (var exceptionGroup in exceptionGroups) forms.TryAdd(Lexical(exceptionGroup), exceptionGroup);
 
+        return Nested(exceptionGroups, sources, forms) ?? Searched(exceptionGroups, sources, forms);
+    }
+
+    // Each group's parent from one sort and one stack sweep over the groups' ranges, when they nest as ECMA-335 II.19
+    // has a method's protected regions nest: a group's span (its try through its last handler) holds its own try,
+    // filters and handlers directly, and a span inside another group's lies within one of that group's tries, filters
+    // or handlers, which holds it immediately and is its parent's. The ranges a position lies in are then a chain, the
+    // stack, so each span's parent is the scope under it, with no search over every group around it. Null when the
+    // ranges nest any other way (a handler or filter before its try, code of another group between a try and its
+    // handlers, invalid IL): the search answers those, and keeps rejecting a group with two immediate parents.
+    private static Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft?>? Nested(
+        ImmutableArray<StructuredExceptionGroupDraft> exceptionGroups,
+        Dictionary<StructuredExceptionGroupDraft, ExceptionGroupSource> sources,
+        Dictionary<(int TryOffset, int TryLength), StructuredExceptionGroupDraft> forms)
+    {
+        // A group's forms share its ranges, so each range is taken once, from the form listed first; forms whose clauses
+        // differ go to the search, which tests each form's own.
+        var lexical = exceptionGroups.Where(group => ReferenceEquals(forms[Lexical(group)], group)).ToArray();
+        foreach (var exceptionGroup in exceptionGroups)
+        {
+            if (!Ranges(sources[exceptionGroup]).SequenceEqual(Ranges(sources[forms[Lexical(exceptionGroup)]])))
+                return null;
+        }
+        var ranges = new List<(int Start, int End, bool Span, int Group)>();
+        for (var group = 0; group < lexical.Length; group++)
+        {
+            var source = sources[lexical[group]];
+            ranges.Add((source.TryOffset, source.Extent, true, group));
+            ranges.Add((source.TryOffset, source.TryEnd, false, group));
+            foreach (var region in source.Regions)
+            {
+                if (region.FilterOffset is int filter)
+                {
+                    if (filter < source.TryEnd) return null;
+                    ranges.Add((filter, region.HandlerOffset, false, group));
+                }
+                if (region.HandlerOffset < source.TryEnd) return null;
+                ranges.Add((region.HandlerOffset, checked(region.HandlerOffset + region.HandlerLength), false, group));
+            }
+        }
+        // Outer first: by start, then the longer range, then a try, filter or handler ahead of a span it equals, which
+        // it holds.
+        ranges.Sort((left, right) =>
+            left.Start != right.Start ? left.Start.CompareTo(right.Start)
+            : left.End != right.End ? right.End.CompareTo(left.End)
+            : left.Span != right.Span ? left.Span.CompareTo(right.Span)
+            : left.Group.CompareTo(right.Group));
+        var parents = new int[lexical.Length];
+        // The method's code holds every range, as a scope of no group: a span directly inside it has no parent.
+        var open = new Stack<(int End, bool Span, int Group)>();
+        open.Push((int.MaxValue, false, -1));
+        foreach (var range in ranges)
+        {
+            while (open.Peek().End <= range.Start) open.Pop();
+            var holder = open.Peek();
+            if (holder.End < range.End) return null;
+            if (range.Span)
+            {
+                // A span directly inside another span lies between that group's try and handlers.
+                if (holder.Span) return null;
+                parents[range.Group] = holder.Group;
+            }
+            // A try, filter or handler lies directly inside its own group's span, not inside another of its scopes.
+            else if (!holder.Span || holder.Group != range.Group)
+            {
+                return null;
+            }
+            open.Push((range.End, range.Span, range.Group));
+        }
+
+        var index = new Dictionary<(int TryOffset, int TryLength), int>();
+        for (var group = 0; group < lexical.Length; group++) index.Add(Lexical(lexical[group]), group);
+        var result = new Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft?>(
+            ReferenceEqualityComparer.Instance);
+        foreach (var exceptionGroup in exceptionGroups)
+        {
+            var parent = parents[index[Lexical(exceptionGroup)]];
+            result.Add(exceptionGroup, parent < 0 ? null : lexical[parent]);
+        }
+        return result;
+    }
+
+    private static IEnumerable<(int? Filter, int Handler, int Length)> Ranges(ExceptionGroupSource source) =>
+        source.Regions.Select(region => (region.FilterOffset, region.HandlerOffset, region.HandlerLength));
+
+    // Each group's parent by testing every group open around it: for methods whose ranges Nested does not answer.
+    private Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft?> Searched(
+        ImmutableArray<StructuredExceptionGroupDraft> exceptionGroups,
+        Dictionary<StructuredExceptionGroupDraft, ExceptionGroupSource> sources,
+        Dictionary<(int TryOffset, int TryLength), StructuredExceptionGroupDraft> forms)
+    {
+        var parents = new Dictionary<StructuredExceptionGroupDraft, StructuredExceptionGroupDraft?>(
+            ReferenceEqualityComparer.Instance);
         var containersOf = Containers(exceptionGroups, sources);
         foreach (var candidate in exceptionGroups)
         {

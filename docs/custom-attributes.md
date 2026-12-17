@@ -164,6 +164,60 @@ Retention follows reachable queries:
   matching attribute on its target. Where one of those, an attribute the program
   never names, cannot be built at compile time, the query keeps its fallback.
 
+## Validating an object's properties
+
+`System.ComponentModel.DataAnnotations.Validator` validates an object's
+properties, or one property, against their validation attributes:
+`TryValidateObject`, `ValidateObject`, `TryValidateProperty`,
+`ValidateProperty`, their async forms, and a `ValidationContext`'s
+`DisplayName` from a `[Display]` on its member.
+
+```csharp
+sealed class Order
+{
+    [Required] public string? Customer { get; set; }
+    [Range(1, 100)] public int Quantity { get; set; }
+}
+
+var order = new Order { Quantity = 0 };
+var results = new List<ValidationResult>();
+bool valid = Validator.TryValidateObject(order, new ValidationContext(order), results, validateAllProperties: true);
+// false: "The Customer field is required.", "The field Quantity must be between 1 and 100."
+```
+
+.NET finds the properties and their attributes through `TypeDescriptor`. NetWasm
+builds them into the program instead, for each of the program's run-time types
+(as [above](#targets-known-only-at-run-time)) that carries a
+`ValidationAttribute` on itself, or a `ValidationAttribute` or `[Display]` on a
+property: those of its public instance properties, most-derived first, with
+their types and validation and `[Display]` attributes, and a getter for each
+that carries a `ValidationAttribute`, the only values `Validator` reads. An
+override keeps the attributes of the declarations it overrides where their
+`AttributeUsage` is inherited, and a later attribute of a type replaces an
+earlier one unless the usage allows multiple, as `TypeDescriptor` merges them.
+The results, their order and their messages are .NET's, and an exception from a
+getter arrives wrapped in `TargetInvocationException` with .NET's message.
+
+`TryValidateProperty` and `ValidateProperty` also check a member name and its
+value's type against the type's other public instance properties, as .NET does;
+their names and types are built in only where the program calls one of them.
+Validation finds nothing on a type that carries no validation or `[Display]`
+attribute: an object of one is valid, and `TryValidateProperty` on it accepts
+any member name and value where .NET throws `ArgumentException` for an unknown
+name or a value of the wrong type. The type-level attributes `TypeDescriptor`
+adds from the interfaces a type implements are not read, and neither are those
+of a `TypeDescriptionProvider` registered at run time, such as one for
+`[MetadataType]`. `IValidatableObject.Validate` runs as on .NET.
+`CustomValidationAttribute` looks its method up by name at run time and throws
+`PlatformNotSupportedException` when it validates.
+
+The table holds only the run-time types that carry those attributes, the
+properties that carry them, and the others' names and types where the program
+calls `TryValidateProperty` or `ValidateProperty`. A program that uses neither
+`Validator` nor `ValidationContext` carries none of it; one that only validates
+values against the attributes it passes (`TryValidateValue`) usually has no such
+type, and its table is empty.
+
 ## Queries outside these bounds
 
 A reachable call to one of these APIs outside the bounds compiles, and throws

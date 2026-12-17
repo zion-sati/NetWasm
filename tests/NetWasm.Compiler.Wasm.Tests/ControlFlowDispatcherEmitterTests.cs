@@ -575,13 +575,6 @@ public sealed class ControlFlowDispatcherEmitterTests
             emitBlock,
             null!,
             emitSequence));
-        Assert.Throws<ArgumentNullException>(() => EmitThroughCapability(
-            emitter,
-            code,
-            new(Method(dispatcher), dispatcher, 0),
-            emitBlock,
-            emitCondition,
-            null!));
     }
 
     [Fact]
@@ -677,13 +670,13 @@ public sealed class ControlFlowDispatcherEmitterTests
         ControlFlowDispatcherEmissionRequest? request,
         Action<StructuredDispatcherBlock>? emitBlock,
         Action<StructuredDispatcherBlock>? emitCondition,
-        Action<StructuredSequence, int>? emitSequence) =>
-        ((IControlFlowDispatcherEmitter)emitter).Emit(
-            code!,
-            request!,
-            emitBlock!,
-            emitCondition!,
-            emitSequence!);
+        Action<StructuredSequence, int>? emitSequence)
+    {
+        foreach (var exit in ((IControlFlowDispatcherEmitter)emitter).Emit(code!, request!, emitBlock!, emitCondition!))
+        {
+            emitSequence!(exit.Body, exit.LabelDepth);
+        }
+    }
 
     private static ControlFlowDispatcherEmitter CreateEmitter() =>
         new(new DispatcherBranchTablePlanner());

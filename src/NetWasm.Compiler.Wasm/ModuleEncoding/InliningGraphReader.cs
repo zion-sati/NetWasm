@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -25,26 +26,24 @@ internal sealed class InliningGraphReader(IWasmIndexOperandScanner scanner) : II
         ArgumentNullException.ThrowIfNull(functions);
         ArgumentOutOfRangeException.ThrowIfNegative(functionImportCount);
         var count = functions.Count;
+        // Each body's references to defined functions, read on all cores and taken in function order below.
+        var references = OrderedParallel.Map(count, caller => References(functions[caller].Body, functionImportCount, count));
         var callees = new List<int>?[count];
         var calls = new int[count];
         var referenced = new bool[count];
         for (var caller = 0; caller < count; caller++)
         {
-            var body = functions[caller].Body;
-            foreach (var operand in _scanner.Scan(body))
+            foreach (var reference in references[caller])
             {
-                var callee = (long)operand.Index - functionImportCount;
-                if (operand.Space != WasmIndexSpace.Function || callee < 0 || callee >= count)
-                    continue;
                 // A ref.func makes the function a value; Binaryen inlines no such function by its one caller.
-                if (body[operand.Offset - 1] == RefFunc)
+                if (reference < 0)
                 {
-                    referenced[callee] = true;
+                    referenced[~reference] = true;
                     continue;
                 }
-                calls[callee]++;
-                if (callee != caller)
-                    (callees[caller] ??= []).Add((int)callee);
+                calls[reference]++;
+                if (reference != caller)
+                    (callees[caller] ??= []).Add(reference);
             }
         }
 
@@ -84,5 +83,19 @@ internal sealed class InliningGraphReader(IWasmIndexOperandScanner scanner) : II
             order.MoveToImmutable(),
             [.. Enumerable.Range(0, count).Select(function =>
                 Inlined(function) && !functions[function].IsAggressiveInlining)]);
+    }
+
+    // The defined functions a body names, in body order: a call's callee, or the complement of a function a ref.func
+    // takes as a value.
+    private int[] References(byte[] body, int functionImportCount, int count)
+    {
+        var references = new List<int>();
+        foreach (var operand in _scanner.Scan(body))
+        {
+            var callee = (long)operand.Index - functionImportCount;
+            if (operand.Space != WasmIndexSpace.Function || callee < 0 || callee >= count) continue;
+            references.Add(body[operand.Offset - 1] == RefFunc ? ~(int)callee : (int)callee);
+        }
+        return [.. references];
     }
 }

@@ -3,6 +3,20 @@
 **Compact is the default garbage collector**.
 You do not need to configure a collector to build an application.
 
+**For server-side workloads, choose NetWasmGC or NetWasmGen.** Compact is the
+default because it keeps the download and memory smallest, which matters most
+for code shipped to browsers and for small tools. Its collections take longer
+as the live heap grows, so a service, a batch job or any program that keeps a
+large heap alive while it allocates will usually run faster with `NetWasm`, or
+with `NetWasmGen` when it keeps a large set of objects alive while short-lived
+ones come and go (see [when to choose NetWasmGen](#when-to-choose-netwasmgen)):
+
+```xml
+<PropertyGroup>
+  <NetWasmGarbageCollector>NetWasm</NetWasmGarbageCollector>
+</PropertyGroup>
+```
+
 ## Collector choices
 
 Compact is the size-first, precise, non-moving mark-and-sweep collector.

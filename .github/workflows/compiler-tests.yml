@@ -254,8 +254,13 @@ jobs:
             --settings-output "$settings" "${selection[@]}"
           collection=()
           if [[ "$COVERAGE" == true ]]; then
-            collection=(--collect "XPlat Code Coverage" --
-              DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json)
+            # coverlet.msbuild, not its data collector: a step of Directory.Build.targets keeps compiler-generated
+            # classes in the report, and only the MSBuild integration runs build steps before the report is made.
+            collection=(/p:CollectCoverage=true /p:CoverletOutputFormat=json
+              "/p:CoverletOutput=$RUNNER_TEMP/compiler-test-results/compiler/coverage.json")
+            # Coverlet writes the hits as the test host exits, and vstest stops the host 100 ms after the run unless
+            # told to wait: a host stopped sooner leaves its modules' hits out of the report.
+            export VSTEST_TESTHOST_SHUTDOWN_TIMEOUT=60000
           fi
           dotnet test "$project" -c Release --no-build --no-restore \
             --disable-build-servers --nologo --settings "$settings" \

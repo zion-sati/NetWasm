@@ -1,3 +1,279 @@
+diff --git a/crates/js-component-bindgen-component/src/lib.rs b/crates/js-component-bindgen-component/src/lib.rs
+index 5090e7a..16b4b6d 100644
+--- a/crates/js-component-bindgen-component/src/lib.rs
++++ b/crates/js-component-bindgen-component/src/lib.rs
+@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, path::PathBuf};
+ use anyhow::{Context as _, Result};
+ 
+ use js_component_bindgen::source::wit_parser::{Resolve, UnresolvedPackageGroup};
+-use js_component_bindgen::{TranspileConfig, transpile_with_config};
++use js_component_bindgen::{TranspileConfig, TranspiledFiles, transpile_files};
+ use wit_component::{DecodedWasm, WitPrinter};
+ 
+ /// Calls [`write!`] with the passed arguments and unwraps the result.
+@@ -47,16 +47,24 @@ use bindings::exports::local::js_component_bindgen::scripts::{
+     self, ScriptComponentOpts, ScriptEngineBackend, ScriptEngineWitInput, ScriptEngineWorld,
+ };
+ use bindings::{
+-    AsyncImportsExports, AsyncMode, BindingsMode, EnabledFeatureSet, ExportType, GenerateOptions,
+-    InstantiationMode, PackageMismatch, Transpiled, TypeGenerationOptions, UnpackError, Wit,
++    AsyncImportsExports, AsyncMode, BindingsMode, ByteRange, EnabledFeatureSet, ExportType,
++    FileContents, GenerateOptions, InstantiationMode, PackageMismatch, Transpiled,
++    TypeGenerationOptions, UnpackError, Wit,
+ };
+ 
++/// The Component Model's limit on the byte length of one list that a component
++/// returns (`MAX_LIST_BYTE_LENGTH` in the canonical ABI).
++const MAX_LIST_BYTE_LENGTH: usize = (1 << 28) - 1;
++
+ /// Implementation of the `js-component-bindgen` world
+ struct JsComponentBindgenComponent;
+ 
+ impl bindings::Guest for JsComponentBindgenComponent {
+     fn generate(component: Vec<u8>, options: GenerateOptions) -> Result<Transpiled, String> {
+         let component = wat::parse_bytes(&component).map_err(|e| format!("{e}"))?;
++        // Ranges are only meaningful to the caller in the bytes it passed, not in
++        // a binary encoded here from text.
++        let ranges_reach_caller = matches!(component, std::borrow::Cow::Borrowed(_));
+         let opts = js_component_bindgen::TranspileOpts::builder()
+             .name(options.name)
+             .no_typescript(options.no_typescript.unwrap_or(false))
+@@ -101,11 +109,12 @@ impl bindings::Guest for JsComponentBindgenComponent {
+             )
+             .build();
+ 
+-        let js_component_bindgen::Transpiled {
++        let TranspiledFiles {
+             files,
+             imports,
+             mut exports,
+-        } = transpile_with_config(
++            ..
++        } = transpile_files(
+             &component,
+             TranspileConfig::builder()
+                 .opts(opts)
+@@ -115,6 +124,34 @@ impl bindings::Guest for JsComponentBindgenComponent {
+         .map_err(|e| format!("{e:?}"))
+         .map_err(|e| e.to_string())?;
+ 
++        let files = files
++            .into_iter()
++            .map(|(name, contents)| {
++                let contents = match contents {
++                    js_component_bindgen::FileContents::ComponentRange(range)
++                        if ranges_reach_caller =>
++                    {
++                        FileContents::ComponentRange(ByteRange {
++                            offset: range.start as u64,
++                            length: range.len() as u64,
++                        })
++                    }
++                    contents => {
++                        let bytes = contents.into_bytes(&component);
++                        if bytes.len() > MAX_LIST_BYTE_LENGTH {
++                            return Err(format!(
++                                "generated file {name} is {} bytes, over the {MAX_LIST_BYTE_LENGTH} \
++                                 bytes the Component Model allows one list returned from a component",
++                                bytes.len()
++                            ));
++                        }
++                        FileContents::Bytes(bytes)
++                    }
++                };
++                Ok((name, contents))
++            })
++            .collect::<Result<_, String>>()?;
++
+         Ok(Transpiled {
+             files,
+             imports,
+diff --git a/crates/js-component-bindgen-component/wit/js-component-bindgen.wit b/crates/js-component-bindgen-component/wit/js-component-bindgen.wit
+index 072e3f5..786c251 100644
+--- a/crates/js-component-bindgen-component/wit/js-component-bindgen.wit
++++ b/crates/js-component-bindgen-component/wit/js-component-bindgen.wit
+@@ -59,6 +59,7 @@ interface scripts {
+ 
+ world js-component-bindgen {
+   type files = list<tuple<string, list<u8>>>;
++  type generated-files = list<tuple<string, file-contents>>;
+   type maps = list<tuple<string, string>>;
+   type package-spec = string;
+   type package-name = string;
+@@ -264,8 +265,24 @@ world js-component-bindgen {
+     instance,
+   }
+ 
++  /// A byte range of the component given to `generate`.
++  record byte-range {
++    offset: u64,
++    length: u64,
++  }
++
++  /// The contents of a generated file.
++  variant file-contents {
++    /// The file's bytes.
++    bytes(list<u8>),
++    /// A core module that the component given to `generate` holds unchanged:
++    /// its byte range there. Returning the range instead of a copy keeps a core
++    /// module of any size within the Component Model's limit on one list.
++    component-range(byte-range),
++  }
++
+   record transpiled {
+-    files: files,
++    files: generated-files,
+     imports: list<string>,
+     exports: list<tuple<string, export-type>>
+   }
+diff --git a/crates/js-component-bindgen/src/core.rs b/crates/js-component-bindgen/src/core.rs
+index 70a06d0..ef55240 100644
+--- a/crates/js-component-bindgen/src/core.rs
++++ b/crates/js-component-bindgen/src/core.rs
+@@ -206,6 +206,16 @@ impl<'a> Translation<'a> {
+         }
+     }
+ 
++    /// Returns the byte range of this module in `component`, the component it
++    /// was translated from, if the module is that part of it unchanged (not
++    /// augmented).
++    pub fn component_range(&self, component: &[u8]) -> Option<std::ops::Range<usize>> {
++        match self {
++            Translation::Normal(translation) => range_within(component, translation.wasm),
++            Translation::Augmented { .. } => None,
++        }
++    }
++
+     /// Returns an iterator over the imports for this module using the `args` as
+     /// supplied to the original module.
+     ///
+@@ -840,3 +850,32 @@ impl MultiMemoryCoreReencoder<'_, '_> {
+         func.instruction(&Call(function));
+     }
+ }
++
++/// The range `part` occupies in `whole`, if `part` is a slice of it.
++fn range_within(whole: &[u8], part: &[u8]) -> Option<std::ops::Range<usize>> {
++    let start = (part.as_ptr() as usize).checked_sub(whole.as_ptr() as usize)?;
++    let end = start.checked_add(part.len())?;
++    (end <= whole.len()).then_some(start..end)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::range_within;
++
++    #[test]
++    fn a_slice_has_its_range_in_the_bytes_it_borrows_from() {
++        let whole = [0u8; 16];
++        assert_eq!(range_within(&whole, &whole[3..9]), Some(3..9));
++        assert_eq!(range_within(&whole, &whole[..]), Some(0..16));
++        assert_eq!(range_within(&whole, &whole[16..]), Some(16..16));
++    }
++
++    #[test]
++    fn bytes_from_elsewhere_have_no_range() {
++        let whole = vec![0u8; 16];
++        let elsewhere = whole.clone();
++        assert_eq!(range_within(&whole, &elsewhere), None);
++        assert_eq!(range_within(&whole[4..8], &whole[2..6]), None);
++        assert_eq!(range_within(&whole[4..8], &whole[6..10]), None);
++    }
++}
+diff --git a/crates/js-component-bindgen/src/files.rs b/crates/js-component-bindgen/src/files.rs
+index b1f8ede..8a1f50b 100644
+--- a/crates/js-component-bindgen/src/files.rs
++++ b/crates/js-component-bindgen/src/files.rs
+@@ -1,8 +1,34 @@
+ use std::collections::btree_map::{BTreeMap, Entry};
++use std::ops::Range;
++
++/// The contents of a generated file.
++#[derive(Debug, Clone, PartialEq, Eq)]
++#[non_exhaustive]
++pub enum FileContents {
++    /// The file's bytes.
++    Bytes(Vec<u8>),
++    /// A core module that the transpiled component holds unchanged: its byte
++    /// range in that component.
++    ComponentRange(Range<usize>),
++}
++
++impl FileContents {
++    /// The file's bytes, reading a component range from `component`, the
++    /// component that was transpiled.
++    pub fn into_bytes(self, component: &[u8]) -> Vec<u8> {
++        match self {
++            FileContents::Bytes(bytes) => bytes,
++            FileContents::ComponentRange(range) => component[range].to_vec(),
++        }
++    }
++}
+ 
+ #[derive(Default)]
+ pub struct Files {
+     files: BTreeMap<String, Vec<u8>>,
++    /// The byte range in the transpiled component of each file that is a
++    /// verbatim part of it.
++    component_ranges: BTreeMap<String, Range<usize>>,
+ }
+ 
+ impl Files {
+@@ -13,19 +39,54 @@ impl Files {
+             }
+             Entry::Occupied(ref mut entry) => {
+                 entry.get_mut().extend_from_slice(contents);
++                self.component_ranges.remove(name);
+             }
+         }
+     }
+ 
++    /// Adds a file whose contents are `range` of the transpiled component.
++    pub fn push_component_range(&mut self, name: &str, contents: &[u8], range: Range<usize>) {
++        assert_eq!(contents.len(), range.len());
++        assert!(!self.files.contains_key(name), "file {name} already exists");
++        self.push(name, contents);
++        self.component_ranges.insert(name.to_owned(), range);
++    }
++
+     pub fn get_size(&mut self, name: &str) -> Option<usize> {
+         self.files.get(name).map(|data| data.len())
+     }
+ 
+     pub fn remove(&mut self, name: &str) -> Option<Vec<u8>> {
++        self.component_ranges.remove(name);
+         self.files.remove(name)
+     }
+ 
++    /// Moves a file to a new name, keeping what is known about its origin.
++    pub fn rename(&mut self, from: &str, to: &str) {
++        assert!(!self.files.contains_key(to), "file {to} already exists");
++        let contents = self.files.remove(from).expect("renamed file exists");
++        self.files.insert(to.to_owned(), contents);
++        if let Some(range) = self.component_ranges.remove(from) {
++            self.component_ranges.insert(to.to_owned(), range);
++        }
++    }
++
+     pub fn iter(&self) -> impl Iterator<Item = (&'_ str, &'_ [u8])> {
+         self.files.iter().map(|p| (p.0.as_str(), p.1.as_slice()))
+     }
++
++    /// The files in name order, each part of the transpiled component as its
++    /// range there rather than a copy.
++    pub fn into_contents(mut self) -> Vec<(String, FileContents)> {
++        self.files
++            .into_iter()
++            .map(|(name, bytes)| {
++                let contents = match self.component_ranges.remove(&name) {
++                    Some(range) => FileContents::ComponentRange(range),
++                    None => FileContents::Bytes(bytes),
++                };
++                (name, contents)
++            })
++            .collect()
++    }
+ }
 diff --git a/crates/js-component-bindgen/src/function_bindgen.rs b/crates/js-component-bindgen/src/function_bindgen.rs
 index 6dbae4a..03542aa 100644
 --- a/crates/js-component-bindgen/src/function_bindgen.rs
@@ -206,7 +482,7 @@ index ce10ba4..60ffdb4 100644
  
                          tick() {{
 diff --git a/crates/js-component-bindgen/src/intrinsics/mod.rs b/crates/js-component-bindgen/src/intrinsics/mod.rs
-index 44f3a5e..cd8f9cb 100644
+index 44f3a5e..6992d95 100644
 --- a/crates/js-component-bindgen/src/intrinsics/mod.rs
 +++ b/crates/js-component-bindgen/src/intrinsics/mod.rs
 @@ -409,6 +409,7 @@ impl Intrinsic {
@@ -221,9 +497,9 @@ index 44f3a5e..cd8f9cb 100644
                  let fn_name = args.require_intrinsic(Intrinsic::DebugLog);
                  output.push_str(&format!(
                      "
-+                    // Read once: in Node.js each process.env read queries the environment, and the
-+                    // runtime logs on every call it makes.
-+                    const {fn_name}Enabled = !!globalThis?.process?.env?.JCO_DEBUG;
++                    // Read once, as each process.env read queries Node.js's environment. A host that refuses
++                    // the read (Deno without JCO_DEBUG in a scoped --allow-env) is not debugging.
++                    const {fn_name}Enabled = (() => {{ try {{ return !!globalThis?.process?.env?.JCO_DEBUG; }} catch {{ return false; }} }})();
                      const {fn_name} = (...args) => {{
 -                        if (!globalThis?.process?.env?.JCO_DEBUG) {{ return; }}
 +                        if (!{fn_name}Enabled) {{ return; }}
@@ -856,10 +1132,196 @@ index 6316136..03543ce 100644
                          }}
  
                          getPendingEvent() {{
+diff --git a/crates/js-component-bindgen/src/lib.rs b/crates/js-component-bindgen/src/lib.rs
+index cd1b6a6..0f14f29 100644
+--- a/crates/js-component-bindgen/src/lib.rs
++++ b/crates/js-component-bindgen/src/lib.rs
+@@ -69,6 +69,18 @@ pub struct Transpiled {
+     pub exports: Vec<(String, transpile_bindgen::ExportKind)>,
+ }
+ 
++pub use files::FileContents;
++
++/// The result of [`transpile_files`]: as [`Transpiled`], except that each core
++/// module the component holds unchanged is given as its byte range in the
++/// component instead of a copy.
++#[non_exhaustive]
++pub struct TranspiledFiles {
++    pub files: Vec<(String, FileContents)>,
++    pub imports: Vec<String>,
++    pub exports: Vec<(String, transpile_bindgen::ExportKind)>,
++}
++
+ pub struct ComponentInfo {
+     pub imports: Vec<String>,
+     pub exports: Vec<(String, transpile_bindgen::ExportKind)>,
+@@ -125,9 +137,32 @@ pub fn transpile(component: &[u8], opts: TranspileOpts) -> Result<Transpiled> {
+ /// Transpile a component with additional configuration, including an optional
+ /// external Component Model runtime provider.
+ #[cfg(feature = "transpile-bindgen")]
+-pub fn transpile_with_config(component: &[u8], mut config: TranspileConfig) -> Result<Transpiled> {
++pub fn transpile_with_config(component: &[u8], config: TranspileConfig) -> Result<Transpiled> {
++    let TranspiledFiles {
++        files,
++        imports,
++        exports,
++    } = transpile_files(component, config)?;
++    Ok(Transpiled {
++        files: files
++            .into_iter()
++            .map(|(name, contents)| (name, contents.into_bytes(component)))
++            .collect(),
++        imports,
++        exports,
++    })
++}
++
++/// Transpile a component as [`transpile_with_config`] does, returning each core
++/// module the component holds unchanged as its byte range in `component`
++/// rather than a copy. A core module can be most of a component's size, and
++/// this lets a caller that still has the component's bytes skip the copy.
++#[cfg(feature = "transpile-bindgen")]
++pub fn transpile_files(component: &[u8], mut config: TranspileConfig) -> Result<TranspiledFiles> {
+     use wasmtime_environ::component::{Component, Translator};
+ 
++    let component_bytes = component;
++
+     normalize_transpile_config(&mut config)?;
+     let TranspileConfig {
+         mut opts,
+@@ -216,7 +251,11 @@ pub fn transpile_with_config(component: &[u8], mut config: TranspileConfig) -> R
+     // Insert all core wasm modules into the generated `Files` which will
+     // end up getting used in the `generate_instantiate` method.
+     for (i, module) in modules.iter() {
+-        files.push(&core_file_name(&name, i.as_u32()), module.wasm());
++        let file_name = core_file_name(&name, i.as_u32());
++        match module.component_range(component_bytes) {
++            Some(range) => files.push_component_range(&file_name, module.wasm(), range),
++            None => files.push(&file_name, module.wasm()),
++        }
+     }
+ 
+     let TranspileBindgenResult {
+@@ -245,12 +284,8 @@ pub fn transpile_with_config(component: &[u8], mut config: TranspileConfig) -> R
+             .context("failed to generate Typescript bindings")?;
+     }
+ 
+-    let mut files_out: Vec<(String, Vec<u8>)> = Vec::new();
+-    for (name, source) in files.iter() {
+-        files_out.push((name.to_string(), source.to_vec()));
+-    }
+-    Ok(Transpiled {
+-        files: files_out,
++    Ok(TranspiledFiles {
++        files: files.into_contents(),
+         imports,
+         exports,
+     })
+@@ -624,4 +659,87 @@ mod tests {
+         assert!(!source.contains("unused-runtime"));
+         assert!(!source.contains("_jcoResourceTableGetContext"));
+     }
++
++    /// A component of two core modules: an empty one (23 bytes with its name),
++    /// and one with enough functions (69 bytes) to stay over a base64 cutoff of
++    /// 40 bytes.
++    fn two_module_component() -> Vec<u8> {
++        wat::parse_str(
++            r#"
++                (component
++                    (core module $small)
++                    (core module $large
++                        (func (export "a") (result i32) i32.const 1)
++                        (func (export "b") (result i32) i32.const 2)
++                        (func (export "c") (result i32) i32.const 3)
++                    )
++                    (core instance (instantiate $small))
++                    (core instance (instantiate $large))
++                )
++            "#,
++        )
++        .unwrap()
++    }
++
++    /// Transpiles `component` both ways and checks that each component range
++    /// holds the bytes the copying form returns for that file, and that every
++    /// other file is the same. Returns the files given as ranges.
++    fn component_ranges(
++        component: &[u8],
++        opts: TranspileOpts,
++    ) -> Vec<(String, std::ops::Range<usize>)> {
++        let copied = transpile_with_config(
++            component,
++            TranspileConfig::builder().opts(opts.clone()).build(),
++        )
++        .unwrap();
++        let ranged =
++            transpile_files(component, TranspileConfig::builder().opts(opts).build()).unwrap();
++        assert_eq!(copied.files.len(), ranged.files.len());
++        let mut ranges = Vec::new();
++        for ((copied_name, copied_bytes), (name, contents)) in copied.files.iter().zip(ranged.files)
++        {
++            assert_eq!(copied_name, &name);
++            match contents {
++                FileContents::ComponentRange(range) => {
++                    assert_eq!(&component[range.clone()], copied_bytes.as_slice());
++                    ranges.push((name, range));
++                }
++                FileContents::Bytes(bytes) => assert_eq!(&bytes, copied_bytes),
++            }
++        }
++        assert_eq!(copied.imports, ranged.imports);
++        ranges
++    }
++
++    #[test]
++    fn unchanged_core_modules_come_back_as_component_ranges() {
++        let ranges = component_ranges(
++            &two_module_component(),
++            TranspileOpts::builder()
++                .name("ranges".into())
++                .instantiation_mode(InstantiationMode::Async)
++                .build(),
++        );
++        let names: Vec<&str> = ranges.iter().map(|(name, _)| name.as_str()).collect();
++        assert_eq!(names, ["ranges.core.wasm", "ranges.core2.wasm"]);
++    }
++
++    #[test]
++    fn a_renamed_core_module_keeps_its_component_range() {
++        // Without an instantiation mode the empty module is inlined as base64,
++        // and the other one takes its file name.
++        let component = two_module_component();
++        let ranges = component_ranges(
++            &component,
++            TranspileOpts::builder()
++                .name("renamed".into())
++                .base64_cutoff(40)
++                .build(),
++        );
++        assert_eq!(ranges.len(), 1);
++        let (name, range) = &ranges[0];
++        assert_eq!(name, "renamed.core.wasm");
++        assert!(range.len() >= 40);
++    }
+ }
 diff --git a/crates/js-component-bindgen/src/transpile_bindgen.rs b/crates/js-component-bindgen/src/transpile_bindgen.rs
-index 5a2dd91..4f66a45 100644
+index 5a2dd91..0d22b3f 100644
 --- a/crates/js-component-bindgen/src/transpile_bindgen.rs
 +++ b/crates/js-component-bindgen/src/transpile_bindgen.rs
+@@ -628,9 +628,9 @@ impl JsBindgen<'_> {
+                 // inlined
+                 if let Some(&replacement) = removed.iter().next() {
+                     assert!(removed.remove(&replacement) && removed.insert(i));
+-                    let data = files.remove(&name_idx).unwrap();
+-                    name_idx = core_file_name(name, replacement as u32);
+-                    files.push(&name_idx, &data);
++                    let renamed = core_file_name(name, replacement as u32);
++                    files.rename(&name_idx, &renamed);
++                    name_idx = renamed;
+                 }
+                 uwriteln!(
+                     compilation_promises,
 @@ -955,11 +955,22 @@ impl JsBindgen<'_> {
              "".into()
          };
@@ -883,3 +1345,96 @@ index 5a2dd91..4f66a45 100644
                }}
              "#,
          );
+diff --git a/packages/jco-transpile/src/transpile.ts b/packages/jco-transpile/src/transpile.ts
+index 1597a3f..cfd49a7 100644
+--- a/packages/jco-transpile/src/transpile.ts
++++ b/packages/jco-transpile/src/transpile.ts
+@@ -369,7 +369,15 @@ export async function transpileBytes(
+     if (!outDir.endsWith('/') && outDir !== '') {
+         outDir += '/';
+     }
+-    const files: [string, Uint8Array][] = generated.files.map(([name, source]) => [`${outDir}${name}`, source]);
++    // A core module the component holds unchanged comes back as its byte range in
++    // `component` rather than a copy, which keeps a core module of any size within
++    // the Component Model's limit on one list returned from a component.
++    const files: [string, Uint8Array][] = generated.files.map(([name, contents]) => [
++        `${outDir}${name}`,
++        contents.tag === 'component-range'
++            ? component.slice(Number(contents.val.offset), Number(contents.val.offset + contents.val.length))
++            : contents.val,
++    ]);
+ 
+     // Find JS files
+     const jsFile = files.find(([name]) => {
+diff --git a/packages/jco-transpile/test/external-runtime/browser/cases.js b/packages/jco-transpile/test/external-runtime/browser/cases.js
+index f1309d4..e99a56b 100644
+--- a/packages/jco-transpile/test/external-runtime/browser/cases.js
++++ b/packages/jco-transpile/test/external-runtime/browser/cases.js
+@@ -67,7 +67,8 @@ export async function transpileInBrowser({ componentPath, cmRuntimeEsModule, pro
+     const provider = await loadProvider(providerPath);
+     const bindgen = await import('/jco-transpile/vendor/js-component-bindgen-component.js');
+     await bindgen.$init;
+-    const output = await bindgen.generate(await fetchBytes(componentPath), {
++    const component = await fetchBytes(componentPath);
++    const output = await bindgen.generate(component, {
+         name: 'browser-generated',
+         noTypescript: true,
+         noNodejsCompat: true,
+@@ -77,11 +78,17 @@ export async function transpileInBrowser({ componentPath, cmRuntimeEsModule, pro
+             ? new URL(cmRuntimeEsModule, location.href).href
+             : cmRuntimeEsModule,
+     });
+-    const source = output.files.find(([name]) => name === 'browser-generated.js')?.[1];
++    const files = output.files.map(([name, contents]) => [
++        name,
++        contents.tag === 'component-range'
++            ? component.slice(Number(contents.val.offset), Number(contents.val.offset + contents.val.length))
++            : contents.val,
++    ]);
++    const source = files.find(([name]) => name === 'browser-generated.js')?.[1];
+     if (!source) {
+         throw new Error('transpilation did not produce browser-generated.js');
+     }
+-    const modules = new Map(output.files.filter(([name]) => name.endsWith('.wasm')));
++    const modules = new Map(files.filter(([name]) => name.endsWith('.wasm')));
+     const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+     try {
+         const bindings = await import(url);
+diff --git a/packages/jco-transpile/test/fixtures/browser/transpile.js b/packages/jco-transpile/test/fixtures/browser/transpile.js
+index 09a3d02..d4486d5 100644
+--- a/packages/jco-transpile/test/fixtures/browser/transpile.js
++++ b/packages/jco-transpile/test/fixtures/browser/transpile.js
+@@ -64,11 +64,17 @@ async function transpileOne(componentPath, cmRuntimeEsModule) {
+         map: WASI_MAP,
+         cmRuntimeEsModule,
+     });
+-    const source = output.files.find(([name]) => name === 'test.js')?.[1];
++    const files = output.files.map(([name, contents]) => [
++        name,
++        contents.tag === 'component-range'
++            ? new Uint8Array(component, Number(contents.val.offset), Number(contents.val.length))
++            : contents.val,
++    ]);
++    const source = files.find(([name]) => name === 'test.js')?.[1];
+     if (!source) {
+-        throw new Error(`transpile output did not contain test.js: ${output.files.map(([name]) => name)}`);
++        throw new Error(`transpile output did not contain test.js: ${files.map(([name]) => name)}`);
+     }
+-    const coreModules = new Map(output.files.filter(([name]) => name.endsWith('.wasm')));
++    const coreModules = new Map(files.filter(([name]) => name.endsWith('.wasm')));
+ 
+     // NOTE: the generated module is evaluated from a blob URL, which has no meaningful base
+     // for resolving relative URLs. In instantiation mode that is only safe because nothing is
+diff --git a/packages/jco-transpile/test/minify.ts b/packages/jco-transpile/test/minify.ts
+index a37ef08..56fc1d2 100644
+--- a/packages/jco-transpile/test/minify.ts
++++ b/packages/jco-transpile/test/minify.ts
+@@ -7,7 +7,7 @@ import { transpileBytes } from './transpilation.js';
+ vi.mock('../vendor/js-component-bindgen-component.js', () => ({
+     $init: Promise.resolve(),
+     generate: () => ({
+-        files: [['component.js', new TextEncoder().encode('export function instantiate( {')]],
++        files: [['component.js', { tag: 'bytes', val: new TextEncoder().encode('export function instantiate( {') }]],
+         imports: [],
+         exports: [],
+     }),

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -87,99 +88,19 @@ internal static class FilterCapturedSlots
         }
     }
 
-    private static IEnumerable<StructuredBlockId> EnumerateBlocks(
-        StructuredSequence sequence)
+    // The blocks of the sequence's occurrences in reading order, outside exception regions.
+    private static List<StructuredBlockId> EnumerateBlocks(StructuredSequence sequence)
     {
-        foreach (var region in sequence.Regions)
-        {
-            switch (region)
-            {
-                case StructuredCode code:
-                    yield return code.Occurrence.Block;
-                    break;
-                case StructuredSwitch table:
-                    yield return table.Head.Block;
-                    foreach (var block in table.Chain)
-                    {
-                        yield return block.Block;
-                    }
-                    break;
-                case StructuredIf conditional:
-                    yield return conditional.Condition.Block;
-                    foreach (var block in EnumerateBlocks(conditional.WhenTrue))
-                    {
-                        yield return block;
-                    }
-                    foreach (var block in EnumerateBlocks(conditional.WhenFalse))
-                    {
-                        yield return block;
-                    }
-                    break;
-                case StructuredLoop loop:
-                    if (loop.Condition is { } condition)
-                    {
-                        yield return condition.Block;
-                    }
-                    foreach (var block in EnumerateBlocks(loop.Body))
-                    {
-                        yield return block;
-                    }
-                    foreach (var block in EnumerateBlocks(loop.ContinueBody))
-                    {
-                        yield return block;
-                    }
-                    foreach (var block in EnumerateBlocks(loop.ExitBody))
-                    {
-                        yield return block;
-                    }
-                    break;
-                case StructuredPostTestLoop loop:
-                    foreach (var block in EnumerateBlocks(loop.Body))
-                    {
-                        yield return block;
-                    }
-                    yield return loop.Condition.Block;
-                    foreach (var block in EnumerateBlocks(loop.ContinueBody))
-                    {
-                        yield return block;
-                    }
-                    foreach (var block in EnumerateBlocks(loop.ExitBody))
-                    {
-                        yield return block;
-                    }
-                    break;
-                case StructuredDispatcher dispatcher:
-                    foreach (var block in dispatcher.Blocks)
-                    {
-                        yield return block.Occurrence.Block;
-                    }
-                    foreach (var exit in dispatcher.Exits)
-                    {
-                        foreach (var block in EnumerateBlocks(exit.Body))
-                        {
-                            yield return block;
-                        }
-                    }
-                    break;
-                case StructuredLabeledBlock labeled:
-                    foreach (var block in EnumerateBlocks(labeled.Body))
-                    {
-                        yield return block;
-                    }
-                    break;
-                case StructuredLabeledLoop labeled:
-                    foreach (var block in EnumerateBlocks(labeled.Body))
-                    {
-                        yield return block;
-                    }
-                    break;
-                case StructuredExceptionRegion:
-                case StructuredLoopBreak:
-                case StructuredLoopContinue:
-                case StructuredDispatcherContinue:
-                case StructuredLabelBranch:
-                    break;
-            }
-        }
+        var blocks = new BlockList();
+        blocks.Walk(sequence, default);
+        return blocks.Blocks;
+    }
+
+    private sealed class BlockList : StructuredOccurrenceWalker<ValueTuple>
+    {
+        public List<StructuredBlockId> Blocks { get; } = [];
+
+        protected override void VisitOccurrence(StructuredBlockOccurrence occurrence, ValueTuple context) =>
+            Blocks.Add(occurrence.Block);
     }
 }

@@ -16,16 +16,18 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
     {
         ArgumentNullException.ThrowIfNull(method);
         var text = new StringBuilder();
-        WriteSequence(
+        // The structured code's nesting is held in a heap stack (HeapRecursion): each sequence and group is written by
+        // an iterator that yields the writes it needs.
+        new Structured.HeapRecursion<ValueTuple>().Run(WriteSequence(
             text,
             method,
             method.Body,
             "  ",
-            []);
+            []));
         return text.ToString().ReplaceLineEndings("\n");
     }
 
-    private static void WriteSequence(
+    private static IEnumerable<Structured.HeapCall<ValueTuple>> WriteSequence(
         StringBuilder text,
         Structured.StructuredMethod method,
         Structured.StructuredSequence sequence,
@@ -58,30 +60,30 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
                     text.Append(indent).Append("if IL_")
                         .Append(Hex(method.Blocks[conditional.Condition.Block].StartOffset))
                         .AppendLine();
-                    WriteSequence(
-                        text, method, conditional.WhenTrue, indent + "  true ", writtenGroups);
-                    WriteSequence(
-                        text, method, conditional.WhenFalse, indent + "  false ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(
+                        text, method, conditional.WhenTrue, indent + "  true ", writtenGroups));
+                    yield return Structured.HeapCall.Call(WriteSequence(
+                        text, method, conditional.WhenFalse, indent + "  false ", writtenGroups));
                     break;
                 case Structured.StructuredLoop { Condition: null } loop:
                     text.Append(indent).AppendLine("loop unconditional");
-                    WriteSequence(text, method, loop.Body, indent + "  ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, loop.Body, indent + "  ", writtenGroups));
                     break;
                 case Structured.StructuredLoop { Condition: { } condition } loop:
                     text.Append(indent).Append("loop IL_")
                         .Append(Hex(method.Blocks[condition.Block].StartOffset)).AppendLine();
-                    WriteSequence(text, method, loop.Body, indent + "  ", writtenGroups);
-                    WriteSequence(
-                        text, method, loop.ContinueBody, indent + "  continue ", writtenGroups);
-                    WriteSequence(text, method, loop.ExitBody, indent + "  exit ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, loop.Body, indent + "  ", writtenGroups));
+                    yield return Structured.HeapCall.Call(WriteSequence(
+                        text, method, loop.ContinueBody, indent + "  continue ", writtenGroups));
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, loop.ExitBody, indent + "  exit ", writtenGroups));
                     break;
                 case Structured.StructuredPostTestLoop loop:
                     text.Append(indent).Append("post-loop IL_")
                         .Append(Hex(method.Blocks[loop.Condition.Block].StartOffset)).AppendLine();
-                    WriteSequence(text, method, loop.Body, indent + "  body ", writtenGroups);
-                    WriteSequence(
-                        text, method, loop.ContinueBody, indent + "  continue ", writtenGroups);
-                    WriteSequence(text, method, loop.ExitBody, indent + "  exit ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, loop.Body, indent + "  body ", writtenGroups));
+                    yield return Structured.HeapCall.Call(WriteSequence(
+                        text, method, loop.ContinueBody, indent + "  continue ", writtenGroups));
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, loop.ExitBody, indent + "  exit ", writtenGroups));
                     break;
                 case Structured.StructuredExceptionRegion exception:
                     var group = method.ExceptionGroups[exception.Group];
@@ -91,7 +93,7 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
                         .Append(exception.FallthroughContinuation?.Value.ToString(
                             CultureInfo.InvariantCulture) ?? "none")
                         .AppendLine();
-                    WriteGroup(text, method, exception.Group, indent + "  ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteGroup(text, method, exception.Group, indent + "  ", writtenGroups));
                     break;
                 case Structured.StructuredDispatcher dispatcher:
                     text.Append(indent).Append("dispatcher entry=")
@@ -105,18 +107,18 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
                     {
                         text.Append(indent).Append("  exit block=")
                             .Append(exit.Target.Value).AppendLine();
-                        WriteSequence(text, method, exit.Body, indent + "    ", writtenGroups);
+                        yield return Structured.HeapCall.Call(WriteSequence(text, method, exit.Body, indent + "    ", writtenGroups));
                     }
                     break;
                 case Structured.StructuredLabeledBlock labeled:
                     text.Append(indent).Append("labeled-block next=")
                         .Append(labeled.Next.Value).AppendLine();
-                    WriteSequence(text, method, labeled.Body, indent + "  ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, labeled.Body, indent + "  ", writtenGroups));
                     break;
                 case Structured.StructuredLabeledLoop labeled:
                     text.Append(indent).Append("labeled-loop header=")
                         .Append(labeled.Header.Value).AppendLine();
-                    WriteSequence(text, method, labeled.Body, indent + "  ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, labeled.Body, indent + "  ", writtenGroups));
                     break;
                 case Structured.StructuredLabelBranch branch:
                     text.Append(indent).Append("label-branch block=")
@@ -134,9 +136,11 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
                     break;
             }
         }
+
+        yield return Structured.HeapCall.Return(default(ValueTuple));
     }
 
-    private static void WriteGroup(
+    private static IEnumerable<Structured.HeapCall<ValueTuple>> WriteGroup(
         StringBuilder text,
         Structured.StructuredMethod method,
         Structured.StructuredExceptionGroupId groupId,
@@ -146,7 +150,8 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
         if (!writtenGroups.Add(groupId))
         {
             text.Append(indent).AppendLine("group already described");
-            return;
+            yield return Structured.HeapCall.Return(default(ValueTuple));
+            yield break;
         }
         var group = method.ExceptionGroups[groupId];
         foreach (var part in group.ProtectedParts)
@@ -155,13 +160,13 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
             {
                 case Structured.StructuredExceptionCode code:
                     text.Append(indent).AppendLine("protected code");
-                    WriteSequence(text, method, code.Body, indent + "  ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteSequence(text, method, code.Body, indent + "  ", writtenGroups));
                     break;
                 case Structured.StructuredNestedExceptionGroup nested:
                     var nestedGroup = method.ExceptionGroups[nested.Group];
                     text.Append(indent).Append("nested try=IL_")
                         .Append(Hex(nestedGroup.TryOffset)).AppendLine();
-                    WriteGroup(text, method, nested.Group, indent + "  ", writtenGroups);
+                    yield return Structured.HeapCall.Call(WriteGroup(text, method, nested.Group, indent + "  ", writtenGroups));
                     break;
             }
         }
@@ -171,17 +176,19 @@ internal sealed class CompilerStructuredMethodFormatter : ICompilerStructuredMet
                 .Append(clause.Kind).AppendLine();
             if (clause.FilterBody is not null)
             {
-                WriteSequence(
-                    text, method, clause.FilterBody, indent + "  filter ", writtenGroups);
+                yield return Structured.HeapCall.Call(WriteSequence(
+                    text, method, clause.FilterBody, indent + "  filter ", writtenGroups));
             }
-            WriteSequence(text, method, clause.HandlerBody, indent + "  ", writtenGroups);
+            yield return Structured.HeapCall.Call(WriteSequence(text, method, clause.HandlerBody, indent + "  ", writtenGroups));
         }
         foreach (var continuation in group.NormalContinuations)
         {
             text.Append(indent).Append("continuation IL_")
                 .Append(Hex(continuation.TargetOffset)).AppendLine();
-            WriteSequence(text, method, continuation.Body, indent + "  ", writtenGroups);
+            yield return Structured.HeapCall.Call(WriteSequence(text, method, continuation.Body, indent + "  ", writtenGroups));
         }
+
+        yield return Structured.HeapCall.Return(default(ValueTuple));
     }
 
     private static string Hex(int value) =>

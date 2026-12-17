@@ -21,8 +21,9 @@ internal sealed class ReachabilityLedger
     internal ImmutableHashSet<EnumMetadataRequirement>.Builder EnumMetadataRequirements { get; } =
         ImmutableHashSet.CreateBuilder<EnumMetadataRequirement>();
 
-    public ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite>.Builder ManagedCallSites { get; } =
-        ImmutableDictionary.CreateBuilder<ManagedCallSiteKey, ManagedCallSite>();
+    // Every replay writes each reached call site again: a hash table, which the program reads as it is once the build
+    // has finished.
+    public Dictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; } = [];
 
     // What each analyzed method adds to the whole program, by canonical name.
     internal Dictionary<string, MethodContribution> Contributions { get; } = new(StringComparer.Ordinal);

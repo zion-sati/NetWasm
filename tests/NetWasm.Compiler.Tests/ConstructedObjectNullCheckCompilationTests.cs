@@ -166,7 +166,8 @@ public sealed class ConstructedObjectNullCheckCompilationTests
     }
 
     // IL may call a constructor on any object, null included. That constructor, and
-    // the one it chains to, keep their checks and throw as desktop .NET does.
+    // the one it chains to, keep their checks and throw as desktop .NET does. Neither is
+    // inlined here, so the bodies checked are the ones the call on null runs.
     [Theory]
     [InlineData(FinalWasmOptimization.Oz)]
     [InlineData(FinalWasmOptimization.O3)]
@@ -174,7 +175,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
     {
         using var assets = TestAssets.Create();
         var assembly = Path.Combine(assets.Directory, "ConstructorOnNull" + optimization + ".dll");
-        File.WriteAllBytes(assembly, BuildConstructorCalledOnNull());
+        File.WriteAllBytes(assembly, BuildConstructorCalledOnNull(inlinable: false));
 
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
@@ -185,6 +186,31 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         Assert.Equal("stfld-", Describe(Method(compilation.Program, "Root", ".ctor").Body));
         CompilerTestSupport.ValidateWithNode(compilation.ApplicationModule, assets.Directory);
         // 1 for the throw on null, 40 and 1 from the objects newobj built.
+        Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(
+            compilation.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32, compilation.StaticDataEnd));
+    }
+
+    // The same call on null, with the constructors free to inline: the copies inlined at the
+    // call keep their checks, wherever the inliner places them, and throw as desktop .NET does.
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.O3)]
+    public void AConstructorInlinedWhereItIsCalledOnAnotherObjectKeepsItsChecks(FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = Path.Combine(assets.Directory, "InlinedConstructorOnNull" + optimization + ".dll");
+        File.WriteAllBytes(assembly, BuildConstructorCalledOnNull(inlinable: true));
+
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            ReferenceAssemblyAliases: CoreLibAlias, ProjectDirectory: assets.Directory, Optimization: optimization,
+            OptimizationOverrides: new(NewObjectNullCheckElimination: ManagedNewObjectNullCheckElimination.Enabled)));
+
+        var stores = Describe(Method(compilation.Program, "EntryPoint", "Run").Body).Split(' ')
+            .Where(static store => store.StartsWith("stfld", StringComparison.Ordinal)).ToArray();
+        if (stores.Length != 0) Assert.All(stores, static store => Assert.Equal("stfld-", store));
+        else Assert.Equal("stfld-", Describe(Method(compilation.Program, "Leaf", ".ctor").Body).Split(' ')[0]);
+        CompilerTestSupport.ValidateWithNode(compilation.ApplicationModule, assets.Directory);
         Assert.Equal(42, CompilerTestSupport.ExecuteWithStandardWasiNode(
             compilation.ApplicationModule, assets.Directory, 0, WasmTarget.Wasm32, compilation.StaticDataEnd));
     }
@@ -276,7 +302,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
     // Root's constructor stores 1 to its field; Leaf's chains to Root's and stores 40 to
     // its own. Run calls Leaf's constructor on null, which throws, and then constructs
     // both with newobj: 1 + 40 + 1.
-    private static byte[] BuildConstructorCalledOnNull()
+    private static byte[] BuildConstructorCalledOnNull(bool inlinable)
     {
         var assembly = new PersistedAssemblyBuilder(new AssemblyName("ConstructorOnNull"), typeof(object).Assembly);
         var module = assembly.DefineDynamicModule("ConstructorOnNull.dll");
@@ -290,6 +316,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         code.Emit(OpCodes.Ldc_I4_1);
         code.Emit(OpCodes.Stfld, rootValue);
         code.Emit(OpCodes.Ret);
+        if (!inlinable) rootConstructor.SetImplementationFlags(MethodImplAttributes.NoInlining);
         var leaf = module.DefineType("Leaf", TypeAttributes.Public | TypeAttributes.Class, root);
         var leafValue = leaf.DefineField("Extra", typeof(int), FieldAttributes.Public);
         var leafConstructor = leaf.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard, []);
@@ -300,6 +327,7 @@ public sealed class ConstructedObjectNullCheckCompilationTests
         code.Emit(OpCodes.Ldc_I4, 40);
         code.Emit(OpCodes.Stfld, leafValue);
         code.Emit(OpCodes.Ret);
+        if (!inlinable) leafConstructor.SetImplementationFlags(MethodImplAttributes.NoInlining);
         var entry = module.DefineType("EntryPoint", TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
         var run = entry.DefineMethod("Run", MethodAttributes.Public | MethodAttributes.Static, typeof(int), [typeof(int)]);
         code = run.GetILGenerator();

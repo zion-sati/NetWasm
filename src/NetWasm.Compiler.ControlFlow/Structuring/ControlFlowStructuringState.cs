@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 
@@ -33,6 +34,14 @@ internal sealed class ControlFlowStructuringState(ValidatedControlFlowGraph vali
 
     // Where falling out of the sequence being built goes on to (StructuredControlFlowBuilder).
     internal int? FallsOutTo { get; set; }
+
+    // The structured code is built on a heap stack: the builder and its sequence steps call each other once per level
+    // of nesting, as deep as the method's ifs, loops and dispatchers, and the browser compiler builds on the engine's
+    // stack. Each yields its nested builds as calls (HeapRecursion) and reads their drafts with Returned.
+    internal HeapRecursion<object?> Calls { get; } = new();
+
+    // What the last call returned.
+    internal T Returned<T>() => (T)Calls.Result!;
 
     private int _labelScopes;
 

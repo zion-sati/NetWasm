@@ -49,7 +49,8 @@ internal interface IConstantValueFlow
 // Forward over the graph. A block starts with what every normal predecessor agrees on; an exception handler, a filter,
 // and a catch handler a filter leads to, start knowing nothing (the graph has no edge from endfilter to its handler), and
 // so does any reachable block the graph gives no processed predecessor, so a block the analysis never reached cannot
-// leave a join to the paths it did. Only int32 and object-reference locals whose address is never taken are followed, so no store
+// leave a join to the paths it did. Only int32 and object-reference locals and arguments whose address is never taken are
+// followed (an argument a starg writes, as a specialized copy's constant argument or C#'s reassigned parameter), so no store
 // through an address goes unseen, and none that a finally or fault handler stores: the graph takes a leave straight
 // to its target, past the finally that runs on the way. An instruction whose stack effect is unknown forgets the
 // evaluation stack, not the locals: nothing but a store or an address writes a local. It forgets only the values it
@@ -69,11 +70,13 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
     {
         ArgumentNullException.ThrowIfNull(graph);
         var body = graph.MethodBody;
-        var tracked = TrackedLocals(body);
+        var tracked = TrackedVariables(body);
         if (tracked is null) return ConstantValueFacts.None;
 
         var blocks = graph.Blocks;
-        var locals = new BlockLocalValues<KnownConstant?>(blocks, tracked.Length, local => tracked[local]);
+        var localCount = body.Locals.Length;
+        var locals = new BlockLocalValues<KnownConstant?>(blocks, tracked.Length, variable => tracked[variable],
+            instruction => Access(instruction, localCount));
         var handlerStarts = HandlerStarts(body);
         bool IsUnknownEntry(int index) => IsHandlerEntry(graph, index) || handlerStarts.Contains(blocks[index].StartOffset);
         var entries = new State?[blocks.Length];
@@ -120,35 +123,64 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         return facts.Count == 0 ? ConstantValueFacts.None : new ConstantValueFacts(facts);
     }
 
-    // The int32 and object-reference locals no instruction takes the address of and no finally or fault handler
-    // stores, or null when there are none.
-    private static bool[]? TrackedLocals(CilMethodBody body)
+    // The int32 and object-reference locals and arguments no instruction takes the address of and no finally or fault
+    // handler stores, or null when there are none or nothing stores to one: a variable is numbered as Access numbers it.
+    // An argument is followed only where a starg stores to it, since one nothing stores holds only the value it was
+    // passed, which nothing here knows. An instance method's `this` is not followed.
+    private static bool[]? TrackedVariables(CilMethodBody body)
     {
-        var tracked = new bool[body.Locals.Length];
+        var localCount = body.Locals.Length;
+        var tracked = new bool[localCount + Arguments(body.Method)];
         var any = false;
-        for (var index = 0; index < tracked.Length; index++)
+        for (var variable = 0; variable < tracked.Length; variable++)
         {
-            tracked[index] = body.Locals[index] is CliValueKind.I4 or CliValueKind.ManagedReference;
-            any |= tracked[index];
+            tracked[variable] = Kind(body, variable) is CliValueKind.I4 or CliValueKind.ManagedReference;
+            any |= tracked[variable];
         }
+
         if (!any) return null;
         var stored = false;
+        var storedArguments = new bool[tracked.Length];
         (int Start, int End)[]? cleanup = null;
         foreach (var instruction in body.Instructions)
         {
-            if (instruction is { Operand: CilOperand.Index local } && (uint)local.Value < (uint)tracked.Length)
+            if (instruction is not { Operand: CilOperand.Index index }) continue;
+            var variable = instruction.Operation switch
             {
-                if (instruction.Operation == CilOperation.LoadLocalAddress ||
-                    (instruction.Operation == CilOperation.StoreLocal &&
-                        InAny(cleanup ??= FinallyAndFaultHandlers(body), instruction.Offset)))
-                {
-                    tracked[local.Value] = false;
-                }
-                stored |= instruction.Operation == CilOperation.StoreLocal;
-            }
+                CilOperation.LoadLocalAddress or CilOperation.StoreLocal => index.Value,
+                CilOperation.LoadArgumentAddress or CilOperation.StoreArgument => localCount + index.Value,
+                _ => -1,
+            };
+            if ((uint)variable >= (uint)tracked.Length) continue;
+            var stores = instruction.Operation is CilOperation.StoreLocal or CilOperation.StoreArgument;
+            if (!stores || InAny(cleanup ??= FinallyAndFaultHandlers(body), instruction.Offset)) tracked[variable] = false;
+            stored |= stores;
+            storedArguments[variable] |= stores;
         }
+
+        for (var argument = localCount; argument < tracked.Length; argument++) tracked[argument] &= storedArguments[argument];
         return stored && Array.IndexOf(tracked, true) >= 0 ? tracked : null;
     }
+
+    // The arguments a method's IL numbers: its parameters, after `this` for an instance method.
+    private static int Arguments(MethodDefinitionModel method) =>
+        method.Signature.ParameterTypes.Length + (method.IsStatic ? 0 : 1);
+
+    // A variable's kind: a local's, or a parameter's; an instance method's `this` has none.
+    private static CliValueKind? Kind(CilMethodBody body, int variable)
+    {
+        if (variable < body.Locals.Length) return body.Locals[variable];
+        var parameter = variable - body.Locals.Length - (body.Method.IsStatic ? 0 : 1);
+        return parameter >= 0 ? body.Method.Signature.ParameterTypes[parameter] : null;
+    }
+
+    // A load or store of a local or an argument, as the variable the flow numbers it: the locals, then the arguments.
+    private static (int Variable, bool Stores)? Access(CilInstruction instruction, int localCount) => instruction switch
+    {
+        { Operation: CilOperation.StoreArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, true),
+        { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index argument } => (localCount + argument.Value, false),
+        _ => BlockLocalValues<KnownConstant?>.LocalAccess(instruction),
+    };
 
     // The offsets finally and fault handlers cover, as sorted ranges that neither overlap nor touch, so whether a
     // handler holds a store is a binary search: a scan of every region for each store made a method with N protected
@@ -235,16 +267,16 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
                 case CilOperation.ConvertInt32:
                     state.Push(state.Pop() is { IsInt32: true } converted ? converted : null);
                     break;
-                case CilOperation.LoadLocal when instruction.Operand is CilOperand.Index local &&
-                    (uint)local.Value < (uint)tracked.Length:
-                    var value = tracked[local.Value] ? locals.Read(state.Locals, local.Value) : null;
+                case CilOperation.LoadLocal or CilOperation.LoadArgument when Access(instruction, body.Locals.Length) is { } load &&
+                    (uint)load.Variable < (uint)tracked.Length:
+                    var value = tracked[load.Variable] ? locals.Read(state.Locals, load.Variable) : null;
                     if (value is { } known && loads is not null) loads[instruction.Offset] = known;
                     state.Push(value);
                     break;
-                case CilOperation.StoreLocal when instruction.Operand is CilOperand.Index local &&
-                    (uint)local.Value < (uint)tracked.Length:
+                case CilOperation.StoreLocal or CilOperation.StoreArgument when Access(instruction, body.Locals.Length) is { } store &&
+                    (uint)store.Variable < (uint)tracked.Length:
                     var stored = state.Pop();
-                    if (tracked[local.Value]) state.Locals = locals.Write(state.Locals, local.Value, Accepts(body.Locals[local.Value], stored));
+                    if (tracked[store.Variable]) state.Locals = locals.Write(state.Locals, store.Variable, Accepts(Kind(body, store.Variable), stored));
                     break;
                 case CilOperation.Duplicate:
                     var top = state.Pop();
@@ -284,9 +316,9 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
         return state;
     }
 
-    // What a store leaves in a local of this kind: a null or a reference that is not null in a reference local, an int32
-    // in an int32 local.
-    private static KnownConstant? Accepts(CliValueKind kind, KnownConstant? value) => value switch
+    // What a store leaves in a local or argument of this kind: a null or a reference that is not null in a reference one,
+    // an int32 in an int32 one.
+    private static KnownConstant? Accepts(CliValueKind? kind, KnownConstant? value) => value switch
     {
         { IsNull: true } or { IsNonNull: true } when kind == CliValueKind.ManagedReference => value,
         { IsInt32: true } when kind == CliValueKind.I4 => value,

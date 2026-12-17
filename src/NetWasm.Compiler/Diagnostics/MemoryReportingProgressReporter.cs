@@ -32,6 +32,9 @@ internal sealed class MemoryReportingProgressReporter : ICompilerProgressReporte
     private readonly Lock _gate = new();
     private long _startedAt;
     private ITimer? _timer;
+    // How many times a timer has stopped. A timer's Dispose does not wait for a tick it has already started, so a tick
+    // checks that no stop came after its timer started: a late one logs nothing into a log its compilation has closed.
+    private int _stops;
 
     public MemoryReportingProgressReporter(
         ICompilerProgressReporter inner,
@@ -59,7 +62,7 @@ internal sealed class MemoryReportingProgressReporter : ICompilerProgressReporte
                 {
                     // The timer runs in this compilation's execution context, so its entries reach its log.
                     _timer = _timeProvider.CreateTimer(
-                        static state => ((MemoryReportingProgressReporter)state!).Log(), this, Period, Period);
+                        static state => ((Tick)state!).Run(), new Tick(this, _stops), Period, Period);
                 }
             }
             Log();
@@ -96,5 +99,18 @@ internal sealed class MemoryReportingProgressReporter : ICompilerProgressReporte
     {
         _timer?.Dispose();
         _timer = null;
+        _stops++;
+    }
+
+    // A tick of the timer started after the given number of stops; it logs only while that timer runs.
+    private sealed class Tick(MemoryReportingProgressReporter reporter, int stops)
+    {
+        internal void Run()
+        {
+            lock (reporter._gate)
+            {
+                if (reporter._stops == stops) reporter.Log();
+            }
+        }
     }
 }

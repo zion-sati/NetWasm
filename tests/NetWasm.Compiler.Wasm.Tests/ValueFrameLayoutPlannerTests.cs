@@ -460,6 +460,97 @@ public sealed class ValueFrameLayoutPlannerTests
         Assert.Equal([nullable], values.Requests);
     }
 
+    // Only a member's nullable result uses the scratch: another struct, generic or not, goes to a box the intrinsic
+    // allocates.
+    [Fact]
+    public void MemberScratchIgnoresStructResultsOtherThanNullables()
+    {
+        var fixture = new PlannerFixture();
+        var values = new MemberValueLayouts();
+        var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
+        var body = new CilMethodBody(fixture.BodyMethod, 1, [],
+            [I(3, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
+        var planner = new ValueFrameLayoutPlanner(
+            fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
+            fixture.ArgumentTypes, fixture.ArgumentSignatures,
+            new DirectValueLoadSelector(),
+            EmptyTransientAggregatePromotionPlanner.Instance,
+            new SimdValueFrameSlotAlignmentResolver());
+
+        var frame = ThroughContract(planner).Create(
+            PlanningMethod(body), memberExecution: MemberPlan(invoker, GenericPair(), fixture.ValueType));
+
+        Assert.Equal(0, frame.Size);
+        Assert.Empty(frame.MemberResultOffsets);
+        Assert.Empty(values.Requests);
+    }
+
+    // DynamicInvoke's nullable results share one scratch like a member call's; its other results take none. A nullable
+    // result that would hold a managed reference is rejected: the scratch is reused across cases and holds no roots.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DelegateInvokeScratchHoldsOnlyRootFreeNullableResults(bool references)
+    {
+        var fixture = new PlannerFixture();
+        var nullable = NullableType(references
+            ? CliTypeIdentity.Named(Assembly, "Test", "ReferenceValue", true)
+            : CliTypeIdentity.Primitive("i8", CliValueKind.I8));
+        var values = new MemberValueLayouts(new ValueLayout(nullable, 16, 8, references ? [8] : []));
+        var invoker = MemberMethod(0x06000070, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
+        var body = new CilMethodBody(fixture.BodyMethod, 1, [],
+            [I(19, CilOperation.Call, new CilOperand.MethodInstance(invoker))]);
+        var planner = new ValueFrameLayoutPlanner(
+            fixture, fixture, fixture.Layouts, values, fixture.TypeOperands, fixture.TypeIdentities,
+            fixture.ArgumentTypes, fixture.ArgumentSignatures,
+            new DirectValueLoadSelector(),
+            EmptyTransientAggregatePromotionPlanner.Instance,
+            new SimdValueFrameSlotAlignmentResolver());
+        var plan = DelegatePlan(invoker, nullable, GenericPair(), fixture.ValueType,
+            CliTypeIdentity.Primitive("i4", CliValueKind.I4));
+
+        if (references)
+        {
+            var error = Assert.Throws<CompilerException>(() => ThroughContract(planner).Create(
+                PlanningMethod(body), memberExecution: plan));
+
+            Assert.Equal(DiagnosticCode.RuntimeContract, error.Diagnostic.Code);
+            Assert.Equal("DynamicInvoke nullable result scratch cannot contain managed references.", error.Diagnostic.Message);
+            Assert.Equal(invoker.Definition.Name, error.Diagnostic.Method);
+            Assert.Equal(19, error.Diagnostic.IlOffset);
+        }
+        else
+        {
+            var frame = ThroughContract(planner).Create(PlanningMethod(body), memberExecution: plan);
+
+            Assert.Equal(19, Assert.Single(frame.MemberResultOffsets).Key);
+            Assert.Equal(16, frame.Size);
+            Assert.Empty(frame.TemporaryOffsets);
+        }
+        Assert.Equal([nullable], values.Requests);
+    }
+
+    private static CliTypeIdentity GenericPair() =>
+        CliTypeIdentity.GenericInstantiation(
+            CliTypeIdentity.Named(Assembly, "System", "ValueTuple`2", true),
+            [CliTypeIdentity.Primitive("i4", CliValueKind.I4), CliTypeIdentity.Primitive("i4", CliValueKind.I4)]);
+
+    private static MemberExecutionPlan DelegatePlan(MethodInstanceModel invoker, params CliTypeIdentity[] results)
+    {
+        var support = MemberMethod(0x06000090, CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference));
+        return MemberExecutionPlan.Empty with
+        {
+            DelegateInvocation = new(
+                results.Select((type, index) => MemberMethod(0x06000080 + index, type))
+                    .ToImmutableDictionary(method => method.CanonicalName),
+                [invoker.Definition.Key],
+                support,
+                support,
+                support,
+                support),
+        };
+    }
+
     private static CliTypeIdentity NullableType(CliTypeIdentity underlying) =>
         CliTypeIdentity.GenericInstantiation(
             CliTypeIdentity.Named(Assembly, "System", "Nullable`1", true), [underlying]);
@@ -647,6 +738,46 @@ public sealed class ValueFrameLayoutPlannerTests
                 PlanningMethod(body), NativeImportPlan.Empty)).Diagnostic.Code);
     }
 
+    // A native call named by its definition token consumes its definition's arguments, and its aggregate result takes
+    // the first consumed slot's storage, as for one named by an instance. A result slot outside the evaluation stack
+    // (the planned stack heights disagree with the call) is rejected.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(0)]
+    public void NativeCallsByDefinitionReserveTheirResultAtTheConsumedSlot(int entryCount)
+    {
+        var fixture = new PlannerFixture();
+        var valueType = CliTypeIdentity.Named(Assembly, "Test", "NativePair", true);
+        var pointer = CliTypeIdentity.FromStackKind(CliValueKind.NativeInt);
+        var logical = MethodSignatureModel.Create(valueType, valueType);
+        var method = NativeMethod(logical);
+        fixture.AddMethod(method.Definition);
+        var parameter = new NativeAbiValuePlan(NativeAbiValueKind.IndirectAggregate, valueType, pointer, 12, 4);
+        var abi = new NativeAbiPlan(method.Definition.NativeImport!, new(logical,
+            MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.NativeInt, CliValueKind.NativeInt),
+            [new(0, 1, parameter)], parameter with { Size = 16, Alignment = 16 }, 0));
+        var imports = new NativeImportPlan([new(method, abi,
+            new(RuntimeAbi.RuntimeModule, "aggregate", new(abi.Signature.ParameterTypes, abi.Signature.ReturnType)))]);
+        var body = new CilMethodBody(fixture.BodyMethod, 1, [],
+            [I(3, CilOperation.Call, new CilOperand.Entity(method.Definition.Key))]);
+        var planner = ThroughContract(fixture.CreatePlanner());
+
+        if (entryCount == 0)
+        {
+            var error = Assert.Throws<CompilerException>(() => planner.Create(PlanningMethod(body, (3, 0)), imports));
+
+            Assert.Equal(DiagnosticCode.CompilerInvariant, error.Diagnostic.Code);
+            Assert.Equal("A value temporary has an invalid evaluation-stack result slot.", error.Diagnostic.Message);
+            Assert.Equal(fixture.BodyMethod.Name, error.Diagnostic.Method);
+            Assert.Equal(3, error.Diagnostic.IlOffset);
+            return;
+        }
+        var frame = planner.Create(PlanningMethod(body, (3, entryCount)), imports);
+
+        Assert.Contains((3, 0), frame.NativeArgumentOffsets.Keys);
+        Assert.Contains(3, frame.TemporaryOffsets.Keys);
+    }
+
     private static MethodInstanceModel NativeMethod(MethodSignatureModel signature)
     {
         var definition = new MethodDefinitionModel(Key(0x0600007f), TypeKey, "Native", true, signature, 0)
@@ -710,6 +841,39 @@ public sealed class ValueFrameLayoutPlannerTests
 
         CilOperand.TypeIdentity Operand(CliTypeIdentity element) => new(
             rank == 0 ? element : CliTypeIdentity.Array(element, rank));
+    }
+
+    // Only a struct the stack holds by address unboxes into frame memory; a primitive, an enum and a vector unbox into
+    // a local, so they reserve nothing.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32)]
+    [InlineData(WasmTarget.Wasm64)]
+    public void OnlyAnUnboxedStructReservesStorage(WasmTarget target)
+    {
+        var program = new FakeProgram();
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
+        var structType = CliTypeIdentity.Named(Assembly, "Test", "Pair", isValueType: true);
+        var enumType = CliTypeIdentity.Named(Assembly, "Test", "Mode", isValueType: true, CliValueKind.I4);
+        var vectorType = CliTypeIdentity.Named(Assembly, "Test", "Lanes", isValueType: true, CliValueKind.V128);
+        var planner = ThroughContract(new ValueFrameLayoutPlanner(
+            program, program, layouts, new ArrayElementValueLayouts(structType, layouts.Target.ObjectReferenceSize),
+            CreateTypeOperands(program), CreateTypeIdentities(program),
+            CreateArgumentTypes(program), CreateArgumentSignatureTypes(program),
+            new DirectValueLoadSelector(),
+            EmptyTransientAggregatePromotionPlanner.Instance,
+            new SimdValueFrameSlotAlignmentResolver()));
+        var body = new CilMethodBody(program.GetMethod(EntryKey), 2, [],
+        [
+            I(0, CilOperation.UnboxAny, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4))),
+            I(5, CilOperation.UnboxAny, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.F8))),
+            I(10, CilOperation.UnboxAny, new CilOperand.TypeIdentity(enumType)),
+            I(15, CilOperation.UnboxAny, new CilOperand.TypeIdentity(vectorType)),
+            I(20, CilOperation.UnboxAny, new CilOperand.TypeIdentity(structType)),
+        ]);
+
+        var layout = planner.Create(PlanningMethod(body, (0, 1), (5, 1), (10, 1), (15, 1), (20, 1)));
+
+        Assert.Equal([20], layout.TemporaryOffsets.Keys);
     }
 
     [Fact]

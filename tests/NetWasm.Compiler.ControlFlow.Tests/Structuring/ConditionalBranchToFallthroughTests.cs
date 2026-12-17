@@ -55,22 +55,35 @@ public sealed class ConditionalBranchToFallthroughTests
     public void ATryRegionHasAnIfWithEmptyArms(CilOperation operation) =>
         AssertEmptyIf(InTry(operation), operation);
 
-    // A cycle entered at two blocks needs a dispatcher, whose block for the
-    // branch selects the same next block either way.
+    // A cycle entered at two blocks needs a dispatcher unless its blocks are
+    // copied, and the dispatcher's block for the branch selects the same next
+    // block either way.
     [Theory]
     [MemberData(nameof(Operations))]
     public void ADispatcherSelectsTheSameBlockEitherWay(CilOperation operation)
     {
-        foreach (var policy in new[] { DispatcherEliminationPolicy.Disabled, DispatcherEliminationPolicy.Reducible })
-        {
-            var method = StructureWith(InIrreducibleCycle(operation), policy);
-            var dispatcher = Assert.Single(Descendants(method, method.Body).OfType<StructuredDispatcher>());
-            var block = Assert.Single(dispatcher.Blocks,
-                block => BranchesToItsFallthrough(method, block.Occurrence.Block, operation) &&
-                    method.Blocks[block.Occurrence.Block].StartOffset == 6);
-            Assert.NotNull(block.WhenTrue);
-            Assert.Equal(block.WhenTrue, block.WhenFalse);
-        }
+        var method = StructureWith(InIrreducibleCycle(operation), DispatcherEliminationPolicy.Disabled);
+        var dispatcher = Assert.Single(Descendants(method, method.Body).OfType<StructuredDispatcher>());
+        var block = Assert.Single(dispatcher.Blocks,
+            block => BranchesToItsFallthrough(method, block.Occurrence.Block, operation) &&
+                method.Blocks[block.Occurrence.Block].StartOffset == 6);
+        Assert.NotNull(block.WhenTrue);
+        Assert.Equal(block.WhenTrue, block.WhenFalse);
+    }
+
+    // Copying the blocks at 2 and 5 leaves the cycle one entry, so labels
+    // place it, and the branch is an if whose arms are empty.
+    [Theory]
+    [MemberData(nameof(Operations))]
+    public void ASplitCycleHasAnIfWithEmptyArms(CilOperation operation)
+    {
+        var method = StructureWith(InIrreducibleCycle(operation), DispatcherEliminationPolicy.Reducible);
+
+        Assert.DoesNotContain(Descendants(method, method.Body), region => region is StructuredDispatcher);
+        var conditional = Assert.Single(Descendants(method, method.Body).OfType<StructuredIf>(),
+            conditional => BranchesToItsFallthrough(method, conditional.Condition.Block, operation));
+        Assert.Empty(conditional.WhenTrue.Regions);
+        Assert.Empty(conditional.WhenFalse.Regions);
     }
 
     // The labeled-block structurer places a method without a dispatcher's
@@ -80,7 +93,7 @@ public sealed class ConditionalBranchToFallthroughTests
     public void TheLabeledStructurerHasAnIfWithEmptyArms(CilOperation operation)
     {
         var body = Assert.IsType<StructuredSequenceDraft>(
-            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2)).Structure(Validate(InLoop(operation))));
+            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(Validate(InLoop(operation))));
         var conditionals = DraftDescendants(body).OfType<StructuredIfDraft>()
             .Where(conditional => conditional.ConditionBlock.Terminator.Operation == operation &&
                 conditional.ConditionBlock.StartOffset != 2)

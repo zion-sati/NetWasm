@@ -79,5 +79,14 @@ namespace System.Text.Unicode
             }
         }
 
+        /// <summary>
+        /// Determines whether the given scalar value is in the supplementary plane and thus
+        /// requires 2 characters to be represented in UTF-16 (as a surrogate pair).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        internal static bool IsSupplementaryCodePoint(int scalar)
+        {
+            return ((scalar & ~((int)char.MaxValue)) != 0);
+        }
     }
 }

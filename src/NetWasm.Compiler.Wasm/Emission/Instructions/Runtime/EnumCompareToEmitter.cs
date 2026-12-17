@@ -137,25 +137,10 @@ internal sealed class EnumCompareToEmitter(
             return;
         }
         EmitConstrainedValues(code, storage, left, right);
-        EmitLessThan(code, storage);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        WriteI32(code, -1);
-        WriteLocal(code, WasmOpcodes.LocalSet, result);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-        EmitConstrainedValues(code, storage, left, right);
         EmitGreaterThan(code, storage);
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        WriteI32(code, 1);
-        WriteLocal(code, WasmOpcodes.LocalSet, result);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-        WriteI32(code, 0);
-        WriteLocal(code, WasmOpcodes.LocalSet, result);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        EmitConstrainedValues(code, storage, left, right);
+        EmitLessThan(code, storage);
+        EmitDifference(code, result);
     }
 
     private void EmitConstrainedValues(
@@ -194,7 +179,9 @@ internal sealed class EnumCompareToEmitter(
 
     // Enum.CompareTo answers as the underlying type's CompareTo does: SByte's, Byte's, Int16's, UInt16's and Char's
     // return the difference of the two values, which their extension to int32 keeps exact; Boolean's and the wider
-    // types' return -1, 0 or 1.
+    // types' return -1, 0 or 1, here (left > right) - (left < right) with no branch: the values are loaded again from
+    // receivers already checked, where a branch on the first test kept the second load behind it, and the optimizer
+    // leaves such a branch (it makes no select of an arm that loads).
     private static bool ReturnsDifference(EnumStorage storage) =>
         storage.UnderlyingType.CanonicalName is
             "primitive:i1" or "primitive:u1" or "primitive:i2" or "primitive:u2" or "primitive:char";
@@ -234,34 +221,10 @@ internal sealed class EnumCompareToEmitter(
             EmitDifference(code, result);
             return;
         }
-        var signed = IsSigned(storage);
         values.Emit(code, storage, left, right);
-        if (storage.Layout.Size == sizeof(long))
-        {
-            if (signed) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64LessThanSigned));
-            else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64LessThanUnsigned));
-        }
-        else if (signed) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanSigned));
-        else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanUnsigned));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(-1)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(result))));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
+        EmitGreaterThan(code, storage);
         values.Emit(code, storage, left, right);
-        if (storage.Layout.Size == sizeof(long))
-        {
-            if (signed) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64GreaterThanSigned));
-            else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64GreaterThanUnsigned));
-        }
-        else if (signed) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32GreaterThanSigned));
-        else code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32GreaterThanUnsigned));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(1)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(result))));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(result))));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+        EmitLessThan(code, storage);
+        EmitDifference(code, result);
     }
 }

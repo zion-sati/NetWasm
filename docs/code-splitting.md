@@ -103,8 +103,10 @@ under the same rules: a constant piece name and a lambda written at the call.
   same piece name. It may keep both and call `LoadAsync` later, when the route
   opens.
 - A `LoadAsync` call that passes on a name and a body it was given, rather than a
-  constant and a lambda, is not a split point itself. The build says nothing about
-  it: the split point is the call to the marked method.
+  constant and a lambda, is not a split point itself, even when it keeps the body
+  in a field or wraps it in a call of its own. The build says nothing about it:
+  the split point is the call to the marked method. A lambda written at the call
+  is never passed over in silence: it splits, or the build says why not.
 
 ## Turning it on
 

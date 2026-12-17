@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
+using NetWasm.Compiler.ControlFlow.Structured;
 
 namespace NetWasm.Compiler.ControlFlow.Draft;
 
@@ -25,109 +26,171 @@ internal sealed class StructuredControlFlowOwnershipProjector : IStructuredContr
             new(ReferenceEqualityComparer.Instance);
         private int _ordinal;
 
+        // A group's code holds groups as deep as protected regions nest, and is projected where its region is first
+        // reached, in the order the occurrences were recorded: the projection runs on a heap stack, as the browser
+        // compiler runs on the engine's stack.
+        private readonly HeapRecursion<object?> _calls = new();
+
         internal StructuredMethodDraft Project(StructuredMethodDraft method) => method with
         {
             Body = Project(method.Body),
             ExceptionGroups = [.. method.ExceptionGroups.Select(Project)]
         };
 
-        // A loop, not a query: this recurses once per nesting level (a dispatcher nests one per exit), and the
-        // browser compiler runs on the engine's stack, which a query's extra frames per level run out of.
-        private StructuredSequenceDraft Project(StructuredSequenceDraft sequence)
-        {
-            var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>(sequence.Regions.Length);
-            foreach (var region in sequence.Regions)
-            {
-                regions.Add(Project(region));
-            }
+        private StructuredSequenceDraft Project(StructuredSequenceDraft sequence) =>
+            (StructuredSequenceDraft)_calls.Run(Projecting(sequence))!;
 
-            return new(regions.MoveToImmutable());
-        }
+        private StructuredExceptionGroupDraft Project(StructuredExceptionGroupDraft group) =>
+            (StructuredExceptionGroupDraft)_calls.Run(Projecting(group))!;
 
-        private StructuredExceptionGroupDraft Project(StructuredExceptionGroupDraft group)
+        // Returns the StructuredSequenceDraft.
+        private IEnumerable<HeapCall<object?>> Projecting(StructuredSequenceDraft sequence) =>
+            new Ownership(this).RebuildCalls(sequence);
+
+        // Returns the StructuredExceptionGroupDraft: its parts, each clause's filter then handler, its continuations
+        // and its continuation dispatcher, in that order.
+        private IEnumerable<HeapCall<object?>> Projecting(StructuredExceptionGroupDraft group)
         {
             if (_groups.TryGetValue(group, out var projected))
             {
-                return projected;
+                yield return HeapCall.Return<object?>(projected);
+                yield break;
             }
 
+            var parts = ImmutableArray.CreateBuilder<StructuredExceptionPartDraft>(group.ProtectedParts.Length);
+            foreach (var part in group.ProtectedParts)
+            {
+                switch (part)
+                {
+                    case StructuredExceptionCodeDraft code:
+                        yield return HeapCall.Call(Projecting(code.Body));
+                        parts.Add(code with { Body = (StructuredSequenceDraft)_calls.Result! });
+                        break;
+                    case StructuredNestedExceptionGroupDraft nested:
+                        yield return HeapCall.Call(Projecting(nested.Group));
+                        parts.Add(nested with { Group = (StructuredExceptionGroupDraft)_calls.Result! });
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Unknown exception part {part.GetType().Name}.");
+                }
+            }
+            var clauses = ImmutableArray.CreateBuilder<StructuredExceptionClauseDraft>(group.Clauses.Length);
+            foreach (var clause in group.Clauses)
+            {
+                StructuredSequenceDraft? filterBody = null;
+                if (clause.FilterBody is { } filter)
+                {
+                    yield return HeapCall.Call(Projecting(filter));
+                    filterBody = (StructuredSequenceDraft)_calls.Result!;
+                }
+                yield return HeapCall.Call(Projecting(clause.HandlerBody));
+                clauses.Add(clause with
+                {
+                    FilterBody = filterBody,
+                    HandlerBody = (StructuredSequenceDraft)_calls.Result!,
+                });
+            }
+            var continuations = ImmutableArray.CreateBuilder<StructuredExceptionContinuationDraft>(
+                group.NormalContinuations.Length);
+            foreach (var continuation in group.NormalContinuations)
+            {
+                yield return HeapCall.Call(Projecting(continuation.Body));
+                continuations.Add(continuation with { Body = (StructuredSequenceDraft)_calls.Result! });
+            }
+            StructuredDispatcherDraft? dispatcher = null;
+            if (group.ContinuationDispatcher is { } continuationDispatcher)
+            {
+                yield return HeapCall.Call(Projecting(new StructuredSequenceDraft([continuationDispatcher])));
+                dispatcher = (StructuredDispatcherDraft)((StructuredSequenceDraft)_calls.Result!).Regions[0];
+            }
             projected = group with
             {
-                ProtectedParts = [.. group.ProtectedParts.Select(Project)],
-                Clauses = [.. group.Clauses.Select(clause => clause with
-                {
-                    FilterBody = clause.FilterBody is null ? null : Project(clause.FilterBody),
-                    HandlerBody = Project(clause.HandlerBody),
-                })],
-                NormalContinuations = [.. group.NormalContinuations.Select(continuation => continuation with
-                {
-                    Body = Project(continuation.Body)
-                })],
-                ContinuationDispatcher = group.ContinuationDispatcher is null
-                    ? null
-                    : (StructuredDispatcherDraft)Project(group.ContinuationDispatcher),
+                ProtectedParts = parts.MoveToImmutable(),
+                Clauses = clauses.MoveToImmutable(),
+                NormalContinuations = continuations.MoveToImmutable(),
+                ContinuationDispatcher = dispatcher,
             };
             _groups.Add(group, projected);
-            return projected;
+            yield return HeapCall.Return<object?>(projected);
         }
 
-        private StructuredExceptionPartDraft Project(StructuredExceptionPartDraft part) => part switch
+        // A sequence's regions with their occurrences' ownership, rebuilt without recursion in the order the occurrence
+        // collector recorded them: a conditional's or loop's condition before its bodies, a post-test loop's after its
+        // body, a dispatcher's blocks before its exits.
+        private sealed class Ownership(Projection projection) :
+            StructuredSequenceDraftRebuilder<StructuredRegionDraft, StructuredSequenceDraft, Owned>
         {
-            StructuredExceptionCodeDraft code => code with { Body = Project(code.Body) },
-            StructuredNestedExceptionGroupDraft nested => nested with { Group = Project(nested.Group) },
-            _ => throw new InvalidOperationException($"Unknown exception part {part.GetType().Name}."),
-        };
+            // A region's group is projected where the region is first reached.
+            protected override IEnumerable<HeapCall<object?>>? BeforeLeaf(StructuredRegionDraft region) =>
+                region is StructuredExceptionRegionDraft exception ? projection.Projecting(exception.Group) : null;
 
-        private StructuredRegionDraft Project(StructuredRegionDraft region) => region switch
-        {
-            StructuredBlockDraft block => block with { IsOriginal = Owns(block.Block.Index) },
-            StructuredSwitchDraft table => table with { IsOriginal = OwnsAll(table) },
-            StructuredIfDraft conditional => conditional with
+            protected override StructuredRegionDraft? RebuildLeaf(StructuredRegionDraft region) => region switch
             {
-                IsOriginal = Owns(conditional.ConditionBlock.Index),
-                WhenTrue = Project(conditional.WhenTrue),
-                WhenFalse = Project(conditional.WhenFalse),
-            },
-            StructuredLoopDraft loop => loop with
-            {
-                IsOriginal = loop.ConditionBlock is not { } condition || Owns(condition.Index),
-                Body = Project(loop.Body),
-                ContinueBody = Project(loop.ContinueBody),
-                ExitBody = Project(loop.ExitBody),
-            },
-            StructuredLabeledBlockDraft block => block with { Body = Project(block.Body) },
-            StructuredLabeledLoopDraft loop => loop with { Body = Project(loop.Body) },
-            StructuredPostTestLoopDraft loop => Project(loop),
-            StructuredDispatcherDraft dispatcher => dispatcher with
-            {
-                Blocks = [.. dispatcher.Blocks.Select(block => block with
+                StructuredBlockDraft block => block with { IsOriginal = projection.Owns(block.Block.Index) },
+                StructuredSwitchDraft table => table with { IsOriginal = projection.OwnsAll(table) },
+                StructuredExceptionRegionDraft exception => exception with
                 {
-                    IsOriginal = Owns(block.Block.Index),
-                })],
-                Exits = [.. dispatcher.Exits.Select(exit => exit with
-                {
-                    Body = Project(exit.Body),
-                })],
-            },
-            StructuredExceptionRegionDraft exception => exception with
-            {
-                Group = Project(exception.Group),
-            },
-            _ => region,
-        };
-
-        private StructuredPostTestLoopDraft Project(StructuredPostTestLoopDraft loop)
-        {
-            var body = Project(loop.Body);
-            var ownsCondition = Owns(loop.ConditionBlock.Index);
-            return loop with
-            {
-                Body = body,
-                IsOriginal = ownsCondition,
-                ContinueBody = Project(loop.ContinueBody),
-                ExitBody = Project(loop.ExitBody),
+                    Group = projection._groups[exception.Group],
+                },
+                _ => region,
             };
+
+            protected override Owned Begin(StructuredRegionDraft region) => region switch
+            {
+                StructuredIfDraft conditional => new(projection.Owns(conditional.ConditionBlock.Index), default),
+                StructuredLoopDraft loop => new(
+                    loop.ConditionBlock is not { } condition || projection.Owns(condition.Index),
+                    default),
+                StructuredDispatcherDraft dispatcher => new(false, [.. dispatcher.Blocks
+                    .Select(block => block with { IsOriginal = projection.Owns(block.Block.Index) })]),
+                _ => default,
+            };
+
+            protected override Owned EnterBody(StructuredRegionDraft region, int index, Owned state) =>
+                region is StructuredPostTestLoopDraft loop && index == 1
+                    ? new(projection.Owns(loop.ConditionBlock.Index), default)
+                    : state;
+
+            protected override StructuredRegionDraft RebuildRegion(
+                StructuredRegionDraft region,
+                StructuredSequenceDraft[] bodies,
+                Owned state) => region switch
+                {
+                    StructuredIfDraft conditional => conditional with
+                    {
+                        IsOriginal = state.IsOriginal,
+                        WhenTrue = bodies[0],
+                        WhenFalse = bodies[1],
+                    },
+                    StructuredLoopDraft loop => loop with
+                    {
+                        IsOriginal = state.IsOriginal,
+                        Body = bodies[0],
+                        ContinueBody = bodies[1],
+                        ExitBody = bodies[2],
+                    },
+                    StructuredPostTestLoopDraft loop => loop with
+                    {
+                        Body = bodies[0],
+                        IsOriginal = state.IsOriginal,
+                        ContinueBody = bodies[1],
+                        ExitBody = bodies[2],
+                    },
+                    StructuredDispatcherDraft dispatcher => dispatcher with
+                    {
+                        Blocks = state.Blocks,
+                        Exits = StructuredDraftBodies.WithBodies(dispatcher.Exits, bodies),
+                    },
+                    _ => StructuredDraftBodies.With(region, bodies),
+                };
+
+            protected override StructuredSequenceDraft CreateSequence(
+                ImmutableArray<StructuredRegionDraft> regions,
+                StructuredSequenceDraft original) => new(regions);
         }
+
+        // Whether a region owns its condition, or a dispatcher's blocks with their ownership.
+        private readonly record struct Owned(bool IsOriginal, ImmutableArray<StructuredDispatcherBlockDraft> Blocks);
 
         private bool Owns(int block) => selectedOwners[block] == _ordinal++;
 

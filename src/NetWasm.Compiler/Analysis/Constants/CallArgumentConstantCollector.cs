@@ -11,7 +11,11 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Constants;
 
-internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls, INonNullValueFlow flow, IConstantValueFlow constants)
+internal sealed class CallArgumentConstantCollector(
+    ICalledMethodResolver calls,
+    INonNullValueFlow flow,
+    IConstantValueFlow constants,
+    IStackEffectResolver effects)
     : ICallArgumentConstantCollector
 {
     private const string ReadOnlyCharSpan = CharSpanParameterReads.ReadOnlyCharSpan;
@@ -24,6 +28,7 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly INonNullValueFlow _flow = flow ?? throw new ArgumentNullException(nameof(flow));
     private readonly IConstantValueFlow _constants = constants ?? throw new ArgumentNullException(nameof(constants));
+    private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
 
     // Across blocks, references that are not null (NonNullValueFlow) and the constants locals hold (ConstantValueFlow:
     // null and int32, as an inlined callee's argument stored before a branch and passed after it) are followed, and only
@@ -81,8 +86,9 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
             stored.Clear();
             holdingEntered.Clear();
             forwarded.Clear();
-            var unmodeled = false;
-            // What an unmodeled instruction pushes, where it is known.
+            // The last instruction read that is not modeled, until the next validated entry fixes the height after it,
+            // and what it pushes, where that is known.
+            CilInstruction? unmodeled = null;
             ScalarConstant? produced = null;
             if (several && method.ControlFlow.InstructionEntryStacks.TryGetValue(block.Instructions[0].Offset, out var start))
             {
@@ -95,16 +101,21 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
             {
                 var instruction = block.Instructions[position];
                 if (!method.ControlFlow.InstructionEntryStacks.TryGetValue(instruction.Offset, out var entry)) continue;
-                if (unmodeled)
+                if (unmodeled is { } previous)
                 {
-                    // An unmodeled instruction pops from the top and pushes at most one value (dup is modeled), so
-                    // the entries below what it touched keep their facts and the top is unknown.
-                    var kept = entry.Length == 0 ? 0 : Math.Min(stack.Count, entry.Length - 1);
+                    // An unmodeled instruction leaves the entries below what it pops as they were (a field store or
+                    // a void call under a dup leaves the object it took a copy of) and pushes values not known. One
+                    // whose stack effect is not known pops from the top and pushes at most one value (dup is
+                    // modeled), so the entries below the next height less one keep their facts.
+                    var kept = _effects.Resolve(previous) is { } known && known.Pops <= stack.Count &&
+                        stack.Count - known.Pops + known.Pushes == entry.Length
+                            ? stack.Count - known.Pops
+                            : entry.Length == 0 ? 0 : Math.Min(stack.Count, entry.Length - 1);
                     stack.RemoveRange(kept, stack.Count - kept);
                     forwarded.RemoveRange(kept, forwarded.Count - kept);
                     while (stack.Count < entry.Length) Push(null);
                     if (produced is not null && entry.Length != 0) stack[^1] = produced;
-                    unmodeled = false;
+                    unmodeled = null;
                     produced = null;
                 }
                 else if (stack.Count != entry.Length)
@@ -226,7 +237,7 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
                     // The instruction pops what it takes (nothing, an object, or an array and its indices) and pushes the
                     // address, which the next validated entry fixes the height for, as for an unmodeled instruction.
                     case { Operation: var operation } when NonNullAddresses.Pushes(operation):
-                        unmodeled = true;
+                        unmodeled = instruction;
                         produced = new ScalarConstant.NonNull();
                         break;
                     case { Operation: CilOperation.LoadArgument or CilOperation.LoadLocal }:
@@ -256,7 +267,7 @@ internal sealed class CallArgumentConstantCollector(ICalledMethodResolver calls,
                         }
                     default:
                         // The next validated entry fixes the height: see above.
-                        unmodeled = true;
+                        unmodeled = instruction;
                         break;
                 }
             }

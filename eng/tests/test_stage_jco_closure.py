@@ -591,26 +591,28 @@ class StageJcoClosureTests(unittest.TestCase):
             with self.assertRaises(stager.ClosureStagingError):
                 self._run_stage(fixture)
 
-    def test_stage_applies_one_hash_pinned_bindgen_patch_before_integrity(self):
+    def test_stage_applies_the_hash_pinned_bindgen_files_before_integrity(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self._stage_fixture(Path(directory))
             patch_manifest = self._patch_manifest(fixture)
 
             self._run_stage(fixture, patch_manifest)
 
-            target = fixture["canonical"].joinpath(*stager.BINDGEN_PATCH_TARGET.split("/"))
-            replacement = patch_manifest.parent / "replacement.wasm"
-            self.assertEqual(replacement.read_bytes(), target.read_bytes())
             provenance = fixture["canonical"] / stager.PATCH_PROVENANCE_NAME
             self.assertEqual(patch_manifest.read_bytes(), provenance.read_bytes())
             integrity = json.loads(
                 (fixture["canonical"] / "closure-integrity.json").read_text()
             )
-            target_entry = next(
-                entry for entry in integrity["files"]
-                if entry["path"] == stager.BINDGEN_PATCH_TARGET
-            )
-            self.assertEqual(hashlib.sha256(replacement.read_bytes()).hexdigest(), target_entry["sha256"])
+            for index, target_path in enumerate(stager.BINDGEN_PATCH_TARGETS):
+                target = fixture["canonical"].joinpath(*target_path.split("/"))
+                replacement = patch_manifest.parent / f"replacement-{index}"
+                self.assertEqual(replacement.read_bytes(), target.read_bytes())
+                target_entry = next(
+                    entry for entry in integrity["files"] if entry["path"] == target_path
+                )
+                self.assertEqual(
+                    hashlib.sha256(replacement.read_bytes()).hexdigest(), target_entry["sha256"]
+                )
             marker = json.loads(fixture["marker"].read_text())
             self.assertEqual(stager.PATCHED_JCO_VERSION, marker["patchVersion"])
             self.assertEqual(
@@ -619,15 +621,44 @@ class StageJcoClosureTests(unittest.TestCase):
             )
 
     def test_stage_rejects_patch_digest_drift_without_publishing_generation(self):
-        for field in ("originalSha256", "replacement", "sourcePatch"):
-            with self.subTest(field=field), tempfile.TemporaryDirectory() as directory:
+        cases = [("sourcePatch", None)] + [
+            (field, index)
+            for index in range(len(stager.BINDGEN_PATCH_TARGETS))
+            for field in ("originalSha256", "sha256")
+        ]
+        for field, index in cases:
+            with self.subTest(field=field, index=index), \
+                    tempfile.TemporaryDirectory() as directory:
                 fixture = self._stage_fixture(Path(directory))
                 patch_manifest = self._patch_manifest(fixture)
                 manifest = json.loads(patch_manifest.read_text())
-                if field == "originalSha256":
-                    manifest[field] = "0" * 64
-                else:
+                if index is None:
                     manifest[field]["sha256"] = "0" * 64
+                else:
+                    manifest["replacements"][index][field] = "0" * 64
+                patch_manifest.write_text(json.dumps(manifest) + "\n")
+
+                with self.assertRaises(stager.ClosureStagingError):
+                    self._run_stage(fixture, patch_manifest)
+                self.assertFalse(fixture["generation"].exists())
+
+    def test_stage_rejects_a_missing_extra_or_reordered_bindgen_file(self):
+        def missing(replacements):
+            del replacements[1]
+
+        def extra(replacements):
+            replacements.append(dict(replacements[0]))
+
+        def reordered(replacements):
+            replacements[1], replacements[2] = replacements[2], replacements[1]
+
+        for change in (missing, extra, reordered):
+            with self.subTest(change=change.__name__), \
+                    tempfile.TemporaryDirectory() as directory:
+                fixture = self._stage_fixture(Path(directory))
+                patch_manifest = self._patch_manifest(fixture)
+                manifest = json.loads(patch_manifest.read_text())
+                change(manifest["replacements"])
                 patch_manifest.write_text(json.dumps(manifest) + "\n")
 
                 with self.assertRaises(stager.ClosureStagingError):
@@ -635,12 +666,12 @@ class StageJcoClosureTests(unittest.TestCase):
                 self.assertFalse(fixture["generation"].exists())
 
     def test_stage_rejects_patch_traversal_and_symlink_inputs(self):
-        for value in ("../replacement.wasm", "/replacement.wasm"):
+        for value in ("../replacement-2", "/replacement-2"):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as directory:
                 fixture = self._stage_fixture(Path(directory))
                 patch_manifest = self._patch_manifest(fixture)
                 manifest = json.loads(patch_manifest.read_text())
-                manifest["replacement"]["path"] = value
+                manifest["replacements"][2]["path"] = value
                 patch_manifest.write_text(json.dumps(manifest) + "\n")
 
                 with self.assertRaises(stager.ClosureStagingError):
@@ -650,7 +681,7 @@ class StageJcoClosureTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             fixture = self._stage_fixture(Path(directory))
             patch_manifest = self._patch_manifest(fixture)
-            replacement = patch_manifest.parent / "replacement.wasm"
+            replacement = patch_manifest.parent / "replacement-1"
             replacement.unlink()
             replacement.symlink_to(patch_manifest.parent / "source.patch")
             with self.assertRaises(stager.ClosureStagingError):
@@ -686,9 +717,11 @@ class StageJcoClosureTests(unittest.TestCase):
                 files["dist/api.js"] = "export {};\n"
                 files["LICENSE"] = "license\n"
             if name == "@bytecodealliance/jco-transpile":
-                files["vendor/js-component-bindgen-component.core.wasm"] = (
-                    "original bindgen wasm"
-                )
+                for index, target in enumerate(stager.BINDGEN_PATCH_TARGETS):
+                    relative = target.removeprefix(
+                        "node_modules/@bytecodealliance/jco-transpile/"
+                    )
+                    files[relative] = f"original bindgen file {index}"
             payload = cls._package_tarball(files)
             integrity = "sha512-" + base64.b64encode(hashlib.sha512(payload).digest()).decode()
             cache.mkdir(parents=True, exist_ok=True)
@@ -733,22 +766,25 @@ class StageJcoClosureTests(unittest.TestCase):
     def _patch_manifest(fixture):
         root = fixture["lock"].parent / "patch"
         root.mkdir()
-        original = b"original bindgen wasm"
-        replacement = b"patched bindgen wasm"
         source_patch = b"patch source"
         license_bytes = b"upstream license"
-        (root / "replacement.wasm").write_bytes(replacement)
+        replacements = []
+        for index, target in enumerate(stager.BINDGEN_PATCH_TARGETS):
+            original = f"original bindgen file {index}".encode()
+            replacement = f"patched bindgen file {index}".encode()
+            (root / f"replacement-{index}").write_bytes(replacement)
+            replacements.append({
+                "targetPath": target,
+                "originalSha256": hashlib.sha256(original).hexdigest(),
+                "path": f"replacement-{index}",
+                "sha256": hashlib.sha256(replacement).hexdigest(),
+            })
         (root / "source.patch").write_bytes(source_patch)
         (root / "LICENSE.upstream").write_bytes(license_bytes)
         manifest = {
-            "schemaVersion": 1,
+            "schemaVersion": stager.PATCH_SCHEMA_VERSION,
             "effectiveVersion": stager.PATCHED_JCO_VERSION,
-            "targetPath": stager.BINDGEN_PATCH_TARGET,
-            "originalSha256": hashlib.sha256(original).hexdigest(),
-            "replacement": {
-                "path": "replacement.wasm",
-                "sha256": hashlib.sha256(replacement).hexdigest(),
-            },
+            "replacements": replacements,
             "sourcePatch": {
                 "path": "source.patch",
                 "sha256": hashlib.sha256(source_patch).hexdigest(),

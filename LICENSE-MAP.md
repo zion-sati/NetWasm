@@ -39,6 +39,7 @@ NetWasmGC and CompactGC are Apache-2.0.
 | tests/** | LicenseRef-NetWasm-Community-1.0 |
 | src/NetWasm.Ref/** | MIT |
 | src/NetWasm.Testing.VSTest/** | MIT |
+| eng/jco-patches/*/*.js | Apache-2.0 WITH LLVM-exception (jco's own transpiler build; LICENSE.upstream beside it) |
 | eng/** | MIT |
 | build and repository tooling metadata | MIT |
 | src/NetWasm.Compiler.ComponentModel/Raw/JavaScript/raw-adapter-runtime*.mjs | MIT |

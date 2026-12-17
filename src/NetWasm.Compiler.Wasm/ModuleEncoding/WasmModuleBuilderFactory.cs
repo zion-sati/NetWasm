@@ -41,19 +41,22 @@ internal static class WasmModuleBuilderFactory
                 static buffer => new WasmBinarySnapshotReader(buffer),
                 output => new WasmInstructionWriter(output, instructionEncoders),
                 new CopiedCallInliningWriter(
-                    new LoopNestInliningLimitWriter(
-                        new SingleCallerInliningLimitWriter(
-                            new FunctionInlineAnnotationWriter(
-                                unsigned,
-                                new Utf8StringEncoder(unsigned),
-                                new WasmSectionWriter(unsigned),
-                                static buffer => new WasmBinaryWriter(buffer),
-                                static buffer => new WasmBinarySnapshotReader(buffer)),
-                            graphs),
+                    new ProtectedRegionInliningWriter(
+                        new LoopNestInliningLimitWriter(
+                            new SingleCallerInliningLimitWriter(
+                                new FunctionInlineAnnotationWriter(
+                                    unsigned,
+                                    new Utf8StringEncoder(unsigned),
+                                    new WasmSectionWriter(unsigned),
+                                    static buffer => new WasmBinaryWriter(buffer),
+                                    static buffer => new WasmBinarySnapshotReader(buffer)),
+                                graphs),
+                            graphs,
+                            counter,
+                            new WasmLoopCounter(),
+                            new WasmThrowPathCallScanner()),
                         graphs,
-                        counter,
-                        new WasmLoopCounter(),
-                        new WasmThrowPathCallScanner()),
+                        new WasmProtectedRegionScanner()),
                     scanner,
                     counter),
                 functionLimits ?? new WasmFunctionLimitValidator(new())));

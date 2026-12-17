@@ -21,4 +21,21 @@ public sealed class StructuredLoopDepthMeasurerTests
         Assert.Equal(0, depths[new(0)]);
         Assert.Equal([1, 1, 1], [depths[new(1)], depths[new(2)], depths[new(3)]]);
     }
+
+    // An exception region's code is its group's, which the measurement does not reach from the body.
+    [Fact]
+    public void AnExceptionRegionAddsNoBlock()
+    {
+        var code = new StructuredCode(new(new StructuredBlockId(0), StructuredBlockRole.Owner));
+        var loop = new StructuredLoop(
+            null,
+            true,
+            new([new StructuredExceptionRegion(new(0), null), code]),
+            StructuredSequence.Empty,
+            StructuredSequence.Empty);
+
+        var depths = new StructuredLoopDepthMeasurer().Measure(new([loop]));
+
+        Assert.Equal(1, Assert.Single(depths).Value);
+    }
 }

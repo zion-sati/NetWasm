@@ -76,11 +76,11 @@ public sealed class StructuredSequenceStepChainTests
     }
 
     private sealed class SequenceStepProbe(
-        StructuredSequenceStepResult result) : IStructuredSequenceStepExecutor
+        StructuredSequenceStepResult result) : SynchronousSequenceStepExecutor
     {
         internal int CallCount { get; private set; }
 
-        public StructuredSequenceStepResult Execute(
+        public override StructuredSequenceStepResult Execute(
             IStructuredControlFlowBuilder structuredControlFlowBuilder,
             ControlFlowStructuringState state,
             int currentBlockOffset,

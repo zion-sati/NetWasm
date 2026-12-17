@@ -7,6 +7,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Threading;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow;
@@ -111,10 +112,12 @@ public sealed class BlockEdgeDictionary : IReadOnlyDictionary<int, ImmutableArra
 
 public sealed record ControlFlowGraph
 {
-    private readonly Dictionary<int, BasicBlock> _blocksByOffset;
-    private readonly Lazy<ImmutableHashSet<int>> _protectedEntries;
-    private readonly Lazy<ExceptionRegionBlocks> _regionBlocks;
-    private readonly Lazy<(BlockEdgeDictionary Successors, BlockEdgeDictionary Predecessors)> _finallyEdges;
+    private readonly BlocksByOffset _blocksByOffset;
+    // Found on first read: most graphs are never asked. Threads that race find the same answer.
+    private ImmutableHashSet<int>? _protectedEntries;
+    private ImmutableHashSet<int>? _handlerEntries;
+    private ExceptionRegionBlocks? _regionBlocks;
+    private LeaveEdges? _finallyEdges;
 
     internal ControlFlowGraph(
         CilMethodBody methodBody,
@@ -132,18 +135,7 @@ public sealed record ControlFlowGraph
         ExceptionalSuccessors = BlockEdgeDictionary.From(exceptionalSuccessors, blocks.Length);
         ExceptionalPredecessors = BlockEdgeDictionary.From(exceptionalPredecessors, blocks.Length);
         ReachableBlocks = reachableBlocks;
-        _blocksByOffset = new(blocks.Length);
-        foreach (var block in blocks) _blocksByOffset.Add(block.StartOffset, block);
-        _protectedEntries = new(() => [.. methodBody.ExceptionRegions
-            .SelectMany(region => new[] { region.TryOffset, region.HandlerOffset })
-            .Where(_blocksByOffset.ContainsKey)
-            .Select(offset => _blocksByOffset[offset].Index)]);
-        _regionBlocks = new(() => new ExceptionRegionBlocks(methodBody, blocks));
-        _finallyEdges = new(() =>
-        {
-            var (successors, predecessors) = FinallyLeaveEdges.Build(methodBody, blocks, _blocksByOffset);
-            return (BlockEdgeDictionary.Over(successors), BlockEdgeDictionary.Over(predecessors));
-        });
+        _blocksByOffset = new(blocks);
     }
 
     public CilMethodBody MethodBody { get; }
@@ -156,19 +148,52 @@ public sealed record ControlFlowGraph
     public BasicBlock Entry => Blocks[0];
 
     // The blocks a protected region or a handler starts at, found once for the passes that ask it for every loop.
-    public ImmutableHashSet<int> ProtectedEntries => _protectedEntries.Value;
+    public ImmutableHashSet<int> ProtectedEntries => Volatile.Read(ref _protectedEntries) ?? Publish(ref _protectedEntries,
+        [.. MethodBody.ExceptionRegions
+            .SelectMany(region => new[] { region.TryOffset, region.HandlerOffset })
+            .Select(offset => _blocksByOffset.TryGet(offset, out var block) ? block.Index : -1)
+            .Where(index => index >= 0)]);
+
+    // The blocks a handler or a filter starts at, found once for the dominance analysis of every domain: control enters
+    // them from wherever their protected block throws.
+    public ImmutableHashSet<int> HandlerEntries => Volatile.Read(ref _handlerEntries) ?? Publish(ref _handlerEntries,
+        [.. MethodBody.ExceptionRegions
+            .SelectMany(static region => region.FilterOffset is int filter
+                ? new[] { region.HandlerOffset, filter }
+                : [region.HandlerOffset])
+            .Select(offset => GetBlockAtOffset(offset).Index)]);
 
     // The method's exception regions against its blocks, indexed once.
-    internal ExceptionRegionBlocks RegionBlocks => _regionBlocks.Value;
+    internal ExceptionRegionBlocks RegionBlocks =>
+        Volatile.Read(ref _regionBlocks) ?? Publish(ref _regionBlocks, new ExceptionRegionBlocks(MethodBody, Blocks));
 
     // Where a leave runs through the finally handlers it exits (FinallyLeaveEdges), which the normal edges skip: for
     // dataflow that follows what a finally reads and stores. Structuring takes a leave and its finally from the
     // method's exception regions instead.
-    public BlockEdgeDictionary FinallySuccessors => _finallyEdges.Value.Successors;
-    public BlockEdgeDictionary FinallyPredecessors => _finallyEdges.Value.Predecessors;
+    public BlockEdgeDictionary FinallySuccessors => FinallyEdges.Successors;
+    public BlockEdgeDictionary FinallyPredecessors => FinallyEdges.Predecessors;
 
     public BasicBlock GetBlock(int index) => Blocks[index];
     public BasicBlock GetBlockAtOffset(int offset) => _blocksByOffset[offset];
+
+    private LeaveEdges FinallyEdges
+    {
+        get
+        {
+            if (Volatile.Read(ref _finallyEdges) is { } edges) return edges;
+            var (successors, predecessors) = FinallyLeaveEdges.Build(MethodBody, Blocks, _blocksByOffset);
+            return Publish(ref _finallyEdges, new(BlockEdgeDictionary.Over(successors), BlockEdgeDictionary.Over(predecessors)));
+        }
+    }
+
+    private static T Publish<T>(ref T? field, T value)
+        where T : class
+    {
+        Volatile.Write(ref field, value);
+        return value;
+    }
+
+    private sealed record LeaveEdges(BlockEdgeDictionary Successors, BlockEdgeDictionary Predecessors);
 
     // Where the conditional branch ending a block goes when taken and when not. A branch to the
     // next instruction has a single successor, which both reach.

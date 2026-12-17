@@ -725,18 +725,15 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
                 : LoopVersionPlacementPolicy.InFunction,
             knownArguments,
             options?.MergeSimilarFunctions ?? false,
-            // O3 lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout). The layout
-            // reads modules without typed references, which a merged similar function is called through, so a build
-            // that merges similar functions keeps wasm-opt's layout.
-            preset == FinalWasmOptimization.O3 && options?.MergeSimilarFunctions != true
+            // O3 lays out each loop so that its back edge is its only taken jump (WasmLoopBranchLayout).
+            preset == FinalWasmOptimization.O3
                 ? LoopBranchLayoutPolicy.FallThrough
                 : LoopBranchLayoutPolicy.Disabled,
             // wasm-opt orders a commutative operation's local.tee before a local.get, so an address computed with a tee
             // and an equal one computed with a get come out in opposite orders, which the engine takes for two values
             // (WasmCommutativeOperandOrder). Every preset that runs wasm-opt orders them by local after it; None and O0
-            // run no wasm-opt. The order reads modules without typed references, which a merged similar function is
-            // called through, so a build that merges similar functions keeps wasm-opt's order.
-            preset is not (FinalWasmOptimization.None or FinalWasmOptimization.O0) && options?.MergeSimilarFunctions != true
+            // run no wasm-opt.
+            preset is not (FinalWasmOptimization.None or FinalWasmOptimization.O0)
                 ? CommutativeOperandOrderPolicy.ByLocal
                 : CommutativeOperandOrderPolicy.Disabled,
             // wasm-opt folds a run of identical tails into one only when they are big enough to pay for the block it

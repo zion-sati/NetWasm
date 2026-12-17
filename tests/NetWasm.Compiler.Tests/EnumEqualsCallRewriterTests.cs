@@ -39,6 +39,25 @@ public sealed class EnumEqualsCallRewriterTests
         Assert.Equal([1, 1, 0, 0, 0, 1], Enumerable.Range(0, 6).Select(index => CallSiteStamps.Copies(body, result, index)));
     }
 
+    // A lowered runtime-async method's suspension return leaves its protected blocks (CilInstruction.Suspends); like
+    // every instruction the rewrite keeps, it keeps all it carries, its line among them.
+    [Fact]
+    public void KeptInstructionsKeepWhatTheyCarry()
+    {
+        var body = Body(Shade);
+        body = body with
+        {
+            Instructions = body.Instructions.SetItem(5, body.Instructions[5] with { Suspends = true, SequencePointOffset = 9 }),
+        };
+
+        var result = Rule("System.Object", isEnum: true).Rewrite(body);
+
+        var suspension = Assert.Single(result.Instructions, static instruction => instruction.Suspends);
+        Assert.Same(result.Instructions[^1], suspension);
+        Assert.Equal(CilOperation.Return, suspension.Operation);
+        Assert.Equal(9, suspension.LineOffset);
+    }
+
     // A lowered runtime-async method's suspension return that the rewrite keeps is still one, with its line: without
     // the mark, a suspension inside a try read as a return leaving the try (NW1002).
     [Fact]

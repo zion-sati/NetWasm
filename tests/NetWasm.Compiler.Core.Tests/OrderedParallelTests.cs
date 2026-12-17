@@ -27,4 +27,31 @@ public sealed class OrderedParallelTests
 
         Assert.Equal("item 3", failure.Message);
     }
+
+    // A few costly items run side by side, below the count at which Map starts to: each item here waits until both
+    // have started, which items run in turn never do.
+    [Fact]
+    public void MapEachRunsTwoItemsSideBySide()
+    {
+        if (Environment.ProcessorCount == 1) return;
+        using var bothStarted = new CountdownEvent(2);
+
+        var results = OrderedParallel.MapEach(2, index =>
+        {
+            bothStarted.Signal();
+            return bothStarted.Wait(TimeSpan.FromSeconds(30)) ? index * 2 : -1;
+        });
+
+        Assert.Equal([0, 2], results);
+    }
+
+    [Fact]
+    public void MapEachKeepsPositionsAndThrowsTheFirstFailure()
+    {
+        Assert.Equal([0, 2, 4], OrderedParallel.MapEach(3, index => index * 2));
+        var failure = Assert.Throws<InvalidOperationException>(() => OrderedParallel.MapEach(4, index =>
+            index >= 1 ? throw new InvalidOperationException($"item {index}") : index));
+
+        Assert.Equal("item 1", failure.Message);
+    }
 }

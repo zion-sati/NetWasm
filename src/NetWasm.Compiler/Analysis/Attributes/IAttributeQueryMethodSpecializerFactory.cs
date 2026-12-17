@@ -12,7 +12,8 @@ internal sealed class AttributeQueryServices(
     IMethodSpecializer specializer,
     IAttributeQueryLowerer queries,
     NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer runtimeTypeQueries,
-    IUnplannedAttributeQueryFinder unplannedQueries)
+    IUnplannedAttributeQueryFinder unplannedQueries,
+    NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer? validatedPropertyTables = null)
 {
     public IMethodSpecializer Specializer { get; } = specializer;
     // The lowering of the queries the specializer resolves, for another specializer's bodies.
@@ -20,6 +21,9 @@ internal sealed class AttributeQueryServices(
     public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer RuntimeTypeQueries { get; } = runtimeTypeQueries;
     // Finds the queries the settled program leaves to their run-time paths (NW1019).
     public IUnplannedAttributeQueryFinder UnplannedQueries { get; } = unplannedQueries;
+    // Answers DataAnnotations' validation table (ValidatedPropertyTable) from the closure's run-time types.
+    public NetWasm.Compiler.Analysis.Constants.IReachableProgramReducer ValidatedPropertyTables { get; } =
+        validatedPropertyTables ?? EmptyProgramReducer.Instance;
 }
 
 internal interface IAttributeQueryMethodSpecializerFactory

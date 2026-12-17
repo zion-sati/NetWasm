@@ -61,6 +61,7 @@
     <Compile Include="System/ComponentModel/DataAnnotations/TimestampAttribute.cs" />
     <Compile Include="System/ComponentModel/DataAnnotations/UIHintAttribute.cs" />
     <Compile Include="System/ComponentModel/DataAnnotations/UrlAttribute.cs" />
+    <Compile Include="System/ComponentModel/DataAnnotations/ValidatedPropertyTable.cs" />
     <Compile Include="System/ComponentModel/DataAnnotations/ValidationAttribute.cs" />
     <Compile Include="System/ComponentModel/DataAnnotations/ValidationAttributeStore.cs" />
     <Compile Include="System/ComponentModel/DataAnnotations/ValidationContext.cs" />

@@ -86,40 +86,32 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
             publishingOffsets.Add(offset);
         }
 
-        // Each block's handlers: the entries of the protected blocks it lies in.
-        var handlers = new Dictionary<StructuredBlockId, List<StructuredBlockId>>();
+        // Each group's handler entries.
         var entries = new Dictionary<StructuredExceptionGroupId, List<StructuredBlockId>>();
         foreach (var (id, group) in method.ExceptionGroups)
         {
-            var groupEntries = group.Clauses.Select(static clause => clause.HandlerBlock).ToList();
-            entries[id] = groupEntries;
-            foreach (var block in group.ProtectedBlocks)
-            {
-                if (!handlers.TryGetValue(block, out var list)) handlers[block] = list = [];
-                list.AddRange(groupEntries);
-            }
+            entries[id] = [.. group.Clauses.Select(static clause => clause.HandlerBlock)];
         }
 
         // Some path from entry to a return publishes nothing.
-        if (!Reaches(method, [method.EntryBlock], publishing, handlers: null, block =>
+        if (!Reaches(method, [method.EntryBlock], publishing, block =>
                 method.Blocks[block].Exit is StructuredTerminalExit { Instruction.Operation: CilOperation.Return }))
         {
             return null;
         }
 
         // A handler path that may enter the frame, an allocation's fallback included, needs it entered before the block.
-        var eager = ImmutableHashSet.CreateBuilder<StructuredExceptionGroupId>();
-        foreach (var (id, groupEntries) in entries)
-        {
-            if (Reaches(method, groupEntries, avoiding: null, handlers, mayPublish.Contains)) eager.Add(id);
-        }
-        var eagerGroups = eager.ToImmutable();
+        var predecessors = Predecessors(method);
+        var reaching = MayReachPublication(method, predecessors, entries, mayPublish);
+        var eagerGroups = entries
+            .Where(pair => pair.Value.Any(reaching.Contains))
+            .Select(static pair => pair.Key)
+            .ToImmutableHashSet();
         var entryLoops = EntryLoops(method, publishingOffsets);
         var (entered, enteredAtEnd) = Entered(method, publishing, publishingOffsets, entries, eagerGroups,
             [.. entryLoops.SelectMany(static loop => loop.Blocks)]);
         // A loop every path already reaches entered needs no entry of its own; dropping it changes no block's state, since
         // each of its blocks still has every predecessor entered at its end.
-        var predecessors = Predecessors(method);
         return new(eagerGroups, entered)
         {
             EntryLoops = ImmutableHashSet.CreateRange<StructuredRegion>(ReferenceEqualityComparer.Instance, entryLoops
@@ -127,6 +119,47 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
                     .All(predecessor => loop.Blocks.Contains(predecessor) || enteredAtEnd.Contains(predecessor))))
                 .Select(static loop => loop.Region)),
         };
+    }
+
+    // The blocks from which a block that may publish is reachable, along normal successors and from a protected block
+    // to its groups' handlers: one backward pass from the blocks that may publish, instead of a search forward from
+    // each group's handlers, which follows every handler around each block it meets. A block reaches its predecessors;
+    // a group's handler entry, once reached, reaches every protected block of the group, each group's once.
+    private static HashSet<StructuredBlockId> MayReachPublication(
+        StructuredMethod method,
+        Dictionary<StructuredBlockId, List<StructuredBlockId>> predecessors,
+        Dictionary<StructuredExceptionGroupId, List<StructuredBlockId>> entries,
+        HashSet<StructuredBlockId> mayPublish)
+    {
+        var groupsEnteredAt = new Dictionary<StructuredBlockId, List<StructuredExceptionGroupId>>();
+        foreach (var (id, groupEntries) in entries)
+        {
+            foreach (var entry in groupEntries)
+            {
+                if (!groupsEnteredAt.TryGetValue(entry, out var groups)) groupsEnteredAt[entry] = groups = [];
+                groups.Add(id);
+            }
+        }
+        var reaching = new HashSet<StructuredBlockId>(mayPublish);
+        var pending = new Queue<StructuredBlockId>(mayPublish);
+        var groupsTaken = new HashSet<StructuredExceptionGroupId>();
+        while (pending.TryDequeue(out var block))
+        {
+            foreach (var predecessor in predecessors[block])
+            {
+                if (reaching.Add(predecessor)) pending.Enqueue(predecessor);
+            }
+            if (!groupsEnteredAt.TryGetValue(block, out var groups)) continue;
+            foreach (var id in groups)
+            {
+                if (!groupsTaken.Add(id)) continue;
+                foreach (var protectedBlock in method.ExceptionGroups[id].ProtectedBlocks)
+                {
+                    if (reaching.Add(protectedBlock)) pending.Enqueue(protectedBlock);
+                }
+            }
+        }
+        return reaching;
     }
 
     // A safepoint on a loop's cycle that publishes would test the frame on every pass and enter it on one of them,
@@ -222,33 +255,25 @@ internal sealed class LazyRootFramePlanner(IRootClearElisionPlanner clears, IFal
     }
 
     // Whether a block the goal accepts is reachable from the starts, through no block avoided (a start included), along
-    // normal successors and, when handlers are given, the handlers of the protected blocks a block lies in.
+    // normal successors.
     private static bool Reaches(
         StructuredMethod method,
         IEnumerable<StructuredBlockId> starts,
-        HashSet<StructuredBlockId>? avoiding,
-        Dictionary<StructuredBlockId, List<StructuredBlockId>>? handlers,
+        HashSet<StructuredBlockId> avoiding,
         Func<StructuredBlockId, bool> goal)
     {
         var seen = new HashSet<StructuredBlockId>();
         var pending = new Stack<StructuredBlockId>();
         foreach (var start in starts)
         {
-            if (avoiding?.Contains(start) != true && seen.Add(start)) pending.Push(start);
+            if (!avoiding.Contains(start) && seen.Add(start)) pending.Push(start);
         }
         while (pending.TryPop(out var block))
         {
             if (goal(block)) return true;
             foreach (var next in StructuredBlockEdges.Successors(method.Blocks[block].Exit))
             {
-                if (avoiding?.Contains(next) != true && seen.Add(next)) pending.Push(next);
-            }
-            if (handlers is not null && handlers.TryGetValue(block, out var entries))
-            {
-                foreach (var next in entries)
-                {
-                    if (seen.Add(next)) pending.Push(next);
-                }
+                if (!avoiding.Contains(next) && seen.Add(next)) pending.Push(next);
             }
         }
         return false;

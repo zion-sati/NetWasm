@@ -27,9 +27,9 @@ internal static class StructuredLoopRegions
     {
         ArgumentNullException.ThrowIfNull(method);
         var walk = new Walk(method);
-        walk.Sequence(method.Body);
+        walk.Walk(method.Body, default);
         // A group no region names is walked outside every loop, which only makes loops less exclusive.
-        foreach (var group in method.TopLevelExceptionGroups) walk.Group(group);
+        foreach (var group in method.TopLevelExceptionGroups) walk.Run(group);
         return [.. walk.Loops.Select(loop => new StructuredLoopRegion(
             loop.Region,
             [.. loop.Blocks.Keys],
@@ -37,7 +37,9 @@ internal static class StructuredLoopRegions
             loop.Blocks.All(pair => walk.Occurrences[pair.Key] == pair.Value)))];
     }
 
-    private sealed class Walk(StructuredMethod method)
+    // The walk holds the structured code's nesting in a heap stack: a loop is open from its entry to its exit body
+    // (a labeled loop to its end), and an exception group's code is scheduled where its region is.
+    private sealed class Walk(StructuredMethod method) : StructuredOccurrenceWalker<ValueTuple>
     {
         private readonly List<int> _open = [];
         private readonly HashSet<StructuredExceptionGroupId> _groups = [];
@@ -46,12 +48,48 @@ internal static class StructuredLoopRegions
 
         public Dictionary<StructuredBlockId, int> Occurrences { get; } = [];
 
-        internal void Sequence(StructuredSequence sequence)
+        internal void Run(StructuredExceptionGroupId id) => Run(() => Group(id));
+
+        protected override bool Descends(StructuredRegion region) =>
+            region is StructuredSequence || base.Descends(region);
+
+        protected override void VisitOccurrence(StructuredBlockOccurrence occurrence, ValueTuple context) =>
+            Add(occurrence);
+
+        protected override void VisitExceptionRegion(StructuredExceptionRegion region, ValueTuple context) =>
+            Group(region.Group);
+
+        // A loop opens before its condition, which is part of it.
+        protected override void Enter(StructuredRegion region, ValueTuple context)
         {
-            foreach (var region in sequence.Regions) Region(region);
+            if (region is StructuredLoop or StructuredPostTestLoop or StructuredLabeledLoop)
+            {
+                _open.Add(Loops.Count);
+                Loops.Add((region, [], [.. _open.SkipLast(1).Select(index => Loops[index].Region)]));
+            }
+            base.Enter(region, context);
         }
 
-        internal void Group(StructuredExceptionGroupId id)
+        // A loop's exit body follows it.
+        protected override ValueTuple EnterBody(StructuredRegion region, int index, ValueTuple context)
+        {
+            context = base.EnterBody(region, index, context);
+            if (region is StructuredLoop or StructuredPostTestLoop && index == 2)
+            {
+                _open.RemoveAt(_open.Count - 1);
+            }
+            return context;
+        }
+
+        protected override void Leave(StructuredRegion region, ValueTuple context)
+        {
+            if (region is StructuredLabeledLoop)
+            {
+                _open.RemoveAt(_open.Count - 1);
+            }
+        }
+
+        private void Group(StructuredExceptionGroupId id)
         {
             if (!_groups.Add(id)) return;
             if (!method.ExceptionGroups.TryGetValue(id, out var group))
@@ -63,81 +101,20 @@ internal static class StructuredLoopRegions
                 switch (part)
                 {
                     case StructuredNestedExceptionGroup nested:
-                        Group(nested.Group);
+                        Schedule(() => Group(nested.Group));
                         break;
                     case StructuredExceptionCode code:
-                        Sequence(code.Body);
+                        Schedule(code.Body, default);
                         break;
                 }
             }
             foreach (var clause in group.Clauses)
             {
-                Sequence(clause.HandlerBody);
-                if (clause.FilterBody is { } filter) Sequence(filter);
+                Schedule(clause.HandlerBody, default);
+                if (clause.FilterBody is { } filter) Schedule(filter, default);
             }
-            foreach (var continuation in group.NormalContinuations) Sequence(continuation.Body);
-            if (group.ContinuationDispatcher is { } dispatcher) Region(dispatcher);
-        }
-
-        private void Region(StructuredRegion region)
-        {
-            switch (region)
-            {
-                case StructuredSequence sequence:
-                    Sequence(sequence);
-                    break;
-                case StructuredCode code:
-                    Add(code.Occurrence);
-                    break;
-                case StructuredSwitch table:
-                    Add(table.Head);
-                    foreach (var block in table.Chain) Add(block);
-                    break;
-                case StructuredIf conditional:
-                    Add(conditional.Condition);
-                    Sequence(conditional.WhenTrue);
-                    Sequence(conditional.WhenFalse);
-                    break;
-                case StructuredLoop loop:
-                    Loop(loop, () =>
-                    {
-                        if (loop.Condition is { } condition) Add(condition);
-                        Sequence(loop.Body);
-                        Sequence(loop.ContinueBody);
-                    });
-                    Sequence(loop.ExitBody);
-                    break;
-                case StructuredPostTestLoop loop:
-                    Loop(loop, () =>
-                    {
-                        Sequence(loop.Body);
-                        Add(loop.Condition);
-                        Sequence(loop.ContinueBody);
-                    });
-                    Sequence(loop.ExitBody);
-                    break;
-                case StructuredLabeledBlock labeled:
-                    Sequence(labeled.Body);
-                    break;
-                case StructuredLabeledLoop labeled:
-                    Loop(labeled, () => Sequence(labeled.Body));
-                    break;
-                case StructuredDispatcher dispatcher:
-                    foreach (var block in dispatcher.Blocks) Add(block.Occurrence);
-                    foreach (var exit in dispatcher.Exits) Sequence(exit.Body);
-                    break;
-                case StructuredExceptionRegion exception:
-                    Group(exception.Group);
-                    break;
-            }
-        }
-
-        private void Loop(StructuredRegion region, Action body)
-        {
-            _open.Add(Loops.Count);
-            Loops.Add((region, [], [.. _open.SkipLast(1).Select(index => Loops[index].Region)]));
-            body();
-            _open.RemoveAt(_open.Count - 1);
+            foreach (var continuation in group.NormalContinuations) Schedule(continuation.Body, default);
+            if (group.ContinuationDispatcher is { } dispatcher) Schedule(new StructuredSequence([dispatcher]), default);
         }
 
         private void Add(StructuredBlockOccurrence occurrence)

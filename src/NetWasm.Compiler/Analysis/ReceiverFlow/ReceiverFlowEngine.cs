@@ -137,6 +137,9 @@ internal sealed class ReceiverFlowEngine
     private readonly IReceiverFlowProgramView _view;
     private readonly ReceiverFlowSummarizer _summarizer;
     private readonly IReceiverFlowSummaryObserver _summaries;
+    private readonly IReceiverFlowSummaryMemo _memo;
+    // The calls the summary being made asked about, and whether each was a dispatch site (ReceiverFlowSummaryMemo).
+    private readonly List<(string Key, bool IsSite)> _asked = [];
     private readonly HashSet<string> _reached = new(StringComparer.Ordinal);
     // Methods the flow reached before the closure had their bodies (a member descriptor's method, a call the closure
     // has yet to analyze): applied as methods without a body then, and with their bodies once those arrive.
@@ -186,16 +189,18 @@ internal sealed class ReceiverFlowEngine
     private readonly Dictionary<CliTypeIdentity, List<CliTypeIdentity>> _constructedByBase = [];
     private readonly DataReferenceBridges _bridges;
 
-    // summaries: told each body's summary as the engine applies it.
+    // summaries: told each summary the engine makes as it applies the body. memo: the summaries the last full flow made,
+    // which this one takes where they still hold and adds its own to; the observer was told those already.
     public ReceiverFlowEngine(ReceiverFlowServices services, IReceiverFlowProgramView view,
-        IReceiverFlowSummaryObserver summaries)
+        IReceiverFlowSummaryObserver summaries, IReceiverFlowSummaryMemo memo)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
+        _memo = memo ?? throw new ArgumentNullException(nameof(memo));
         Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes);
         _summarizer = new ReceiverFlowSummarizer(services.Calls, services.TypeOperands, services.Fields,
-            services.Delegates, services.SiteKeys, view.DispatchSites.Contains, new ReachingStores(StoredSlots.Locals),
+            services.Delegates, services.SiteKeys, IsDispatchSite, new ReachingStores(StoredSlots.Locals),
             services.RuntimeFields, services.ReflectionObjects, services.TypeIdentities, services.InlineArrays);
         var escape = Graph.Id(FlowNodeKey.Escape);
         Graph.Watch(escape, Escaped);
@@ -559,8 +564,7 @@ internal sealed class ReceiverFlowEngine
             Bodiless(method);
             Boundary(method);
         }
-        var summary = _summarizer.Summarize(body, _view.Guards.Offsets(method.CanonicalName));
-        _summaries.Summarized(body, summary);
+        var summary = Summary(body, _view.Guards.Offsets(method.CanonicalName));
         foreach (var edge in summary.Edges)
         {
             if (edge.Source is FlowSource.Object { Value: FlowObject.Delegate created }) Created(created);
@@ -583,6 +587,28 @@ internal sealed class ReceiverFlowEngine
             Graph.AddTop(Graph.Id(new FlowNodeKey(FlowNodeKind.Return, method.CanonicalName), task),
                 FlowBound.Of(task, "runtime-async method's task"));
         }
+    }
+
+    // The body's summary: the memo's where it still holds, else one made now, which the observer is told.
+    private ReceiverFlowSummary Summary(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded)
+    {
+        var recall = _memo.Recall(body, guarded, _view.DispatchSites.Contains, () => Summarize(body, guarded), _asked);
+        if (recall.Made) _summaries.Summarized(body, recall.Summary);
+        return recall.Summary;
+    }
+
+    private ReceiverFlowSummary Summarize(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded)
+    {
+        _asked.Clear();
+        return _summarizer.Summarize(body, guarded);
+    }
+
+    // Whether a call the summarizer asks about is a dispatch site, kept with the summary being made.
+    private bool IsDispatchSite(string key)
+    {
+        var isSite = _view.DispatchSites.Contains(key);
+        _asked.Add((key, isSite));
+        return isSite;
     }
 
     // A method without an IL body returns what the analysis cannot follow; a delegate it is given, or anything a

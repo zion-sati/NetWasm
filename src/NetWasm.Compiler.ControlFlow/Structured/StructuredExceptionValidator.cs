@@ -96,20 +96,40 @@ internal sealed class StructuredExceptionValidator : IStructuredExceptionValidat
         }
     }
 
+    // Each group the root reaches, depth first, each after the groups its code holds; the groups being walked wait in a
+    // heap stack with the groups they still reference.
     private static void Visit(
-        StructuredExceptionGroupId id,
-        StructuredExceptionGroupId? expectedParent,
+        StructuredExceptionGroupId root,
+        StructuredExceptionGroupId? rootParent,
         StructuredMethod method,
         HashSet<StructuredExceptionGroupId> visited)
     {
-        if (!method.ExceptionGroups.TryGetValue(id, out var group))
-            throw new InvalidOperationException("Structured control flow references an unknown exception group.");
-        if (!IsFormOf(group.Parent, expectedParent, method))
-            throw new InvalidOperationException("A structured exception group has an inconsistent parent.");
-        if (visited.Contains(id)) return;
-        foreach (var (referenced, parent) in ReferencedGroups(group))
-            Visit(referenced, parent, method, visited);
-        visited.Add(id);
+        var walking = new Stack<(
+            StructuredExceptionGroupId Id,
+            IEnumerator<(StructuredExceptionGroupId Group, StructuredExceptionGroupId? Parent)> Referenced)>();
+        Enter(root, rootParent);
+        while (walking.TryPeek(out var current))
+        {
+            if (current.Referenced.MoveNext())
+            {
+                Enter(current.Referenced.Current.Group, current.Referenced.Current.Parent);
+            }
+            else
+            {
+                walking.Pop().Referenced.Dispose();
+                visited.Add(current.Id);
+            }
+        }
+
+        void Enter(StructuredExceptionGroupId id, StructuredExceptionGroupId? expectedParent)
+        {
+            if (!method.ExceptionGroups.TryGetValue(id, out var group))
+                throw new InvalidOperationException("Structured control flow references an unknown exception group.");
+            if (!IsFormOf(group.Parent, expectedParent, method))
+                throw new InvalidOperationException("A structured exception group has an inconsistent parent.");
+            if (visited.Contains(id)) return;
+            walking.Push((id, ReferencedGroups(group).GetEnumerator()));
+        }
     }
 
     // A group's parent is the group whose code holds it, or another form of that group: structuring can lay out one IL
@@ -146,39 +166,24 @@ internal sealed class StructuredExceptionValidator : IStructuredExceptionValidat
         }
     }
 
-    private static IEnumerable<StructuredExceptionGroupId> FindRootGroups(StructuredSequence sequence)
+    // The groups of the exception regions in the sequence's code, in reading order, but not those inside the groups'
+    // own code: the outermost regions, found without recursion.
+    private static List<StructuredExceptionGroupId> FindRootGroups(StructuredSequence sequence)
     {
-        foreach (var region in sequence.Regions)
+        var search = new RootGroupSearch();
+        search.Walk(sequence, default);
+        return search.Groups;
+    }
+
+    private sealed class RootGroupSearch : StructuredSequenceWalker<ValueTuple>
+    {
+        public List<StructuredExceptionGroupId> Groups { get; } = [];
+
+        protected override void VisitLeaf(StructuredRegion region, ValueTuple context)
         {
-            switch (region)
+            if (region is StructuredExceptionRegion exception)
             {
-                case StructuredExceptionRegion exception:
-                    yield return exception.Group;
-                    break;
-                case StructuredIf conditional:
-                    foreach (var group in FindRootGroups(conditional.WhenTrue)) yield return group;
-                    foreach (var group in FindRootGroups(conditional.WhenFalse)) yield return group;
-                    break;
-                case StructuredLoop loop:
-                    foreach (var group in FindRootGroups(loop.Body)) yield return group;
-                    foreach (var group in FindRootGroups(loop.ContinueBody)) yield return group;
-                    foreach (var group in FindRootGroups(loop.ExitBody)) yield return group;
-                    break;
-                case StructuredPostTestLoop loop:
-                    foreach (var group in FindRootGroups(loop.Body)) yield return group;
-                    foreach (var group in FindRootGroups(loop.ContinueBody)) yield return group;
-                    foreach (var group in FindRootGroups(loop.ExitBody)) yield return group;
-                    break;
-                case StructuredLabeledBlock block:
-                    foreach (var group in FindRootGroups(block.Body)) yield return group;
-                    break;
-                case StructuredLabeledLoop loop:
-                    foreach (var group in FindRootGroups(loop.Body)) yield return group;
-                    break;
-                case StructuredDispatcher dispatcher:
-                    foreach (var exit in dispatcher.Exits)
-                        foreach (var group in FindRootGroups(exit.Body)) yield return group;
-                    break;
+                Groups.Add(exception.Group);
             }
         }
     }

@@ -7,17 +7,34 @@ namespace NetWasm.Toolchain.Tests;
 
 public sealed class JcoPatchArtifactTests
 {
+    public static TheoryData<string, string> HomePathsInPatchedFiles()
+    {
+        var data = new TheoryData<string, string>();
+        foreach (var file in new[]
+                 {
+                     "js-component-bindgen-component.core.wasm",
+                     "js-component-bindgen-component.js",
+                     "transpile.js",
+                 })
+        {
+            foreach (var prefix in new[] { "/" + "Users/", "/" + "home/", @"C:\" + "Users\\" })
+            {
+                data.Add(file, prefix);
+            }
+        }
+
+        return data;
+    }
+
     [Theory]
-    [InlineData("/" + "Users/")]
-    [InlineData("/" + "home/")]
-    [InlineData(@"C:\" + "Users\\")]
-    public void PatchedBindgenModuleContainsNoBuildMachineHomePath(string prefix)
+    [MemberData(nameof(HomePathsInPatchedFiles))]
+    public void PatchedBindgenFilesContainNoBuildMachineHomePath(string file, string prefix)
     {
         var repository = FindRepositoryRoot();
-        var module = File.ReadAllBytes(Path.Combine(repository, "eng", "jco-patches",
-            "1.41.0-netwasm.6", "js-component-bindgen-component.core.wasm"));
+        var contents = File.ReadAllBytes(Path.Combine(repository, "eng", "jco-patches",
+            "1.41.0-netwasm.7", file));
 
-        Assert.Equal(-1, module.AsSpan().IndexOf(Encoding.UTF8.GetBytes(prefix)));
+        Assert.Equal(-1, contents.AsSpan().IndexOf(Encoding.UTF8.GetBytes(prefix)));
     }
 
     private static string FindRepositoryRoot()

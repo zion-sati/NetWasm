@@ -116,6 +116,11 @@ internal sealed class ReachabilitySession : IDisposable
     // How many of the methods reached, in the order reached, the object array delegate adapters are planned for.
     internal int AdapterMethodsRead { get; set; }
 
+    // The methods reached that ask for member execution, and how many of the methods reached, in the order reached,
+    // have been read for them.
+    internal List<MethodInstanceModel> MemberExecutionDemands { get; } = [];
+    internal int MemberExecutionMethodsRead { get; set; }
+
     // Types whose handles method bodies name; RuntimeHelpers.RunClassConstructor compiles their initializers.
     internal HashSet<CliTypeIdentity> TypeHandleSeeds { get; } = [];
 

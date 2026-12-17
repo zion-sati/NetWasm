@@ -320,10 +320,8 @@ public sealed class StructMarshallingDataBuilderTests
         fixture.Change(byRefLike, definition => definition with { IsByRefLike = true });
         var oddlyPacked = fixture.Struct("OddlyPacked", 4, 4, ("X", Int32, 0));
         fixture.Change(oddlyPacked, definition => definition with { PackingSize = 3 });
-        var unlaidOut = fixture.Struct("UnlaidOut", 4, 4, ("X", Int32, 0));
-        fixture.RemoveLayout(unlaidOut);
-        var withByReference = fixture.Struct("WithByReference", 4, 4, ("X", Int32, 0));
-        fixture.AddByReference(withByReference);
+        var unlaidOut = fixture.UnlaidOutStruct("UnlaidOut", ("X", Int32, 0));
+        var withByReference = fixture.StructWithByReference("WithByReference", 4, 4, ("X", Int32, 0));
         var packed = Packings.Select(packing =>
         {
             var type = fixture.Struct($"Packed{packing}", 4, 4, ("X", Int32, 0));
@@ -389,11 +387,25 @@ public sealed class StructMarshallingDataBuilderTests
             Struct(name, size, alignment, CliTypeLayoutKind.Sequential, fields);
 
         internal CliTypeIdentity Struct(string name, int size, int alignment, CliTypeLayoutKind layout,
-            params (string Name, CliTypeIdentity Type, int Offset)[] fields)
+            params (string Name, CliTypeIdentity Type, int Offset)[] fields) =>
+            AddStruct(name, size, alignment, layout, static value => value, fields);
+
+        // A struct the program never laid out: it has no value layout.
+        internal CliTypeIdentity UnlaidOutStruct(string name, params (string Name, CliTypeIdentity Type, int Offset)[] fields) =>
+            Add(name, isValue: true, CliTypeLayoutKind.Sequential, fields);
+
+        // A struct whose value layout holds a by-reference at offset 0.
+        internal CliTypeIdentity StructWithByReference(string name, int size, int alignment,
+            params (string Name, CliTypeIdentity Type, int Offset)[] fields) =>
+            AddStruct(name, size, alignment, CliTypeLayoutKind.Sequential,
+                static value => value with { ByReferenceOffsets = [0] }, fields);
+
+        private CliTypeIdentity AddStruct(string name, int size, int alignment, CliTypeLayoutKind layout,
+            Func<ValueLayout, ValueLayout> shape, (string Name, CliTypeIdentity Type, int Offset)[] fields)
         {
             var identity = Add(name, isValue: true, layout, fields);
-            _values.Values.Add(identity, new ValueLayout(identity, size, alignment,
-                fields.Any(field => !field.Type.IsValueType) ? [0] : []));
+            _values.Values.Add(identity, shape(new ValueLayout(identity, size, alignment,
+                fields.Any(field => !field.Type.IsValueType) ? [0] : [])));
             return identity;
         }
 
@@ -424,11 +436,6 @@ public sealed class StructMarshallingDataBuilderTests
             var key = _types[type].Fields.Single(field => _fields[field].Name == name);
             _fields[key] = change(_fields[key]);
         }
-
-        internal void RemoveLayout(CliTypeIdentity type) => _values.Values.Remove(type);
-
-        internal void AddByReference(CliTypeIdentity type) =>
-            _values.Values[type] = _values.Values[type] with { ByReferenceOffsets = [0] };
 
         internal CliTypeIdentity Enum(string name)
         {

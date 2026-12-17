@@ -35,8 +35,6 @@ namespace System
         // The Array members upstream's runtime provides.
         extension(Array array)
         {
-            private nuint NativeLength => (nuint)(uint)array.Length;
-
             private CorElementType GetCorElementTypeOfElementType() => Array.GetPrimitiveElementType(array);
 
             private int GetElementSize() => array.GetCorElementTypeOfElementType() switch

@@ -27,13 +27,19 @@ public static class OrderedParallel
         });
     }
 
-    public static TResult[] Map<TResult>(int count, Func<int, TResult> body)
+    public static TResult[] Map<TResult>(int count, Func<int, TResult> body) => Map(count, body, SerialThreshold);
+
+    // For a few items each worth a thread of its own (a whole-program reduction, not one method's check): from two
+    // items on, they run side by side.
+    public static TResult[] MapEach<TResult>(int count, Func<int, TResult> body) => Map(count, body, 2);
+
+    private static TResult[] Map<TResult>(int count, Func<int, TResult> body, int serialBelow)
     {
         ArgumentNullException.ThrowIfNull(body);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         var results = new TResult[count];
         // A host with one core, as a host without threads reports, runs the items in turn too.
-        if (count < SerialThreshold || Environment.ProcessorCount == 1)
+        if (count < serialBelow || Environment.ProcessorCount == 1)
         {
             for (var index = 0; index < count; index++) results[index] = body(index);
             return results;

@@ -144,7 +144,7 @@ public sealed class CompilerComplexityMetricsCollectorTests
             0,
             1,
             [new New.StructuredExceptionCode(leaf), new New.StructuredNestedExceptionGroup(nested.Id)],
-            [clause],
+            [clause, clause with { Kind = CilExceptionRegionKind.Filter, CatchType = null, FilterOffset = 0, FilterBody = leaf }],
             [new New.StructuredExceptionContinuation(new(0), 0, block.Id, leaf)],
             null,
             null)

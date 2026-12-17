@@ -51,9 +51,6 @@ internal sealed class FieldLoadReuser(
     private readonly IExceptionalFlowFinder _exceptionalFlow =
         exceptionalFlow ?? throw new ArgumentNullException(nameof(exceptionalFlow));
 
-    // A slot's field, or a static field when Owner is null.
-    private readonly record struct Key(Slot? Owner, string Field, EntityKey Definition, string DeclaringType);
-
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -76,7 +73,7 @@ internal sealed class FieldLoadReuser(
         var inFilter = flow.FilterBlocks.SelectMany(block => graph.GetBlock(block).Instructions)
             .Select(static instruction => instruction.Offset).ToHashSet();
         // The reads that can take part: the instruction index of the ldfld or ldsfld, with its key and type.
-        var reads = new Dictionary<int, (Key Key, CliTypeIdentity Type)>();
+        var reads = new Dictionary<int, (FieldLoadKey Key, CliTypeIdentity Type)>();
         for (var index = 0; index < instructions.Length; index++)
         {
             if (!inFilter.Contains(instructions[index].Offset) &&
@@ -90,61 +87,48 @@ internal sealed class FieldLoadReuser(
         var stores = Stores(instructions, starts, exposed, addressed);
         foreach (var index in stores.Keys.Where(index => inFilter.Contains(instructions[index].Offset)).ToArray()) stores.Remove(index);
         // Nothing to reuse unless some read's field is read or stored once more.
-        if (!reads.Values.Select(static read => read.Key).Concat(stores.Values).GroupBy(static key => key)
-                .Any(group => group.Skip(1).Any() && reads.Values.Any(read => read.Key == group.Key)))
+        var accesses = new Dictionary<FieldLoadKey, int>();
+        foreach (var key in reads.Values.Select(static read => read.Key).Concat(stores.Values))
+        {
+            accesses[key] = accesses.GetValueOrDefault(key) + 1;
+        }
+        var readKeys = reads.Values.Select(static read => read.Key).ToHashSet();
+        if (!accesses.Any(access => access.Value > 1 && readKeys.Contains(access.Key)))
         {
             return body;
         }
 
         var indices = Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset);
-        var keys = reads.Values.Select(static read => read.Key).Concat(stores.Values).ToHashSet();
-        // Available reads at each block's entry: the meet of its predecessors' exits, from all for every block but the entry.
-        var entries = new Dictionary<int, HashSet<Key>>();
-        var exits = new Dictionary<int, HashSet<Key>>();
-        var order = graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index)).Select(static block => block.Index).ToArray();
-        foreach (var block in order) exits[block] = [.. keys];
-        for (var changed = true; changed;)
-        {
-            changed = false;
-            foreach (var block in order)
-            {
-                var entry = block == graph.Entry.Index || flow.Entries.Contains(block)
-                    ? []
-                    : Meet(graph.Predecessors[block].Where(exits.ContainsKey).Select(predecessor =>
-                        flow.FinallyLeaves.Contains((predecessor, block)) ? [] : exits[predecessor]));
-                entries[block] = entry;
-                var exit = new HashSet<Key>(entry);
-                foreach (var instruction in graph.GetBlock(block).Instructions)
-                {
-                    Transfer(exit, indices[instruction.Offset], instructions, reads, stores);
-                }
-                if (!exit.SetEquals(exits[block]))
-                {
-                    exits[block] = exit;
-                    changed = true;
-                }
-            }
-        }
+        var keys = new FieldLoadKeys(accesses.Keys);
+        // The key each read or store makes available, by instruction index.
+        var made = reads.ToDictionary(static pair => pair.Key, pair => keys.NumberOf(pair.Value.Key));
+        foreach (var (index, key) in stores) made.Add(index, keys.NumberOf(key));
+        var nothing = FieldLoadAvailability.None(keys);
+        var entries = Available(graph, flow, nothing, (block, entry) =>
+            Exit(block, entry, nothing, graph, indices, instructions, made));
 
         var reused = new HashSet<int>();
-        foreach (var block in order)
+        foreach (var block in graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index)))
         {
-            var available = new HashSet<Key>(entries[block]);
-            foreach (var instruction in graph.GetBlock(block).Instructions)
+            var available = entries[block.Index]!;
+            foreach (var instruction in block.Instructions)
             {
                 var index = indices[instruction.Offset];
-                if (reads.TryGetValue(index, out var read) && available.Contains(read.Key)) reused.Add(index);
-                Transfer(available, index, instructions, reads, stores);
+                if (reads.ContainsKey(index) && available.Holds(made[index])) reused.Add(index);
+                available = Transfer(available, nothing, index, instructions, made);
             }
         }
         if (reused.Count == 0) return body;
 
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
-        var cached = new Dictionary<Key, int>();
+        var cached = new Dictionary<FieldLoadKey, int>();
+        // The type of each key's first read.
+        var types = new Dictionary<FieldLoadKey, CliTypeIdentity>();
+        foreach (var read in reads.Values) types.TryAdd(read.Key, read.Type);
         foreach (var key in reused.Select(index => reads[index].Key).Distinct())
         {
-            var type = reads.Values.First(read => read.Key == key).Type;
+            var type = types[key];
             locals.Add(type.StackKind);
             localTypes.Add(type);
             cached[key] = locals.Count - 1;
@@ -188,12 +172,93 @@ internal sealed class FieldLoadReuser(
         };
     }
 
-    // What every predecessor's exit holds. The block is reachable and no entry, so one predecessor at least reaches it.
-    private static HashSet<Key> Meet(IEnumerable<HashSet<Key>> predecessors) =>
-        predecessors.Select(static exit => (IEnumerable<Key>)exit).Aggregate(static (meet, exit) => meet.Intersect(exit)).ToHashSet();
+    // The loads available at each reachable block's entry: nothing at the method's entry, at each handler's and
+    // filter's, and over a leave out of a finally; elsewhere what every predecessor's exit holds. A block's entry is
+    // first what the first predecessor to reach it leaves and only shrinks after, as every exit does, so a block runs
+    // again only when its entry changed, earliest in reverse postorder first, and no state is ever all the keys.
+    private static FieldLoadAvailability?[] Available(ControlFlowGraph graph, ExceptionalFlow flow,
+        FieldLoadAvailability nothing, Func<int, FieldLoadAvailability, FieldLoadAvailability> exit)
+    {
+        var roots = new List<int> { graph.Entry.Index };
+        roots.AddRange(flow.Entries.Where(graph.ReachableBlocks.Contains).Order());
+        var places = ReversePostorder(graph, roots);
+        var entries = new FieldLoadAvailability?[graph.Blocks.Length];
+        var queued = new bool[graph.Blocks.Length];
+        var work = new PriorityQueue<int, int>();
+        foreach (var root in roots)
+        {
+            entries[root] = nothing;
+            queued[root] = true;
+            work.Enqueue(root, places[root]);
+        }
+        while (work.TryDequeue(out var block, out _))
+        {
+            queued[block] = false;
+            var left = exit(block, entries[block]!);
+            foreach (var successor in graph.Successors[block])
+            {
+                var arriving = flow.FinallyLeaves.Contains((block, successor)) ? nothing : left;
+                var entry = entries[successor];
+                var met = entry?.Meet(arriving) ?? arriving;
+                if (ReferenceEquals(met, entry)) continue;
+                entries[successor] = met;
+                if (queued[successor]) continue;
+                queued[successor] = true;
+                work.Enqueue(successor, places[successor]);
+            }
+        }
+        return entries;
+    }
+
+    // Each block's place in the reverse postorder of a walk over normal edges from the roots, which reaches every
+    // reachable block.
+    private static int[] ReversePostorder(ControlFlowGraph graph, List<int> roots)
+    {
+        var visited = new bool[graph.Blocks.Length];
+        var postorder = new List<int>();
+        var pending = new Stack<(int Block, int Next)>();
+        foreach (var root in roots)
+        {
+            pending.Push((root, -1));
+            while (pending.TryPop(out var top))
+            {
+                var (block, next) = top;
+                if (next < 0)
+                {
+                    if (visited[block]) continue;
+                    visited[block] = true;
+                    next = 0;
+                }
+                var successors = graph.Successors[block];
+                if (next < successors.Length)
+                {
+                    pending.Push((block, next + 1));
+                    pending.Push((successors[next], -1));
+                    continue;
+                }
+                postorder.Add(block);
+            }
+        }
+        var places = new int[graph.Blocks.Length];
+        for (var index = 0; index < postorder.Count; index++) places[postorder[index]] = postorder.Count - 1 - index;
+        return places;
+    }
+
+    // What a block leaves available, from what it enters with.
+    private FieldLoadAvailability Exit(int block, FieldLoadAvailability entry, FieldLoadAvailability nothing,
+        ControlFlowGraph graph, Dictionary<int, int> indices, ImmutableArray<CilInstruction> instructions,
+        Dictionary<int, int> made)
+    {
+        var available = entry;
+        foreach (var instruction in graph.GetBlock(block).Instructions)
+        {
+            available = Transfer(available, nothing, indices[instruction.Offset], instructions, made);
+        }
+        return available;
+    }
 
     // A slot's field read, `ldloc s; ldfld f` within one block, or a static field read.
-    private (Key Key, CliTypeIdentity Type)? Read(ImmutableArray<CilInstruction> instructions, int index, HashSet<int> starts)
+    private (FieldLoadKey Key, CliTypeIdentity Type)? Read(ImmutableArray<CilInstruction> instructions, int index, HashSet<int> starts)
     {
         var instruction = instructions[index];
         if (instruction.Operation is not (CilOperation.LoadField or CilOperation.LoadStaticField) ||
@@ -205,20 +270,20 @@ internal sealed class FieldLoadReuser(
         {
             return index > 0 && instructions[index - 1].Operation == CilOperation.Volatile
                 ? null
-                : (new Key(null, field.Field, field.Definition, field.DeclaringType), field.Type);
+                : (new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType), field.Type);
         }
         if (index == 0 || starts.Contains(instruction.Offset)) return null;
         return Owner(instructions[index - 1]) is { } owner
-            ? (new Key(owner, field.Field, field.Definition, field.DeclaringType), field.Type)
+            ? (new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType), field.Type)
             : null;
     }
 
     // The stores whose value a later read can take: a slot's field store or a static field store, without a prefix,
     // of a field that holds the stored value unchanged.
-    private Dictionary<int, Key> Stores(ImmutableArray<CilInstruction> instructions, HashSet<int> starts,
+    private Dictionary<int, FieldLoadKey> Stores(ImmutableArray<CilInstruction> instructions, HashSet<int> starts,
         HashSet<Slot> exposed, HashSet<EntityKey> addressed)
     {
-        var stores = new Dictionary<int, Key>();
+        var stores = new Dictionary<int, FieldLoadKey>();
         var owners = _storeOwners.Find(instructions, starts);
         for (var index = 0; index < instructions.Length; index++)
         {
@@ -232,11 +297,11 @@ internal sealed class FieldLoadReuser(
             }
             if (instruction.Operation == CilOperation.StoreStaticField)
             {
-                stores[index] = new Key(null, field.Field, field.Definition, field.DeclaringType);
+                stores[index] = new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType);
             }
             else if (owners.TryGetValue(index, out var owner) && !exposed.Contains(owner))
             {
-                stores[index] = new Key(owner, field.Field, field.Definition, field.DeclaringType);
+                stores[index] = new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType);
             }
         }
         return stores;
@@ -261,48 +326,44 @@ internal sealed class FieldLoadReuser(
     };
 
     // What the instruction leaves available: it kills what it may change, then a read or a store adds its own.
-    private void Transfer(HashSet<Key> available, int index, ImmutableArray<CilInstruction> instructions,
-        Dictionary<int, (Key Key, CliTypeIdentity Type)> reads, Dictionary<int, Key> stores)
+    private FieldLoadAvailability Transfer(FieldLoadAvailability available, FieldLoadAvailability nothing, int index,
+        ImmutableArray<CilInstruction> instructions, Dictionary<int, int> made)
     {
         var instruction = instructions[index];
         switch (instruction.Operation)
         {
             case CilOperation.StoreField:
-                var written = CilOperands.FieldKey(instruction.Operand);
-                available.RemoveWhere(key => key.Owner is not null && key.Definition == written);
+                available = available.WithoutSlotFieldsOf(CilOperands.FieldKey(instruction.Operand));
                 break;
             case CilOperation.StoreLocal or CilOperation.StoreArgument:
-                var stored = new Slot(instruction.Operation == CilOperation.StoreArgument, ((CilOperand.Index)instruction.Operand).Value);
-                available.RemoveWhere(key => EqualityComparer<Slot?>.Default.Equals(key.Owner, stored));
+                available = available.WithoutFieldsOf(new Slot(instruction.Operation == CilOperation.StoreArgument,
+                    ((CilOperand.Index)instruction.Operand).Value));
                 break;
             case CilOperation.LoadStaticField or CilOperation.StoreStaticField or CilOperation.LoadStaticFieldAddress:
                 // A type's first static access may run its initializer; once one of
                 // its statics is known read, it has run.
-                var accessed = FieldOperand.Describe(instruction.Operand, _fields);
-                if (accessed is not { } statics ||
-                    !available.Any(key => key.Owner is null && key.DeclaringType == statics.DeclaringType))
+                if (FieldOperand.Describe(instruction.Operand, _fields) is not { } statics ||
+                    !available.HoldsStaticOf(statics.DeclaringType))
                 {
-                    available.Clear();
+                    available = nothing;
                 }
                 if (instruction.Operation == CilOperation.StoreStaticField)
                 {
-                    var assigned = CilOperands.FieldKey(instruction.Operand);
-                    available.RemoveWhere(key => key.Owner is null && key.Definition == assigned);
+                    available = available.WithoutStaticsOf(CilOperands.FieldKey(instruction.Operand));
                 }
                 break;
             case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject:
                 if (!(instruction.Operation == CilOperation.Call && _calledMethods.Resolve(instruction) is { } target &&
                         LoopInvariantCallHoister.IsPure(target)))
                 {
-                    available.Clear();
+                    available = nothing;
                 }
                 break;
             case CilOperation.CallIndirect or CilOperation.StoreObject or CilOperation.CopyObject or CilOperation.CopyBlock or
                 CilOperation.InitializeBlock or CilOperation.InitializeObject or CilOperation.CompareExchange:
-                available.Clear();
+                available = nothing;
                 break;
         }
-        if (reads.TryGetValue(index, out var read)) available.Add(read.Key);
-        else if (stores.TryGetValue(index, out var storedKey)) available.Add(storedKey);
+        return made.TryGetValue(index, out var key) ? available.With(key) : available;
     }
 }

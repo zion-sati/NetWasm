@@ -8,115 +8,128 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Layout;
 
-internal sealed class ManagedLayoutForkPublisher(
-    ManagedValueLayoutState original,
-    IReadOnlyList<ManagedValueLayoutState> workers) : IManagedLayoutForkPublisher
+// Publishes what the workers' layout forks added since the last publication to the original and to every other fork.
+// Only additions are read: each state's maps keep their keys in the order they were added (AddedLayouts), and a fork
+// can neither change nor drop a layout, so a publication costs what the window added, not every layout once per worker
+// (the whole-state checks and copies took 11.7 s of the issue-253 SampleApp's O0 emission on an i7, every window of
+// bodies reading every layout once per worker). Nothing is published where two workers resolved one key differently or
+// a completed layout lacks its value layout.
+internal sealed class ManagedLayoutForkPublisher : IManagedLayoutForkPublisher
 {
-    private readonly ManagedValueLayoutState _original = original ??
-        throw new ArgumentNullException(nameof(original));
-    private readonly IReadOnlyList<ManagedValueLayoutState> _workers = workers ??
-        throw new ArgumentNullException(nameof(workers));
-    private ManagedValueLayoutState _baseline = new(original);
+    private readonly ManagedValueLayoutState _original;
+    private readonly IReadOnlyList<ManagedValueLayoutState> _workers;
+    // How much of each state was published (or had been, for the original, when the forks were made).
+    private Marks _originalMarks;
+    private readonly Marks[] _workerMarks;
+    // The original's completed layouts checked for their value layout.
+    private int _checkedCompleted;
+
+    public ManagedLayoutForkPublisher(ManagedValueLayoutState original, IReadOnlyList<ManagedValueLayoutState> workers)
+    {
+        _original = original ?? throw new ArgumentNullException(nameof(original));
+        _workers = workers ?? throw new ArgumentNullException(nameof(workers));
+        _originalMarks = Marks.Of(original);
+        // Each fork starts as the original: what it holds past the original's layouts it added itself.
+        foreach (var worker in workers) RequireBaseline(original, worker);
+        _workerMarks = new Marks[workers.Count];
+        Array.Fill(_workerMarks, _originalMarks);
+    }
+
+    private static void RequireBaseline(ManagedValueLayoutState original, ManagedValueLayoutState worker)
+    {
+        if (!Starts(original.Fields, worker.Fields) || !Starts(original.ConstructedFields, worker.ConstructedFields) ||
+            !Starts(original.Values, worker.Values) ||
+            !original.CompletedMetadataLayouts.Added.SequenceEqual(
+                worker.CompletedMetadataLayouts.Added.Take(original.CompletedMetadataLayouts.Count)))
+        {
+            throw new InvalidOperationException("A layout fork does not start as the original.");
+        }
+    }
+
+    private static bool Starts<TKey, TValue>(AddedLayouts<TKey, TValue> original, AddedLayouts<TKey, TValue> worker)
+        where TKey : notnull
+    {
+        if (worker.Count < original.Count) return false;
+        for (var index = 0; index < original.Count; index++)
+        {
+            var key = original.Added[index];
+            if (!original.Comparer.Equals(key, worker.Added[index]) || !Equivalent(original[key], worker[key])) return false;
+        }
+        return true;
+    }
 
     public void Publish()
     {
-        if (!EquivalentState(_baseline, _original))
-            throw new InvalidOperationException(
-                "Shared layout state changed during parallel work.");
-
-        var merged = new ManagedValueLayoutState(_baseline);
-        foreach (var worker in _workers)
+        if (Marks.Of(_original) != _originalMarks)
+            throw new InvalidOperationException("Shared layout state changed during parallel work.");
+        var fields = Merge(_original.Fields, static state => state.Fields, static marks => marks.Fields);
+        var constructedFields = Merge(_original.ConstructedFields, static state => state.ConstructedFields,
+            static marks => marks.ConstructedFields);
+        var values = Merge(_original.Values, static state => state.Values, static marks => marks.Values);
+        var completed = new List<CliTypeIdentity>();
+        var completing = new HashSet<CliTypeIdentity>();
+        for (var worker = 0; worker < _workers.Count; worker++)
         {
-            ValidateBaseline(_baseline, worker);
-            MergeMap(_baseline.Fields, merged.Fields, worker.Fields);
-            MergeMap(_baseline.ConstructedFields, merged.ConstructedFields,
-                worker.ConstructedFields);
-            MergeMap(_baseline.Values, merged.Values, worker.Values);
-            merged.CompletedMetadataLayouts.UnionWith(
-                worker.CompletedMetadataLayouts);
-        }
-
-        foreach (var type in merged.CompletedMetadataLayouts)
-            if (!merged.Values.ContainsKey(type))
-                throw new InvalidOperationException(
-                    "Completed layout has no value layout.");
-
-        ApplyAdditions(_baseline, merged, _original);
-        foreach (var worker in _workers)
-            ApplyAdditions(_baseline, merged, worker);
-        _baseline = merged;
-    }
-
-    private static void ValidateBaseline(
-        ManagedValueLayoutState baseline, ManagedValueLayoutState worker)
-    {
-        if (!ContainsUnchanged(baseline.Fields, worker.Fields) ||
-            !ContainsUnchanged(baseline.ConstructedFields,
-                worker.ConstructedFields) ||
-            !ContainsUnchanged(baseline.Values, worker.Values) ||
-            !baseline.CompletedMetadataLayouts.IsSubsetOf(
-                worker.CompletedMetadataLayouts))
-            throw new InvalidOperationException(
-                "Worker removed or changed a baseline layout.");
-    }
-
-    private static bool EquivalentState(
-        ManagedValueLayoutState left, ManagedValueLayoutState right) =>
-        SameMap(left.Fields, right.Fields) &&
-        SameMap(left.ConstructedFields, right.ConstructedFields) &&
-        SameMap(left.Values, right.Values) &&
-        left.CompletedMetadataLayouts.SetEquals(right.CompletedMetadataLayouts);
-
-    private static bool SameMap<TKey, TValue>(
-        IReadOnlyDictionary<TKey, TValue> left,
-        IReadOnlyDictionary<TKey, TValue> right) where TKey : notnull =>
-        left.Count == right.Count && ContainsUnchanged(left, right);
-
-    private static bool ContainsUnchanged<TKey, TValue>(
-        IReadOnlyDictionary<TKey, TValue> baseline,
-        IReadOnlyDictionary<TKey, TValue> candidate) where TKey : notnull =>
-        baseline.All(pair => candidate.TryGetValue(pair.Key, out var value) &&
-            Equivalent(pair.Value, value));
-
-    private static void MergeMap<TKey, TValue>(
-        IReadOnlyDictionary<TKey, TValue> baseline,
-        Dictionary<TKey, TValue> merged,
-        IReadOnlyDictionary<TKey, TValue> worker) where TKey : notnull
-    {
-        foreach (var pair in worker)
-        {
-            if (baseline.ContainsKey(pair.Key)) continue;
-            if (merged.TryGetValue(pair.Key, out var existing))
+            var added = _workers[worker].CompletedMetadataLayouts.Added;
+            for (var index = _workerMarks[worker].Completed; index < added.Count; index++)
             {
-                if (!Equivalent(existing, pair.Value))
-                    throw new InvalidOperationException(
-                        "Workers resolved conflicting layouts.");
+                if (!_original.CompletedMetadataLayouts.Contains(added[index]) && completing.Add(added[index]))
+                    completed.Add(added[index]);
             }
-            else merged.Add(pair.Key, pair.Value);
         }
+        var originalCompleted = _original.CompletedMetadataLayouts.Added;
+        for (var index = _checkedCompleted; index < originalCompleted.Count; index++)
+            RequireValueLayout(originalCompleted[index], values);
+        foreach (var type in completed) RequireValueLayout(type, values);
+
+        Apply(_original, fields, constructedFields, values, completed);
+        foreach (var worker in _workers) Apply(worker, fields, constructedFields, values, completed);
+        _originalMarks = Marks.Of(_original);
+        for (var index = 0; index < _workers.Count; index++) _workerMarks[index] = Marks.Of(_workers[index]);
+        _checkedCompleted = _original.CompletedMetadataLayouts.Count;
     }
 
-    private static void ApplyAdditions(
-        ManagedValueLayoutState baseline,
-        ManagedValueLayoutState merged,
-        ManagedValueLayoutState target)
+    // What the workers added since their last publication that the original lacks, in worker order and each worker's
+    // order of adding; two workers must have resolved a key alike.
+    private Additions<TKey, TValue> Merge<TKey, TValue>(AddedLayouts<TKey, TValue> published,
+        Func<ManagedValueLayoutState, AddedLayouts<TKey, TValue>> map, Func<Marks, int> mark) where TKey : notnull
     {
-        AddMissing(baseline.Fields, merged.Fields, target.Fields);
-        AddMissing(baseline.ConstructedFields, merged.ConstructedFields,
-            target.ConstructedFields);
-        AddMissing(baseline.Values, merged.Values, target.Values);
-        target.CompletedMetadataLayouts.UnionWith(
-            merged.CompletedMetadataLayouts);
+        var additions = new Additions<TKey, TValue>(published.Comparer);
+        for (var worker = 0; worker < _workers.Count; worker++)
+        {
+            var layouts = map(_workers[worker]);
+            var added = layouts.Added;
+            for (var index = mark(_workerMarks[worker]); index < added.Count; index++)
+            {
+                var key = added[index];
+                var value = layouts[key];
+                if (published.TryGetValue(key, out var existing) || additions.Values.TryGetValue(key, out existing))
+                {
+                    if (!Equivalent(existing, value))
+                        throw new InvalidOperationException("Workers resolved conflicting layouts.");
+                    continue;
+                }
+                additions.Values.Add(key, value);
+                additions.Order.Add(key);
+            }
+        }
+        return additions;
     }
 
-    private static void AddMissing<TKey, TValue>(
-        IReadOnlyDictionary<TKey, TValue> baseline,
-        IReadOnlyDictionary<TKey, TValue> merged,
-        Dictionary<TKey, TValue> target) where TKey : notnull
+    private void RequireValueLayout(CliTypeIdentity type, Additions<CliTypeIdentity, ValueLayout> values)
     {
-        foreach (var pair in merged)
-            if (!baseline.ContainsKey(pair.Key))
-                target.TryAdd(pair.Key, pair.Value);
+        if (!_original.Values.ContainsKey(type) && !values.Values.ContainsKey(type))
+            throw new InvalidOperationException("Completed layout has no value layout.");
+    }
+
+    private static void Apply(ManagedValueLayoutState target, Additions<EntityKey, FieldLayout> fields,
+        Additions<string, FieldLayout> constructedFields, Additions<CliTypeIdentity, ValueLayout> values,
+        List<CliTypeIdentity> completed)
+    {
+        fields.AddTo(target.Fields);
+        constructedFields.AddTo(target.ConstructedFields);
+        values.AddTo(target.Values);
+        foreach (var type in completed) target.CompletedMetadataLayouts.Add(type);
     }
 
     private static bool Equivalent<T>(T left, T right) =>
@@ -125,4 +138,23 @@ internal sealed class ManagedLayoutForkPublisher(
                 first.Alignment == second.Alignment &&
                 first.ReferenceOffsets.SequenceEqual(second.ReferenceOffsets)
             : EqualityComparer<T>.Default.Equals(left, right);
+
+    private sealed class Additions<TKey, TValue>(IEqualityComparer<TKey> comparer) where TKey : notnull
+    {
+        public Dictionary<TKey, TValue> Values { get; } = new(comparer);
+
+        public List<TKey> Order { get; } = [];
+
+        // A worker keeps a layout it resolved itself: it is the one published, or one equivalent to it.
+        internal void AddTo(AddedLayouts<TKey, TValue> target)
+        {
+            foreach (var key in Order) target.TryAdd(key, Values[key]);
+        }
+    }
+
+    private readonly record struct Marks(int Fields, int ConstructedFields, int Values, int Completed)
+    {
+        public static Marks Of(ManagedValueLayoutState state) => new(state.Fields.Count, state.ConstructedFields.Count,
+            state.Values.Count, state.CompletedMetadataLayouts.Count);
+    }
 }

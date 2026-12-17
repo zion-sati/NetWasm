@@ -419,6 +419,70 @@ public sealed class LazyRootFramePlannerTests
 
     // Looping's blocks and its loop: entry 0 branches to header 1 (condition at 1) or 4 (returns at 11); header 1 to body
     // 2 (calls at 2, back to 1 at 5) or 3 (returns at 10).
+    // Nested protected blocks whose handlers flow out through every try around them cost the planner work in
+    // proportion to the method, however deep: twice the depth allocates about twice as much. A search forward from
+    // each group's handlers, following every handler around each block it met, made it quadratic.
+    [Fact]
+    public void DoublingTheNestingDepthAboutDoublesThePlannersWork()
+    {
+        Allocated(16);
+        var shallow = Allocated(300);
+        var deep = Allocated(600);
+
+        Assert.InRange((double)deep / shallow, 1.5, 2.5);
+
+        long Allocated(int depth)
+        {
+            var method = Nested(depth);
+            var context = Context(depth);
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            var plan = _planner.Plan(method, context);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.NotNull(plan);
+            Assert.Empty(plan.EagerGroups);
+            return allocated;
+        }
+    }
+
+    // Entry (offset 0) branches to try 0's first block or to the return. Try k (outermost 0) begins with block T(k);
+    // T(k) falls into T(k + 1), and the innermost, T(d - 1), calls at offset d, which publishes, and falls into C(d - 1).
+    // C(k), the code after group k + 1 inside try k, falls into C(k - 1), and C(0) into the return. Group k protects
+    // T(k..d - 1) and C(k..d - 1); its handler H(k) falls into C(k - 1), H(0) into the return. No handler reaches the
+    // call, so no group enters the frame before it begins.
+    private static StructuredMethod Nested(int depth)
+    {
+        StructuredBlockId T(int level) => new(1 + level);
+        StructuredBlockId C(int level) => new(1 + depth + level);
+        StructuredBlockId H(int level) => new(1 + 2 * depth + level);
+        var ret = new StructuredBlockId(1 + 3 * depth);
+        var blocks = ImmutableDictionary.CreateBuilder<StructuredBlockId, StructuredBlockDefinition>();
+        var condition = new StructuredCondition(0, CilOperation.BranchIfTrue, 0, CliValueKind.I4, null);
+        blocks.Add(new(0), Block(0, 0, [I(0, CilOperation.LoadInt32)], new StructuredConditionalExit(condition, T(0), ret)));
+        for (var level = 0; level < depth; level++)
+        {
+            var innermost = level == depth - 1;
+            blocks.Add(T(level), Block(T(level).Value, 1 + level,
+                [I(1 + level, innermost ? CilOperation.Call : CilOperation.Nop)],
+                new StructuredFallthroughExit(innermost ? C(level) : T(level + 1))));
+            blocks.Add(C(level), Block(C(level).Value, 1 + depth + level, [I(1 + depth + level, CilOperation.Nop)],
+                new StructuredFallthroughExit(level == 0 ? ret : C(level - 1))));
+            blocks.Add(H(level), Block(H(level).Value, 1 + 2 * depth + level, [I(1 + 2 * depth + level, CilOperation.Nop)],
+                new StructuredFallthroughExit(level == 0 ? ret : C(level - 1))));
+        }
+        blocks.Add(ret, Block(ret.Value, 1 + 3 * depth, [], new StructuredTerminalExit(I(1 + 3 * depth, CilOperation.Return))));
+        var groups = ImmutableDictionary.CreateBuilder<StructuredExceptionGroupId, StructuredExceptionGroup>();
+        for (var level = 0; level < depth; level++)
+        {
+            groups.Add(new(level), Group(level, H(level)) with
+            {
+                ProtectedBlocks = [.. Enumerable.Range(level, depth - level).SelectMany(inner => new[] { T(inner), C(inner) })],
+            });
+        }
+        var definition = new MethodDefinitionModel(EntryKey, TypeKey, "Run", true, MethodSignatureModel.Create(CliValueKind.Void), 1);
+        return new(new(definition, null, 1, [], [], []), new(0), blocks.ToImmutable(), StructuredSequence.Empty, [],
+            groups.ToImmutable(), []);
+    }
+
     private static (StructuredMethod Method, StructuredLoop Loop) Looping()
     {
         var blocks = ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition>.Empty

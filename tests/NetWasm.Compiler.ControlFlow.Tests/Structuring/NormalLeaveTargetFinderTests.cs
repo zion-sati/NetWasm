@@ -18,6 +18,8 @@ public sealed class NormalLeaveTargetFinderTests
 
         Assert.Equal([5], ((INormalLeaveTargetFinder)finder).Find(
             state, body.ExceptionRegions, [], []));
+        Assert.Equal([5], ((INormalLeaveTargetFinder)finder).Find(
+            state, body.ExceptionRegions, Array.Empty<NestedLeaveTargets>()));
     }
 
     [Fact]
@@ -40,6 +42,7 @@ public sealed class NormalLeaveTargetFinderTests
 
         Assert.Equal([0, 10], ((INormalLeaveTargetFinder)finder).Find(
             state, [body.ExceptionRegions[1]], [inner], []));
+        Assert.Equal([0, 10], FromChildren(state, [body.ExceptionRegions[1]], inner, inHandler: false));
     }
 
     [Fact]
@@ -54,6 +57,7 @@ public sealed class NormalLeaveTargetFinderTests
         // and its leave to 11 leaves the handler as well, so the catch region continues there.
         Assert.Equal([9, 11], ((INormalLeaveTargetFinder)finder).Find(
             state, [body.ExceptionRegions[1]], [inner], [inner]));
+        Assert.Equal([9, 11], FromChildren(state, [body.ExceptionRegions[1]], inner, inHandler: true));
     }
 
     // A continue through a finally in a loop's catch handler: the inner try's backward leave to the loop
@@ -67,6 +71,16 @@ public sealed class NormalLeaveTargetFinderTests
 
         Assert.Equal([0, 10], ((INormalLeaveTargetFinder)new NormalLeaveTargetFinder()).Find(
             state, [body.ExceptionRegions[1]], [inner], [inner]));
+        Assert.Equal([0, 10], FromChildren(state, [body.ExceptionRegions[1]], inner, inHandler: true));
+    }
+
+    // The targets found from the group's one child and the child's own targets, read from its own code only.
+    private static int[] FromChildren(
+        ControlFlowStructuringState state, CilExceptionRegion[] regions, ExceptionGroupSource child, bool inHandler)
+    {
+        var finder = new NormalLeaveTargetFinder();
+        var childTargets = finder.Find(state, child.Regions, Array.Empty<NestedLeaveTargets>());
+        return finder.Find(state, regions, [new NestedLeaveTargets(child, inHandler, childTargets)]);
     }
 
     private static CilMethodBody BodyWithABackwardLeaveFromAFinallyInACatchHandler() => Body(

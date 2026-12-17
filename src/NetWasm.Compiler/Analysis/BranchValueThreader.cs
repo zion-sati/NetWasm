@@ -183,7 +183,7 @@ internal sealed class BranchValueThreader(
     private static SelectOperands? Select(
         CilMethodBody body,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int index)
     {
         var instructions = body.Instructions;
@@ -212,7 +212,7 @@ internal sealed class BranchValueThreader(
     private static int? OperandStart(
         CilMethodBody body,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int end)
     {
         var instructions = body.Instructions;
@@ -247,7 +247,7 @@ internal sealed class BranchValueThreader(
         ImmutableArray<CilInstruction> instructions,
         ImmutableArray<CilExceptionRegion> regions,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         Dictionary<int, int> indices,
         HashSet<int> headers,
         int index)

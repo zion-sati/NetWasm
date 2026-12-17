@@ -12,122 +12,111 @@ internal sealed class StructuredControlFlowOccurrenceCollector : IStructuredCont
     public ImmutableArray<StructuredControlFlowBlockOccurrence> Collect(StructuredSequenceDraft sequence)
     {
         ArgumentNullException.ThrowIfNull(sequence);
-
-        var occurrences = ImmutableArray.CreateBuilder<StructuredControlFlowBlockOccurrence>();
-        Collect(sequence, occurrences, new HashSet<StructuredExceptionGroupDraft>(ReferenceEqualityComparer.Instance));
-        return occurrences.ToImmutable();
+        var collection = new Collection();
+        collection.Visit(sequence);
+        return collection.Occurrences.ToImmutable();
     }
 
-    private static void Collect(
-        StructuredSequenceDraft sequence,
-        ImmutableArray<StructuredControlFlowBlockOccurrence>.Builder occurrences,
-        HashSet<StructuredExceptionGroupDraft> visitedGroups)
+    // The occurrences in reading order, without recursion: a conditional's or loop's condition before its bodies, a
+    // post-test loop's after its body, a dispatcher's blocks before its exits, and each exception group's code once,
+    // where its first region is.
+    private sealed class Collection : StructuredSequenceDraftVisitor
     {
-        foreach (var region in sequence.Regions)
+        private readonly HashSet<StructuredExceptionGroupDraft> _visitedGroups = new(ReferenceEqualityComparer.Instance);
+
+        public ImmutableArray<StructuredControlFlowBlockOccurrence>.Builder Occurrences { get; } =
+            ImmutableArray.CreateBuilder<StructuredControlFlowBlockOccurrence>();
+
+        protected override void VisitLeaf(StructuredRegionDraft region)
         {
             switch (region)
             {
                 case StructuredBlockDraft block:
-                    Add(block.Block.Index, block.IsOriginal, occurrences);
+                    Add(block.Block.Index, block.IsOriginal);
                     break;
                 case StructuredSwitchDraft table:
-                    Add(table.Head.Index, table.IsOriginal, occurrences);
+                    Add(table.Head.Index, table.IsOriginal);
                     foreach (var block in table.Chain)
                     {
-                        Add(block.Index, table.IsOriginal, occurrences);
+                        Add(block.Index, table.IsOriginal);
                     }
                     break;
+                case StructuredExceptionRegionDraft exception:
+                    Collect(exception.Group);
+                    break;
+            }
+        }
+
+        protected override void Enter(StructuredRegionDraft region)
+        {
+            switch (region)
+            {
                 case StructuredIfDraft conditional:
-                    Add(conditional.ConditionBlock.Index, conditional.IsOriginal, occurrences);
-                    Collect(conditional.WhenTrue, occurrences, visitedGroups);
-                    Collect(conditional.WhenFalse, occurrences, visitedGroups);
+                    Add(conditional.ConditionBlock.Index, conditional.IsOriginal);
                     break;
-                case StructuredLoopDraft loop:
-                    if (loop.ConditionBlock is { } condition)
-                    {
-                        Add(condition.Index, loop.IsOriginal, occurrences);
-                    }
-                    Collect(loop.Body, occurrences, visitedGroups);
-                    Collect(loop.ContinueBody, occurrences, visitedGroups);
-                    Collect(loop.ExitBody, occurrences, visitedGroups);
-                    break;
-                case StructuredPostTestLoopDraft loop:
-                    Collect(loop.Body, occurrences, visitedGroups);
-                    Add(loop.ConditionBlock.Index, loop.IsOriginal, occurrences);
-                    Collect(loop.ContinueBody, occurrences, visitedGroups);
-                    Collect(loop.ExitBody, occurrences, visitedGroups);
-                    break;
-                case StructuredLabeledBlockDraft block:
-                    Collect(block.Body, occurrences, visitedGroups);
-                    break;
-                case StructuredLabeledLoopDraft loop:
-                    Collect(loop.Body, occurrences, visitedGroups);
+                case StructuredLoopDraft { ConditionBlock: { } condition } loop:
+                    Add(condition.Index, loop.IsOriginal);
                     break;
                 case StructuredDispatcherDraft dispatcher:
                     foreach (var block in dispatcher.Blocks)
                     {
-                        Add(block.Block.Index, block.IsOriginal, occurrences);
-                    }
-                    foreach (var exit in dispatcher.Exits)
-                    {
-                        Collect(exit.Body, occurrences, visitedGroups);
+                        Add(block.Block.Index, block.IsOriginal);
                     }
                     break;
-                case StructuredExceptionRegionDraft exception:
-                    Collect(exception.Group, occurrences, visitedGroups);
-                    break;
             }
         }
-    }
 
-    private static void Collect(
-        StructuredExceptionGroupDraft group,
-        ImmutableArray<StructuredControlFlowBlockOccurrence>.Builder occurrences,
-        HashSet<StructuredExceptionGroupDraft> visitedGroups)
-    {
-        if (!visitedGroups.Add(group))
+        protected override void EnterBody(StructuredRegionDraft region, int index)
         {
-            return;
-        }
-
-        foreach (var part in group.ProtectedParts)
-        {
-            switch (part)
+            if (region is StructuredPostTestLoopDraft loop && index == 1)
             {
-                case StructuredExceptionCodeDraft code:
-                    Collect(code.Body, occurrences, visitedGroups);
-                    break;
-                case StructuredNestedExceptionGroupDraft nested:
-                    Collect(nested.Group, occurrences, visitedGroups);
-                    break;
-                default:
-                    throw new InvalidOperationException("Unsupported structured exception part.");
+                Add(loop.ConditionBlock.Index, loop.IsOriginal);
             }
         }
 
-        foreach (var clause in group.Clauses)
+        private void Collect(StructuredExceptionGroupDraft group)
         {
-            if (clause.FilterBody is not null)
+            if (!_visitedGroups.Add(group))
             {
-                Collect(clause.FilterBody, occurrences, visitedGroups);
+                return;
             }
-            Collect(clause.HandlerBody, occurrences, visitedGroups);
+
+            foreach (var part in group.ProtectedParts)
+            {
+                switch (part)
+                {
+                    case StructuredExceptionCodeDraft code:
+                        Schedule(code.Body);
+                        break;
+                    case StructuredNestedExceptionGroupDraft nested:
+                        Schedule(() => Collect(nested.Group));
+                        break;
+                    default:
+                        throw new InvalidOperationException("Unsupported structured exception part.");
+                }
+            }
+
+            foreach (var clause in group.Clauses)
+            {
+                if (clause.FilterBody is not null)
+                {
+                    Schedule(clause.FilterBody);
+                }
+                Schedule(clause.HandlerBody);
+            }
+
+            foreach (var continuation in group.NormalContinuations)
+            {
+                Schedule(continuation.Body);
+            }
+
+            if (group.ContinuationDispatcher is not null)
+            {
+                Schedule(new StructuredSequenceDraft([group.ContinuationDispatcher]));
+            }
         }
 
-        foreach (var continuation in group.NormalContinuations)
-        {
-            Collect(continuation.Body, occurrences, visitedGroups);
-        }
-
-        if (group.ContinuationDispatcher is not null)
-        {
-            Collect(new StructuredSequenceDraft([group.ContinuationDispatcher]), occurrences, visitedGroups);
-        }
+        private void Add(int block, bool preferred) =>
+            Occurrences.Add(new StructuredControlFlowBlockOccurrence(block, Occurrences.Count, preferred));
     }
-
-    private static void Add(
-        int block,
-        bool preferred,
-        ImmutableArray<StructuredControlFlowBlockOccurrence>.Builder occurrences) =>
-        occurrences.Add(new StructuredControlFlowBlockOccurrence(block, occurrences.Count, preferred));
 }

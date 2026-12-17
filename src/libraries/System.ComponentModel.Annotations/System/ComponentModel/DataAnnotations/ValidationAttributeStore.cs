@@ -1,12 +1,20 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
+// Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
+// NetWasm adaptations: a type's and its properties' attributes, and its properties' names and types, come from the
+// table the compiler builds (ValidatedPropertyTable) instead of TypeDescriptor. The table lists the properties that carry
+// a ValidationAttribute or a DisplayAttribute; GetPropertyType alone asks it for the others' names and types, so only a
+// program that reaches TryValidateProperty or ValidateProperty pays for them. A name the table does not list carries no
+// attribute: the property paths check it through GetPropertyType first, and the other paths pass only listed names. A
+// type the table does not name carries no validation or display attribute: it has no properties to validate, and a
+// member name on it is taken as a property without attributes, of any type, since there is nothing to read the name or
+// the type from.
 
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using System.Reflection;
 
 namespace System.ComponentModel.DataAnnotations
 {
@@ -91,8 +99,7 @@ namespace System.ComponentModel.DataAnnotations
         {
             EnsureValidationContext(validationContext);
             var typeItem = GetTypeStoreItem(validationContext.ObjectType);
-            var item = typeItem.GetPropertyStoreItem(validationContext.MemberName!);
-            return item.PropertyType;
+            return typeItem.GetPropertyType(validationContext.MemberName!);
         }
 
         /// <summary>
@@ -111,23 +118,25 @@ namespace System.ComponentModel.DataAnnotations
         }
 
         /// <summary>
+        ///     Retrieves the properties of the given type, in the order TypeDescriptor lists them.
+        /// </summary>
+        /// <param name="type">The type whose properties are needed.  It cannot be null.</param>
+        /// <returns>The type's properties.  Empty for a type the table does not name.</returns>
+        internal ValidatedProperty[] GetProperties(Type type) => GetTypeStoreItem(type).Properties;
+
+        /// <summary>
         ///     Retrieves or creates the store item for the given type
         /// </summary>
         /// <param name="type">The type whose store item is needed.  It cannot be null</param>
         /// <returns>The type store item.  It will not be null.</returns>
-        private TypeStoreItem GetTypeStoreItem([DynamicallyAccessedMembers(TypeStoreItem.DynamicallyAccessedTypes)] Type type)
+        private TypeStoreItem GetTypeStoreItem(Type type)
         {
             Debug.Assert(type != null);
 
             return _typeStoreItems.GetOrAdd(type, AddTypeStoreItem);
 
-            [UnconditionalSuppressMessage("ReflectionAnalysis", "IL2067:UnrecognizedReflectionPattern",
-                Justification = "The parameter in the parent method has already been marked DynamicallyAccessedMemberTypes.All.")]
-            static TypeStoreItem AddTypeStoreItem(Type type)
-            {
-                AttributeCollection attributes = TypeDescriptor.GetAttributes(type);
-                return new TypeStoreItem(type, attributes);
-            }
+            // NetWasm: the compiler's table, not TypeDescriptor, describes the type.
+            static TypeStoreItem AddTypeStoreItem(Type type) => new TypeStoreItem(type, ValidatedPropertyTable.Of(type));
         }
 
         /// <summary>
@@ -139,15 +148,12 @@ namespace System.ComponentModel.DataAnnotations
             ArgumentNullException.ThrowIfNull(validationContext);
         }
 
-        internal static bool IsPublic(PropertyInfo p) =>
-            (p.GetMethod != null && p.GetMethod.IsPublic) || (p.SetMethod != null && p.SetMethod.IsPublic);
-
         /// <summary>
         ///     Private abstract class for all store items
         /// </summary>
         private abstract class StoreItem
         {
-            internal StoreItem(AttributeCollection attributes)
+            internal StoreItem(Attribute[] attributes)
             {
                 ValidationAttributes = attributes.OfType<ValidationAttribute>();
                 DisplayAttribute = attributes.OfType<DisplayAttribute>().SingleOrDefault();
@@ -163,32 +169,57 @@ namespace System.ComponentModel.DataAnnotations
         /// </summary>
         private sealed class TypeStoreItem : StoreItem
         {
-            internal const DynamicallyAccessedMemberTypes DynamicallyAccessedTypes = AssociatedMetadataTypeTypeDescriptionProvider.AllMembersAndInterfaces;
-
             private readonly object _syncRoot = new object();
-            [DynamicallyAccessedMembers(DynamicallyAccessedTypes)]
             private readonly Type _type;
+            private readonly ValidatedType? _table;
             private Dictionary<string, PropertyStoreItem>? _propertyStoreItems;
+            private Dictionary<string, Type>? _unattributedPropertyTypes;
 
-            internal TypeStoreItem([DynamicallyAccessedMembers(DynamicallyAccessedTypes)] Type type, AttributeCollection attributes)
-                : base(attributes)
+            internal TypeStoreItem(Type type, ValidatedType? table)
+                : base(table?.Attributes ?? [])
             {
                 _type = type;
+                _table = table;
             }
 
-            [RequiresUnreferencedCode("The Types of _type's properties cannot be statically discovered.")]
+            internal ValidatedProperty[] Properties => _table?.Properties ?? [];
+
             internal PropertyStoreItem GetPropertyStoreItem(string propertyName)
             {
-                if (!TryGetPropertyStoreItem(propertyName, out PropertyStoreItem? item))
+                // NetWasm: a name the table does not list carries no attribute. The property paths have checked it
+                // through GetPropertyType, and the other paths pass only listed names.
+                return TryGetPropertyStoreItem(propertyName, out PropertyStoreItem? item) ? item : PropertyStoreItem.Unattributed;
+            }
+
+            // NetWasm: the property's type, from the table's listed properties or, for another name, from the names and
+            // types only this path asks the table for (ValidatedPropertyTable.UnattributedOf).
+            internal Type GetPropertyType(string propertyName)
+            {
+                if (TryGetPropertyStoreItem(propertyName, out PropertyStoreItem? item))
+                {
+                    return item.PropertyType;
+                }
+                // A type the table does not name carries no validation or display attribute, so a name on it is taken as
+                // a property without attributes, of any type (upstream would check the name and the value's type).
+                if (_table is null)
+                {
+                    return PropertyStoreItem.Unattributed.PropertyType;
+                }
+                if (_unattributedPropertyTypes == null)
+                {
+                    lock (_syncRoot)
+                    {
+                        _unattributedPropertyTypes ??= CreateUnattributedPropertyTypes();
+                    }
+                }
+                if (!_unattributedPropertyTypes.TryGetValue(propertyName, out Type? propertyType))
                 {
                     throw new ArgumentException(SR.Format(SR.AttributeStore_Unknown_Property, _type.Name, propertyName),
                                                 nameof(propertyName));
                 }
-
-                return item;
+                return propertyType;
             }
 
-            [RequiresUnreferencedCode("The Types of _type's properties cannot be statically discovered.")]
             internal bool TryGetPropertyStoreItem(string propertyName, [NotNullWhen(true)] out PropertyStoreItem? item)
             {
                 if (string.IsNullOrEmpty(propertyName))
@@ -207,56 +238,27 @@ namespace System.ComponentModel.DataAnnotations
                 return _propertyStoreItems.TryGetValue(propertyName, out item);
             }
 
-            [RequiresUnreferencedCode("The Types of _type's properties cannot be statically discovered.")]
             private Dictionary<string, PropertyStoreItem> CreatePropertyStoreItems()
             {
                 var propertyStoreItems = new Dictionary<string, PropertyStoreItem>();
 
-                var properties = TypeDescriptor.GetProperties(_type);
-                foreach (PropertyDescriptor property in properties)
+                // NetWasm: the table's attributes are the property's own, as GetExplicitAttributes leaves them upstream.
+                foreach (ValidatedProperty property in Properties)
                 {
-                    var item = new PropertyStoreItem(property.PropertyType, GetExplicitAttributes(property));
-                    propertyStoreItems[property.Name] = item;
+                    propertyStoreItems[property.Name] = new PropertyStoreItem(property.PropertyType, property.Attributes);
                 }
 
                 return propertyStoreItems;
             }
 
-            /// <summary>
-            ///     Method to extract only the explicitly specified attributes from a <see cref="PropertyDescriptor"/>
-            /// </summary>
-            /// <remarks>
-            ///     Normal TypeDescriptor semantics are to inherit the attributes of a property's type.  This method
-            ///     exists to suppress those inherited attributes.
-            /// </remarks>
-            /// <param name="propertyDescriptor">The property descriptor whose attributes are needed.</param>
-            /// <returns>A new <see cref="AttributeCollection"/> stripped of any attributes from the property's type.</returns>
-            [RequiresUnreferencedCode("The Type of propertyDescriptor.PropertyType cannot be statically discovered.")]
-            private static AttributeCollection GetExplicitAttributes(PropertyDescriptor propertyDescriptor)
+            private Dictionary<string, Type> CreateUnattributedPropertyTypes()
             {
-                AttributeCollection propertyDescriptorAttributes = propertyDescriptor.Attributes;
-                List<Attribute> attributes = new List<Attribute>(propertyDescriptorAttributes.Count);
-                foreach (Attribute attribute in propertyDescriptorAttributes)
+                var propertyTypes = new Dictionary<string, Type>();
+                foreach (ValidatedProperty property in ValidatedPropertyTable.UnattributedOf(_type) ?? [])
                 {
-                    attributes.Add(attribute);
+                    propertyTypes[property.Name] = property.PropertyType;
                 }
-
-                AttributeCollection typeAttributes = TypeDescriptor.GetAttributes(propertyDescriptor.PropertyType);
-                bool removedAttribute = false;
-                foreach (Attribute attr in typeAttributes)
-                {
-                    for (int i = attributes.Count - 1; i >= 0; --i)
-                    {
-                        // We must use ReferenceEquals since attributes could Match if they are the same.
-                        // Only ReferenceEquals will catch actual duplications.
-                        if (object.ReferenceEquals(attr, attributes[i]))
-                        {
-                            attributes.RemoveAt(i);
-                            removedAttribute = true;
-                        }
-                    }
-                }
-                return removedAttribute ? new AttributeCollection(attributes.ToArray()) : propertyDescriptorAttributes;
+                return propertyTypes;
             }
         }
 
@@ -265,7 +267,11 @@ namespace System.ComponentModel.DataAnnotations
         /// </summary>
         private sealed class PropertyStoreItem : StoreItem
         {
-            internal PropertyStoreItem(Type propertyType, AttributeCollection attributes)
+            // NetWasm: a name the table does not list, which carries no attribute; on a type the table does not name, a
+            // member of any type (any value can be assigned to object).
+            internal static readonly PropertyStoreItem Unattributed = new PropertyStoreItem(typeof(object), []);
+
+            internal PropertyStoreItem(Type propertyType, Attribute[] attributes)
                 : base(attributes)
             {
                 Debug.Assert(propertyType != null);

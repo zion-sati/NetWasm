@@ -422,7 +422,8 @@ public sealed class WasmCoreModuleMergerTests
         { "declares 1 functions but holds 0 bodies", Module(Section(1, Vec(FuncType([], []))), Section(3, Vec(U(0)))) },
         { "section 14", Module(Section(14, [])) },
         { "not a function type", Module(Section(1, Vec([0x5f]))) },
-        { "typed references", Module(Section(1, Vec(FuncType([0x63, 0], [])))) },
+        // (ref null 0) -> (), written out: FuncType counts a typed reference's two bytes as two parameters.
+        { "typed references", Module(Section(1, Vec([0x60, 1, 0x63, 0, 0]))) },
         { "external of kind 5", Module(Section(2, Vec([.. Name("m"), .. Name("n"), 5]))) },
         { "external of kind 9", Module(Section(7, Vec([.. Name("e"), 9, 0]))) },
         { "a table with an initializer", Module(Section(4, Vec([0x40, 0x00]))) },

@@ -56,12 +56,18 @@ internal static class WasmMergeRead
         }
     }
 
-    // A value type: a typed reference names a type the merger would have to renumber.
-    public static void ValueType(ReadOnlySpan<byte> bytes, ref int at)
+    // A value type, true for a typed reference (ref or ref null and its heap type), whose heap type can name a type
+    // index: reading one in place is safe, but a merge or a split, which renumbers types, refuses it
+    // (TypedReferences).
+    public static bool ValueType(ReadOnlySpan<byte> bytes, ref int at)
     {
-        if (Byte(bytes, ref at) is 0x63 or 0x64)
-            throw Invalid("a core module uses typed references, which the merger does not renumber");
+        if (Byte(bytes, ref at) is not (0x63 or 0x64)) return false;
+        Skip(bytes, ref at);
+        return true;
     }
+
+    public static Core.CompilerException TypedReferences() =>
+        Invalid("a core module uses typed references, which the merger does not renumber");
 
     public static void Limits(ReadOnlySpan<byte> bytes, ref int at)
     {

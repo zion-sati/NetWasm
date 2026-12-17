@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -14,8 +15,8 @@ internal interface IStructuredControlFlowEmitter
         StructuredMethod method,
         StructuredSequence sequence,
         MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
+        Func<StructuredBlockOccurrence, bool, bool, MethodEmissionContext, ConditionValue> emitBlock,
+        Func<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?, IEnumerable<ExceptionRegionWork>>
             emitExceptionRegion,
         int? loopBreakDepth = null,
         int? loopContinueDepth = null,

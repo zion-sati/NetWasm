@@ -1336,7 +1336,7 @@ public sealed class ExceptionRegionEmitterTests
             code.ToInstructions().Select(instruction => (instruction.Opcode, instruction.Operand.UnsignedValue)));
     }
 
-    private static StructuredExceptionClause Clause(
+    internal static StructuredExceptionClause Clause(
         CilExceptionRegionKind kind,
         EntityKey? catchType,
         StructuredSequence? handlerBody = null) => new(
@@ -1354,7 +1354,7 @@ public sealed class ExceptionRegionEmitterTests
             : null,
         };
 
-    private static StructuredExceptionGroup Group(
+    internal static StructuredExceptionGroup Group(
         int tryOffset,
         int tryLength,
         ImmutableArray<StructuredExceptionPart> protectedParts,
@@ -1374,7 +1374,7 @@ public sealed class ExceptionRegionEmitterTests
             ProtectedBlocks = [],
         };
 
-    private static StructuredExceptionContinuation Continuation(
+    internal static StructuredExceptionContinuation Continuation(
         int targetOffset,
         StructuredSequence body) => new(
         new StructuredContinuationId(targetOffset),
@@ -1386,7 +1386,7 @@ public sealed class ExceptionRegionEmitterTests
         new StructuredBlockId(index),
         StructuredBlockRole.Owner);
 
-    private static StructuredMethod WithGroups(
+    internal static StructuredMethod WithGroups(
         StructuredMethod method,
         params StructuredExceptionGroup[] groups) => method with
         {
@@ -1394,7 +1394,7 @@ public sealed class ExceptionRegionEmitterTests
             ExceptionGroups = groups.ToImmutableDictionary(group => group.Id),
         };
 
-    private static IExceptionRegionEmitter CreateEmitter(
+    internal static IExceptionRegionEmitter CreateEmitter(
         FakeProgram program,
         RecordingLayoutProvider layouts,
         RuntimeImportCatalog imports)
@@ -1412,10 +1412,10 @@ public sealed class ExceptionRegionEmitterTests
             .Single();
     }
 
-    private static ModuleDataPlan CreateModuleData(
+    internal static ModuleDataPlan CreateModuleData(
         StructuredExceptionGroup group) => CreateModuleData((group, false));
 
-    private static ModuleDataPlan CreateModuleData(
+    internal static ModuleDataPlan CreateModuleData(
         params (StructuredExceptionGroup Group, bool HasFilters)[] entries) => new(
         new Dictionary<StructuredExceptionGroupKey, ExceptionGroupMetadata>(
             entries.Select((entry, index) => new KeyValuePair<
@@ -1431,7 +1431,7 @@ public sealed class ExceptionRegionEmitterTests
         ImmutableDictionary<string, StaticInitializerGuard>.Empty,
         132);
 
-    private static MethodEmissionContext CreateContext(
+    internal static MethodEmissionContext CreateContext(
         params StructuredExceptionGroup[] groups)
     {
         var roots = new MethodRootMap(

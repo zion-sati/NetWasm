@@ -188,6 +188,8 @@ internal sealed class WholeProgramAnalyzerFactory(
                     associatedProperty.Key.MetadataToken, associatedProperty.Name, 0));
         }
         var reducers = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
+        // The optimizations whose choices the others' analyses read, a stage before them (ReachableProgramReductionChain).
+        var choosing = ImmutableArray.CreateBuilder<IReachableProgramReducer>();
         // The calls the one-method rewrite renames, which the receiver flow's replays match to the first build's.
         var renamedCalls = new ReceiverFlow.RenamedCalls();
         // The queries a fact reducer answers, whose as-written returns no return analysis reads.
@@ -205,10 +207,17 @@ internal sealed class WholeProgramAnalyzerFactory(
         // Correctness, not an optimization: every preset answers a query on a Type known only at run time. The answer
         // follows the reductions' rewrites, which can change the program's run-time types: each round lowers the query
         // again.
-        growing.Add(parts.RuntimeTypeAttributeQueries);
+        // Both attribute lowerings allocate objects the first closure build's receiver flow never saw and pass them into
+        // code it had settled, so a change by either runs the flow again (ReceiverFlowRestart).
+        var receiverFlowRestart = new ReceiverFlow.ReceiverFlowRestart();
+        growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.RuntimeTypeAttributeQueries, receiverFlowRestart));
+        // Correctness too: DataAnnotations' validation table answers from the run-time types, which the same rewrites
+        // change.
+        growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(parts.ValidatedPropertyTables, receiverFlowRestart));
         // Correctness too: Type.GetMethod, GetProperty and GetField with a constant name (and flags and parameter types)
-        // answer on typeof(X), with descriptors that reach X's member.
-        growing.Add(RuntimeTypeMethodLookups());
+        // answer on typeof(X), with descriptors that reach X's member. The descriptors are objects the first build's flow
+        // never saw, passed into code it had settled, so a change runs the flow again too.
+        growing.Add(new ReceiverFlow.ReceiverFlowRestartingReducer(RuntimeTypeMethodLookups(), receiverFlowRestart));
         // Correctness too: a lowered method's await of a virtual or interface call asks the override that runs to take
         // the call directly, and every override it reaches that is not lowered declines the request as it starts.
         growing.Add(new RuntimeAsync.VirtualDirectCallProgramReducer(typeFinder, methodRepository, delegateTypeRecognizer,
@@ -231,9 +240,10 @@ internal sealed class WholeProgramAnalyzerFactory(
         }
         if (optimizationSettings.ConstantArgumentPropagation == ConstantArgumentPropagationPolicy.Conservative)
         {
-            var nonNullValues = new NonNullValueFlow(calls, new StackEffectResolver(calls));
+            var effects = new StackEffectResolver(calls);
+            var nonNullValues = new NonNullValueFlow(calls, effects);
             reducers.Add(new ConstantArgumentProgramReducer(
-                new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(new StackEffectResolver(calls))),
+                new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects),
                 new NonNullReturnFinder(nonNullValues, intrinsics, factQueries),
                 new MethodSpecializer(
                 [
@@ -346,19 +356,20 @@ internal sealed class WholeProgramAnalyzerFactory(
                 ]),
                 programFacts));
             // At O3, a callee only a few calls in the whole program make, each outside its caller's loops, inlines at
-            // all of them, as Binaryen inlines a function with one caller. First among the optimizations, whose changes
-            // a round always takes (ReachableProgramReductionChain): a call is chosen once, so its caller's change
+            // all of them, as Binaryen inlines a function with one caller. First among the optimizations, a stage of its
+            // own since the constant argument reduction's analyzer inlines what it chooses, and its changes a round
+            // always takes (ReachableProgramReductionChain): a call is chosen once, so its caller's change
             // must not wait behind another optimization's change to the same method. Only the speed policy's resolver
             // takes a chosen call, so no other level pays for the reduction or its callers' second round.
             if (optimizationSettings.ManagedMethodInlining == ManagedMethodInliningPolicy.Speed)
             {
-                reducers.Insert(0, new FewCallSiteInliningProgramReducer(parts.ProgramInlining,
+                choosing.Add(new FewCallSiteInliningProgramReducer(parts.ProgramInlining,
                     new CompilerHandledCallClassifier(intrinsics)));
             }
         }
         // Only optimizations analyze bodies again so often that every analysis is worth keeping: a compile without one
         // keeps no memo, as before, and analyzes again only if a run-time Type query needs another round.
-        var optimizations = reducers.Count;
+        var optimizations = reducers.Count + choosing.Count;
         var concurrency = SelectConcurrency(
             OperatingSystem.IsBrowser(), Environment.ProcessorCount);
         var methodAnalyzerWorkers =
@@ -406,6 +417,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             verifiesRoundReuse),
             new RequiredTypeDependencyValidator(typeDefinitions, baseTypeIdentities, implementedInterfaces, genericConstraints),
             typeIdentities, new CompilerDiagnosticDependencyPathBinder());
+        var memberExecutionDemands = new MemberExecutionDemandClassifier(intrinsics);
         var dispatchTargetResolver = dispatchTargets.Create(
             typeFinder,
             typeDefinitions,
@@ -441,12 +453,14 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new DispatchCandidateIndexFactory(relationships, relationshipKeys),
                 delegateTypeRecognizer,
                 fieldRepository,
-                new FinalizerResolver(
+                new CachingFinalizerResolver(new FinalizerResolver(
                     typeDefinitions,
                     methodRepository,
-                    baseTypes),
+                    baseTypes)),
                 importClassifier,
-                new MethodInitializationTriggerClassifier(typeRepository),
+                new MethodInitializationTriggerClassifier(
+                    typeRepository,
+                    new PreciseStaticConstructorClassifier(methodRepository)),
                 new IntrinsicAddressBodyPlanner(intrinsics),
                 methodInstances,
                 methodRepository,
@@ -502,7 +516,9 @@ internal sealed class WholeProgramAnalyzerFactory(
                         [.. metadata.Assemblies.SelectMany(assembly =>
                             assembly.Properties.Values)],
                         methodInstances)),
+                    memberExecutionDemands,
                     new MemberExecutionPlanner(
+                        memberExecutionDemands,
                         intrinsics,
                         delegateTypeRecognizer,
                         typeFinder,
@@ -528,20 +544,26 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new ReceiverFlow.ReplayedExpansions(verifiesRoundReuse,
                     () => new ReceiverFlow.ReceiverFlowGraph(relationships, relationshipKeys,
                         new TypePairMemo(parts.TypeNumbering)).Within),
-                renamedCalls),
-            flowSummaries is null
-                ? new ReceiverFlow.NoMethodFlowContributions()
-                : new ReceiverFlow.MethodFlowContributionRecorder(flowSummaries, parts.FlowFingerprints),
+                renamedCalls,
+                receiverFlowRestart,
+                verifiesRoundReuse),
             // A comparison with typeof(X) answers false where nothing the program reaches can make X's Type object, so a
             // type switch loses its arms for such types at every level, in each closure build.
             new TypeSwitches.TypeSwitchFolder(graphBuilders.Create(),
                 stackValidators.Create(typeRepository, fieldRepository, methodRepository), typeSwitchFolds),
             new TypeSwitches.TypeObjectProducibilityAnalyzer(typeFactsClosure));
         IReachabilityClosureBuilder reduced = new ReducingReachabilityClosureBuilder(closure,
-            new ReachableProgramReductionChain(growing.ToImmutable(), reducers.ToImmutable()),
+            new ReachableProgramReductionChain(Recorded(growing),
+                choosing.Count == 0 ? [Recorded(reducers)] : [Recorded(choosing), Recorded(reducers)]),
             steps,
             memory,
             reachabilityRoundObserver);
+        // Each analyzed method's contribution covers what it gives the flow on the program the rounds settle on.
+        reduced = new ReceiverFlow.FlowContributionRecordingClosureBuilder(reduced,
+            flowSummaries is null
+                ? new ReceiverFlow.NoMethodFlowContributions()
+                : new ReceiverFlow.MethodFlowContributionRecorder(flowSummaries, parts.FlowFingerprints),
+            steps);
         if (optimizationSettings.UnwrittenStaticFieldFolding == UnwrittenStaticFieldFoldingPolicy.WholeProgram)
             reduced = new WrittenFieldRecordingClosureBuilder(reduced, new FieldWriteCollector(fieldRepository),
                 new InstantiationFieldWriteCollector(fieldRepository));
@@ -556,6 +578,11 @@ internal sealed class WholeProgramAnalyzerFactory(
         }
         return new WholeProgramAnalyzer(reduced);
     }
+
+    // Each reduction as an analysis step of its own (RecordedProgramReducer), named for its type.
+    private ImmutableArray<IReachableProgramReducer> Recorded(ImmutableArray<IReachableProgramReducer>.Builder reducers) =>
+        [.. reducers.Select(reducer =>
+            (IReachableProgramReducer)new RecordedProgramReducer($"reduction {reducer.GetType().Name}", reducer, steps))];
 
     internal static AnalysisConcurrency SelectConcurrency(
         bool browserHost, int processorCount) => browserHost

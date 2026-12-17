@@ -24,10 +24,10 @@ internal sealed class ValueFrameInitializationEmitter(
         ArgumentNullException.ThrowIfNull(header);
         ArgumentNullException.ThrowIfNull(context);
 
-        EmitRange(code, context, CreateLocalRange(header, context));
-        EmitRange(code, context, CreateFilterLocalRange(header, context));
-        EmitRange(code, context, CreateRange(context.FilterEnvironment.AnchorOffsets.Values
-            .Select(offset => new StorageRange(offset, layouts.Target.AddressSize))));
+        EmitRuns(code, context, LocalRanges(header, context));
+        EmitRuns(code, context, FilterLocalRanges(header, context));
+        EmitRuns(code, context, context.FilterEnvironment.AnchorOffsets.Values
+            .Select(offset => new StorageRange(offset, layouts.Target.AddressSize)));
         foreach (var (offset, size) in context.ValueFrameReferences.EntryClears)
             EmitRange(code, context, new StorageRange(offset, size));
     }
@@ -35,14 +35,14 @@ internal sealed class ValueFrameInitializationEmitter(
     // Under localsinit every local starts zeroed. Without it (SkipLocalsInit) a local starts with
     // what its frame held, as on .NET, except storage the collector traces: a local that holds a
     // reference or a byref is a root wherever its address reaches, so it starts zeroed either way.
-    private StorageRange? CreateLocalRange(
+    private IEnumerable<StorageRange> LocalRanges(
         StructuredMethodHeader header,
-        MethodEmissionContext context) => CreateRange(
+        MethodEmissionContext context) =>
         context.ValueLayout.LocalOffsets
             .Where(item => header.InitializesLocals || HoldsReferences(header.LocalSignatureTypes[item.Key]))
             .Select(item => new StorageRange(
                 item.Value,
-                GetStorageSize(header.LocalSignatureTypes[item.Key]))));
+                GetStorageSize(header.LocalSignatureTypes[item.Key])));
 
     private bool HoldsReferences(CliTypeIdentity type) => type.StackKind switch
     {
@@ -52,9 +52,9 @@ internal sealed class ValueFrameInitializationEmitter(
         _ => false,
     };
 
-    private StorageRange? CreateFilterLocalRange(
+    private IEnumerable<StorageRange> FilterLocalRanges(
         StructuredMethodHeader header,
-        MethodEmissionContext context) => CreateRange(
+        MethodEmissionContext context) =>
         context.FilterEnvironment.Captures.Values
             .Where(capture => !capture.Slot.IsArgument &&
                 (!context.ValueLayout.LocalOffsets.TryGetValue(
@@ -63,38 +63,50 @@ internal sealed class ValueFrameInitializationEmitter(
                     localOffset != capture.Offset))
             .Select(capture => new StorageRange(
                 capture.Offset,
-                GetStorageSize(header.LocalSignatureTypes[capture.Slot.Index]))));
+                GetStorageSize(header.LocalSignatureTypes[capture.Slot.Index])));
 
     private int GetStorageSize(CliTypeIdentity type) =>
         type.StackKind == CliValueKind.ValueType
             ? values.GetValueLayout(type).Size
             : layouts.Target.GetStorageSize(type);
 
-    private static StorageRange? CreateRange(IEnumerable<StorageRange> ranges)
-    {
-        var materialized = ranges.ToArray();
-        if (materialized.Length == 0)
-        {
-            return null;
-        }
+    // Ranges closer than this join one run: zeroing the gap costs at most one more store.
+    internal const int RunGap = 16;
 
-        var start = materialized.Min(range => range.Offset);
-        var end = materialized.Max(range => checked(range.Offset + range.Size));
-        return new(start, checked(end - start));
+    // The runs these ranges are zeroed in, in frame order. Ranges that overlap, touch or lie less than RunGap bytes apart
+    // join a run; farther apart, each run is zeroed on its own, so storage laid out between them (a value local without
+    // localsinit, a scratch slot) keeps what its frame held however far apart inlining spreads the locals that must start
+    // zeroed.
+    private static IEnumerable<StorageRange> Runs(IEnumerable<StorageRange> ranges)
+    {
+        StorageRange? run = null;
+        foreach (var range in ranges.OrderBy(range => range.Offset))
+        {
+            if (run is { } open && range.Offset - (open.Offset + open.Size) < RunGap)
+            {
+                run = open with { Size = Math.Max(open.Size, checked(range.Offset + range.Size - open.Offset)) };
+                continue;
+            }
+            if (run is { } closed) yield return closed;
+            run = range;
+        }
+        if (run is { } last) yield return last;
+    }
+
+    private void EmitRuns(
+        IWasmInstructionWriter code,
+        MethodEmissionContext context,
+        IEnumerable<StorageRange> ranges)
+    {
+        foreach (var run in Runs(ranges))
+            EmitRange(code, context, run);
     }
 
     private void EmitRange(
         IWasmInstructionWriter code,
         MethodEmissionContext context,
-        StorageRange? range)
-    {
-        if (range is not { } storage)
-        {
-            return;
-        }
-
+        StorageRange storage) =>
         FrameRangeZeroing.Emit(code, layouts.Target, writer => addresses.Emit(writer, context, storage.Offset), storage.Size);
-    }
 
     private readonly record struct StorageRange(int Offset, int Size);
 }

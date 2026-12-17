@@ -693,7 +693,29 @@ public sealed record TypeDefinitionModel(
     // The enclosing type definition of a nested type.
     public EntityKey? DeclaringType { get; init; }
 
-    private readonly DerivedString<(string, string)> _fullName = new();
+    private readonly Derived<(string, string), string> _fullName = new();
+    private readonly Derived<ImmutableArray<EntityKey>, EntityKey?> _staticConstructor = new();
+
+    // The type's initializer, its .cctor (ECMA-335 II.10.5.3), or null without one. Static calls and static field
+    // accesses ask at every site, so the methods are scanned once per method list, not once per question.
+    public EntityKey? FindStaticConstructor(IMethodRepository methods)
+    {
+        ArgumentNullException.ThrowIfNull(methods);
+        return _staticConstructor.Get(Methods, (Methods: methods, Type: Key), static (keys, state) =>
+        {
+            EntityKey? found = null;
+            foreach (var key in keys)
+            {
+                if (state.Methods.GetMethod(key).Name != ".cctor") continue;
+                if (found is not null)
+                {
+                    throw new InvalidOperationException($"Type {state.Type} declares more than one type initializer.");
+                }
+                found = key;
+            }
+            return found;
+        });
+    }
 
     public string FullName => _fullName.Get(
         (Namespace, Name),
@@ -1222,7 +1244,7 @@ public interface ITypeClassifier
 public enum RuntimeIntrinsic
 {
     StringLength,
-    ArrayLength,
+    ArrayNativeLength,
     ArrayRank,
     ArrayGetLength,
     ArrayGetLowerBound,

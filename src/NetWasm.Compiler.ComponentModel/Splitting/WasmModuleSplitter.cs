@@ -64,6 +64,7 @@ public sealed class WasmModuleSplitter : IWasmModuleSplitter
         ArgumentNullException.ThrowIfNull(request);
         ArgumentNullException.ThrowIfNull(request.Module);
         var module = WasmMergeModule.Parse(new WasmMergeInput("application", request.Module));
+        if (module.UsesTypedReferences) throw WasmMergeRead.TypedReferences();
         var bytes = request.Module;
         var importedFunctions = (uint)module.ImportsOfKind[FunctionKind].Count;
         var functionCount = importedFunctions + (uint)module.Functions.Count;

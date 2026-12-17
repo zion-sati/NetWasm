@@ -27,7 +27,7 @@ internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckElimi
                 fallback, ArrayLoopVersioner.LoopInstructionBudget, marks?.Methods)
             : null;
         return new ArrayBoundsCheckEliminator(graphs, stacks,
-            new ArrayBoundsCheckEliminationPlanner(induction, dominance),
+            new ArrayBoundsCheckEliminationPlanners([new ArrayBoundsCheckEliminationPlanner(induction, dominance), new FreshArrayIndexPlanner()]),
             settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative,
             versioner);
     }

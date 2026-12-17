@@ -67,18 +67,105 @@ public sealed class UnsafeAccessorTargetResolverTests
         Assert.Equal(0, fixture.StackResolutions);
     }
 
+    // An array introduces no method or field the CLR's accessor finds, whatever the receiver's form.
     [Theory]
-    [InlineData("vector-owner")]
-    [InlineData("array-owner")]
-    public void UnsupportedShapesProduceAnExplicitMetadataDiagnostic(string shape)
+    [InlineData(UnsafeAccessorMemberKind.Method, false, "System.MissingMethodException")]
+    [InlineData(UnsafeAccessorMemberKind.StaticMethod, false, "System.MissingMethodException")]
+    [InlineData(UnsafeAccessorMemberKind.Method, true, "System.MissingMethodException")]
+    [InlineData(UnsafeAccessorMemberKind.Field, false, "System.MissingFieldException")]
+    [InlineData(UnsafeAccessorMemberKind.Field, true, "System.MissingFieldException")]
+    [InlineData(UnsafeAccessorMemberKind.StaticField, false, "System.MissingFieldException")]
+    public void ArraysHaveNoMembersToFind(UnsafeAccessorMemberKind kind, bool byReference, string exception)
     {
-        var fixture = new Fixture();
-        var accessor = fixture.Accessor();
-        fixture.Signature = Signature(Void, shape == "vector-owner" ? CliTypeIdentity.SzArray(Owner) : CliTypeIdentity.Array(Owner, 2));
-        var exception = Assert.Throws<CompilerException>(() => fixture.Create().Resolve(accessor));
-        Assert.Equal(DiagnosticCode.UnsupportedMetadata, exception.Diagnostic.Code);
+        foreach (var array in new[] { CliTypeIdentity.SzArray(Owner), CliTypeIdentity.Array(Owner, 2) })
+        {
+            var fixture = new Fixture();
+            var receiver = byReference ? CliTypeIdentity.ManagedByReference(array) : array;
+            fixture.Signature = kind is UnsafeAccessorMemberKind.Field or UnsafeAccessorMemberKind.StaticField
+                ? Signature(CliTypeIdentity.ManagedByReference(Integer), receiver)
+                : Signature(Integer, receiver, Integer);
+            var failure = Assert.IsType<UnsafeAccessorBinding.Failure>(fixture.Create().Resolve(fixture.Accessor(kind)));
+            Assert.Equal(exception, failure.ExceptionConstructor.DeclaringType.FullName);
+            Assert.Empty(fixture.Requests);
+            Assert.Null(fixture.ResolvedOwner);
+        }
+    }
+
+    // The runtime gives each array type its constructors: an int32 length for each single-dimensional level down a
+    // jagged array from the first, or each dimension's length, or its lower bound and length, for a multidimensional one.
+    [Theory]
+    [InlineData("sz", 1, true)]
+    [InlineData("sz", 0, false)]
+    [InlineData("sz", 2, false)]
+    [InlineData("sz-sz", 2, true)]
+    [InlineData("sz-sz", 3, false)]
+    [InlineData("sz-sz-sz", 3, true)]
+    [InlineData("sz-md2", 1, true)]
+    [InlineData("sz-md2", 2, false)]
+    [InlineData("sz-sz-md2", 2, true)]
+    [InlineData("sz-sz-md2", 3, false)]
+    [InlineData("md2", 2, true)]
+    [InlineData("md2", 4, true)]
+    [InlineData("md2", 3, false)]
+    [InlineData("md2", 1, false)]
+    [InlineData("md2-sz", 4, true)]
+    [InlineData("md2-sz", 5, false)]
+    [InlineData("md1", 1, true)]
+    [InlineData("md1", 2, true)]
+    [InlineData("md3", 6, true)]
+    [InlineData("md3", 4, false)]
+    public void ArrayConstructorsTakeTheRuntimesLengths(string shape, int arguments, bool binds)
+    {
+        var array = shape switch
+        {
+            "sz" => CliTypeIdentity.SzArray(Integer),
+            "sz-sz" => CliTypeIdentity.SzArray(CliTypeIdentity.SzArray(Integer)),
+            "sz-sz-sz" => CliTypeIdentity.SzArray(CliTypeIdentity.SzArray(CliTypeIdentity.SzArray(Integer))),
+            "sz-md2" => CliTypeIdentity.SzArray(CliTypeIdentity.Array(Integer, 2)),
+            "sz-sz-md2" => CliTypeIdentity.SzArray(CliTypeIdentity.SzArray(CliTypeIdentity.Array(Integer, 2))),
+            "md2" => CliTypeIdentity.Array(Integer, 2),
+            "md2-sz" => CliTypeIdentity.Array(CliTypeIdentity.SzArray(Integer), 2),
+            "md1" => CliTypeIdentity.Array(Integer, 1),
+            _ => CliTypeIdentity.Array(Integer, int.Parse(shape[2..], System.Globalization.CultureInfo.InvariantCulture)),
+        };
+        var fixture = new Fixture { IncludeExceptionDecoys = true };
+        fixture.Signature = Signature(array, [.. Enumerable.Repeat(Integer, arguments)]);
+        var binding = fixture.Create().Resolve(fixture.Accessor(UnsafeAccessorMemberKind.Constructor));
+        if (binds)
+        {
+            Assert.Equal(new UnsafeAccessorBinding.ArrayConstructor(array, arguments), binding);
+            Assert.Equal(1, fixture.StackResolutions);
+        }
+        else
+        {
+            Assert.Equal("System.MissingMethodException",
+                Assert.IsType<UnsafeAccessorBinding.Failure>(binding).ExceptionConstructor.DeclaringType.FullName);
+        }
         Assert.Empty(fixture.Requests);
-        Assert.Empty(fixture.ExceptionNames);
+    }
+
+    // Each length is an int32 exactly; the array is closed over the accessor's type arguments.
+    [Fact]
+    public void ArrayConstructorLengthsAreInt32AndTheArrayIsClosed()
+    {
+        foreach (var length in new[]
+        {
+            CliTypeIdentity.FromStackKind(CliValueKind.I8), CliTypeIdentity.Primitive("u4", CliValueKind.I4),
+            CliTypeIdentity.ManagedByReference(Integer), ObjectType,
+        })
+        {
+            var fixture = new Fixture();
+            fixture.Signature = Signature(CliTypeIdentity.SzArray(Integer), length);
+            Assert.Equal("System.MissingMethodException", Assert.IsType<UnsafeAccessorBinding.Failure>(
+                fixture.Create().Resolve(fixture.Accessor(UnsafeAccessorMemberKind.Constructor))).ExceptionConstructor.DeclaringType.FullName);
+        }
+
+        var generic = new Fixture();
+        generic.Signature = Signature(CliTypeIdentity.SzArray(TypeVariable), Integer);
+        var accessor = generic.Accessor(UnsafeAccessorMemberKind.Constructor);
+        accessor = accessor with { DeclaringType = CliTypeIdentity.GenericInstantiation(Owner, [ObjectType]) };
+        Assert.Equal(new UnsafeAccessorBinding.ArrayConstructor(CliTypeIdentity.SzArray(ObjectType), 1),
+            generic.Create().Resolve(accessor));
     }
 
     [Theory]
@@ -244,26 +331,374 @@ public sealed class UnsafeAccessorTargetResolverTests
         Assert.Empty(fixture.Requests);
     }
 
+    // The CLR reads each name in sequence order before looking for the member (unsafeaccessors.cpp,
+    // ProcessUnsafeAccessorTypeAttributes): a blob it cannot read fails there, with the COMException its HRESULT maps
+    // to or an OverflowException, unless an earlier position already failed.
     [Theory]
-    [InlineData("not-object")]
-    [InlineData("value-type")]
-    [InlineData("generic")]
-    public void UnsupportedTranslationsProduceAnExplicitMetadataDiagnostic(string shape)
+    [InlineData("blob", "System.Runtime.InteropServices.COMException")]
+    [InlineData("overflow", "System.OverflowException")]
+    [InlineData("blob-on-return", "System.Runtime.InteropServices.COMException")]
+    [InlineData("blob-beyond-the-signature", "System.Runtime.InteropServices.COMException")]
+    [InlineData("missing-before-blob", "System.TypeLoadException")]
+    [InlineData("blob-before-missing", "System.Runtime.InteropServices.COMException")]
+    [InlineData("value-type-before-blob", "System.NotSupportedException")]
+    [InlineData("blob-before-value-type", "System.Runtime.InteropServices.COMException")]
+    [InlineData("unknown-assembly", "System.IO.FileNotFoundException")]
+    public void UnreadableAndUnloadableNamesFailInSequenceOrder(string shape, string exception)
     {
-        var fixture = new Fixture { Signature = Signature(Void, shape == "not-object" ? Integer : ObjectType) };
-        fixture.NamedTypes["Test.Owner"] = shape switch
+        var fixture = new Fixture { IncludeExceptionDecoys = true };
+        fixture.NamedResults["Value"] = new(CliTypeIdentity.Named(Assembly, "Test", "Value", true));
+        fixture.NamedResults["Elsewhere"] = UnsafeAccessorNamedType.Fails(UnsafeAccessorFailure.FileNotFound);
+        var blob = UnsafeAccessorTypeNameError.InvalidBlob;
+        (string?[] Names, UnsafeAccessorUnreadableTypeName[] Unreadable) declared = shape switch
         {
-            "value-type" => fixture.OwnerDefinition with { IsValueType = true },
-            "generic" => fixture.OwnerDefinition with { GenericArity = 1 },
-            _ => fixture.OwnerDefinition,
+            "blob" => ([], [new(2, blob)]),
+            "overflow" => ([], [new(2, UnsafeAccessorTypeNameError.Overflow)]),
+            "blob-on-return" => ([null, null, "Missing"], [new(0, blob)]),
+            "blob-beyond-the-signature" => ([], [new(5, blob)]),
+            "missing-before-blob" => ([null, null, "Missing"], [new(3, blob)]),
+            "blob-before-missing" => ([null, null, null, "Missing"], [new(2, blob)]),
+            "value-type-before-blob" => ([null, null, "Value"], [new(3, blob)]),
+            "blob-before-value-type" => ([null, null, null, "Value"], [new(2, blob)]),
+            _ => ([null, null, "Elsewhere"], []),
         };
-        var accessor = Change(fixture.Accessor(UnsafeAccessorMemberKind.StaticMethod),
-            new((int)UnsafeAccessorMemberKind.StaticMethod, null, false, false, new([null, "Test.Owner"])));
+        fixture.Signature = Signature(ObjectType, Owner, ObjectType, ObjectType);
+        var accessor = Change(fixture.Accessor(), new((int)UnsafeAccessorMemberKind.Method, null, false, false,
+            new([.. declared.Names]) { UnreadableNames = [.. declared.Unreadable] }));
 
-        var exception = Assert.Throws<CompilerException>(() => fixture.Create().Resolve(accessor));
+        var failure = Assert.IsType<UnsafeAccessorBinding.Failure>(fixture.Create().Resolve(accessor));
 
-        Assert.Equal(DiagnosticCode.UnsupportedMetadata, exception.Diagnostic.Code);
+        Assert.Equal(exception, failure.ExceptionConstructor.DeclaringType.FullName);
         Assert.Empty(fixture.Requests);
+        if (exception.EndsWith("COMException", StringComparison.Ordinal))
+        {
+            Assert.Equal([CliValueKind.ManagedReference, CliValueKind.I4], failure.ExceptionConstructor.Signature.ParameterTypes);
+            Assert.Equal([new CilOperand.UserString("Known custom attribute blob has bad format. (0x801311C2)"),
+                new CilOperand.ConstantI4(unchecked((int)0x801311C2))], failure.Arguments);
+        }
+        else
+        {
+            Assert.Empty(failure.ExceptionConstructor.Signature.ParameterTypes);
+            Assert.Empty(failure.Arguments);
+        }
+    }
+
+    // The CLR fails at the call where a name does not fit its position (unsafeaccessors.cpp): first, in sequence order,
+    // a name that does not load, a value type or a position past the signature; then a byref return or a declared type
+    // other than the one the name's shape requires. None looks for the member.
+    [Theory]
+    [InlineData("value-type", "System.NotSupportedException")]
+    [InlineData("not-object", "System.BadImageFormatException")]
+    [InlineData("byref-name-on-object", "System.BadImageFormatException")]
+    [InlineData("plain-name-on-byref", "System.BadImageFormatException")]
+    [InlineData("byref-name-on-byref-integer", "System.BadImageFormatException")]
+    [InlineData("pointer-name-on-object", "System.BadImageFormatException")]
+    [InlineData("pointer-name-on-integer-pointer", "System.BadImageFormatException")]
+    [InlineData("byref-return", "System.NotSupportedException")]
+    [InlineData("byref-name-on-plain-return", "System.BadImageFormatException")]
+    [InlineData("beyond-the-signature", "System.BadImageFormatException")]
+    [InlineData("invalid-name", "System.ArgumentException")]
+    [InlineData("value-type-before-missing", "System.NotSupportedException")]
+    [InlineData("missing-before-value-type", "System.TypeLoadException")]
+    [InlineData("value-type-before-mismatch", "System.NotSupportedException")]
+    public void TranslationsThatDoNotFitTheirPositionFailAtTheCall(string shape, string exception)
+    {
+        var fixture = new Fixture();
+        var owner = CliTypeIdentity.FromDefinition(fixture.OwnerDefinition);
+        fixture.NamedTypes["Test.Owner"] = fixture.OwnerDefinition;
+        fixture.NamedResults["Value"] = new(CliTypeIdentity.Named(Assembly, "Test", "Value", true));
+        fixture.NamedResults["Owner&"] = new(CliTypeIdentity.ManagedByReference(owner));
+        fixture.NamedResults["Owner*"] = new(CliTypeIdentity.UnmanagedPointer(owner));
+        fixture.NamedResults["Invalid["] = UnsafeAccessorNamedType.Fails(UnsafeAccessorFailure.Argument);
+        var byRefObject = CliTypeIdentity.ManagedByReference(ObjectType);
+        (CliTypeIdentity Return, CliTypeIdentity[] Parameters, string?[] Names) declared = shape switch
+        {
+            "value-type" => (Void, [Owner, ObjectType], [null, null, "Value"]),
+            "not-object" => (Void, [Owner, Integer], [null, null, "Test.Owner"]),
+            "byref-name-on-object" => (Void, [Owner, ObjectType], [null, null, "Owner&"]),
+            "plain-name-on-byref" => (Void, [Owner, byRefObject], [null, null, "Test.Owner"]),
+            "byref-name-on-byref-integer" => (Void, [Owner, CliTypeIdentity.ManagedByReference(Integer)], [null, null, "Owner&"]),
+            "pointer-name-on-object" => (Void, [Owner, ObjectType], [null, null, "Owner*"]),
+            "pointer-name-on-integer-pointer" => (Void, [Owner, CliTypeIdentity.UnmanagedPointer(Integer)], [null, null, "Owner*"]),
+            "byref-return" => (byRefObject, [Owner], ["Test.Owner"]),
+            "byref-name-on-plain-return" => (ObjectType, [Owner], ["Owner&"]),
+            "beyond-the-signature" => (Void, [Owner], [null, null, "Test.Owner"]),
+            "invalid-name" => (Void, [Owner, ObjectType], [null, null, "Invalid["]),
+            "value-type-before-missing" => (Void, [Owner, ObjectType, ObjectType], [null, null, "Value", "Missing"]),
+            "missing-before-value-type" => (Void, [Owner, ObjectType, ObjectType], [null, null, "Missing", "Value"]),
+            _ => (Void, [Owner, Integer, ObjectType], [null, null, "Test.Owner", "Value"]),
+        };
+        fixture.Signature = Signature(declared.Return, declared.Parameters);
+        var accessor = Change(fixture.Accessor(),
+            new((int)UnsafeAccessorMemberKind.Method, null, false, false, new([.. declared.Names])));
+
+        var failure = Assert.IsType<UnsafeAccessorBinding.Failure>(fixture.Create().Resolve(accessor));
+
+        Assert.Equal(exception, failure.ExceptionConstructor.DeclaringType.FullName);
+        Assert.Empty(fixture.Requests);
+    }
+
+    [Fact]
+    public void TranslatedByRefsAndPointersAreMatchedAsTheTypeTheyName()
+    {
+        var fixture = new Fixture();
+        var owner = CliTypeIdentity.FromDefinition(fixture.OwnerDefinition);
+        fixture.NamedResults["Owner&"] = new(CliTypeIdentity.ManagedByReference(owner));
+        fixture.NamedResults["Owner*"] = new(CliTypeIdentity.UnmanagedPointer(owner));
+        fixture.Signature = Signature(Void, Owner, CliTypeIdentity.ManagedByReference(ObjectType),
+            CliTypeIdentity.UnmanagedPointer(Void));
+        var accessor = Change(fixture.Accessor(),
+            new((int)UnsafeAccessorMemberKind.Method, null, false, false, new([null, null, "Owner&", "Owner*"])));
+
+        Assert.IsType<UnsafeAccessorBinding.Method>(fixture.Create().Resolve(accessor));
+
+        var request = Assert.Single(fixture.Requests);
+        Assert.Equal(CliTypeIdentity.ManagedByReference(owner), request.Signature.ParameterTypes[1]);
+        Assert.Equal(CliTypeIdentity.UnmanagedPointer(owner), request.Signature.ParameterTypes[2]);
+    }
+
+    // The CLR's accessor stores a translated byref's local back through the caller's byref unless the parameter is
+    // marked In, and its JIT rejects that store for a value type once the member is found. A static accessor's owner
+    // parameter is not passed, so it is not stored back.
+    [Theory]
+    [InlineData(false, false, "System.InvalidProgramException")]
+    [InlineData(true, false, null)]
+    [InlineData(false, true, null)]
+    public void ValueTypeByRefsBindInvalidProgramWhereTheyWouldBeStoredBack(bool isIn, bool ownerPosition, string? exception)
+    {
+        var fixture = new Fixture();
+        fixture.NamedResults["Value&"] =
+            new(CliTypeIdentity.ManagedByReference(CliTypeIdentity.Named(Assembly, "Test", "Value", true)));
+        var byRefObject = CliTypeIdentity.ManagedByReference(ObjectType);
+        var kind = ownerPosition ? UnsafeAccessorMemberKind.StaticMethod : UnsafeAccessorMemberKind.Method;
+        fixture.Signature = ownerPosition ? Signature(Void, byRefObject) : Signature(Void, Owner, byRefObject);
+        var translations = new UnsafeAccessorTypeTranslations(ownerPosition ? [null, "Value&"] : [null, null, "Value&"])
+        {
+            InParameters = isIn ? [1] : [],
+        };
+        var accessor = Change(fixture.Accessor(kind), new((int)kind, null, false, false, translations));
+
+        var binding = fixture.Create().Resolve(accessor);
+
+        if (exception is null) Assert.IsType<UnsafeAccessorBinding.Method>(binding);
+        else Assert.Equal(exception, Assert.IsType<UnsafeAccessorBinding.Failure>(binding).ExceptionConstructor.DeclaringType.FullName);
+        Assert.Single(fixture.Requests);
+    }
+
+    // A byref receiver reaches the target as the address of the CLR accessor's local: a class's target receives that
+    // address as its object, and a field accessor returns a reference into the local. Desktop has no defined result
+    // there (it reads or writes the wrong memory, or crashes), so those throw PlatformNotSupportedException at the call
+    // and carry why for NW1025; an In receiver of a value type calls the method on the copy. A value type argument
+    // stored back is InvalidProgramException whatever the receiver, as desktop's stub fails before the call runs.
+    [Theory]
+    [InlineData("class-method-receiver", "undefined")]
+    [InlineData("in-class-method-receiver", "undefined")]
+    [InlineData("class-field-receiver", "undefined")]
+    [InlineData("in-class-field-receiver", "undefined")]
+    [InlineData("in-value-field-receiver", "undefined")]
+    [InlineData("value-field-receiver", "System.InvalidProgramException")]
+    [InlineData("in-value-method-receiver", "binds")]
+    [InlineData("class-method-receiver-and-value-ref", "System.InvalidProgramException")]
+    [InlineData("in-class-method-receiver-and-value-ref", "System.InvalidProgramException")]
+    [InlineData("class-method-receiver-and-value-in", "undefined")]
+    public void ByRefReceiversBindOnlyWhereDesktopHasADefinedResult(string shape, string outcome)
+    {
+        var fixture = new Fixture();
+        var valueType = shape.Contains("value-field", StringComparison.Ordinal) ||
+            shape.Contains("value-method", StringComparison.Ordinal);
+        if (valueType) fixture.OwnerDefinition = fixture.OwnerDefinition with { IsValueType = true };
+        fixture.NamedResults["Owner&"] =
+            new(CliTypeIdentity.ManagedByReference(CliTypeIdentity.FromDefinition(fixture.OwnerDefinition)));
+        var field = shape.Contains("field", StringComparison.Ordinal);
+        var kind = field ? UnsafeAccessorMemberKind.Field : UnsafeAccessorMemberKind.Method;
+        var byRefObject = CliTypeIdentity.ManagedByReference(ObjectType);
+        var argument = shape.Contains("and-value", StringComparison.Ordinal);
+        fixture.NamedResults["Value&"] =
+            new(CliTypeIdentity.ManagedByReference(CliTypeIdentity.Named(Assembly, "Test", "Value", true)));
+        fixture.Signature = field ? Signature(CliTypeIdentity.ManagedByReference(Integer), byRefObject)
+            : argument ? Signature(Void, byRefObject, byRefObject) : Signature(Void, byRefObject);
+        var translations = new UnsafeAccessorTypeTranslations(argument ? [null, "Owner&", "Value&"] : [null, "Owner&"])
+        {
+            InParameters = [.. shape.StartsWith("in-", StringComparison.Ordinal) ? [0] : Array.Empty<int>(),
+                .. shape.EndsWith("value-in", StringComparison.Ordinal) ? [1] : Array.Empty<int>()],
+        };
+        var accessor = Change(fixture.Accessor(kind), new((int)kind, null, false, false, translations));
+
+        var binding = fixture.Create().Resolve(accessor);
+
+        switch (outcome)
+        {
+            case "undefined":
+                var undefined = Assert.IsType<UnsafeAccessorBinding.Failure>(binding);
+                Assert.Equal("System.PlatformNotSupportedException", undefined.ExceptionConstructor.DeclaringType.FullName);
+                Assert.Contains(valueType ? "in receiver of a value type" : "byref receiver of a class",
+                    undefined.Undefined, StringComparison.Ordinal);
+                break;
+            case "binds":
+                Assert.IsType<UnsafeAccessorBinding.Method>(binding);
+                break;
+            default:
+                var failure = Assert.IsType<UnsafeAccessorBinding.Failure>(binding);
+                Assert.Equal(outcome, failure.ExceptionConstructor.DeclaringType.FullName);
+                Assert.Null(failure.Undefined);
+                break;
+        }
+    }
+
+    // Names resolve against the accessor's assembly and the type parameters of its class and of itself.
+    [Fact]
+    public void NamesResolveInTheAccessorsScope()
+    {
+        var fixture = new Fixture { Signature = Signature(Void, Owner, ObjectType) };
+        fixture.NamedResults["!0"] = new(TypeVariable);
+        var accessor = Change(fixture.Accessor(), new((int)UnsafeAccessorMemberKind.Method, null, false, false,
+            new([null, null, "!0"])));
+        accessor = accessor with
+        {
+            DeclaringType = CliTypeIdentity.GenericInstantiation(Owner, [Integer, ObjectType]),
+            Definition = accessor.Definition with { GenericArity = 3 },
+        };
+
+        fixture.Create().Resolve(accessor);
+
+        var scope = Assert.Single(fixture.TypeNameScopes);
+        Assert.Equal(Assembly, scope.Assembly);
+        Assert.Equal(2, scope.TypeArity);
+        Assert.Equal(3, scope.MethodArity);
+        Assert.Same(accessor.Definition, scope.Accessor);
+    }
+
+    // The CLR's accessor looks for a constructor on what a type parameter is instantiated with, through the canonical
+    // form reference types share, and finds none; a type parameter owns no method or field, an image it rejects.
+    [Theory]
+    [InlineData(UnsafeAccessorMemberKind.Constructor, false, "System.MissingMethodException")]
+    [InlineData(UnsafeAccessorMemberKind.Constructor, true, "System.MissingMethodException")]
+    [InlineData(UnsafeAccessorMemberKind.Method, false, "System.BadImageFormatException")]
+    [InlineData(UnsafeAccessorMemberKind.StaticField, true, "System.BadImageFormatException")]
+    public void TypeParameterOwnersHaveNoMembers(UnsafeAccessorMemberKind kind, bool method, string exception)
+    {
+        var fixture = new Fixture();
+        var variable = CliTypeIdentity.GenericParameter(method, 0);
+        fixture.NamedResults["!0"] = new(variable);
+        var field = kind == UnsafeAccessorMemberKind.StaticField;
+        fixture.Signature = kind == UnsafeAccessorMemberKind.Constructor ? Signature(ObjectType)
+            : field ? Signature(CliTypeIdentity.ManagedByReference(Integer), ObjectType) : Signature(Void, ObjectType);
+        var names = kind == UnsafeAccessorMemberKind.Constructor ? new string?[] { "!0" } : [null, "!0"];
+        var accessor = Change(fixture.Accessor(kind), new((int)kind, null, false, false, new([.. names])));
+
+        var failure = Assert.IsType<UnsafeAccessorBinding.Failure>(fixture.Create().Resolve(accessor));
+
+        Assert.Equal(exception, failure.ExceptionConstructor.DeclaringType.FullName);
+        Assert.Empty(fixture.Requests);
+    }
+
+    // A generic definition named without arguments is instantiated over the accessor's class type parameters; an
+    // owner that needs one beyond them is a type the CLR cannot load.
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void OwnersMayUseOnlyTheAccessorsClassTypeParameters(int typeArity, bool fails)
+    {
+        foreach (var owner in new[]
+        {
+            CliTypeIdentity.GenericInstantiation(Owner, [CliTypeIdentity.GenericParameter(false, 1)]),
+            CliTypeIdentity.GenericInstantiation(Owner, [CliTypeIdentity.GenericInstantiation(Owner,
+                [CliTypeIdentity.SzArray(CliTypeIdentity.GenericParameter(false, 1))])]),
+        })
+        {
+            foreach (var byReference in new[] { false, true })
+            {
+                var fixture = new Fixture();
+                fixture.NamedResults["Generic"] = new(byReference ? CliTypeIdentity.ManagedByReference(owner) : owner);
+                fixture.Signature = Signature(Void, byReference ? CliTypeIdentity.ManagedByReference(ObjectType) : ObjectType);
+                var accessor = Change(fixture.Accessor(UnsafeAccessorMemberKind.StaticMethod),
+                    new((int)UnsafeAccessorMemberKind.StaticMethod, null, false, false, new([null, "Generic"])));
+                accessor = accessor with
+                {
+                    DeclaringType = CliTypeIdentity.GenericInstantiation(Owner, [.. Enumerable.Repeat(Integer, typeArity)]),
+                };
+
+                var binding = fixture.Create().Resolve(accessor);
+
+                if (fails)
+                {
+                    Assert.Equal("System.BadImageFormatException",
+                        Assert.IsType<UnsafeAccessorBinding.Failure>(binding).ExceptionConstructor.DeclaringType.FullName);
+                    Assert.Empty(fixture.Requests);
+                }
+                else
+                {
+                    Assert.Single(fixture.Requests);
+                }
+            }
+        }
+    }
+
+    // The CLR's accessor checks an argument named by a bare type parameter, or a byref of one, with IL its JIT
+    // rejects once the member is found. A type parameter inside a constructed name is checked like any other type.
+    [Theory]
+    [InlineData("!0", "System.InvalidProgramException")]
+    [InlineData("!!0", "System.InvalidProgramException")]
+    [InlineData("!0&", "System.InvalidProgramException")]
+    [InlineData("!0[]", null)]
+    [InlineData("Generic", null)]
+    public void ArgumentsNamedByABareTypeParameterAreInvalidPrograms(string name, string? exception)
+    {
+        var fixture = new Fixture();
+        fixture.NamedResults["!0"] = new(TypeVariable);
+        fixture.NamedResults["!!0"] = new(MethodVariable);
+        fixture.NamedResults["!0&"] = new(CliTypeIdentity.ManagedByReference(TypeVariable));
+        fixture.NamedResults["!0[]"] = new(CliTypeIdentity.SzArray(TypeVariable));
+        fixture.NamedResults["Generic"] = new(CliTypeIdentity.GenericInstantiation(Owner, [TypeVariable]));
+        var byReference = name.EndsWith('&');
+        fixture.Signature = Signature(Void, Owner, byReference ? CliTypeIdentity.ManagedByReference(ObjectType) : ObjectType);
+        var accessor = Change(fixture.Accessor(), new((int)UnsafeAccessorMemberKind.Method, null, false, false,
+            new([null, null, name])));
+        accessor = accessor with { DeclaringType = CliTypeIdentity.GenericInstantiation(Owner, [Integer]) };
+
+        var binding = fixture.Create().Resolve(accessor);
+
+        Assert.Single(fixture.Requests);
+        if (exception is null) Assert.IsType<UnsafeAccessorBinding.Method>(binding);
+        else Assert.Equal(exception, Assert.IsType<UnsafeAccessorBinding.Failure>(binding).ExceptionConstructor.DeclaringType.FullName);
+    }
+
+    // A return value named by a bare type parameter is returned as the object it is declared: an instantiation that
+    // makes it a value type has no defined result on desktop, so the call throws PlatformNotSupportedException and
+    // NW1025 says why.
+    [Theory]
+    [InlineData(UnsafeAccessorMemberKind.Method, "!0", true, true)]
+    [InlineData(UnsafeAccessorMemberKind.StaticMethod, "!!0", true, true)]
+    [InlineData(UnsafeAccessorMemberKind.Method, "!0", false, false)]
+    [InlineData(UnsafeAccessorMemberKind.Method, "Generic", true, false)]
+    [InlineData(UnsafeAccessorMemberKind.Method, null, true, false)]
+    public void ReturnsNamedByATypeParameterAreUndefinedForValueTypes(UnsafeAccessorMemberKind kind, string? name,
+        bool valueType, bool undefined)
+    {
+        var fixture = new Fixture();
+        fixture.NamedResults["!0"] = new(TypeVariable);
+        fixture.NamedResults["!!0"] = new(MethodVariable);
+        fixture.NamedResults["Generic"] = new(CliTypeIdentity.GenericInstantiation(Owner, [TypeVariable]));
+        fixture.Signature = Signature(name is null ? TypeVariable : ObjectType, Owner);
+        var accessor = Change(fixture.Accessor(kind), new((int)kind, null, false, false, new([name, null])));
+        var argument = valueType ? Integer : ObjectType;
+        accessor = accessor with
+        {
+            DeclaringType = CliTypeIdentity.GenericInstantiation(Owner, [argument]),
+            MethodArguments = [argument],
+        };
+
+        var binding = fixture.Create().Resolve(accessor);
+
+        Assert.Single(fixture.Requests);
+        if (!undefined)
+        {
+            Assert.IsType<UnsafeAccessorBinding.Method>(binding);
+            return;
+        }
+        var failure = Assert.IsType<UnsafeAccessorBinding.Failure>(binding);
+        Assert.Equal("System.PlatformNotSupportedException", failure.ExceptionConstructor.DeclaringType.FullName);
+        Assert.Contains("return value names a type parameter", failure.Undefined, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -320,7 +755,9 @@ public sealed class UnsafeAccessorTargetResolverTests
         ITypeFinder, IMethodRepository, IMetadataStackTypeResolver, IUnsafeAccessorTypeNameResolver
     {
         internal Dictionary<string, TypeDefinitionModel> NamedTypes { get; } = [];
+        internal Dictionary<string, UnsafeAccessorNamedType> NamedResults { get; } = [];
         internal List<(string, AssemblyIdentity)> TypeNameRequests { get; } = [];
+        internal List<UnsafeAccessorTypeNameScope> TypeNameScopes { get; } = [];
         private readonly Dictionary<EntityKey, MethodDefinitionModel> _exceptionConstructors = [];
         internal TypeDefinitionModel OwnerDefinition { get; set; } = new(new(Assembly, 0x02000001), "Test", "Owner", false, [], []);
         internal MethodDefinitionModel Target { get; } = new(new(Assembly, 0x06000002), new(Assembly, 0x02000001), "Target", false, MethodSignatureModel.Create(CliValueKind.Void), 1);
@@ -353,7 +790,10 @@ public sealed class UnsafeAccessorTargetResolverTests
             ExceptionNames.Add(fullName);
             var owner = new EntityKey(Assembly, 0x02000010 + ExceptionNames.Count);
             var key = new EntityKey(Assembly, 0x06000010 + ExceptionNames.Count);
-            _exceptionConstructors.Add(key, new(key, owner, ".ctor", false, MethodSignatureModel.Create(CliValueKind.Void), 1));
+            var messageAndCode = MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.ManagedReference, CliValueKind.I4);
+            var comException = fullName == "System.Runtime.InteropServices.COMException";
+            _exceptionConstructors.Add(key, new(key, owner, ".ctor", false,
+                comException ? messageAndCode : MethodSignatureModel.Create(CliValueKind.Void), 1));
             var candidates = ImmutableArray.CreateBuilder<EntityKey>();
             candidates.Add(key);
             if (IncludeExceptionDecoys)
@@ -363,6 +803,9 @@ public sealed class UnsafeAccessorTargetResolverTests
                     ("Other", false, MethodSignatureModel.Create(CliValueKind.Void)),
                     (".ctor", true, MethodSignatureModel.Create(CliValueKind.Void)),
                     (".ctor", false, MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4)),
+                    (".ctor", false, comException
+                        ? MethodSignatureModel.Create(CliValueKind.Void)
+                        : MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.ManagedReference, CliValueKind.ManagedReference)),
                 })
                 {
                     var candidate = new EntityKey(Assembly, key.MetadataToken + candidates.Count);
@@ -374,10 +817,14 @@ public sealed class UnsafeAccessorTargetResolverTests
             return new(owner, fullName[..split], fullName[(split + 1)..], false, [], candidates.ToImmutable());
         }
         public MethodDefinitionModel GetMethod(EntityKey key) => _exceptionConstructors[key];
-        public TypeDefinitionModel? Resolve(string typeName, AssemblyIdentity accessorAssembly)
+        public UnsafeAccessorNamedType Resolve(string typeName, UnsafeAccessorTypeNameScope scope)
         {
-            TypeNameRequests.Add((typeName, accessorAssembly));
-            return NamedTypes.GetValueOrDefault(typeName);
+            TypeNameRequests.Add((typeName, scope.Assembly));
+            TypeNameScopes.Add(scope);
+            if (NamedResults.TryGetValue(typeName, out var result)) return result;
+            return NamedTypes.GetValueOrDefault(typeName) is { } definition
+                ? new(CliTypeIdentity.FromDefinition(definition))
+                : UnsafeAccessorNamedType.Fails(UnsafeAccessorFailure.TypeLoad);
         }
         public CliTypeIdentity Resolve(CliTypeIdentity type) => throw new NotSupportedException();
         public MethodSignatureModel Resolve(MethodSignatureModel signature) => throw new NotSupportedException();

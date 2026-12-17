@@ -33,4 +33,14 @@ internal enum UnsafeAccessorFailure
     AmbiguousMatch,
     InvalidProgram,
     TypeLoad,
+    NotSupported,
+    Argument,
+    PlatformNotSupported,
+    // System.IO.FileNotFoundException: a name's assembly is not one of the program's.
+    FileNotFound,
+    // A constructed name whose definition is not a generic type.
+    InvalidOperation,
+    // System.Runtime.InteropServices.COMException with META_E_CA_INVALID_BLOB: an attribute without a readable name.
+    AttributeBlobFormat,
+    Overflow,
 }

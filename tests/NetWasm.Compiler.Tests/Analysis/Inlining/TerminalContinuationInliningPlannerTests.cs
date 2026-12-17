@@ -208,7 +208,7 @@ public sealed class TerminalContinuationInliningPlannerTests
             3);
         Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
         {
-            Inlining = new(nonVoid, request.Inlining.Body),
+            Inlining = new(nonVoid, request.Inlining.Body) { ILBytes = request.Inlining.ILBytes },
         }));
 
         var instance = Method(
@@ -218,7 +218,7 @@ public sealed class TerminalContinuationInliningPlannerTests
             isStatic: false);
         Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
         {
-            Inlining = new(instance, request.Inlining.Body),
+            Inlining = new(instance, request.Inlining.Body) { ILBytes = request.Inlining.ILBytes },
         }));
 
         Assert.Null(new TerminalContinuationInliningPlanner().Plan(request with
@@ -298,6 +298,7 @@ public sealed class TerminalContinuationInliningPlannerTests
                 1,
                 new ManagedInliningPlan(callee, calleeBody)
                 {
+                    ILBytes = calleeBody.Instructions[^1].NextOffset,
                     InstructionEntryStacks =
                         ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty
                             .Add(0, ImmutableArray<CliValueKind>.Empty),

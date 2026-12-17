@@ -31,4 +31,53 @@
                   ScmRepositoryUrl="$(RepositoryUrl)" />
     </ItemGroup>
   </Target>
+
+  <!--
+    Coverlet moves each branch of a compiler-generated class (a lambda cache or a
+    closure class, "<>c...") onto a method of another class that records the
+    branch's line, and then drops the whole class from the report. A closure
+    class holds the bodies of local functions and lambdas, so every line of such
+    a body vanished whenever one of its branches shared a line with a lambda
+    inside it: the coverage gate and eng/coverage-loop.sh could not see those
+    lines, covered or not. Coverlet decides this from the list of methods with
+    branches in compiler-generated classes that it keeps in its instrumentation
+    state; emptying that list before the report is built keeps every class with
+    its own lines and branches. A state without the list is a Coverlet format
+    this does not know, and fails the build rather than drop lines again.
+  -->
+  <UsingTask TaskName="KeepCoverletCompilerGeneratedClasses"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <StatePath ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.Linq" />
+      <Using Namespace="System.Xml.Linq" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var state = XDocument.Load(StatePath);
+        var results = state.Descendants().Where(element => element.Name.LocalName == "InstrumenterResult").ToList();
+        var lists = results
+            .Select(result => result.Elements().SingleOrDefault(element => element.Name.LocalName == "BranchesInCompiledGeneratedClass"))
+            .ToList();
+        if (lists.Any(list => list is null))
+        {
+            Log.LogError($"Coverlet's instrumentation state {StatePath} has an instrumented module without the list of branches in compiler-generated classes; the coverage report would drop those classes' lines.");
+            return false;
+        }
+        foreach (var list in lists)
+        {
+            list!.RemoveNodes();
+        }
+        state.Save(StatePath);
+        Log.LogMessage(MessageImportance.Low, $"Kept compiler-generated classes in the coverage of {results.Count} modules.");
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <Target Name="KeepCoverletCompilerGeneratedClasses"
+          BeforeTargets="GenerateCoverageResult"
+          Condition="'$(InstrumenterState)' != ''">
+    <KeepCoverletCompilerGeneratedClasses StatePath="$(InstrumenterState)" />
+  </Target>
 </Project>

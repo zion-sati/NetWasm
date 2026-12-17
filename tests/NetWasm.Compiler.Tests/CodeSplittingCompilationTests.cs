@@ -387,6 +387,163 @@ public sealed class CodeSplittingCompilationTests
         }
         """;
 
+    // Bodies C# caches in a field of a closure, because each is made in a nested lambda or a loop that can run more
+    // than once while the closure lives: a nested lambda's own closure, a loop's closure through the method's local, a
+    // parent closure through a nested one's link, a forwarder's call with an argument after the body, an await in an
+    // async method, and a generic method's closure in a nested lambda and in a loop (its fields read through the
+    // closure's generic instance). Each body is made twice, the second time from the cache.
+    private const string ClosureCachedSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Pages
+        {
+            public static int Opened;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int User(int id) { Opened++; return id * 10 + 1; }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Row(int id) { Opened++; return id + 100; }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Nested(int id) { Opened++; return id * 3; }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Routed(int id) { Opened++; return id * 7; }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Fetched(int id) { Opened++; return id + 1000; }
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int Generic<T>(T id) { Opened++; return id is int value ? value * 11 : -1; }
+        }
+
+        public static class Lazy
+        {
+            [LazyLoadForwarder(nameof(piece), nameof(body))]
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static Task<int> View(string piece, Func<int> body, int fallback) =>
+                LazyModule.LoadAsync(piece, body);
+        }
+
+        public static class EntryPoint
+        {
+            private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
+            private static Func<Task<int>> Wrap(Func<Task<int>> inner) => inner;
+            private static Func<int, Func<Task<int>>> Wrap2(Func<int, Func<Task<int>>> inner) => inner;
+
+            // The bodies use only an outer variable and are made in a nested lambda or a loop, so C# caches each
+            // delegate in a field of that variable's closure; each is made twice, the second time from the cache.
+            private static async Task<int> Fetch(int input)
+            {
+                var total = 0;
+                for (var i = 0; i < 2; i++) total += await LazyModule.LoadAsync("fetch", () => Pages.Fetched(input));
+                return total;
+            }
+
+            // A generic method's closure: its fields are read through the closure's generic instance.
+            private static Func<Task<int>> Generic<T>(T id) =>
+                Wrap(() => LazyModule.LoadAsync("generic", () => Pages.Generic(id)));
+
+            private static int GenericLoop<T>(T id)
+            {
+                var sum = 0;
+                for (var i = 0; i < 2; i++) sum += Wait(LazyModule.LoadAsync("generic", () => Pages.Generic(id)));
+                return sum;
+            }
+
+            public static int Run(int input)
+            {
+                // The nested lambda's own closure.
+                Func<int, Func<Task<int>>> user = id => Wrap(() => LazyModule.LoadAsync("users", () => Pages.User(id)));
+                var users = user(input);
+                var total = Wait(users()) + Wait(users());
+                // A loop: the method's closure, through its local.
+                for (var i = 0; i < 2; i++) total += Wait(LazyModule.LoadAsync("rows", () => Pages.Row(input)));
+                // A nested lambda with a closure of its own: the parent's closure through its link.
+                Func<int, Func<int, Func<Task<int>>>> nested = id => Wrap2(n => Wrap(() =>
+                    n > 0 ? LazyModule.LoadAsync("nested", () => Pages.Nested(id)) : Task.FromResult(0)));
+                var inner = nested(input)(1);
+                total += Wait(inner()) + Wait(inner());
+                // A forwarder, with an argument after the body.
+                Func<int, Func<Task<int>>> routed = id => Wrap(() => Lazy.View("routes", () => Pages.Routed(id), -1));
+                var route = routed(input);
+                total += Wait(route()) + Wait(route());
+                // An await in an async method.
+                total += Wait(Fetch(input));
+                var generic = Generic(input);
+                total += Wait(generic()) + Wait(generic()) + GenericLoop(input);
+                return total + Pages.Opened;
+            }
+        }
+        """;
+
+    // NW1022 for calls whose body C# caches in a closure's field but that break another rule, and for lambdas made at
+    // a call with a name that is not a constant, which are never taken for a library handing on a body.
+    private const string ClosureCachedWarningsSource = """
+        using System;
+        using System.Runtime.CompilerServices;
+        using System.Threading.Tasks;
+        using NetWasm.Splitting;
+
+        public static class Parts
+        {
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int A(int value) => value + 1;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int B(int value) => value + 2;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int C(int value) => value + 3;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int D(int value) => value + 4;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            public static int E(int value) => value + 5;
+        }
+
+        public sealed class Holder { public Func<int>? Kept; }
+
+        public static class EntryPoint
+        {
+            private static Func<int>? s_saved;
+            private static T Wait<T>(Task<T> task) => task.GetAwaiter().GetResult();
+            private static Func<Task<int>> Wrap(Func<Task<int>> inner) => inner;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Func<int> Wrapped(Func<int> body) => body;
+            private static Func<int>? s_last;
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Func<int> Compose(Func<int> body, Func<int, int> after) => () => after(body());
+
+            // A library handing on a body it holds: stored as it goes, or wrapped with a lambda of its own.
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Task<int> HandOnStored(string piece, Func<int> body) => LazyModule.LoadAsync(piece, s_last = body);
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Task<int> HandOnKept(string piece, Func<int> body, Holder holder) =>
+                LazyModule.LoadAsync(piece, holder.Kept = body);
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static Task<int> HandOnComposed(string piece, Func<int> body) =>
+                LazyModule.LoadAsync(piece, Compose(body, x => x));
+
+            public static int Run(int input)
+            {
+                var name = input > 100 ? "far" : "near";
+                // C#'s closure cache with a name that is not a constant.
+                Func<int, Func<Task<int>>> named = id => Wrap(() => LazyModule.LoadAsync(name, () => Parts.A(id)));
+                var total = Wait(named(input)());
+                // C#'s closure cache, and the program keeps the delegate in a static field too.
+                Func<int, Func<Task<int>>> saved = id => Wrap(() => LazyModule.LoadAsync("saved", s_saved = () => Parts.B(id)));
+                total += Wait(saved(input)()) + s_saved!();
+                // The program keeps the delegate in an object's field.
+                var holder = new Holder();
+                total += Wait(LazyModule.LoadAsync("kept", holder.Kept = () => Parts.C(input))) + holder.Kept();
+                // A lambda kept in a local, and one handed through a method, with a name that is not a constant.
+                Func<int> local;
+                total += Wait(LazyModule.LoadAsync(name, local = () => Parts.D(input))) + local();
+                total += Wait(LazyModule.LoadAsync(name, Wrapped(() => Parts.E(input))));
+                // Bodies handed on, which say nothing.
+                total += Wait(HandOnStored(name, () => Parts.A(input))) + Wait(HandOnKept(name, () => Parts.B(input), holder)) +
+                    Wait(HandOnComposed(name, () => Parts.C(input)));
+                return total;
+            }
+        }
+        """;
+
     // A program that never names a piece.
     private const string UnmarkedSource = """
         using System;
@@ -720,11 +877,15 @@ public sealed class CodeSplittingCompilationTests
 
     internal static CompilationResult Compile(TestAssets assets, string name, string source, bool split,
         WasmTarget target = WasmTarget.Wasm32, FinalWasmOptimization optimization = FinalWasmOptimization.O0,
-        ILoggerProvider? logs = null, Action<IServiceCollection>? configure = null, RuntimeCollector? collector = null)
+        ILoggerProvider? logs = null, Action<IServiceCollection>? configure = null, RuntimeCollector? collector = null,
+        bool optimizedIl = true, bool runtimeAsync = false)
     {
         var assembly = source.Contains("unsafe", StringComparison.Ordinal)
             ? assets.CompileOptimizedUnsafeSource(name, source)
-            : assets.CompileOptimizedSource(name, source);
+            : runtimeAsync
+                ? assets.CompileSourceWithCompiler(
+                    name, source, TestAssets.RepositorySdkVersion, "latest", optimizedIl, ["runtime-async=on"])
+                : optimizedIl ? assets.CompileOptimizedSource(name, source) : assets.CompileSource(name, source);
         var options = new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target, Optimization: optimization)
         {
@@ -942,6 +1103,65 @@ public sealed class CodeSplittingCompilationTests
         Assert.Equal(2, warnings.Count(message => message.Contains("not a constant string", StringComparison.Ordinal)));
         Assert.Single(warnings, message => message.Contains("'Upper' is not", StringComparison.Ordinal));
         Assert.Equal(18, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
+    }
+
+    // Release and Debug IL, and the async method as Roslyn's state machine (which the compiler rewrites) and as
+    // runtime-async IL (whose await the compiler turns into a request right after the body).
+    [Theory]
+    [InlineData(true, false, WasmTarget.Wasm32, FinalWasmOptimization.O0)]
+    [InlineData(true, false, WasmTarget.Wasm64, FinalWasmOptimization.O0)]
+    [InlineData(true, false, WasmTarget.Wasm32, FinalWasmOptimization.O1)]
+    [InlineData(true, false, WasmTarget.Wasm32, FinalWasmOptimization.O3)]
+    [InlineData(true, false, WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    [InlineData(false, false, WasmTarget.Wasm32, FinalWasmOptimization.O0)]
+    [InlineData(false, false, WasmTarget.Wasm64, FinalWasmOptimization.O0)]
+    [InlineData(false, false, WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    [InlineData(true, true, WasmTarget.Wasm32, FinalWasmOptimization.O0)]
+    [InlineData(true, true, WasmTarget.Wasm32, FinalWasmOptimization.Oz)]
+    [InlineData(false, true, WasmTarget.Wasm32, FinalWasmOptimization.O0)]
+    public void BodiesCSharpCachesInAClosureFieldSplit(bool optimizedIl, bool runtimeAsync, WasmTarget target,
+        FinalWasmOptimization optimization)
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitClosureCached", ClosureCachedSource, split: true, target, optimization, logs,
+            optimizedIl: optimizedIl, runtimeAsync: runtimeAsync);
+        Assert.DoesNotContain(logs.Entries, entry => entry.Id.Name == "NW1022");
+        Assert.Equal(["fetch", "generic", "nested", "routes", "rows", "users"], split.Pieces.Select(piece => piece.Name));
+        // Each piece holds its page; a generic method's instance is named by its token and type arguments.
+        foreach (var (name, method) in new[]
+            {
+                ("fetch", "Pages::Fetched"), ("generic", "Pages::0x"), ("nested", "Pages::Nested"),
+                ("routes", "Pages::Routed"), ("rows", "Pages::Row"), ("users", "Pages::User"),
+            })
+        {
+            Assert.Contains(split.Pieces.Single(piece => piece.Name == name).Methods,
+                piece => piece.Contains(method, StringComparison.Ordinal));
+        }
+        // As desktop .NET: 51 * 2 + 105 * 2 + 15 * 2 + 35 * 2 + 1005 * 2 + 55 * 4, and the fourteen pages opened.
+        Assert.Equal(2656, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
+            split.ApplicationModule, [.. split.Pieces.Select(piece => piece.Module)], assets.Directory, 5, target,
+            split.StaticDataEnd));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ACallWithALambdaMadeAtItIsSplitOrSaysWhyNot(bool optimizedIl)
+    {
+        using var assets = TestAssets.Create();
+        var logs = new CapturingLoggerProvider();
+        var split = Compile(assets, "SplitClosureWarned", ClosureCachedWarningsSource, split: true, logs: logs,
+            optimizedIl: optimizedIl);
+        Assert.Empty(split.Pieces);
+        var warnings = logs.Entries.Where(entry => entry.Id.Name == "NW1022").Select(entry => entry.Message).ToArray();
+        Assert.Equal(4, warnings.Length);
+        Assert.Single(warnings, message => message.Contains("not a constant string", StringComparison.Ordinal));
+        Assert.Equal(2, warnings.Count(message => message.Contains("also stored in a field", StringComparison.Ordinal)));
+        Assert.Single(warnings, message => message.Contains("not a delegate made at the call", StringComparison.Ordinal));
+        // As desktop .NET: 6 + 7 * 2 + 8 * 2 + 9 * 2 + 10, then 6 + 7 + 8 handed on.
+        Assert.Equal(85, CompilerTestSupport.ExecuteSplitWithStandardWasiNode(
             split.ApplicationModule, [], assets.Directory, 5, WasmTarget.Wasm32, split.StaticDataEnd));
     }
 

@@ -57,7 +57,7 @@ public sealed class ContinuationDispatcherBuilderTests
         Assert.DoesNotContain(22, allowed);
     }
 
-    private sealed class RecordingStructuredControlFlowBuilder : IStructuredControlFlowBuilder
+    private sealed class RecordingStructuredControlFlowBuilder : SynchronousStructuredControlFlowBuilder
     {
         private readonly StructuredDispatcherDraft _result;
 
@@ -81,14 +81,14 @@ public sealed class ContinuationDispatcherBuilderTests
 
         public List<DispatcherCall> DispatcherCalls { get; } = [];
 
-        public StructuredSequenceDraft Build(
+        public override StructuredSequenceDraft Build(
             ControlFlowStructuringState state,
             int? start,
             int? stop,
             ImmutableHashSet<int> allowed,
             HashSet<int> path) => throw new InvalidOperationException();
 
-        public StructuredDispatcherDraft Build(
+        public override StructuredDispatcherDraft Build(
             ControlFlowStructuringState state,
             int? entry,
             ImmutableHashSet<int> component,

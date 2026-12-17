@@ -304,7 +304,7 @@ public sealed class RootValueElisionPlannerTests
 
     // A call keeps every position below its height after it when it returns nothing, and loses the top one when it
     // returns a value, as does a call whose target is not a method instance; a store keeps every position below its
-    // height after it.
+    // height after it, an element's, an object's and initobj's as well as a local's, argument's or field's.
     [Fact]
     public void ACallOrStoreKeepsThePositionItPushesIntoOnlyWhenItPushesNothing()
     {
@@ -320,6 +320,12 @@ public sealed class RootValueElisionPlannerTests
         Assert.Equal(3, RootValueElisionPlanner.KeptStackPositions(storing, stores, 0));
         Assert.Equal(1, RootValueElisionPlanner.KeptStackPositions(storing, stores, 1));
         Assert.Equal(0, RootValueElisionPlanner.KeptStackPositions(storing, stores, 2));
+        var elements = ImmutableArray.Create(I(0, CilOperation.StoreArrayElementReference), I(1, CilOperation.StoreObject),
+            I(2, CilOperation.InitializeObject), I(3, CilOperation.Nop));
+        var initializing = Method(elements, [7, 4, 2, 1]);
+        Assert.Equal(4, RootValueElisionPlanner.KeptStackPositions(initializing, elements, 0));
+        Assert.Equal(2, RootValueElisionPlanner.KeptStackPositions(initializing, elements, 1));
+        Assert.Equal(1, RootValueElisionPlanner.KeptStackPositions(initializing, elements, 2));
 
         static CilInstruction Call(int offset, CliValueKind result)
         {

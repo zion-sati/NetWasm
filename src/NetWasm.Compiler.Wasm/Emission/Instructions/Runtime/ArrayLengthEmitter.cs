@@ -21,8 +21,10 @@ internal sealed class ArrayLengthEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.I32Load,
             WasmInstructionOperand.Memory(2, (uint)objects.ArrayLengthOffset)));
+        // The element count is stored unsigned; a native int widens it without its sign on wasm64.
+        if (request.Target.UsesMemory64) code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Unsigned));
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalSet,
-            WasmInstructionOperand.Unsigned((uint)request.Local(0, CliValueKind.I4))));
+            WasmInstructionOperand.Unsigned((uint)request.Local(0, CliValueKind.NativeInt))));
     }
 }

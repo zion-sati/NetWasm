@@ -423,11 +423,11 @@ public sealed class ElseIfChainStructuringTests
     [Fact]
     public void TheReducibleStructurerKeepsAChainInOneSequence()
     {
-        var flat = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2))
+        var flat = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
             .Structure(Validate(Chain(200)))!;
-        var nested = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(int.MaxValue))
+        var nested = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(int.MaxValue), new IrreducibleCycleSplitter())
             .Structure(Validate(Chain(200)))!;
-        var falseArms = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(int.MaxValue))
+        var falseArms = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(int.MaxValue), new IrreducibleCycleSplitter())
             .Structure(Validate(JumpingChain(200)))!;
 
         Assert.Equal(200, DraftDescendants(flat).OfType<StructuredIfDraft>().Count());

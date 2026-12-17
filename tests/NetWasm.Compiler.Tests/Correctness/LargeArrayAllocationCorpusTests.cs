@@ -121,7 +121,13 @@ public sealed class LargeArrayAllocationCorpusTests(CorrectnessTestRunner runner
                     catch (OutOfMemoryException) { }
                     try { _ = new Triple[0x2000, 0x8000]; Check(181, false); }
                     catch (OutOfMemoryException) { }
-                    try { _ = new string('x', 0x3FFFFFDF); Check(182, false); }
+                    // A string of the longest length is 2 GiB, which a 4 GiB memory may hold: it either allocates
+                    // whole or throws OutOfMemoryException.
+                    try
+                    {
+                        var longest = new string('x', 0x3FFFFFDF);
+                        Check(182, longest.Length == 0x3FFFFFDF && longest[0] == 'x' && longest[^1] == 'x');
+                    }
                     catch (OutOfMemoryException) { }
                     try { _ = new StringBuilder(0x7FFFFFF0); Check(183, false); }
                     catch (OutOfMemoryException) { }

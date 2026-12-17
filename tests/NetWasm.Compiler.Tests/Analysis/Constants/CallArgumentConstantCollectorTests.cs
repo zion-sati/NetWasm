@@ -32,7 +32,8 @@ public sealed class CallArgumentConstantCollectorTests
     [Fact]
     public void RejectsMissingResolverAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects()));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(null!, NonNullCalls.None));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(Managed(), null!));
     }
@@ -281,6 +282,78 @@ public sealed class CallArgumentConstantCollectorTests
         Assert.IsType<ScalarConstant.Null>(Assert.Single(calls[1].Arguments));
     }
 
+    // An instruction the collector does not model leaves the entries below what it pops as they were: the new object
+    // under a dup keeps its fact past a field store or a void call that takes the copy (an object initializer's
+    // stfld, a collection initializer's Add). One whose stack effect is not known, an indirect call, is taken to push
+    // one value, so the entries below that keep theirs.
+    [Theory]
+    [InlineData("field")]
+    [InlineData("void call")]
+    [InlineData("indirect")]
+    public void AnInstructionNotModeledKeepsTheEntriesBelowWhatItPops(string shape)
+    {
+        var constructorSignature = MethodSignatureModel.Create(CliValueKind.Void);
+        var constructor = Method(3) with { Signature = constructorSignature };
+        constructor = constructor with { Definition = constructor.Definition with { Signature = constructorSignature, IsStatic = false } };
+        var addSignature = MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.I4);
+        var add = Method(4) with { Signature = addSignature };
+        add = add with { Definition = add.Definition with { Signature = addSignature, IsStatic = false } };
+        var target = Method(2);
+        var caller = Method();
+        CilInstruction[] made = shape == "indirect"
+            ? [Instruction(0, CilOperation.LoadNull), Instruction(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                Instruction(2, CilOperation.CallIndirect)]
+            : [Instruction(0, CilOperation.NewObject, new CilOperand.MethodInstance(constructor)),
+                Instruction(1, CilOperation.Duplicate), Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                shape == "field"
+                    ? Instruction(3, CilOperation.StoreField)
+                    : Instruction(3, CilOperation.Call, new CilOperand.MethodInstance(add))];
+        // The indirect call's result is the second argument; the others' is the literal null loaded after them.
+        CilInstruction[] second = shape == "indirect" ? [] : [Instruction(made.Length, CilOperation.LoadNull)];
+        var body = Body([
+            .. made,
+            .. second,
+            Instruction(made.Length + second.Length, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(made.Length + second.Length + 1, CilOperation.Return)]) with
+        { Method = caller.Definition, MethodInstance = caller };
+        int[] depths = shape == "indirect" ? [0, 1, 2, 2, 1] : [0, 1, 2, 3, 1, 2, 1];
+
+        var calls = AsCollector(Collector()).Collect(Managed(caller, body, depths), NonNullCalls.None);
+
+        ScalarConstant?[] expected = shape == "indirect"
+            ? [new ScalarConstant.Null(), null]
+            : [new ScalarConstant.NonNull(), new ScalarConstant.Null()];
+        Assert.Equal(expected, calls[^1].Arguments);
+    }
+
+    // The validated heights decide: an instruction whose stack effect they disagree with is read as one whose effect is
+    // not known. Here the store is recorded as leaving three values, so the object and its copy under it both stay.
+    [Fact]
+    public void AnEffectTheValidatedHeightsDisagreeWithIsNotTrusted()
+    {
+        var constructorSignature = MethodSignatureModel.Create(CliValueKind.Void);
+        var constructor = Method(3) with { Signature = constructorSignature };
+        constructor = constructor with { Definition = constructor.Definition with { Signature = constructorSignature, IsStatic = false } };
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.ManagedReference,
+            CliValueKind.ManagedReference);
+        var target = Method(2) with { Signature = signature };
+        target = target with { Definition = target.Definition with { Signature = signature } };
+        var caller = Method();
+        var body = Body(
+            Instruction(0, CilOperation.NewObject, new CilOperand.MethodInstance(constructor)),
+            Instruction(1, CilOperation.Duplicate),
+            Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(3, CilOperation.StoreField),
+            Instruction(4, CilOperation.LoadNull),
+            Instruction(5, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(6, CilOperation.Return)) with
+        { Method = caller.Definition, MethodInstance = caller };
+
+        var calls = AsCollector(Collector()).Collect(Managed(caller, body, [0, 1, 2, 3, 3, 4, 2]), NonNullCalls.None);
+
+        Assert.Equal([new ScalarConstant.NonNull(), null, new ScalarConstant.Null()], calls[^1].Arguments);
+    }
+
     [Fact]
     public void RejectsAStackShorterThanAReceiverOfACallThatReturnsNoNull()
     {
@@ -379,7 +452,9 @@ public sealed class CallArgumentConstantCollectorTests
 
     private static ICallArgumentConstantCollector AsCollector(ICallArgumentConstantCollector collector) => collector;
 
-    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants());
+    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects());
+
+    private static StackEffectResolver Effects() => new(new MethodFacts());
 
     private static ConstantValueFlow Constants() => new(new StackEffectResolver(new MethodFacts()));
 

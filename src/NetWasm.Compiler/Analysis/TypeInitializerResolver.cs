@@ -33,7 +33,8 @@ internal sealed class TypeInitializerResolver(
 
     private MethodDefinitionModel? Find(TypeDefinitionModel type)
     {
-        var initializer = type.Methods.Select(_methods.GetMethod).SingleOrDefault(candidate => candidate.Name == ".cctor");
-        return initializer is null || _effectFreeInitializers.Classify(initializer) ? null : initializer;
+        if (type.FindStaticConstructor(_methods) is not { } key) return null;
+        var initializer = _methods.GetMethod(key);
+        return _effectFreeInitializers.Classify(initializer) ? null : initializer;
     }
 }

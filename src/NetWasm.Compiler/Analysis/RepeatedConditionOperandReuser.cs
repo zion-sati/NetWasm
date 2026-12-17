@@ -94,7 +94,7 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
         CilMethodBody body,
         Dictionary<int, int> indices,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int branchIndex)
     {
         var instructions = body.Instructions;
@@ -121,7 +121,7 @@ internal sealed class RepeatedConditionOperandReuser(IControlFlowGraphBuilder gr
     // The kinds of the values a forward conditional branch compares: numbers only, as Condition takes no other.
     private static ImmutableArray<CliValueKind>? Operands(
         CilInstruction branch,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks) =>
+        StackDictionary entryStacks) =>
         BranchShapes.IsForwardConditionalBranch(branch) &&
             entryStacks.TryGetValue(branch.Offset, out var entry) &&
             BranchShapes.Condition(branch.Operation, entry) is { } condition

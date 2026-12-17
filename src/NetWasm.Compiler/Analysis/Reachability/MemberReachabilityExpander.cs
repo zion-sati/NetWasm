@@ -18,12 +18,15 @@ namespace NetWasm.Compiler.Analysis.Reachability;
 
 internal sealed class MemberReachabilityExpander(
     IMemberDescriptorPlanner memberDescriptors,
+    IMemberExecutionDemandClassifier memberExecutionDemands,
     IMemberExecutionPlanner memberExecutions,
     IDispatchTargetResolver dispatchTargets,
     IDispatchTargetBodyClassifier dispatchTargetBodies) : IMemberReachabilityExpander
 {
     private readonly IMemberDescriptorPlanner _memberDescriptors = memberDescriptors ??
         throw new ArgumentNullException(nameof(memberDescriptors));
+    private readonly IMemberExecutionDemandClassifier _memberExecutionDemands = memberExecutionDemands ??
+        throw new ArgumentNullException(nameof(memberExecutionDemands));
     private readonly IMemberExecutionPlanner _memberExecutions = memberExecutions ??
         throw new ArgumentNullException(nameof(memberExecutions));
     private readonly IDispatchTargetResolver _dispatchTargets = dispatchTargets ??
@@ -59,8 +62,16 @@ internal sealed class MemberReachabilityExpander(
         session.State.NamedMemberDescriptors.UnionWith(
             memberDescriptorPlan.NamedDescriptors);
         session.State.Strings.UnionWith(memberDescriptorPlan.NameStrings);
+        // Only the methods that ask for member execution shape its plan, and a method reached stays reached, so each
+        // expansion reads only the methods reached since the last for them.
+        var reached = session.State.MethodInstanceOrder;
+        for (var index = session.MemberExecutionMethodsRead; index < reached.Count; index++)
+        {
+            if (_memberExecutionDemands.Classify(reached[index]) is not null) session.MemberExecutionDemands.Add(reached[index]);
+        }
+        session.MemberExecutionMethodsRead = reached.Count;
         var memberExecution = _memberExecutions.Plan(
-            session.State.MethodInstances.Values,
+            session.MemberExecutionDemands,
             session.State.MethodDescriptors.Values,
             session.State.FieldDescriptors.Values);
         if (memberExecution.UnsupportedTarget is not null)

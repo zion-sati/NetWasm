@@ -83,10 +83,10 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         // The attributes desktop adds to a type's own from its flags, each built by its parameterless constructor.
         AttributeConstructionPlan? Pseudo(string name)
         {
-            var type = metadata.Types.SingleOrDefault(type => type.Key.Assembly == attributeType.Key.Assembly && type.FullName == name);
-            var constructor = type?.Methods.Select(methodRepository.GetMethod)
-                .SingleOrDefault(method => method.Name == ".ctor" && !method.IsStatic && method.Signature.ParameterTypes.IsEmpty);
-            return type is null || constructor is null ? null : new(typeIdentities.GetTypeIdentity(type.Key),
+            var type = metadata.Types.Single(type => type.Key.Assembly == attributeType.Key.Assembly && type.FullName == name);
+            var constructor = type.Methods.Select(methodRepository.GetMethod)
+                .SingleOrDefault(method => method.Name == ".ctor" && method.Signature.ParameterTypes.IsEmpty);
+            return constructor is null ? null : new(typeIdentities.GetTypeIdentity(type.Key),
                 methodInstances.ResolveMethodInstance(constructor.Key.Assembly, constructor.Key.MetadataToken, constructor.Name, 0),
                 [], []);
         }
@@ -97,10 +97,9 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         var attributeDescriptors = new CustomAttributeDescriptorReaderFactory().Create(metadata,
             typeDefinitions, typeIdentities);
         var attributeTypes = new AttributeTypeFilter(relationships, baseTypes, typeDefinitions);
-        var attributeMatches = new AttributeMatchSelector(attributeDescriptors,
-            new AttributeUsageReader(attributeDescriptors, attributeValues,
-                typeIdentities.GetTypeIdentity(typeFinder.FindType("System.AttributeUsageAttribute").Key)),
-            attributeTypes, baseTypes);
+        var attributeUsages = new AttributeUsageReader(attributeDescriptors, attributeValues,
+            typeIdentities.GetTypeIdentity(typeFinder.FindType("System.AttributeUsageAttribute").Key));
+        var attributeMatches = new AttributeMatchSelector(attributeDescriptors, attributeUsages, attributeTypes, baseTypes);
         var setterDelegate = typeFinder.FindType("System.Action`1").Methods
             .Select(methodRepository.GetMethod).ContractMember(method => method.Name == ".ctor", "System.Action`1", ".ctor");
         var setterInvoke = typeFinder.FindType("System.Runtime.CompilerServices.RuntimeCustomAttributes").Methods
@@ -121,14 +120,16 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             unwrapMethods, nullableDefinition, assemblies, new AttributeTypeValueClassifier(relationships, typeIdentity),
             fieldRepository);
         var resolver = new AttributeQueryResolver(typeDefinitions, relationships, attributeIdentity, objectIdentity);
-        var planner = new AttributeQueryPlanner(attributeMatches, new AttributeConstructionPlanner(methodInstances,
+        var constructionPlanner = new AttributeConstructionPlanner(methodInstances,
             attributeValues, new CustomAttributeMemberResolverFactory(materializations).Create(metadata, typeDefinitions,
                 typeIdentities, typeRepository, fieldRepository, methodRepository, methodInstances),
-            new AttributeArgumentDecoder(typeIdentity), baseTypes),
+            new AttributeArgumentDecoder(typeIdentity), baseTypes);
+        var planner = new AttributeQueryPlanner(attributeMatches, constructionPlanner,
             new AssemblyAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities), attributeTypes,
             pseudoAttributes, new ModuleAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities));
-        var fragments = new AttributeQueryCilBuilder(new AttributeConstructionCilBuilder(
-            new AttributeSetterBindingResolver(methodInstances, setterDelegate.Key, setterInvoke.Key)));
+        var constructionCil = new AttributeConstructionCilBuilder(
+            new AttributeSetterBindingResolver(methodInstances, setterDelegate.Key, setterInvoke.Key));
+        var fragments = new AttributeQueryCilBuilder(constructionCil);
         var bodies = new AttributeQueryBodyRewriter();
         var nullReference = Constructor("System.NullReferenceException", 0);
         var argumentNull = Constructor("System.ArgumentNullException", 1);
@@ -156,7 +157,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                         type.FullName == "System.Reflection.ParameterInfo") is { } parameterInfo
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
                         : null, assemblyQueries),
-                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts));
+                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts),
+            ValidatedPropertyTables());
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it
         // reaches them: Type.Assembly, Assembly.GetEntryAssembly() and RuntimeAssembly.Find. A core library without
@@ -188,6 +190,48 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         // The non-generic method's instance, which the dispatch's comparands call.
         MethodInstanceModel Instance(MethodDefinitionModel method) =>
             methodInstances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, method.Name, 0);
+
+        // DataAnnotations' validation table (ValidatedPropertyTable), answered where the compile has its assembly. The
+        // table, its entry types, ValidationAttribute and DisplayAttribute are found by name in that assembly.
+        Constants.IReachableProgramReducer ValidatedPropertyTables()
+        {
+            const string Namespace = "System.ComponentModel.DataAnnotations.";
+            var table = metadata.Types.SingleOrDefault(type => type.FullName == Namespace + "ValidatedPropertyTable");
+            TypeDefinitionModel? Sibling(string name) => table is null ? null : metadata.Types.SingleOrDefault(type =>
+                type.Key.Assembly == table.Key.Assembly && type.FullName == Namespace + name);
+            if (Sibling("ValidationAttribute") is not { } validation || Sibling("DisplayAttribute") is not { } display ||
+                Sibling("ValidatedType") is not { } entry || Sibling("ValidatedProperty") is not { } property)
+            {
+                return EmptyProgramReducer.Instance;
+            }
+            var methods = table!.Methods.Select(methodRepository.GetMethod).ToArray();
+            var declared = metadata.Assemblies.SelectMany(assembly => assembly.Properties.Values)
+                .GroupBy(declaration => declaration.DeclaringType)
+                .ToDictionary(group => group.Key,
+                    group => group.OrderBy(declaration => declaration.Key.MetadataToken).ToImmutableArray());
+            var validatedTypes = new ValidatedTypePlanner(declared,
+                new PropertyAttributeDescriptorReaderFactory().Create(metadata, typeDefinitions, typeIdentities),
+                attributeMatches, constructionPlanner, attributeUsages, attributeTypes, baseTypes, typeDefinitions,
+                methodRepository, methodInstances, typeIdentities.GetTypeIdentity(validation.Key),
+                typeIdentities.GetTypeIdentity(display.Key));
+            var members = new ValidatedPropertyTableMembers(Only(entry), Only(property),
+                Constructor("System.PlatformNotSupportedException", 1), attributeIdentity,
+                typeIdentities.GetTypeIdentity(property.Key));
+            return new ValidatedPropertyTableReducer(calls,
+                methods.Single(method => method.Name == "Of").Key,
+                methods.Single(method => method.Name == "GetValue").Key,
+                methods.Single(method => method.Name == "UnattributedOf").Key,
+                validatedTypes, new ValidatedPropertyTableCilBuilder(constructionCil, members), bodies);
+        }
+
+        // A type's one instance constructor.
+        MethodInstanceModel Only(TypeDefinitionModel type)
+        {
+            var constructor = type.Methods.Select(methodRepository.GetMethod)
+                .Single(method => method.Name == ".ctor" && !method.IsStatic);
+            return methodInstances.ResolveMethodInstance(constructor.Key.Assembly, constructor.Key.MetadataToken,
+                constructor.Name, 0);
+        }
 
         // The exception constructor a run-time Type query throws through on a null target: NullReferenceException() and
         // ArgumentNullException(string paramName) are each their type's only constructor of that arity.

@@ -4,4 +4,4 @@
 namespace NetWasm.Compiler.ComponentModel.Layout;
 
 // A function type's parameter and result value types, one byte each, as a module without typed references has them.
-internal sealed record WasmFunctionSignature(byte[] Parameters, byte[] Results);
+internal sealed record WasmFunctionSignature(WasmValueType[] Parameters, WasmValueType[] Results);

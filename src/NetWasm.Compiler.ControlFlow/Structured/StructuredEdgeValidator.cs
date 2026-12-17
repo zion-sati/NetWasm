@@ -23,7 +23,7 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
     {
         ArgumentNullException.ThrowIfNull(method);
         var walk = new Walk(method);
-        walk.Sequence(method.Body, StructuredSuccessor.Unreachable, Context.Method);
+        walk.Run(method.Body);
         var dropped = walk.Dropped();
         if (dropped.Count != 0)
         {
@@ -58,8 +58,11 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
     private sealed record SwitchExpectation(StructuredBlockId Head, ImmutableHashSet<StructuredBlockId> Expected,
         ImmutableArray<StructuredSuccessor> Actual, StructuredBlockId? Counter);
 
+    // The walk holds the structured code's nesting in a heap stack (HeapRecursion): each walk of a sequence or region
+    // is an iterator that yields the walks it needs and reads what they reach from Reached.
     private sealed class Walk(StructuredMethod method)
     {
+        private readonly HeapRecursion<StructuredSuccessor> _walks = new();
         private readonly List<Expectation> _expectations = [];
         private readonly List<SwitchExpectation> _switches = [];
         private readonly List<string> _dropped = [];
@@ -89,55 +92,94 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
             return _dropped;
         }
 
+        private StructuredSuccessor Reached => _walks.Result;
+
+        internal void Run(StructuredSequence body) =>
+            _walks.Run(Sequence(body, StructuredSuccessor.Unreachable, Context.Method));
+
+        private static HeapCall<StructuredSuccessor> Call(IEnumerable<HeapCall<StructuredSuccessor>> walk) =>
+            HeapCall.Call(walk);
+
+        private static HeapCall<StructuredSuccessor> Return(StructuredSuccessor reached) => HeapCall.Return(reached);
+
         // A sequence's regions each go on to the next one's entry, and the last to what follows the sequence.
-        internal StructuredSuccessor Sequence(StructuredSequence sequence, StructuredSuccessor next, Context context)
+        private IEnumerable<HeapCall<StructuredSuccessor>> Sequence(
+            StructuredSequence sequence,
+            StructuredSuccessor next,
+            Context context)
         {
             for (var index = sequence.Regions.Length - 1; index >= 0; index--)
             {
-                next = Region(sequence.Regions[index], next, context);
+                yield return Call(Region(sequence.Regions[index], next, context));
+                next = Reached;
             }
-            return next;
+            yield return Return(next);
         }
 
-        private StructuredSuccessor Region(StructuredRegion region, StructuredSuccessor next, Context context)
+        private IEnumerable<HeapCall<StructuredSuccessor>> Region(
+            StructuredRegion region,
+            StructuredSuccessor next,
+            Context context)
         {
             switch (region)
             {
                 case StructuredCode code:
                     Straight(code.Occurrence, next, context.Counter);
-                    return new BlockStructuredSuccessor(code.Occurrence.Block);
+                    yield return Return(new BlockStructuredSuccessor(code.Occurrence.Block));
+                    break;
                 case StructuredIf conditional:
-                    Conditional(conditional.Condition, Sequence(conditional.WhenTrue, next, context),
-                        Sequence(conditional.WhenFalse, next, context), context.Counter);
-                    return new BlockStructuredSuccessor(conditional.Condition.Block);
+                    yield return Call(Sequence(conditional.WhenTrue, next, context));
+                    var whenTrue = Reached;
+                    yield return Call(Sequence(conditional.WhenFalse, next, context));
+                    Conditional(conditional.Condition, whenTrue, Reached, context.Counter);
+                    yield return Return(new BlockStructuredSuccessor(conditional.Condition.Block));
+                    break;
                 case StructuredLoop loop:
-                    return Loop(loop, next, context);
+                    yield return Call(Loop(loop, next, context));
+                    yield return Return(Reached);
+                    break;
                 case StructuredPostTestLoop loop:
-                    return PostTestLoop(loop, next, context);
+                    yield return Call(PostTestLoop(loop, next, context));
+                    yield return Return(Reached);
+                    break;
                 case StructuredLabeledBlock labeled:
-                    return Sequence(labeled.Body, next, context with { Labels = context.Labels.SetItem(labeled.Next, next) });
+                    yield return Call(Sequence(labeled.Body, next,
+                        context with { Labels = context.Labels.SetItem(labeled.Next, next) }));
+                    yield return Return(Reached);
+                    break;
                 case StructuredLabeledLoop labeled:
                     var start = new PendingStructuredSuccessor();
-                    start.Target = Sequence(labeled.Body, StructuredSuccessor.Unreachable,
-                        context with { Labels = context.Labels.SetItem(labeled.Header, start) });
-                    return start;
+                    yield return Call(Sequence(labeled.Body, StructuredSuccessor.Unreachable,
+                        context with { Labels = context.Labels.SetItem(labeled.Header, start) }));
+                    start.Target = Reached;
+                    yield return Return(start);
+                    break;
                 case StructuredLabelBranch branch:
-                    return context.Labels.GetValueOrDefault(branch.Target, StructuredSuccessor.Unreachable);
+                    yield return Return(context.Labels.GetValueOrDefault(branch.Target, StructuredSuccessor.Unreachable));
+                    break;
                 case StructuredLoopBreak:
-                    return context.Loop?.Break ?? StructuredSuccessor.Unreachable;
+                    yield return Return(context.Loop?.Break ?? StructuredSuccessor.Unreachable);
+                    break;
                 case StructuredLoopContinue:
-                    return context.Loop?.Continue ?? StructuredSuccessor.Unreachable;
+                    yield return Return(context.Loop?.Continue ?? StructuredSuccessor.Unreachable);
+                    break;
                 case StructuredDispatcherContinue continuation:
-                    return context.Dispatcher is { } frame
+                    yield return Return(context.Dispatcher is { } frame
                         ? new DispatchStructuredSuccessor(frame, continuation.Target)
-                        : StructuredSuccessor.Unreachable;
+                        : StructuredSuccessor.Unreachable);
+                    break;
                 case StructuredSwitch table:
                     Switch(table, context);
-                    return new BlockStructuredSuccessor(table.Head.Block);
+                    yield return Return(new BlockStructuredSuccessor(table.Head.Block));
+                    break;
                 case StructuredDispatcher dispatcher:
-                    return Dispatcher(dispatcher, next, context);
+                    yield return Call(Dispatcher(dispatcher, next, context));
+                    yield return Return(Reached);
+                    break;
                 case StructuredExceptionRegion exception:
-                    return Exception(exception, next, context);
+                    yield return Call(Exception(exception, next, context));
+                    yield return Return(Reached);
+                    break;
                 default:
                     throw new InvalidOperationException($"Unknown structured region {region.GetType().Name}.");
             }
@@ -146,14 +188,20 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
         // A conditional loop tests at its start: the continuing arm runs the body, then the continue body, then the
         // start again; the other runs the exit body. A break leaves past the exit body, and a continue in the body
         // runs the continue body. An unconditional loop's start is its body's entry.
-        private StructuredSuccessor Loop(StructuredLoop loop, StructuredSuccessor next, Context context)
+        private IEnumerable<HeapCall<StructuredSuccessor>> Loop(
+            StructuredLoop loop,
+            StructuredSuccessor next,
+            Context context)
         {
             StructuredSuccessor start = loop.Condition is { } condition
                 ? new BlockStructuredSuccessor(condition.Block)
                 : new PendingStructuredSuccessor();
-            var continuation = Sequence(loop.ContinueBody, start, context with { Loop = new(next, start) });
-            var body = Sequence(loop.Body, continuation, context with { Loop = new(next, continuation) });
-            var exit = Sequence(loop.ExitBody, next, context);
+            yield return Call(Sequence(loop.ContinueBody, start, context with { Loop = new(next, start) }));
+            var continuation = Reached;
+            yield return Call(Sequence(loop.Body, continuation, context with { Loop = new(next, continuation) }));
+            var body = Reached;
+            yield return Call(Sequence(loop.ExitBody, next, context));
+            var exit = Reached;
             if (loop.Condition is { } test)
             {
                 Conditional(test, loop.ContinueWhenConditionTrue ? body : exit,
@@ -163,21 +211,28 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
             {
                 ((PendingStructuredSuccessor)start).Target = body;
             }
-            return start;
+            yield return Return(start);
         }
 
         // A post-test loop runs its body, then tests: the continuing arm runs the continue body and starts the body
         // again, the other runs the exit body. A continue starts the body again; a break leaves past the exit body.
-        private PendingStructuredSuccessor PostTestLoop(StructuredPostTestLoop loop, StructuredSuccessor next, Context context)
+        private IEnumerable<HeapCall<StructuredSuccessor>> PostTestLoop(
+            StructuredPostTestLoop loop,
+            StructuredSuccessor next,
+            Context context)
         {
             var start = new PendingStructuredSuccessor();
             var frame = new LoopFrame(next, start);
-            var continuation = Sequence(loop.ContinueBody, start, context with { Loop = frame });
-            var exit = Sequence(loop.ExitBody, next, context);
-            start.Target = Sequence(loop.Body, new BlockStructuredSuccessor(loop.Condition.Block), context with { Loop = frame });
+            yield return Call(Sequence(loop.ContinueBody, start, context with { Loop = frame }));
+            var continuation = Reached;
+            yield return Call(Sequence(loop.ExitBody, next, context));
+            var exit = Reached;
+            yield return Call(Sequence(loop.Body, new BlockStructuredSuccessor(loop.Condition.Block),
+                context with { Loop = frame }));
+            start.Target = Reached;
             Conditional(loop.Condition, loop.ContinueWhenConditionTrue ? continuation : exit,
                 loop.ContinueWhenConditionTrue ? exit : continuation, context.Counter);
-            return start;
+            yield return Return(start);
         }
 
         // The table's targets, each the enclosing labeled block's continuation, are the blocks the decoded cases'
@@ -201,7 +256,10 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
         // A dispatcher block sets the program counter to its successor (each arm's, for a condition) and loops; the
         // counter selects a block or an exit, whose body's end dispatches again if the counter names a block, and
         // otherwise leaves the dispatcher.
-        private StructuredSuccessor Dispatcher(StructuredDispatcher dispatcher, StructuredSuccessor next, Context context)
+        private IEnumerable<HeapCall<StructuredSuccessor>> Dispatcher(
+            StructuredDispatcher dispatcher,
+            StructuredSuccessor next,
+            Context context)
         {
             var exits = ImmutableDictionary.CreateBuilder<StructuredBlockId, PendingStructuredSuccessor>();
             foreach (var exit in dispatcher.Exits) exits.TryAdd(exit.Target, new PendingStructuredSuccessor());
@@ -223,13 +281,13 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
             var exitContext = context with { Dispatcher = frame };
             foreach (var exit in dispatcher.Exits)
             {
-                var entry = Sequence(exit.Body, new RedispatchStructuredSuccessor(frame, next),
-                    exitContext with { Counter = exit.Target });
-                frame.Exits[exit.Target].Target ??= entry;
+                yield return Call(Sequence(exit.Body, new RedispatchStructuredSuccessor(frame, next),
+                    exitContext with { Counter = exit.Target }));
+                frame.Exits[exit.Target].Target ??= Reached;
             }
-            return dispatcher.EntryBlock is { } entryBlock
+            yield return Return(dispatcher.EntryBlock is { } entryBlock
                 ? new DispatchStructuredSuccessor(frame, entryBlock)
-                : new CounterDispatchStructuredSuccessor(frame);
+                : new CounterDispatchStructuredSuccessor(frame));
         }
 
         private static StructuredSuccessor Transfer(StructuredDispatcherFrame frame, StructuredBlockId? target) =>
@@ -239,10 +297,14 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
         // fallthrough continuation goes on to what follows the region, one routed through the enclosing dispatcher sets
         // its program counter, one the enclosing group shares is that group's to check, and the others run their bodies.
         // A group with a continuation dispatcher sets that dispatcher's counter to every continuation's target instead.
-        private StructuredSuccessor Exception(StructuredExceptionRegion region, StructuredSuccessor next, Context context)
+        private IEnumerable<HeapCall<StructuredSuccessor>> Exception(
+            StructuredExceptionRegion region,
+            StructuredSuccessor next,
+            Context context)
         {
             var group = method.ExceptionGroups[region.Group];
-            var entry = Group(group);
+            yield return Call(Group(group));
+            var entry = Reached;
             for (var index = 0; index < group.NormalContinuations.Length; index++)
             {
                 var continuation = group.NormalContinuations[index];
@@ -270,24 +332,29 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
                 }
                 else
                 {
-                    reached = Sequence(continuation.Body, next, context with
+                    yield return Call(Sequence(continuation.Body, next, context with
                     {
                         Labels = ImmutableDictionary<StructuredBlockId, StructuredSuccessor>.Empty,
                         Dispatcher = null,
-                    });
+                    }));
+                    reached = Reached;
                 }
                 _expectations.Add(new($"continuation {index} of exception group {group.Id.Value}", continuation.Target,
                     reached, counter));
             }
-            return entry;
+            yield return Return(entry);
         }
 
         // A group's protected parts follow one another, and the last one's end is never reached (protected code is
         // left only by leave or by an exception); its handlers end in leave, endfinally, endfilter or a throw. Both are
         // the same wherever the group's region is, so they are walked once.
-        private StructuredSuccessor Group(StructuredExceptionGroup group)
+        private IEnumerable<HeapCall<StructuredSuccessor>> Group(StructuredExceptionGroup group)
         {
-            if (_groups.TryGetValue(group.Id, out var known)) return known;
+            if (_groups.TryGetValue(group.Id, out var known))
+            {
+                yield return Return(known);
+                yield break;
+            }
             // A group inside itself would never end the walk; its entry is then the code that leads back to it.
             var placeholder = new PendingStructuredSuccessor();
             _groups[group.Id] = placeholder;
@@ -295,20 +362,24 @@ internal sealed class StructuredEdgeValidator : IStructuredEdgeValidator
             var next = StructuredSuccessor.Unreachable;
             for (var index = group.ProtectedParts.Length - 1; index >= 0; index--)
             {
-                next = group.ProtectedParts[index] switch
+                yield return Call(group.ProtectedParts[index] switch
                 {
                     StructuredExceptionCode code => Sequence(code.Body, next, inside),
                     StructuredNestedExceptionGroup nested => Exception(new(nested.Group, null), next, inside),
                     var part => throw new InvalidOperationException($"Unknown exception part {part.GetType().Name}."),
-                };
+                });
+                next = Reached;
             }
             foreach (var clause in group.Clauses)
             {
-                if (clause.FilterBody is { } filter) Sequence(filter, StructuredSuccessor.Unreachable, inside);
-                Sequence(clause.HandlerBody, StructuredSuccessor.Unreachable, inside);
+                if (clause.FilterBody is { } filter)
+                {
+                    yield return Call(Sequence(filter, StructuredSuccessor.Unreachable, inside));
+                }
+                yield return Call(Sequence(clause.HandlerBody, StructuredSuccessor.Unreachable, inside));
             }
             placeholder.Target = next;
-            return placeholder;
+            yield return Return(placeholder);
         }
 
         // A block of straight code goes on to the next point.

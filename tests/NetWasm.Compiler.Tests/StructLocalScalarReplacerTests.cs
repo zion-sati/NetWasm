@@ -49,7 +49,7 @@ public sealed class StructLocalScalarReplacerTests
         "element copy never read", "element copy copied to another split local", "element copy read whole outside its loop",
         "copy to a whole local outside the loop", "copy from a whole local outside the loop", "copy between whole locals",
         "two whole loads outside the loop", "mixed struct cleared", "reference field read through its address",
-        "byref field stored and read", "struct with a byref field cleared", "whole value stored into a field of its type",
+        "byref field stored and read", "pointer stored to a byref field", "struct with a byref field cleared", "whole value stored into a field of its type",
         "whole value stored through an address of its type", "whole value loaded from a field of its type",
         "join of a cleared and a built value", "join of three paths", "static field copy reading one field",
         "value read in a loop joined with a whole value", "nested field written and read through its address",
@@ -213,7 +213,7 @@ public sealed class StructLocalScalarReplacerTests
                 CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "IsVolatile", isValueType: false), isRequired: true))),
             "modified field" => new Struct("Volatile", 6, ("A", CliTypeIdentity.Modified(Int32,
                 CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "IsVolatile", isValueType: false), isRequired: true))),
-            "nine fields" => new Struct("Wide", 7, [.. Enumerable.Range(0, StructLocalScalarReplacer.MaximumFields + 1)
+            "nine fields" => new Struct("Wide", 7, [.. Enumerable.Range(0, StructSplitShapes.MaximumFields + 1)
                 .Select(field => ($"F{field}", Int32))]),
             _ => new Struct("Statics", 8, ("A", Int32)) { StaticFields = true },
         };
@@ -412,6 +412,11 @@ public sealed class StructLocalScalarReplacerTests
             .Read(0, Mixed, 3).Op(CilOperation.ConvertInt32).Return()),
         "byref field stored and read" => Body([Span.Type], code => code
             .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadArgument, 1)
+            .Op(CilOperation.StoreField, Field(Span, 0))
+            .Read(0, Span, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Return()),
+        // A span built over a pointer, as ReadOnlySpan<T>(void*, int) builds a UTF-8 literal's or a stackalloc's.
+        "pointer stored to a byref field" => Body([Span.Type, NativeInt], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.LoadLocal, 1)
             .Op(CilOperation.StoreField, Field(Span, 0))
             .Read(0, Span, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)).Return()),
         "struct with a byref field cleared" => Body([Span.Type], code => code
@@ -743,6 +748,28 @@ public sealed class StructLocalScalarReplacerTests
         Validate(split);
     }
 
+    // `var kv = e.Current; ... kv.Value`, as a foreach over a Dictionary reads its KeyValuePair: the enumerator, a struct
+    // holding a struct, stays whole as its address escapes (to its MoveNext), so kv reads the one field it needs from
+    // the enumerator's memory and is stored nowhere.
+    [Fact]
+    public void AStructReadWholeOutOfAWholeNestReadsOnlyItsFieldFromTheNest()
+    {
+        var body = Body([Nest.Type, Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreArgument, 1)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadField, Field(Nest, 0)).Local(CilOperation.StoreLocal, 1)
+            .Read(1, Pair, 1).Return());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } &&
+            rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
+        Assert.Contains(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadFieldAddress, Operand: CilOperand.FieldInstance { Value: var field } } &&
+            field.Definition.Name == "P");
+    }
+
     [Fact]
     public void StructArgumentSplitsIntoLocalsCopiedOnEntry()
     {
@@ -822,6 +849,38 @@ public sealed class StructLocalScalarReplacerTests
     }
 
     [Fact]
+    public void RejectsAMissingNullableResolver()
+    {
+        var program = new Program([Pair]);
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var validator = Validator(program);
+
+        Assert.Throws<ArgumentNullException>(() => new StructLocalScalarReplacer(graphs, validator,
+            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new StructSplitShapes(program, program), program, null!,
+            new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
+            new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
+            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), enabled: true));
+    }
+
+    [Fact]
+    public void RejectsMissingSplitShapes()
+    {
+        var program = new Program([Pair]);
+        var graphs = new ControlFlowGraphBuilderFactory().Create();
+        var validator = Validator(program);
+
+        Assert.Throws<ArgumentNullException>(() => new StructLocalScalarReplacer(graphs, validator,
+            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            null!, program, new NullableTypeResolver(),
+            new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
+            new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
+            new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new NetWasm.Compiler.Analysis.StackValueOriginAnalysis(), enabled: true));
+    }
+
+    [Fact]
     public void RejectsAMissingOriginAnalysis()
     {
         var program = new Program([Pair]);
@@ -829,7 +888,8 @@ public sealed class StructLocalScalarReplacerTests
         var validator = Validator(program);
 
         Assert.Throws<ArgumentNullException>(() => new StructLocalScalarReplacer(graphs, validator,
-            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), program, program,
+            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new StructSplitShapes(program, program), program, new NullableTypeResolver(),
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
             new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
             new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), null!, enabled: true));
@@ -867,13 +927,58 @@ public sealed class StructLocalScalarReplacerTests
         Assert.Same(body, Replacer().Rewrite(body));
     }
 
-    private static StructLocalScalarReplacer Replacer(params Struct[] structs)
+    // A struct's unbox.any stored into a local that splits reads each field the local's reads need out of the box,
+    // through the box's address (unbox), not through a copy of the value.
+    [Fact]
+    public void AStructUnboxedIntoALocalThatSplitsReadsItsFieldsFromTheBox()
+    {
+        var body = ObjectBody([Pair.Type], code => code.Unboxed(0).Read(0, Pair, 0).Read(0, Pair, 1).Op(CilOperation.Add).Return());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.DoesNotContain(rewritten.Instructions, static instruction => instruction.Operation is
+            CilOperation.UnboxAny or CilOperation.LoadLocalAddress);
+        Assert.Single(rewritten.Instructions, static instruction => instruction is
+        { Operation: CilOperation.Unbox, Operand: CilOperand.TypeIdentity { Value: var type } } && type.Equals(Pair.Type));
+        Assert.Equal(2, rewritten.Instructions.Count(static instruction => instruction.Operation == CilOperation.LoadField));
+    }
+
+    // With none of its fields read, the box is still checked (unbox throws for null and for another type) and its
+    // address dropped.
+    [Fact]
+    public void AStructUnboxedIntoALocalNeverReadStillChecksTheBox()
+    {
+        var body = ObjectBody([Pair.Type], code => code.Unboxed(0).Op(CilOperation.LoadInt32, 0).Return());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.Contains(rewritten.Instructions, static instruction => instruction.Operation is
+            CilOperation.Unbox or CilOperation.UnboxAny);
+    }
+
+    // A Nullable<T>'s box holds a T, so its unbox.any is no read of the local's value from memory: the local stays whole.
+    [Fact]
+    public void ANullableUnboxIsNotReadFromTheBox()
+    {
+        var body = ObjectBody([Pair.Type], code => code.Unboxed(0).Read(0, Pair, 0).Return());
+
+        var rewritten = Replacer(new AsNullable(Pair.Type)).Rewrite(body);
+
+        Assert.Same(body, rewritten);
+    }
+
+    private static StructLocalScalarReplacer Replacer(params Struct[] structs) => Replacer(new NullableTypeResolver(), structs);
+
+    private static StructLocalScalarReplacer Replacer(INullableTypeResolver nullableTypes, params Struct[] structs)
     {
         var program = new Program([Pair, Other, Mixed, Sized, Span, Holder, Statics, Nest, .. structs]);
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var validator = Validator(program);
         return new(graphs, validator,
-            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), program, program,
+            new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+            new StructSplitShapes(program, program), program, nullableTypes,
             new VectorLaneFields(program, program), new StructLocalJoinFinder(), new StructJoinSplitConstraint(),
             new NetWasm.Compiler.Analysis.StackDepthFitter(graphs, validator),
             new ByReferenceAddressHolders(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
@@ -906,6 +1011,23 @@ public sealed class StructLocalScalarReplacerTests
         {
             LocalSignatureTypes = [.. locals],
         };
+    }
+
+    // static int Run(object boxed): the code, with these locals.
+    private static CilMethodBody ObjectBody(CliTypeIdentity[] locals, Func<CilBuilder, CilBuilder> write)
+    {
+        var method = new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000100), "Run", true,
+            MethodSignatureModel.Create(Int32, Object), 1);
+        return new(method, 8, [.. locals.Select(local => local.StackKind)], write(new CilBuilder()).Build())
+        {
+            LocalSignatureTypes = [.. locals],
+        };
+    }
+
+    // Resolves the one type as a Nullable<int>.
+    private sealed class AsNullable(CliTypeIdentity nullable) : INullableTypeResolver
+    {
+        public CliTypeIdentity? Resolve(CliTypeIdentity type) => type.Equals(nullable) ? Int32 : null;
     }
 
     internal static CilOperand.FieldInstance Field(Struct owner, int field) => new(owner.Instance(field));
@@ -974,6 +1096,11 @@ internal static class StructLocalCil
         public CilBuilder Read(int local, StructLocalScalarReplacerTests.Struct owner, int field) =>
             code.Local(CilOperation.LoadLocalAddress, local)
                 .Op(CilOperation.LoadField, StructLocalScalarReplacerTests.Field(owner, field));
+
+        // local = (Pair)boxed.
+        public CilBuilder Unboxed(int local) => code.Local(CilOperation.LoadArgument, 0)
+            .Op(CilOperation.UnboxAny, new CilOperand.TypeIdentity(StructLocalScalarReplacerTests.Pair.Type))
+            .Local(CilOperation.StoreLocal, local);
 
         // local = elements[0].
         public CilBuilder Element(int local) => code.Local(CilOperation.LoadArgument, 0).Op(CilOperation.LoadInt32, 0)

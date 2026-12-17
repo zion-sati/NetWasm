@@ -3,6 +3,7 @@
 
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Diagnostics;
@@ -11,6 +12,78 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class StructuredBlockOwnershipAnalyzerTests
 {
+    // A place is a node after its parent's, spelled out when its path is read: the walk over code nested level after
+    // level allocates a node a place, not a path as long as the place is deep, so four times the depth costs about four
+    // times the memory, not sixteen.
+    [Fact]
+    public void AnalyzeSpellsOutOnlyThePathsThatAreRead()
+    {
+        var analyzer = new StructuredBlockOwnershipAnalyzer();
+        var shallow = NestedConditions(1_000);
+        var deep = NestedConditions(4_000);
+        AllocatedBy(() => analyzer.Analyze(shallow));
+
+        var shallowBytes = AllocatedBy(() => analyzer.Analyze(shallow));
+        var deepBytes = AllocatedBy(() => analyzer.Analyze(deep));
+
+        Assert.True(deepBytes < shallowBytes * 8, $"1,000 levels: {shallowBytes} bytes; 4,000 levels: {deepBytes} bytes.");
+        var visits = analyzer.Analyze(NestedConditions(3));
+        Assert.Equal(
+            [
+                "Body.Regions[0].Condition",
+                "Body.Regions[0].WhenTrue.Regions[0].Condition",
+                "Body.Regions[0].WhenTrue.Regions[0].WhenTrue.Regions[0].Condition",
+            ],
+            visits.Select(visit => visit.Path));
+        Assert.Equal([null, visits[0].Path, visits[0].Path], visits.Select(visit => visit.FirstPath));
+    }
+
+    // A path is spelled from the nearest place already spelled: a place read after its parent extends the parent's text.
+    [Fact]
+    public void APathIsSpelledFromTheNearestPlaceAlreadySpelled()
+    {
+        var body = StructuredBlockOwnershipPath.Root("Body");
+        var region = body.At("Regions", 2);
+
+        Assert.Equal("Body.Regions[2]", region.ToString());
+        Assert.Equal("Body.Regions[2].WhenTrue.Regions[0]", region.Member("WhenTrue").At("Regions", 0).ToString());
+        Assert.Equal("Body", body.ToString());
+    }
+
+    // A switch's head and the blocks of its decoded cases are its own blocks.
+    [Fact]
+    public void AnalyzeRecordsASwitchsHeadAndChain()
+    {
+        var original = ValidationTestData.StructuredMethod();
+        var occurrence = new StructuredBlockOccurrence(original.EntryBlock, StructuredBlockRole.Owner);
+        var table = new StructuredSwitch(occurrence, [occurrence, occurrence], [original.EntryBlock], original.EntryBlock);
+
+        var visits = new StructuredBlockOwnershipAnalyzer().Analyze(original with { Body = new([table]) });
+
+        Assert.Equal(
+            ["Body.Regions[0].Head", "Body.Regions[0].Chain", "Body.Regions[0].Chain"],
+            visits.Select(visit => visit.Path));
+    }
+
+    private static StructuredMethod NestedConditions(int depth)
+    {
+        var original = ValidationTestData.StructuredMethod();
+        var condition = new StructuredBlockOccurrence(original.EntryBlock, StructuredBlockRole.Owner);
+        var body = new StructuredSequence([]);
+        for (var level = 0; level < depth; level++)
+        {
+            body = new StructuredSequence([new StructuredIf(condition, body, new StructuredSequence([]))]);
+        }
+        return original with { Body = body };
+    }
+
+    private static long AllocatedBy(Action analyze)
+    {
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        analyze();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
     [Fact]
     public void AnalyzeTraversesEveryOwnedRegionAndSkipsSyntheticRepresentations()
     {

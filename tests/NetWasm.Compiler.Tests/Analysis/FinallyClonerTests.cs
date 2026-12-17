@@ -190,6 +190,42 @@ public sealed class FinallyClonerTests
             (result.Instructions[18].Operation, result.Instructions[18].Operand));
     }
 
+    // for (;;) { try { x = 1; } finally { x = 2; } } with the leave to the method's last instruction, the branch back:
+    // the target is no return, so the copy branches on to it.
+    [Fact]
+    public void ACopyWhoseTargetEndsTheMethodWithoutAReturnGoesOnToIt()
+    {
+        var body = Body(
+            [Region(CilExceptionRegionKind.Finally, 0, 3, 3, 3)],
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(2, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(4, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(5, CilOperation.EndFinally),
+            I(6, CilOperation.Branch, new CilOperand.BranchTarget(0)));
+
+        var result = new FinallyCloner(64, NothingUnwindOnly).Rewrite(body);
+
+        Assert.Equal(new CilExceptionRegion(CilExceptionRegionKind.Fault, 0, 3, 3, 3, null, null), Assert.Single(result.ExceptionRegions));
+        Assert.Equal(
+            [
+                (CilOperation.LoadInt32, (CilOperand)new CilOperand.ConstantI4(1)),
+                (CilOperation.StoreLocal, new CilOperand.Index(0)),
+                (CilOperation.Leave, new CilOperand.BranchTarget(6)),
+                (CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+                (CilOperation.StoreLocal, new CilOperand.Index(0)),
+                (CilOperation.EndFinally, new CilOperand.None()),
+                // The copy: its endfinally goes to its exit, a branch to the target.
+                (CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+                (CilOperation.StoreLocal, new CilOperand.Index(0)),
+                (CilOperation.Branch, new CilOperand.BranchTarget(9)),
+                (CilOperation.Branch, new CilOperand.BranchTarget(10)),
+                (CilOperation.Branch, new CilOperand.BranchTarget(0)),
+            ],
+            result.Instructions.Select(instruction => (instruction.Operation, instruction.Operand)));
+    }
+
     // A handler over the budget, a handler holding a protected block, and a budget of 0 keep the finally.
     [Fact]
     public void KeepsAFinallyThatDoesNotQualify()

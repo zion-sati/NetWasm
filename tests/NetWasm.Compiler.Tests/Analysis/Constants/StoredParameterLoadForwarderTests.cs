@@ -244,14 +244,14 @@ public sealed class StoredParameterLoadForwarderTests
             case "starg" or "ldarga":
                 instructions.AddRange(
                 [
-                    Instruction(9, shape == "starg" ? CilOperation.LoadNull : CilOperation.LoadArgumentAddress,
+                    Instruction(10, shape == "starg" ? CilOperation.LoadNull : CilOperation.LoadArgumentAddress,
                         shape == "starg" ? null : new CilOperand.Index(1)),
-                    Instruction(10, shape == "starg" ? CilOperation.StoreArgument : CilOperation.Pop,
+                    Instruction(11, shape == "starg" ? CilOperation.StoreArgument : CilOperation.Pop,
                         shape == "starg" ? new CilOperand.Index(1) : null),
                 ]);
                 break;
             case "entered":
-                instructions.Add(Instruction(9, CilOperation.Branch, new CilOperand.BranchTarget(3)));
+                instructions.Add(Instruction(10, CilOperation.Branch, new CilOperand.BranchTarget(3)));
                 break;
             case "other parameter":
                 instructions[3] = Instruction(3, CilOperation.LoadArgument, new CilOperand.Index(0));

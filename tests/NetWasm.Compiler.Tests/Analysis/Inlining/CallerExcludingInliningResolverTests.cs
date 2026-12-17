@@ -63,7 +63,10 @@ public sealed class CallerExcludingInliningResolverTests
         public List<ManagedInliningRequest> Requests { get; } = [];
 
         public ManagedInliningPlan Plan { get; } = new(Callee,
-            new CilMethodBody(Callee.Definition, 1, [], [new(0, 1, CilOperation.Return, new CilOperand.None())]));
+            new CilMethodBody(Callee.Definition, 1, [], [new(0, 1, CilOperation.Return, new CilOperand.None())]))
+        {
+            ILBytes = 1,
+        };
 
         public ManagedInliningPlan? Resolve(ManagedInliningRequest request)
         {

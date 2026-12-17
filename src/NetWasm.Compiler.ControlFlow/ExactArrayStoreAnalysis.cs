@@ -136,9 +136,14 @@ public sealed class ExactArrayStoreAnalysis(ITypeDefinitionResolver typeDefiniti
             exact.Add(exact[^1]);
             return;
         }
-        // Every other instruction pushes at most one value, so the slots below
-        // the next stack's top are ones it left untouched.
-        var kept = Math.Min(exact.Count, Math.Max(after - 1, 0));
+        // An instruction leaves the slots below what it pops untouched: an
+        // array initializer's stelem.ref leaves the array its dup copied. One
+        // whose stack effect is not known (a call) pushes at most one value, so
+        // the slots below the next stack's top are ones it left untouched.
+        var kept = CilStackEffects.Of(instruction) is { } effect && effect.Pops <= exact.Count &&
+            exact.Count - effect.Pops + effect.Pushes == after
+                ? exact.Count - effect.Pops
+                : Math.Min(exact.Count, Math.Max(after - 1, 0));
         exact.RemoveRange(kept, exact.Count - kept);
         while (exact.Count < after)
         {

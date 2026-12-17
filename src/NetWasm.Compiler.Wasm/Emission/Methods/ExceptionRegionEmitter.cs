@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
@@ -17,13 +18,12 @@ internal sealed class ExceptionRegionEmitter(
     IPassThroughCatchLocalFinder passThroughLocals,
     IRuntimeImportResolver runtimeImports) : IExceptionRegionEmitter
 {
-    public void Emit(
+    public IEnumerable<ExceptionRegionWork> Emit(
         IWasmInstructionWriter code,
         StructuredMethod method,
         StructuredExceptionRegion region,
         MethodEmissionContext context,
         IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
-        Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence,
         int? loopBreakDepth = null,
         int? loopContinueDepth = null,
         int? dispatcherContinueDepth = null,
@@ -33,7 +33,6 @@ internal sealed class ExceptionRegionEmitter(
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(exceptionMetadata);
-        ArgumentNullException.ThrowIfNull(emitSequence);
 
         if (!method.ExceptionGroups.TryGetValue(region.Group, out var group))
         {
@@ -41,6 +40,31 @@ internal sealed class ExceptionRegionEmitter(
                 $"structured exception group '{region.Group.Value}' is not defined");
         }
 
+        return EmitGroup(
+            code,
+            method,
+            group,
+            region,
+            context,
+            exceptionMetadata,
+            loopBreakDepth,
+            loopContinueDepth,
+            dispatcherContinueDepth,
+            enclosingLeaveDepth);
+    }
+
+    private IEnumerable<ExceptionRegionWork> EmitGroup(
+        IWasmInstructionWriter code,
+        StructuredMethod method,
+        StructuredExceptionGroup group,
+        StructuredExceptionRegion region,
+        MethodEmissionContext context,
+        IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
+        int? loopBreakDepth,
+        int? loopContinueDepth,
+        int? dispatcherContinueDepth,
+        int? enclosingLeaveDepth)
+    {
         var ownsDefinition = context.EmittedExceptionGroups.Add(group.Id);
         context = context with
         {
@@ -56,48 +80,51 @@ internal sealed class ExceptionRegionEmitter(
         if (group.Clauses.All(clause => clause.Kind is
                 CilExceptionRegionKind.Catch or CilExceptionRegionKind.Filter))
         {
-            EmitCatchGroup(
+            foreach (var work in EmitCatchGroup(
                 code,
                 method,
                 group,
                 context,
                 exceptionMetadata,
-                emitSequence,
                 region,
                 loopBreakDepth,
                 loopContinueDepth,
                 dispatcherContinueDepth,
-                enclosingLeaveDepth);
-            return;
+                enclosingLeaveDepth))
+            {
+                yield return work;
+            }
+            yield break;
         }
         if (group.Clauses.Length == 1)
         {
-            EmitCleanupGroup(
+            foreach (var work in EmitCleanupGroup(
                 code,
                 method,
                 group,
                 context,
                 exceptionMetadata,
-                emitSequence,
                 region,
                 loopBreakDepth,
                 loopContinueDepth,
                 dispatcherContinueDepth,
-                enclosingLeaveDepth);
-            return;
+                enclosingLeaveDepth))
+            {
+                yield return work;
+            }
+            yield break;
         }
         throw UnsupportedExceptionShape(
             method,
             "an exception group must contain typed catches or one finally clause");
     }
 
-    private void EmitProtectedParts(
+    private static IEnumerable<ExceptionRegionWork> EmitProtectedParts(
         IWasmInstructionWriter code,
         StructuredMethod method,
         StructuredExceptionGroup group,
         MethodEmissionContext context,
-        IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
-        Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence)
+        IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata)
     {
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Block,
@@ -112,21 +139,12 @@ internal sealed class ExceptionRegionEmitter(
             switch (part)
             {
                 case StructuredExceptionCode body:
-                    emitSequence(
-                        body.Body,
-                        inside,
-                        null,
-                        null,
-                        0);
+                    yield return ExceptionRegionWork.Sequence(body.Body, inside, null, null, 0);
                     break;
                 case StructuredNestedExceptionGroup nested:
-                    Emit(
-                        code,
-                        method,
+                    yield return ExceptionRegionWork.Nested(
                         new StructuredExceptionRegion(nested.Group, null),
                         inside,
-                        exceptionMetadata,
-                        emitSequence,
                         enclosingLeaveDepth: 0);
                     code.Write(WasmInstruction.WithOperand(
                         WasmOpcodes.LocalGet,
@@ -143,13 +161,12 @@ internal sealed class ExceptionRegionEmitter(
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    private void EmitCatchGroup(
+    private IEnumerable<ExceptionRegionWork> EmitCatchGroup(
         IWasmInstructionWriter code,
         StructuredMethod method,
         StructuredExceptionGroup group,
         MethodEmissionContext context,
         IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
-        Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence,
         StructuredExceptionRegion region,
         int? loopBreakDepth,
         int? loopContinueDepth,
@@ -167,7 +184,10 @@ internal sealed class ExceptionRegionEmitter(
                 WasmOpcodes.EmptyBlockType,
                 0,
                 0)));
-        EmitProtectedParts(code, method, group, context, exceptionMetadata, emitSequence);
+        foreach (var work in EmitProtectedParts(code, method, group, context, exceptionMetadata))
+        {
+            yield return work;
+        }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         frames.Emit(code, ExceptionFrameStep.Leave, method, group, context, exceptionMetadata);
         code.Write(WasmInstruction.WithOperand(
@@ -213,7 +233,7 @@ internal sealed class ExceptionRegionEmitter(
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Block,
                 WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-            emitSequence(
+            yield return ExceptionRegionWork.Sequence(
                 clause.HandlerBody,
                 context with
                 {
@@ -238,25 +258,26 @@ internal sealed class ExceptionRegionEmitter(
             WasmOpcodes.Throw,
             WasmInstructionOperand.Unsigned(0)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        EmitNormalContinuations(
+        foreach (var work in EmitNormalContinuations(
             code,
             group,
             context,
-            emitSequence,
             region,
             loopBreakDepth,
             loopContinueDepth,
             dispatcherContinueDepth,
-            enclosingLeaveDepth);
+            enclosingLeaveDepth))
+        {
+            yield return work;
+        }
     }
 
-    private void EmitCleanupGroup(
+    private IEnumerable<ExceptionRegionWork> EmitCleanupGroup(
         IWasmInstructionWriter code,
         StructuredMethod method,
         StructuredExceptionGroup group,
         MethodEmissionContext context,
         IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
-        Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence,
         StructuredExceptionRegion region,
         int? loopBreakDepth,
         int? loopContinueDepth,
@@ -266,19 +287,21 @@ internal sealed class ExceptionRegionEmitter(
         var clause = group.Clauses[0];
         if (clause.Kind == CilExceptionRegionKind.Finally)
         {
-            EmitFinallyGroup(
+            foreach (var work in EmitFinallyGroup(
                 code,
                 method,
                 group,
                 context,
                 exceptionMetadata,
-                emitSequence,
                 region,
                 loopBreakDepth,
                 loopContinueDepth,
                 dispatcherContinueDepth,
-                enclosingLeaveDepth);
-            return;
+                enclosingLeaveDepth))
+            {
+                yield return work;
+            }
+            yield break;
         }
         frames.Emit(code, ExceptionFrameStep.Enter, method, group, context, exceptionMetadata);
         code.Write(WasmInstruction.WithOperand(
@@ -291,7 +314,10 @@ internal sealed class ExceptionRegionEmitter(
                 WasmOpcodes.EmptyBlockType,
                 0,
                 0)));
-        EmitProtectedParts(code, method, group, context, exceptionMetadata, emitSequence);
+        foreach (var work in EmitProtectedParts(code, method, group, context, exceptionMetadata))
+        {
+            yield return work;
+        }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         frames.Emit(code, ExceptionFrameStep.Leave, method, group, context, exceptionMetadata);
         code.Write(WasmInstruction.WithOperand(
@@ -306,7 +332,7 @@ internal sealed class ExceptionRegionEmitter(
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Block,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        emitSequence(
+        yield return ExceptionRegionWork.Sequence(
             clause.HandlerBody,
             context with { ActiveExceptionGroup = group },
             null,
@@ -318,25 +344,26 @@ internal sealed class ExceptionRegionEmitter(
             WasmOpcodes.Throw,
             WasmInstructionOperand.Unsigned(0)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        EmitNormalContinuations(
+        foreach (var work in EmitNormalContinuations(
             code,
             group,
             context,
-            emitSequence,
             region,
             loopBreakDepth,
             loopContinueDepth,
             dispatcherContinueDepth,
-            enclosingLeaveDepth);
+            enclosingLeaveDepth))
+        {
+            yield return work;
+        }
     }
 
-    private void EmitFinallyGroup(
+    private IEnumerable<ExceptionRegionWork> EmitFinallyGroup(
         IWasmInstructionWriter code,
         StructuredMethod method,
         StructuredExceptionGroup group,
         MethodEmissionContext context,
         IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
-        Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence,
         StructuredExceptionRegion region,
         int? loopBreakDepth,
         int? loopContinueDepth,
@@ -359,7 +386,10 @@ internal sealed class ExceptionRegionEmitter(
                 WasmOpcodes.EmptyBlockType,
                 0,
                 0)));
-        EmitProtectedParts(code, method, group, context, exceptionMetadata, emitSequence);
+        foreach (var work in EmitProtectedParts(code, method, group, context, exceptionMetadata))
+        {
+            yield return work;
+        }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         frames.Emit(code, ExceptionFrameStep.Leave, method, group, context, exceptionMetadata);
         code.Write(WasmInstruction.WithOperand(
@@ -379,7 +409,7 @@ internal sealed class ExceptionRegionEmitter(
         // The protected body's leave already selected a normal continuation.
         // Run the entire finally before dispatching that saved destination;
         // testing its selector between handler regions would truncate cleanup.
-        emitSequence(
+        yield return ExceptionRegionWork.Sequence(
             clause.HandlerBody,
             context with { ActiveExceptionGroup = group },
             null,
@@ -403,23 +433,24 @@ internal sealed class ExceptionRegionEmitter(
             WasmInstructionOperand.Unsigned(0)));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
 
-        EmitNormalContinuations(
+        foreach (var work in EmitNormalContinuations(
             code,
             group,
             context,
-            emitSequence,
             region,
             loopBreakDepth,
             loopContinueDepth,
             dispatcherContinueDepth,
-            enclosingLeaveDepth);
+            enclosingLeaveDepth))
+        {
+            yield return work;
+        }
     }
 
-    private static void EmitNormalContinuations(
+    private static IEnumerable<ExceptionRegionWork> EmitNormalContinuations(
         IWasmInstructionWriter code,
         StructuredExceptionGroup group,
         MethodEmissionContext context,
-        Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence,
         StructuredExceptionRegion region,
         int? loopBreakDepth,
         int? loopContinueDepth,
@@ -446,7 +477,7 @@ internal sealed class ExceptionRegionEmitter(
                 SetDispatcherTarget(group.NormalContinuations[index]);
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             }
-            return;
+            yield break;
 
             void SetDispatcherTarget(StructuredExceptionContinuation continuation)
             {
@@ -505,7 +536,7 @@ internal sealed class ExceptionRegionEmitter(
             {
                 // A leave to an enclosing group's continuation ends this body as it
                 // would end the enclosing protected code.
-                emitSequence(
+                yield return ExceptionRegionWork.Sequence(
                     continuation.Body,
                     context,
                     loopBreakDepth is int breakDepth ? breakDepth + 1 : null,

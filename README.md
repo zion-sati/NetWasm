@@ -227,11 +227,14 @@ not moving heap compaction. NetWasmGC trades a few kilobytes for faster
 allocation and collection, and **NetWasmGen** adds generations to it. Every
 tracing collector follows compiler-published roots and reference layouts,
 without conservative scanning.
+Compact keeps downloads and memory smallest, which suits browser apps and small
+tools; for server-side workloads, such as services and batch jobs that keep a
+large heap alive, choose NetWasmGC or NetWasmGen.
 
 | Collector | Best fit | Raw component | Brotli 11 |
 | --- | --- | ---: | ---: |
 | **Compact (default)** | Small applications and low-churn UI | **27,015 B** | **11,760 B** |
-| NetWasmGC | Higher allocation throughput | 29,261 B | 12,821 B |
+| NetWasmGC | Higher allocation throughput; server-side workloads | 29,261 B | 12,821 B |
 | **NetWasmGen** | A large live heap with short-lived garbage on top: **up to 3 times NetWasmGC's speed** | 32,451 B | 14,168 B |
 | Bump | Bounded, one-shot jobs | 20,470 B | 8,971 B |
 

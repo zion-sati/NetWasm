@@ -142,8 +142,8 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
     // The evaluation-stack positions an instruction leaves holding the values they held before it. A CIL
     // instruction pushes at most one value, except dup, which pushes the value it pops back with a copy. So a
     // taller stack after it means only pushes (every earlier position kept); otherwise every position below the
-    // height after it is kept, less the one it may have pushed into unless it pushes nothing (a store, pop, nop
-    // or call without a result). A block's last instruction is followed by another block's, so it is taken to
+    // height after it is kept, less the one it may have pushed into unless it pushes nothing (any store, an
+    // element's or an object's included, pop, nop, initobj, a block copy or fill, or a call without a result). A block's last instruction is followed by another block's, so it is taken to
     // pop as much as a branch can (two). Without heights (an instruction no path reaches), nothing is kept.
     internal static int KeptStackPositions(StructuredMethod method, ImmutableArray<CilInstruction> instructions, int position)
     {
@@ -158,13 +158,11 @@ internal sealed class RootValueElisionPlanner(IStructuredBlockPredecessorReader 
 
     private static bool PushesNothing(CilInstruction instruction) => instruction.Operation switch
     {
-        CilOperation.Nop or CilOperation.Pop or CilOperation.StoreLocal or CilOperation.StoreArgument or
-            CilOperation.StoreField or CilOperation.StoreStaticField => true,
         CilOperation.Call or CilOperation.CallVirtual => instruction.Operand is CilOperand.MethodInstance
         {
             Value.Signature.ReturnSignatureType.StackKind: CliValueKind.Void,
         },
-        _ => false,
+        _ => CilStackEffects.Of(instruction) is { Pushes: 0 },
     };
 
     // A source whose published value stays current until a write the planner sees: an argument or a local

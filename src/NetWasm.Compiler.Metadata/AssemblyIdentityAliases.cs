@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata;
@@ -23,6 +25,10 @@ internal readonly record struct AssemblyIdentityAliases
         new(ImmutableDictionary<string, string>.Empty);
 
     public bool HasTypeForwarders => _typeForwarders is { Count: > 0 };
+
+    // The assemblies these name besides the program's own: each alias, and each assembly that forwards a type.
+    public IEnumerable<string> AssemblyNames =>
+        (_aliases?.Keys ?? []).Concat(_typeForwarders?.Keys.Select(key => key.Assembly.Name) ?? []);
 
     public AssemblyIdentity Canonicalize(AssemblyIdentity identity) =>
         _aliases?.TryGetValue(identity.Name, out var target) == true

@@ -35,9 +35,19 @@ public sealed class StackStorageContinuationAnalyzer : IStackStorageContinuation
             origins.Add(block.StartOffset);
         }
         var chains = TryChains(regions, origins);
+        // The finally and fault regions of each chain, in its order: a route passes only these, so it scans them, not
+        // every region around its origin once per handler it routes to.
+        var cleanupChains = chains.ToDictionary(pair => pair.Key, pair => pair.Value
+            .Where(index => regions[index].Kind is CilExceptionRegionKind.Finally or CilExceptionRegionKind.Fault)
+            .ToArray());
         var innermostEnds = InnermostCleanupEnds(regions, reachable);
         var filterBlocks = FilterBlocks(regions, reachable);
         var inFilter = InAnyFilter(regions, reachable);
+        // The blocks with an instruction that may transfer control exceptionally, each block's instructions read once.
+        var throwing = reachable
+            .Where(block => block.Instructions.Any(CilSafepointClassifier.MayTransferControlExceptionally))
+            .Select(block => block.Index)
+            .ToHashSet();
 
         foreach (var block in reachable)
         {
@@ -50,8 +60,7 @@ public sealed class StackStorageContinuationAnalyzer : IStackStorageContinuation
         }
         foreach (var block in reachable)
         {
-            if (!block.Instructions.Any(CilSafepointClassifier.MayTransferControlExceptionally) ||
-                inFilter.Contains(block.Index))
+            if (!throwing.Contains(block.Index) || inFilter.Contains(block.Index))
             {
                 continue;
             }
@@ -79,7 +88,7 @@ public sealed class StackStorageContinuationAnalyzer : IStackStorageContinuation
                         normal[filterBlock.Index].UnionWith(accepted);
                         normal[filterBlock.Index].UnionWith(suffix);
                     }
-                    if (filterBlock.Instructions.Any(CilSafepointClassifier.MayTransferControlExceptionally))
+                    if (throwing.Contains(filterBlock.Index))
                     {
                         // A throwing filter is rejected, not accepted. Use the
                         // original throw's cleanup scope, not the filter offset.
@@ -96,7 +105,7 @@ public sealed class StackStorageContinuationAnalyzer : IStackStorageContinuation
 
         HashSet<StackStorageFlowEdge> Route(int origin, int? target, bool exceptionalExit)
         {
-            var cleanup = chains[origin]
+            var cleanup = cleanupChains[origin]
                 .Where(index =>
                 {
                     var region = regions[index];

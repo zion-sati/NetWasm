@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
@@ -13,7 +14,8 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 internal interface IReducibleControlFlowStructurer
 {
     // The method's control flow as labeled blocks, loops and branches, or null
-    // when the method has exception regions or irreducible control flow. With a
+    // when the method has exception regions, or irreducible control flow that
+    // copying a few small blocks does not make reducible. With a
     // range, the range's blocks alone (a protected block's or a handler's),
     // whose edges out of the range end their blocks; null too when its entry
     // does not reach every reachable block of it, or when it ends a finally,
@@ -31,16 +33,22 @@ internal interface IReducibleControlFlowStructurer
 // tests whether to enter its body is a pre-test loop instead, which emission
 // rotates, and a diamond of single blocks stays an if/else that Binaryen can
 // turn into a select. An else-if chain the policy flattens keeps its
-// conditions in one sequence, whichever arm of each continues it.
+// conditions in one sequence, whichever arm of each continues it. A cycle
+// entered at more than one block is first split (IIrreducibleCycleSplitter):
+// the copies' code is their origin blocks', and their labels are their own
+// node numbers, past the method's blocks.
 internal sealed class ReducibleControlFlowStructurer(
     ICilConditionalBranchClassifier conditionalBranches,
-    IElseIfChainPolicy elseIfChains) :
+    IElseIfChainPolicy elseIfChains,
+    IIrreducibleCycleSplitter cycleSplitter) :
     IReducibleControlFlowStructurer
 {
     private readonly ICilConditionalBranchClassifier _conditionalBranches =
         conditionalBranches ?? throw new ArgumentNullException(nameof(conditionalBranches));
     private readonly IElseIfChainPolicy _elseIfChains =
         elseIfChains ?? throw new ArgumentNullException(nameof(elseIfChains));
+    private readonly IIrreducibleCycleSplitter _cycleSplitter =
+        cycleSplitter ?? throw new ArgumentNullException(nameof(cycleSplitter));
 
     public StructuredSequenceDraft? Structure(ValidatedControlFlowGraph validated, StructuringRange? range = null)
     {
@@ -54,17 +62,29 @@ internal sealed class ReducibleControlFlowStructurer(
         {
             return null;
         }
-        return Analysis.Create(validated, view, _conditionalBranches, _elseIfChains) is { } analysis
-            ? new StructuredSequenceDraft(analysis.Tree(view.Entry))
-            : null;
+        var analysis = Analysis.Create(validated, view, _conditionalBranches, _elseIfChains, out var irreducible);
+        if (analysis is null && irreducible)
+        {
+            var (request, blocks) = view.SplitRequest(validated);
+            if (_cycleSplitter.Split(request) is { } split)
+            {
+                analysis = Analysis.Create(validated, view.Split(split, blocks), _conditionalBranches, _elseIfChains, out _);
+            }
+        }
+        return analysis is null ? null : new StructuredSequenceDraft(analysis.Tree(view.Entry));
     }
 
     // The method's graph, or a range of it whose edges leaving the range are
     // dropped: a block that ends in such an edge ends the range's control flow.
+    // Split, its nodes are the blocks the entry reaches and the copies, each
+    // numbered after the method's blocks and naming its origin block; edges
+    // are the split graph's.
     private sealed class View
     {
         private readonly ImmutableHashSet<int>? _blocks;
         private readonly Dictionary<int, ImmutableArray<int>> _successors = [];
+        private readonly Dictionary<int, int>? _origins;
+        private readonly Dictionary<int, List<int>>? _splitPredecessors;
 
         internal View(ControlFlowGraph graph, StructuringRange? range)
         {
@@ -73,12 +93,56 @@ internal sealed class ReducibleControlFlowStructurer(
             Entry = range?.Entry ?? graph.Entry.Index;
         }
 
+        // The split graph's node i is blocks[i] for i < blocks.Length, else a
+        // copy numbered from the method's block count.
+        private View(View unsplit, IrreducibleCycleSplit split, int[] blocks)
+        {
+            Graph = unsplit.Graph;
+            _blocks = unsplit._blocks;
+            Entry = unsplit.Entry;
+            _origins = [];
+            _splitPredecessors = [];
+            int Node(int node) => node < blocks.Length ? blocks[node] : Graph.Blocks.Length + node - blocks.Length;
+            for (var node = 0; node < split.Successors.Length; node++)
+            {
+                var id = Node(node);
+                if (node >= blocks.Length)
+                {
+                    _origins[id] = blocks[split.Origins[node]];
+                }
+                var successors = split.Successors[node].Select(Node).ToImmutableArray();
+                _successors[id] = successors;
+                _splitPredecessors.TryAdd(id, []);
+                foreach (var successor in successors)
+                {
+                    if (!_splitPredecessors.TryGetValue(successor, out var predecessors))
+                    {
+                        _splitPredecessors[successor] = predecessors = [];
+                    }
+                    predecessors.Add(id);
+                }
+            }
+        }
+
         internal ControlFlowGraph Graph { get; }
 
         internal int Entry { get; }
 
+        internal View Split(IrreducibleCycleSplit split, int[] blocks) => new(this, split, blocks);
+
+        // The block whose code the node runs: its own, or a copy's origin.
+        internal int Origin(int node) => _origins is not null && _origins.TryGetValue(node, out var origin) ? origin : node;
+
+        internal BasicBlock Block(int node) => Graph.GetBlock(Origin(node));
+
+        internal bool IsCopy(int node) => node >= Graph.Blocks.Length;
+
         internal ImmutableArray<int> Successors(int block)
         {
+            if (_origins is not null)
+            {
+                return _successors[block];
+            }
             if (_blocks is null)
             {
                 return Graph.Successors[block];
@@ -91,11 +155,41 @@ internal sealed class ReducibleControlFlowStructurer(
         }
 
         internal IEnumerable<int> Predecessors(int block) =>
+            _splitPredecessors is not null ? _splitPredecessors[block] as IEnumerable<int> :
             _blocks is null ? Graph.Predecessors[block] : Graph.Predecessors[block].Where(_blocks.Contains);
 
         // Whether the entry reached every reachable block: a range's blocks may
         // also be reached only from outside it, which this view cannot place.
-        internal bool Covers(int reached) => _blocks is null || reached == _blocks.Count(Graph.ReachableBlocks.Contains);
+        // A split view reaches them through the copies' origins too, and was
+        // checked before it was split.
+        internal bool Covers(int reached) =>
+            _blocks is null || _origins is not null || reached == _blocks.Count(Graph.ReachableBlocks.Contains);
+
+        // The blocks the entry reaches, numbered from 0 in the order reached,
+        // for the splitter, with the edges the view keeps; and those blocks.
+        // Each has an entry stack: stack validation follows the same edges from
+        // the method's entry and every handler's.
+        internal (IrreducibleCycleSplitRequest Request, int[] Blocks) SplitRequest(ValidatedControlFlowGraph validated)
+        {
+            var blocks = new List<int> { Entry };
+            var numbers = new Dictionary<int, int> { [Entry] = 0 };
+            for (var index = 0; index < blocks.Count; index++)
+            {
+                foreach (var successor in Successors(blocks[index]))
+                {
+                    if (numbers.TryAdd(successor, blocks.Count))
+                    {
+                        blocks.Add(successor);
+                    }
+                }
+            }
+            var request = new IrreducibleCycleSplitRequest(
+                0,
+                [.. blocks.Select(block => Successors(block).Select(successor => numbers[successor]).ToImmutableArray())],
+                [.. blocks.Select(block => Graph.GetBlock(block).Instructions.Length)],
+                [.. blocks.Select(block => !validated.EntryStacks[block].IsEmpty)]);
+            return (request, [.. blocks]);
+        }
 
         // Whether a block of the range ends a finally, fault or filter handler. Control leaves such a handler by
         // falling out of its end, for which emission writes no branch, so its last block must stay last in its
@@ -109,7 +203,6 @@ internal sealed class ReducibleControlFlowStructurer(
     {
         private readonly ValidatedControlFlowGraph _validated;
         private readonly View _view;
-        private readonly ControlFlowGraph _graph;
         private readonly ICilConditionalBranchClassifier _conditionalBranches;
         private readonly IElseIfChainPolicy _elseIfChains;
         private readonly Dictionary<int, int> _chainLengths = [];
@@ -119,6 +212,7 @@ internal sealed class ReducibleControlFlowStructurer(
         private readonly HashSet<int> _labeled = [];
         private readonly Dictionary<int, List<int>> _placed = [];
         private readonly Dictionary<int, PreTest> _preTested = [];
+        private readonly HeapRecursion<object?> _calls = new();
 
         private Analysis(
             ValidatedControlFlowGraph validated,
@@ -131,7 +225,6 @@ internal sealed class ReducibleControlFlowStructurer(
         {
             _validated = validated;
             _view = view;
-            _graph = view.Graph;
             _conditionalBranches = conditionalBranches;
             _elseIfChains = elseIfChains;
             _order = order;
@@ -139,12 +232,16 @@ internal sealed class ReducibleControlFlowStructurer(
             _loops = loops;
         }
 
+        // Null when the view's entry does not reach all of it, or when its
+        // control flow is irreducible, which irreducible says.
         internal static Analysis? Create(
             ValidatedControlFlowGraph validated,
             View view,
             ICilConditionalBranchClassifier conditionalBranches,
-            IElseIfChainPolicy elseIfChains)
+            IElseIfChainPolicy elseIfChains,
+            out bool irreducible)
         {
+            irreducible = false;
             var postorder = Postorder(view);
             if (!view.Covers(postorder.Count))
             {
@@ -169,6 +266,7 @@ internal sealed class ReducibleControlFlowStructurer(
                     // source enters a cycle other than at its header.
                     if (!Dominates(dominators, successor, block))
                     {
+                        irreducible = true;
                         return null;
                     }
                     if (!loops.TryGetValue(successor, out var body))
@@ -184,103 +282,134 @@ internal sealed class ReducibleControlFlowStructurer(
             return analysis;
         }
 
-        // The regions for the block and every block it places, in one sequence.
+        // The regions for the block and every block it places, in one sequence. Trees nest as deep as the method's
+        // branches, loops and labels do, so each nested tree is placed on a heap stack (HeapRecursion), not the
+        // thread's: the browser compiler runs on the engine's stack.
         internal ImmutableArray<StructuredRegionDraft> Tree(int block)
         {
             var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
-            Expand(block, regions);
+            _calls.Run(Expand(block, regions));
             return regions.ToImmutable();
         }
 
-        private void Expand(int? next, ImmutableArray<StructuredRegionDraft>.Builder regions)
+        private IEnumerable<HeapCall<object?>> Expand(int? next, ImmutableArray<StructuredRegionDraft>.Builder regions)
         {
             while (next is int block)
             {
-                next = AppendTree(block, regions);
+                yield return HeapCall.Call(AppendTree(block, regions));
+                next = (int?)_calls.Result;
             }
+            yield return HeapCall.Return<object?>(null);
         }
 
         // Appends the block's tree and returns the block whose tree follows it
         // in the same sequence, if any.
-        private int? AppendTree(int block, ImmutableArray<StructuredRegionDraft>.Builder regions)
+        private IEnumerable<HeapCall<object?>> AppendTree(int block, ImmutableArray<StructuredRegionDraft>.Builder regions)
         {
             var labeled = _placed.TryGetValue(block, out var placed) ? placed : [];
             if (!_loops.TryGetValue(block, out var loop))
             {
-                return AppendWithin(labeled, regions, inner => AppendCode(block, inner));
+                yield return HeapCall.Call(AppendWithin(labeled, regions, inner => AppendCode(block, inner)));
+                yield return HeapCall.Return(_calls.Result);
+                yield break;
             }
             // Targets inside the loop are labeled within its body, and those it
             // leaves to around it.
             var body = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
             var preTested = _preTested.TryGetValue(block, out var test);
-            Expand(
-                AppendWithin(
-                    [.. labeled.Where(loop.Contains)],
-                    body,
-                    // A pre-test loop evaluates the header itself; its body
-                    // starts at the header's successor inside the loop.
-                    inner => preTested ? Branch(block, test!.Body, inner) : AppendCode(block, inner)),
-                body);
+            yield return HeapCall.Call(AppendWithin(
+                [.. labeled.Where(loop.Contains)],
+                body,
+                // A pre-test loop evaluates the header itself; its body
+                // starts at the header's successor inside the loop.
+                inner => preTested ? Returns(Branch(block, test!.Body, inner)) : AppendCode(block, inner)));
+            yield return HeapCall.Call(Expand((int?)_calls.Result, body));
             StructuredRegionDraft region;
             if (preTested)
             {
                 var exit = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
                 Branch(block, test!.Exit, exit);
                 region = new StructuredLoopDraft(
-                    _graph.GetBlock(block),
+                    _view.Block(block),
                     test.ContinueWhenConditionTrue,
                     new StructuredSequenceDraft(body.ToImmutable()),
                     StructuredSequenceDraft.Empty,
-                    new StructuredSequenceDraft(exit.ToImmutable()));
+                    new StructuredSequenceDraft(exit.ToImmutable()))
+                {
+                    IsOriginal = !_view.IsCopy(block),
+                };
             }
             else
             {
-                region = new StructuredLabeledLoopDraft(block, new StructuredSequenceDraft(body.ToImmutable()));
+                region = new StructuredLabeledLoopDraft(block, new StructuredSequenceDraft(body.ToImmutable()))
+                {
+                    OriginBlock = CopiedBlock(block),
+                };
             }
-            return AppendWithin(
+            yield return HeapCall.Call(AppendWithin(
                 [.. labeled.Where(target => !loop.Contains(target))],
                 regions,
                 inner =>
                 {
                     inner.Add(region);
-                    return null;
-                });
+                    return Returns(null);
+                }));
+            yield return HeapCall.Return(_calls.Result);
         }
+
+        // A tree's core that places no nested tree: it returns the block to follow it.
+        private static IEnumerable<HeapCall<object?>> Returns(int? next) => [HeapCall.Return<object?>(next)];
 
         // Wraps the core in a labeled block for each target, innermost (first
         // in reverse postorder) first, each followed by its target's tree; the
         // outermost target's tree is returned to follow in the caller's
         // sequence.
-        private int? AppendWithin(
+        private IEnumerable<HeapCall<object?>> AppendWithin(
             List<int> targets,
             ImmutableArray<StructuredRegionDraft>.Builder regions,
-            Func<ImmutableArray<StructuredRegionDraft>.Builder, int?> core)
+            Func<ImmutableArray<StructuredRegionDraft>.Builder, IEnumerable<HeapCall<object?>>> core)
         {
             if (targets.Count == 0)
             {
-                return core(regions);
+                yield return HeapCall.Call(core(regions));
+                yield return HeapCall.Return(_calls.Result);
+                yield break;
             }
             var inner = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
-            Expand(core(inner), inner);
+            yield return HeapCall.Call(core(inner));
+            yield return HeapCall.Call(Expand((int?)_calls.Result, inner));
             foreach (var target in targets[..^1])
             {
                 var wrapped = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
-                wrapped.Add(new StructuredLabeledBlockDraft(target, new StructuredSequenceDraft(inner.ToImmutable())));
-                Expand(target, wrapped);
+                wrapped.Add(new StructuredLabeledBlockDraft(target, new StructuredSequenceDraft(inner.ToImmutable()))
+                {
+                    OriginBlock = CopiedBlock(target),
+                });
+                yield return HeapCall.Call(Expand(target, wrapped));
                 inner = wrapped;
             }
-            regions.Add(new StructuredLabeledBlockDraft(targets[^1], new StructuredSequenceDraft(inner.ToImmutable())));
-            return targets[^1];
+            regions.Add(new StructuredLabeledBlockDraft(targets[^1], new StructuredSequenceDraft(inner.ToImmutable()))
+            {
+                OriginBlock = CopiedBlock(targets[^1]),
+            });
+            yield return HeapCall.Return<object?>(targets[^1]);
         }
 
-        private int? AppendCode(int block, ImmutableArray<StructuredRegionDraft>.Builder regions)
+        // A label names a node: a block of the method, or a copy, whose label
+        // records the block it copies.
+        private int? CopiedBlock(int node) => _view.IsCopy(node) ? _view.Origin(node) : null;
+
+        private IEnumerable<HeapCall<object?>> AppendCode(int block, ImmutableArray<StructuredRegionDraft>.Builder regions)
         {
-            var basicBlock = _graph.GetBlock(block);
+            var basicBlock = _view.Block(block);
+            // A copy's code is its origin's; the origin's own placement owns it.
+            var isOriginal = !_view.IsCopy(block);
             var successors = _view.Successors(block);
             if (successors.Length == 0)
             {
-                regions.Add(new StructuredBlockDraft(basicBlock));
-                return null;
+                regions.Add(new StructuredBlockDraft(basicBlock, isOriginal));
+                yield return HeapCall.Return<object?>(null);
+                yield break;
             }
             if (successors.Length == 1)
             {
@@ -288,8 +417,12 @@ internal sealed class ReducibleControlFlowStructurer(
                 // its condition, which an if with empty arms consumes.
                 regions.Add(_conditionalBranches.Classify(basicBlock.Terminator.Operation)
                     ? new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, StructuredSequenceDraft.Empty)
-                    : new StructuredBlockDraft(basicBlock));
-                return Branch(block, successors[0], regions);
+                    {
+                        IsOriginal = isOriginal,
+                    }
+                    : new StructuredBlockDraft(basicBlock, isOriginal));
+                yield return HeapCall.Return<object?>(Branch(block, successors[0], regions));
+                yield break;
             }
             var (whenTrue, whenFalse) = Arms(basicBlock, successors);
             if (Join(block, whenTrue) is int join && Join(block, whenFalse) == join)
@@ -297,8 +430,12 @@ internal sealed class ReducibleControlFlowStructurer(
                 regions.Add(new StructuredIfDraft(
                     basicBlock,
                     JoinArm(block, whenTrue, join),
-                    JoinArm(block, whenFalse, join)));
-                return null;
+                    JoinArm(block, whenFalse, join))
+                {
+                    IsOriginal = isOriginal,
+                });
+                yield return HeapCall.Return<object?>(null);
+                yield break;
             }
             // On a floating-point ordering comparison, the arm where the
             // comparison holds goes in the if when the other arm has code of
@@ -320,8 +457,12 @@ internal sealed class ReducibleControlFlowStructurer(
                 regions.Add(new StructuredIfDraft(
                     basicBlock,
                     StructuredSequenceDraft.Empty,
-                    new StructuredSequenceDraft(branch.ToImmutable())));
-                return whenTrue;
+                    new StructuredSequenceDraft(branch.ToImmutable()))
+                {
+                    IsOriginal = isOriginal,
+                });
+                yield return HeapCall.Return<object?>(whenTrue);
+                yield break;
             }
             // The arm that goes in the if is the true one, unless that arm starts the next condition of an else-if
             // chain the policy flattens: then the false arm goes in and the chain continues in this sequence, as it
@@ -329,12 +470,12 @@ internal sealed class ReducibleControlFlowStructurer(
             var inside = holds ??
                 (ChainNext(block) == whenTrue && _elseIfChains.Flattens(ChainLength(block)) ? whenFalse : whenTrue);
             var arm = ImmutableArray.CreateBuilder<StructuredRegionDraft>();
-            Expand(Branch(block, inside, arm), arm);
+            yield return HeapCall.Call(Expand(Branch(block, inside, arm), arm));
             var armSequence = new StructuredSequenceDraft(arm.ToImmutable());
             regions.Add(inside == whenTrue
-                ? new StructuredIfDraft(basicBlock, armSequence, StructuredSequenceDraft.Empty)
-                : new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, armSequence));
-            return Branch(block, inside == whenTrue ? whenFalse : whenTrue, regions);
+                ? new StructuredIfDraft(basicBlock, armSequence, StructuredSequenceDraft.Empty) { IsOriginal = isOriginal }
+                : new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, armSequence) { IsOriginal = isOriginal });
+            yield return HeapCall.Return<object?>(Branch(block, inside == whenTrue ? whenFalse : whenTrue, regions));
         }
 
         // The arm of a two-way branch that starts the next condition of an else-if chain: a two-way branch that
@@ -402,7 +543,7 @@ internal sealed class ReducibleControlFlowStructurer(
             }
             else
             {
-                regions.Add(new StructuredBlockDraft(_graph.GetBlock(arm)));
+                regions.Add(new StructuredBlockDraft(_view.Block(arm), !_view.IsCopy(arm)));
                 Branch(arm, join, regions);
             }
             return new StructuredSequenceDraft(regions.ToImmutable());
@@ -434,7 +575,7 @@ internal sealed class ReducibleControlFlowStructurer(
                 var successors = _view.Successors(header);
                 var inside = successors.Where(body.Contains).ToArray();
                 if (successors.Length != 2 || inside.Length != 1 ||
-                    !validated.EntryStacks[header].IsEmpty)
+                    !validated.EntryStacks[_view.Origin(header)].IsEmpty)
                 {
                     continue;
                 }
@@ -446,7 +587,7 @@ internal sealed class ReducibleControlFlowStructurer(
                 {
                     continue;
                 }
-                _preTested[header] = new(inside[0], exit, Arms(_graph.GetBlock(header), successors).WhenTrue == inside[0]);
+                _preTested[header] = new(inside[0], exit, Arms(_view.Block(header), successors).WhenTrue == inside[0]);
             }
         }
 

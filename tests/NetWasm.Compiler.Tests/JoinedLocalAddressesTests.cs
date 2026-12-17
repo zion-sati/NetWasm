@@ -134,7 +134,7 @@ public sealed class JoinedLocalAddressesTests
         };
     }
 
-    private static ImmutableDictionary<int, ImmutableArray<CliValueKind>> Stacks(CilMethodBody body) =>
+    private static StackDictionary Stacks(CilMethodBody body) =>
         Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(body)).InstructionEntryStacks;
 
     // The consumer's bottom slot holds the producer's value, which the consumer alone takes.

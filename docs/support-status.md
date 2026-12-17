@@ -79,7 +79,14 @@ service) or NetWasm's Node.js and browser hosts, must implement the imports
 declared by the selected world. NetWasm never uses WASI Preview 1; an engine
 without the Component Model can load a plain core module (`<OutputType>CoreModule</OutputType>`),
 which has no WASI, so its system APIs throw `PlatformNotSupportedException`
-unless the host provides those services through the module's world.
+unless the host provides those services through the module's world. Besides its
+world, such a module imports one function of NetWasm's when the program uses
+randomized hashing (string hash codes, `HashCode`, and the dictionaries and
+records built on them) or creates an unseeded `Random`: `get-random-u64` from
+`cm32p2|netwasm:runtime/random@1` (`cm64p2|` on wasm64). It takes nothing and
+returns an `i64` of fresh random bits on every call; they seed randomized
+hashing against hash flooding, so the host should take them from a secure
+source.
 
 | Project | Output | Runs in |
 | --- | --- | --- |
@@ -88,7 +95,7 @@ unless the host provides those services through the module's world.
 | HTTP service (a Component whose world is `service`) | Component, `wasi:http/service` | `wasmtime serve`, Spin, wasmCloud |
 | WIT worker (`<OutputType>WitWebWorker</OutputType>`) | Component with the application's world | Browser workers |
 | JavaScript module (`<OutputType>JsModule</OutputType>`) | Raw core module and NetWasm's JavaScript host | Browser pages and workers, Node.js |
-| Plain core module (`<OutputType>CoreModule</OutputType>`) | Self-contained core module importing only its world, no WASI | Any engine with the required features |
+| Plain core module (`<OutputType>CoreModule</OutputType>`) | Self-contained core module importing only its world (and NetWasm's random bits when it uses randomized hashing), no WASI | Any engine with the required features |
 
 ## Conditional capabilities and deployment inputs
 

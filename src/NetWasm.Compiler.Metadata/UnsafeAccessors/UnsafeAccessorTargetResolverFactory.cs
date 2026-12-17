@@ -43,7 +43,9 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
             .Add(UnsafeAccessorMemberKind.Field, fieldResolver)
             .Add(UnsafeAccessorMemberKind.StaticField, fieldResolver);
         var typeNames = new UnsafeAccessorTypeNameResolver(metadata.Types.Values,
-            finder.FindType("System.Object").Key.Assembly);
+            finder.FindType("System.Object").Key.Assembly, new UnsafeAccessorGenericArgumentValidator(constraints, validator),
+            metadata.MetadataAssemblies.Values
+                .ToDictionary(assembly => assembly.Identity, assembly => assembly.AssemblyIdentityAliases));
         return new UnsafeAccessorTargetResolver(signatures, definitions, members, finder, methods, stackTypes, typeNames);
     }
 }

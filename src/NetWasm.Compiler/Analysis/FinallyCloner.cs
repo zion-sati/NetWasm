@@ -195,21 +195,22 @@ internal sealed class FinallyCloner(int budget, IUnwindOnlyInstructionClassifier
                     for (var position = first; position < first + handlerLength[region]; position++)
                     {
                         var instruction = instructions[position];
-                        switch (instruction)
+                        if (instruction.Operation == CilOperation.EndFinally)
                         {
-                            case { Operation: CilOperation.EndFinally }:
-                                Emit(instruction, CilOperation.Branch, new CilOperand.BranchTarget(exit));
-                                break;
-                            case var _ when _unwindOnly.IsUnwindOnly(instruction):
-                                Emit(instruction, CilOperation.Nop, new CilOperand.None());
-                                break;
-                            case { Operand: CilOperand.BranchTarget branch }:
-                                Emit(instruction, instruction.Operation,
-                                    new CilOperand.BranchTarget(start + nesting.Position(branch.Offset) - first));
-                                break;
-                            default:
-                                Emit(instruction, instruction.Operation, instruction.Operand);
-                                break;
+                            Emit(instruction, CilOperation.Branch, new CilOperand.BranchTarget(exit));
+                        }
+                        else if (_unwindOnly.IsUnwindOnly(instruction))
+                        {
+                            Emit(instruction, CilOperation.Nop, new CilOperand.None());
+                        }
+                        else if (instruction.Operand is CilOperand.BranchTarget branch)
+                        {
+                            Emit(instruction, instruction.Operation,
+                                new CilOperand.BranchTarget(start + nesting.Position(branch.Offset) - first));
+                        }
+                        else
+                        {
+                            Emit(instruction, instruction.Operation, instruction.Operand);
                         }
                     }
                     // The copy goes on as the leave would after this finally: through the next finally out, or to the

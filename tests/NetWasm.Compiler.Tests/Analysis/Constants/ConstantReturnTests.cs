@@ -25,6 +25,7 @@ public sealed class ConstantReturnTests
     [InlineData("null", CliValueKind.ManagedReference, true, 0)]
     [InlineData("int", CliValueKind.I4, false, 7)]
     [InlineData("local", CliValueKind.I4, false, 3)]
+    [InlineData("stored argument", CliValueKind.I4, false, 5)]
     [InlineData("both paths", CliValueKind.I4, false, 1)]
     [InlineData("past nops", CliValueKind.ManagedReference, true, 0)]
     [InlineData("dead branches", CliValueKind.ManagedReference, true, 0)]
@@ -231,6 +232,11 @@ public sealed class ConstantReturnTests
             I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(shape == "both paths" ? 1 : 2)), I(0, CilOperation.Return),
         ],
         "argument" => [I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), I(0, CilOperation.Return)],
+        "stored argument" =>
+        [
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(5)), I(0, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(0, CilOperation.Nop), I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), I(0, CilOperation.Return),
+        ],
         "branched ret" =>
         [
             I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),

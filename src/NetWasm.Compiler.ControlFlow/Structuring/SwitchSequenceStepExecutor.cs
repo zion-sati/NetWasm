@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
@@ -28,7 +29,7 @@ internal sealed class SwitchSequenceStepExecutor(
     private readonly ISwitchJoinSelector _joins = joins ?? throw new ArgumentNullException(nameof(joins));
     private readonly ISwitchTablePolicy _tables = tables ?? throw new ArgumentNullException(nameof(tables));
 
-    public StructuredSequenceStepResult Execute(
+    public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         int currentBlockOffset,
@@ -43,18 +44,18 @@ internal sealed class SwitchSequenceStepExecutor(
         if (_chains.Read(state.Validated, state.Graph.GetBlock(currentBlockOffset)) is not { } chain ||
             !Owns(state, chain, stop, allowed, reserved))
         {
-            return notHandled;
+            { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
         var targets = chain.Targets;
         if (!_tables.Tables(chain.Cases.Length, targets.Length))
         {
-            return notHandled;
+            { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
         // A case may leave the blocks being structured only for the enclosing join or the loop's break or continue.
         var inner = targets.Where(target => !terminals.Contains(target)).ToArray();
         if (inner.Any(target => !allowed.Contains(target) && target != stop))
         {
-            return notHandled;
+            { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
         // Where the cases' code meets: the join, and past the code after it the outer join, which a case reaching the
         // join first skips (a loop's continue, past the code after the switch). The enclosing join is a block of the
@@ -68,7 +69,7 @@ internal sealed class SwitchSequenceStepExecutor(
         var meeting = joins.Meeting;
         if (meeting is { } met && (met.Join == chain.Head.Index || met.Outer == chain.Head.Index))
         {
-            return notHandled;
+            { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
         var (outer, join) = (meeting?.Outer, meeting?.Join);
         var entries = chain.Entries();
@@ -81,7 +82,7 @@ internal sealed class SwitchSequenceStepExecutor(
             if (ClosedRegions.Reaches(state, target, entries[target], destinations[target], allowed, terminals, reserved,
                     destinations[target] == join ? regionBlocks : []) is not bool reachesDestination)
             {
-                return notHandled;
+                { yield return HeapCall.Return<object?>(notHandled); yield break; }
             }
             reaches[target] = reachesDestination;
         }
@@ -92,14 +93,16 @@ internal sealed class SwitchSequenceStepExecutor(
                 new HashSet<int>([.. regionBlocks, .. entries.GetValueOrDefault(twoLevels.Join) ?? []]), twoLevels.Outer,
                 allowed, terminals, reserved) is null)
         {
-            return notHandled;
+            { yield return HeapCall.Return<object?>(notHandled); yield break; }
         }
 
         var table = Claim(state, chain);
         var nested = new StructuredSequenceDraft([table]);
         foreach (var target in targets.Where(target => target != join && target != outer))
         {
-            var body = structuredControlFlowBuilder.Build(state, target, destinations[target], allowed, [.. path]);
+            yield return HeapCall.Call(
+                structuredControlFlowBuilder.Structure(state, target, destinations[target], allowed, [.. path]));
+            var body = state.Returned<StructuredSequenceDraft>();
             nested = new StructuredSequenceDraft([
                 new StructuredLabeledBlockDraft(target, nested),
                 .. body.Regions,
@@ -118,11 +121,13 @@ internal sealed class SwitchSequenceStepExecutor(
         }
         else
         {
-            var between = structuredControlFlowBuilder.Build(state, meeting.Join, meeting.Outer, allowed, [.. path]);
+            yield return HeapCall.Call(
+                structuredControlFlowBuilder.Structure(state, meeting.Join, meeting.Outer, allowed, [.. path]));
+            var between = state.Returned<StructuredSequenceDraft>();
             nested = new StructuredSequenceDraft([new StructuredLabeledBlockDraft(meeting.Join, nested), .. between.Regions]);
             regions.Add(new StructuredLabeledBlockDraft(meeting.Outer, nested));
         }
-        return new StructuredSequenceStepResult(StructuredSequenceStepDisposition.Continue, outer);
+        yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(StructuredSequenceStepDisposition.Continue, outer));
     }
 
     // The step owns a chain whose blocks are in the allowed blocks, not reserved and not the stop. A region already

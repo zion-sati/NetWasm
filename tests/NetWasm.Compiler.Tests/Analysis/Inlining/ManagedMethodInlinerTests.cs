@@ -1456,19 +1456,80 @@ public sealed class ManagedMethodInlinerTests
             Inline(new ManagedMethodInliner(constrained, new TerminalContinuationInliningPlanner(), NoAddresses), caller, constrainedBody));
         Assert.Equal(0, constrained.Calls);
 
-        var large = Body(callee.Definition,
-            [.. Enumerable.Range(0, ManagedMethodInliner.MaximumInstructions).Select(static index =>
-                new CilInstruction(index, index + 1, CilOperation.Nop, new CilOperand.None())),
-                new(ManagedMethodInliner.MaximumInstructions, ManagedMethodInliner.MaximumInstructions + 1, CilOperation.Return, new CilOperand.None())]);
+        // Past the most instructions that are not nops, past the most instructions in all, past the most locals.
+        var large = Sized(callee.Definition, ManagedInliningBudget.MaximumInstructions + 1);
+        var lengthy = Body(callee.Definition, [.. Nops(ManagedInliningBudget.MaximumLength),
+            new(ManagedInliningBudget.MaximumLength, ManagedInliningBudget.MaximumLength + 1, CilOperation.Return, new CilOperand.None())]);
         var withLocals = Body(callee.Definition, [new(0, 1, CilOperation.Return, new CilOperand.None())],
             [.. Enumerable.Repeat(Int32, ManagedMethodInliner.MaximumLocals + 1)]);
-        foreach (var calleeBody in new[] { large, withLocals })
+        foreach (var calleeBody in new[] { large, lengthy, withLocals })
         {
             var unchanged = Caller(CilOperation.Nop);
             Assert.Same(unchanged, Inline(
                 new ManagedMethodInliner(new RecordingResolver(Plan(callee, calleeBody), call.Offset),
                     new TerminalContinuationInliningPlanner(), NoAddresses),
                 caller, unchanged));
+        }
+    }
+
+    // A method's IL earns it a budget past the floor, as .NET's JIT's does: a caller already past MinimumInstructions
+    // inlines a small callee while its own IL pays for it, and nops, what specialization left of code it folded away,
+    // count toward neither limit. A body inlined into before goes on from what that spent.
+    [Theory]
+    [InlineData(false, false, true)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, false)]
+    [InlineData(true, true, true)]
+    public void InlinesPastTheFloorWhileTheMethodsBudgetLasts(bool nops, bool spent, bool inlines)
+    {
+        var count = ManagedInliningBudget.MinimumInstructions;
+        var (caller, callee, call, callerBody) = Filled(count, nops);
+        callerBody = spent ? callerBody with { Inlining = new InliningCost(1000, 1000) } : callerBody;
+        var calleeBody = Sized(callee.Definition, 13);
+
+        var result = Create(call, callee, calleeBody).Inline(
+            caller, callerBody, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
+
+        // With nops, the floor takes the call whatever is spent; without, only the budget can.
+        Assert.Equal(inlines, Inlined(result));
+        if (inlines)
+        {
+            var root = spent ? new InliningCost(1000, 1000) : Fresh(count + 2);
+            Assert.Equal(root with { Time = root.Time - 14 + (2 * 13) }, result.Inlining);
+        }
+    }
+
+    // Over its budget a method still takes what .NET's JIT takes over its budget: a callee of at most 12 bytes of IL,
+    // and one that asks to be inlined where the method itself calls it, not where an inlined body does; and a callee
+    // the JIT compiles on its own, past 128 bytes and not asking to be inlined, brings its own budget.
+    [Theory]
+    [InlineData(12, false, 1L, true)]
+    [InlineData(13, false, 1L, false)]
+    [InlineData(13, true, 1L, true)]
+    [InlineData(13, true, 0L, false)]
+    [InlineData(13, true, long.MinValue + 1, false)]
+    [InlineData(129, false, 0L, true)]
+    [InlineData(129, true, 1L, true)]
+    [InlineData(128, false, 1L, false)]
+    public void TakesOverTheBudgetWhatTheJitTakes(int ilBytes, bool aggressive, long callSite, bool inlines)
+    {
+        var (caller, callee, call, callerBody) = Filled(ManagedInliningBudget.MinimumInstructions, nops: false, aggressive);
+        call = call with { CallSite = callSite };
+        callerBody = callerBody with
+        {
+            Instructions = callerBody.Instructions.SetItem(call.Offset, call),
+            Inlining = new InliningCost(1000, 1000),
+        };
+        var calleeBody = Sized(callee.Definition, ilBytes);
+
+        var result = Create(call, callee, calleeBody).Inline(
+            caller, callerBody, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty);
+
+        Assert.Equal(inlines, Inlined(result));
+        if (inlines && ilBytes > ManagedInliningBudget.MaximumInlineILBytes && !aggressive)
+        {
+            var brought = Fresh(ilBytes);
+            Assert.Equal(new InliningCost(1000 + brought.Time, 1000 + brought.Budget), result.Inlining);
         }
     }
 
@@ -1653,6 +1714,49 @@ public sealed class ManagedMethodInlinerTests
             null!));
     }
 
+    // `count` instructions that are not nops, ldc.i4 0 and pop in turn, from an offset; count is even.
+    private static IEnumerable<CilInstruction> Values(int offset, int count) =>
+        Enumerable.Range(offset, count).Select(index => new CilInstruction(index, index + 1,
+            (index - offset) % 2 == 0 ? CilOperation.LoadInt32 : CilOperation.Pop,
+            (index - offset) % 2 == 0 ? new CilOperand.ConstantI4(0) : new CilOperand.None()));
+
+    // A void body of `ilBytes` bytes of IL, one an instruction: values, a nop where they leave one byte over, a return.
+    private static CilMethodBody Sized(MethodDefinitionModel method, int ilBytes)
+    {
+        var values = (ilBytes - 1) / 2 * 2;
+        return Body(method,
+        [
+            .. Values(0, values),
+            .. Nops(ilBytes - 1 - values, values),
+            new(ilBytes - 1, ilBytes, CilOperation.Return, new CilOperand.None()),
+        ]);
+    }
+
+    private static bool Inlined(CilMethodBody body) =>
+        !body.Instructions.Any(static instruction => instruction.Operation == CilOperation.Call);
+
+    // `count` nops from an offset.
+    private static IEnumerable<CilInstruction> Nops(int count, int offset = 0) =>
+        Enumerable.Range(offset, count).Select(static index =>
+            new CilInstruction(index, index + 1, CilOperation.Nop, new CilOperand.None()));
+
+    // A caller of `count` instructions, nops or not, then a call of a static void callee and a return.
+    private static (MethodInstanceModel Caller, MethodInstanceModel Callee, CilInstruction Call, CilMethodBody Body)
+        Filled(int count, bool nops, bool aggressive = false)
+    {
+        var caller = Method("Caller", MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var callee = Method("Leaf", MethodSignatureModel.Create(CliValueKind.Void), 2);
+        callee = callee with { Definition = callee.Definition with { IsAggressiveInlining = aggressive } };
+        var call = new CilInstruction(count, count + 1, CilOperation.Call, new CilOperand.MethodInstance(callee));
+        var filler = nops ? Nops(count) : Values(0, count);
+        var end = new CilInstruction(count + 1, count + 2, CilOperation.Return, new CilOperand.None());
+        return (caller, callee, call, Body(caller.Definition, [.. filler, call, end]));
+    }
+
+    // The cost of a method of `ilBytes` bytes of IL that nothing was inlined into: .NET's JIT's estimate of its compile
+    // time, and 22 times that.
+    private static InliningCost Fresh(int ilBytes) => new(60 + 3L * ilBytes, 22 * (60 + 3L * ilBytes));
+
     private static ManagedMethodInliner Create(
         CilInstruction call,
         MethodInstanceModel method,
@@ -1707,6 +1811,7 @@ public sealed class ManagedMethodInlinerTests
         MethodInstanceModel method,
         CilMethodBody body) => new(method, body)
         {
+            ILBytes = body.Instructions[^1].NextOffset,
             InstructionEntryStacks = body.Instructions
                 .Where(static instruction =>
                     instruction.Operation == CilOperation.Return)
