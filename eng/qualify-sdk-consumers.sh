@@ -1133,7 +1133,8 @@ fi
 mkdir -p "$test_log_root"
 mkdir -p "$test_root"
 cp "$app_root/global.json" "$test_root/global.json"
-# The released TUnit that NetWasm.App's suites pin.
+# The released TUnit that NetWasm.App's suites pin. The consumer leaves NetWasmTypeNames unset, as a user's test project
+# does, so the package's own props decide it: NetWasm.TUnit 0.14.2 to 0.17.0 set true, which builds with warning NWSDK118.
 tunit_version="$(python3 - "$source_root/tests/libraries/Directory.Build.props" <<'PY'
 import sys
 import xml.etree.ElementTree as ET

@@ -1087,7 +1087,9 @@ test("lifts each argument of an import from its Wasm values, for every count of 
 // The result descriptor's address is always the last value: a value before it that the call left out is undefined,
 // never the address.
 test("reads a Wasm value the call left out as undefined", () => {
-  for (const parameters of [["f64", "f64"], ["f64", "f64", "f64", "f64", "f64"]]) {
+  for (const parameters of [
+    ["f64", "f64"], ["f64", "f64", "f64"], ["f64", "f64", "f64", "f64"], ["f64", "f64", "f64", "f64", "f64"],
+  ]) {
     let received;
     const state = request({
       descriptor: descriptor({ parameters, result: "i32" }),
@@ -1110,6 +1112,30 @@ test("reads a Wasm value the call left out as undefined", () => {
   // The second is present, but its value is the one left out.
   assert.equal(nullable(1, 0.5, 1, 64), 0);
   assert.deepEqual(present, [0.5, undefined]);
+});
+
+// A wasm64 guest's result descriptor holds the staged block's 64-bit address, then its length 8 bytes after it.
+test("writes a number array result's 64-bit address for a wasm64 guest", () => {
+  const wideMemory = new WebAssembly.Memory({ initial: 1 });
+  let next = 4096n;
+  const staging = createValueArrayStaging({
+    getInstance: () => ({ exports: {
+      native_alloc(size) { const address = next; next += size; return address; },
+      native_free() {},
+    } }),
+    getMemory: () => wideMemory, runtimeModules: {}, target: "wasm64",
+  });
+  const state = request({
+    descriptor: descriptor({ result: "i32[]" }),
+    getMemory: () => wideMemory,
+    service: () => [3, -4],
+    staging,
+    target: "wasm64",
+  });
+  assert.equal(createInteropStatusService(state)(0n), 0);
+  const view = new DataView(wideMemory.buffer);
+  assert.equal(view.getBigUint64(0, true), 4096n);
+  assert.deepEqual(stagedArray(wideMemory, 4096, view.getInt32(8, true), Int32Array), [3, -4]);
 });
 
 // An argument that cannot lift fails the call before the service runs, and leaves the result unwritten; a handle

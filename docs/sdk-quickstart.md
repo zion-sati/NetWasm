@@ -89,11 +89,13 @@ dotnet run
 
 The template prints `42`. Debug builds include managed stack traces by default.
 Release omits their instrumentation and method-symbols sidecar unless
-`NetWasmManagedStackTrace=true`. Type names are on in every configuration: a
-program that reads one loads the names from its type-symbols sidecar, and a
-program that reads none pays nothing for them. `NetWasmTypeNames=false` opts
-out; names then read `type#<id>` and looking a type up by name, as
-`Type.GetType(string)` does, throws (see [type names](support-status.md#type-names)).
+`NetWasmManagedStackTrace=true`. `NetWasmTypeNames` is `Full` in every
+configuration: a program that reads a type name loads the names from its
+type-symbols sidecar, and a program that reads none pays nothing for them.
+`ExceptionTypeNamesOnly` keeps only the exception types' names, for crash
+reports, and `None` leaves the file out; names then read `type#<id>` and
+looking a type up by name, as `Type.GetType(string)` does, throws (see
+[type names](support-status.md#type-names)).
 Structured rich failure reporting also defaults on in Debug and off in Release,
 with the independent `NetWasmStructuredDiagnostics` switch. See
 [exception profiles and their non-desktop boundaries](diagnostics.md#managed-exceptions-and-diagnostic-profiles).

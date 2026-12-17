@@ -96,7 +96,7 @@ public sealed class NetWasmCompileTask : ToolTask
     public string? ProjectDirectory { get; set; }
     public string? PathMap { get; set; }
     public bool EmitStackTrace { get; set; }
-    public bool EmitTypeNames { get; set; }
+    public string TypeNames { get; set; } = string.Empty;
     // The collector the program will run with (NetWasmGarbageCollector); empty for the runtime pack's default.
     public string? GarbageCollector { get; set; }
     public bool StructuredDiagnostics { get; set; }
@@ -281,10 +281,7 @@ public sealed class NetWasmCompileTask : ToolTask
         {
             AppendIfNotEmpty(builder, "-methodsymbols:", MethodSymbolsPath);
         }
-        if (EmitTypeNames)
-        {
-            builder.AppendSwitch("-typenames+");
-        }
+        AppendIfNotEmpty(builder, "-typenames:", TypeNames);
         AppendIfNotEmpty(builder, "-gc:", GarbageCollector);
         AppendIfNotEmpty(builder, "-wit:", WitPath);
         AppendIfNotEmpty(builder, "-world:", WitWorld);

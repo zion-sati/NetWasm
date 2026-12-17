@@ -40,6 +40,20 @@ test("loads verified local files once and isolates generated module state", asyn
   });
 });
 
+// Issue 390: a startup's loader and sidecar mount read the symbols files through its shared reads.
+test("reads through the startup's shared reads when it gives them", async () => {
+  await withDeployment(async fixture => {
+    const wrapped = [];
+    const sharedReads = { wrap(read) { wrapped.push(read); return read; } };
+    const loaded = await createLocalComponentLoader({ manifestPath: fixture.manifestPath })({
+      ...fixture.request, sharedReads,
+    });
+    assert.equal((await loaded.adapter.instantiate()).command.run(), 1);
+    assert.equal(wrapped.length, 1);
+    assert.equal(typeof wrapped[0], "function");
+  });
+});
+
 test("rejects tampered artifacts before evaluating JavaScript", async () => {
   await withDeployment(async fixture => {
     const load = createLocalComponentLoader({ manifestPath: fixture.manifestPath });

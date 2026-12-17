@@ -55,7 +55,8 @@ use WIT only to describe the interface. For them NetWasm also produces a plain
 core module (`<OutputType>CoreModule</OutputType>`): a world's imports become core imports and its exports core
 exports, named and passed with the canonical ABI as wit-bindgen's core-module
 bindings do, so records, variants, enums and the other WIT types work on both
-sides. Such a module imports nothing but its world's functions, and it has no
+sides. Such a module imports nothing but its world's functions (and, when it uses
+randomized hashing, NetWasm's random bits, `netwasm:runtime/random@1`), and it has no
 WASI: .NET APIs that need a system service (the console, clocks and timers,
 random numbers, the environment, files, networking) throw
 `PlatformNotSupportedException`. A host that wants to offer one of those

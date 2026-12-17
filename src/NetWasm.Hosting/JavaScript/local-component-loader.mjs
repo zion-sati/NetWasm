@@ -4,9 +4,10 @@
 import { loadComponentArtifacts } from "./component-artifact-loader.mjs";
 import { createLocalArtifactTransport } from "./local-artifact-transport.mjs";
 import { importLocalVerifiedModule } from "./local-verified-module-importer.mjs";
+import { shareSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const factoryKeys = Object.freeze(["manifestPath"]);
-const requestKeys = new Set(["artifacts", "signal"]);
+const requestKeys = new Set(["artifacts", "sharedReads", "signal"]);
 const requiredRequestKeys = Object.freeze(["artifacts"]);
 
 export function createLocalComponentLoader(options) {
@@ -15,12 +16,12 @@ export function createLocalComponentLoader(options) {
 
   return Object.freeze(function loadLocalComponent(request = {}) {
     assertRequest(request);
-    const { artifacts, signal = null } = request;
+    const { artifacts, sharedReads, signal = null } = request;
     return loadComponentArtifacts({
       deploymentKind: "component",
       artifacts,
       signal,
-      readArtifact: transport.readArtifact,
+      readArtifact: shareSidecarReads(sharedReads, transport.readArtifact),
       hashBytes: transport.hashBytes,
       importModule: importLocalVerifiedModule,
       compileCoreModule: bytes => WebAssembly.compile(bytes),

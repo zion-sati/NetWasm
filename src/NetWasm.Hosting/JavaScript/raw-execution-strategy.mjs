@@ -15,6 +15,7 @@ const requestKeys = new Set([
   "prepareInterop",
   "providers",
   "releaseActions",
+  "sharedReads",
   "signal",
 ]);
 const requiredRequestKeys = Object.freeze([
@@ -44,6 +45,7 @@ export function createRawExecutionStrategy(loadArtifacts) {
       prepareInterop,
       providers,
       instantiate = instantiateModule,
+      sharedReads,
       signal = null,
       releaseActions = [],
     } = request;
@@ -65,7 +67,9 @@ export function createRawExecutionStrategy(loadArtifacts) {
 
     let loaded;
     try {
-      const product = await loadArtifacts(Object.freeze({ artifacts, signal }));
+      const product = await loadArtifacts(Object.freeze(sharedReads === undefined
+        ? { artifacts, signal }
+        : { artifacts, sharedReads, signal }));
       loaded = Object.freeze({
         abi: product.abi,
         adapter: product.adapter,

@@ -30,7 +30,7 @@ namespace System.Runtime.InteropServices.TimeZones
                 return CanonicalAbi.ReadByte(result, 0) switch
                 {
                     0 => CanonicalAbi.ReadInt32(result, pointer),
-                    1 => throw Failure("open", CanonicalAbi.ReadByte(result, pointer)),
+                    1 => throw Failure(relativePath, CanonicalAbi.ReadByte(result, pointer)),
                     _ => throw new PlatformNotSupportedException(
                         "WASI filesystem returned an invalid open result."),
                 };
@@ -41,8 +41,8 @@ namespace System.Runtime.InteropServices.TimeZones
             }
         }
 
-        private static PlatformNotSupportedException Failure(string operation, int code) =>
-            new("WASI filesystem could not " + operation +
-                " the timezone asset (error-code=" + code + ").");
+        // The time zone asset and the symbols sidecars are opened here, so the message names the file.
+        private static PlatformNotSupportedException Failure(string relativePath, int code) =>
+            new("WASI filesystem could not open " + relativePath + " (error-code=" + code + ").");
     }
 }

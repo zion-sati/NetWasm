@@ -11,6 +11,7 @@ public sealed class PlainCoreModuleImportValidatorTests
     [InlineData("cm32p2|example:host/log")]
     [InlineData("cm64p2|example:host/log")]
     [InlineData("cm32p2|")]
+    [InlineData("cm32p2|netwasm:http-client/client@1")]
     public void AcceptsTheWorldsOwnFunctions(string module)
     {
         using var files = new ComponentModelTestFiles();
@@ -19,6 +20,35 @@ public sealed class PlainCoreModuleImportValidatorTests
 
         new PlainCoreModuleImportValidator().Validate(path);
         new PlainCoreModuleImportValidator().Validate(Write(files, "empty.wasm", Module()));
+    }
+
+    // The host's random bits for the hash seed, on either target, beside the world's functions.
+    [Theory]
+    [InlineData("cm32p2|netwasm:runtime/random@1")]
+    [InlineData("cm64p2|netwasm:runtime/random@1")]
+    public void AcceptsTheHostsRandomBits(string module)
+    {
+        using var files = new ComponentModelTestFiles();
+        var path = Write(files, "plugin.wasm", Module(("cm32p2|example:host/log", "write"), (module, "get-random-u64")));
+
+        new PlainCoreModuleImportValidator().Validate(path);
+    }
+
+    // netwasm:runtime is reserved: no other function of it, nor its random bits under another name.
+    [Theory]
+    [InlineData("cm32p2|netwasm:runtime/random@1", "get-random-u32")]
+    [InlineData("cm32p2|netwasm:runtime/random@2", "get-random-u64")]
+    [InlineData("cm32p2|netwasm:runtime/clock@1", "now")]
+    [InlineData("netwasm:runtime/random@1", "get-random-u64")]
+    [InlineData("cm33p2|netwasm:runtime/random@1", "get-random-u64")]
+    public void RejectsTheRestOfTheRuntimesInterfaces(string module, string name)
+    {
+        using var files = new ComponentModelTestFiles();
+        var path = Write(files, "plugin.wasm", Module((module, name)));
+
+        var exception = Assert.Throws<Core.CompilerException>(() => new PlainCoreModuleImportValidator().Validate(path));
+
+        Assert.Contains($"it imports '{module}#{name}'", exception.Message);
     }
 
     [Theory]

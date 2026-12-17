@@ -3,10 +3,11 @@
 
 import { createBrowserArtifactTransport } from "./browser-artifact-transport.mjs";
 import { materializeProgramSidecars } from "./program-sidecar-materializer.mjs";
+import { shareSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const factoryKeys = ["manifestUrl", "platform"];
 const platformKeys = ["digest", "fetch", "mountReadOnlyFile"];
-const requestKeys = new Set(["selection", "signal"]);
+const requestKeys = new Set(["selection", "sharedReads", "signal"]);
 const requiredRequestKeys = Object.freeze(["selection"]);
 
 export function createBrowserSidecarMaterializer(options) {
@@ -28,7 +29,7 @@ export function createBrowserSidecarMaterializer(options) {
     return materializeProgramSidecars({
       selection: request.selection,
       signal: request.signal ?? null,
-      readArtifact: transport.readArtifact,
+      readArtifact: shareSidecarReads(request.sharedReads, transport.readArtifact),
       hashBytes: transport.hashBytes,
       mountReadOnlyFile: options.platform.mountReadOnlyFile,
     });

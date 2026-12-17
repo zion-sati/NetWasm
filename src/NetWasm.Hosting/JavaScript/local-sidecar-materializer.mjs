@@ -3,9 +3,10 @@
 
 import { createLocalArtifactTransport } from "./local-artifact-transport.mjs";
 import { materializeProgramSidecars } from "./program-sidecar-materializer.mjs";
+import { shareSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const factoryKeys = ["manifestPath", "mountReadOnlyFile"];
-const requestKeys = new Set(["selection", "signal"]);
+const requestKeys = new Set(["selection", "sharedReads", "signal"]);
 const requiredRequestKeys = Object.freeze(["selection"]);
 
 export function createLocalSidecarMaterializer(options) {
@@ -20,7 +21,7 @@ export function createLocalSidecarMaterializer(options) {
     return materializeProgramSidecars({
       selection: request.selection,
       signal: request.signal ?? null,
-      readArtifact: transport.readArtifact,
+      readArtifact: shareSidecarReads(request.sharedReads, transport.readArtifact),
       hashBytes: transport.hashBytes,
       mountReadOnlyFile: options.mountReadOnlyFile,
     });

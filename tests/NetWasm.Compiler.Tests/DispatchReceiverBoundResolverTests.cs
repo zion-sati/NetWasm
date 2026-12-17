@@ -86,7 +86,7 @@ public sealed class DispatchReceiverBoundResolverTests
         ImmutableArray<CilInstruction> instructions = shape switch
         {
             "no box" => [Instruction(0, CilOperation.LoadArgument, new CilOperand.Index(0)), load, call],
-            "first" => [load, call with { Offset = 1, NextOffset = 2 }],
+            "first" => [load with { Offset = 0, NextOffset = 1 }, call with { Offset = 1, NextOffset = 2 }],
             "computed argument" => [box, Instruction(1, CilOperation.Duplicate, new CilOperand.None()), call],
             "entered" => [box, load, call, Instruction(3, CilOperation.Branch, new CilOperand.BranchTarget(1))],
             "handler" or "filter" => [box, load, call],

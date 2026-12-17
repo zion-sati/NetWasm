@@ -608,7 +608,7 @@ test("routes function diagnostic artifacts through configured reporting", async 
   const immediate = [];
   const enriched = [];
   const fixture = bindReporter({
-    diagnosticArtifacts: () => ({}),
+    diagnosticArtifacts: () => ({ typeSymbols: [1, 2] }),
     managedExceptionReporting: {
       maximumMessageLength: 9,
       reportImmediate: event => immediate.push(event),
@@ -650,7 +650,9 @@ test("uses default diagnostic reporting for deployed artifact objects", async ()
   }
 });
 
-test("reports absent diagnostic artifacts through the configured failure path", async () => {
+// An application deployed without a type-symbols sidecar (NetWasmTypeNames=None) reports type#<id>, with no error
+// (issue 390).
+test("reports absent diagnostic artifacts by type ID without an error", async () => {
   const enriched = [];
   const fixture = bindReporter({
     managedExceptionReporting: {
@@ -663,7 +665,8 @@ test("reports absent diagnostic artifacts through the configured failure path", 
   units.set([97, 98, 99]);
   fixture.report(3, 64, 3);
   await settleReporting();
-  assert.match(enriched[0].artifactError, /were not deployed/);
+  assert.equal(enriched[0].typeName, "type#3");
+  assert.equal(enriched[0].artifactError, undefined);
   fixture.close();
 });
 

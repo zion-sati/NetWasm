@@ -51,6 +51,18 @@ test("loads the exact local raw closure with isolated adapter modules", async ()
   });
 });
 
+// Issue 390: a startup's loader and sidecar mount read the symbols files through its shared reads.
+test("reads through the startup's shared reads when it gives them", async () => {
+  await withDeployment(async fixture => {
+    const wrapped = [];
+    const sharedReads = { wrap(read) { wrapped.push(read); return read; } };
+    const loaded = await createLocalRawLoader({ manifestPath: fixture.manifestPath })({ ...fixture.request, sharedReads });
+    assert.equal(loaded.adapter.rawAdapterMetadata.marker, 7);
+    assert.equal(wrapped.length, 1);
+    assert.equal(typeof wrapped[0], "function");
+  });
+});
+
 test("rejects tampering before evaluating the raw adapter", async () => {
   await withDeployment(async fixture => {
     const load = createLocalRawLoader({ manifestPath: fixture.manifestPath });

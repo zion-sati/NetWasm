@@ -81,7 +81,7 @@ namespace System.Runtime.InteropServices.TimeZones
                 if (copy != Completed)
                 {
                     throw new PlatformNotSupportedException(
-                        "WASI filesystem cancelled a timezone asset read.");
+                        "WASI filesystem cancelled a file read.");
                 }
             }
 
@@ -116,7 +116,7 @@ namespace System.Runtime.InteropServices.TimeZones
             {
                 _dropResult.Drop(completion);
                 throw new PlatformNotSupportedException(
-                    "WASI filesystem could not read the timezone asset (error-code=" +
+                    "WASI filesystem could not read the file (error-code=" +
                     CanonicalAbi.ReadByte(result.Address, pointer) + ").");
             }
         }

@@ -8,8 +8,8 @@ namespace System
     // NetWasm: a program carries no type or assembly names (issue 225). Its type-symbols sidecar supplies them, a type's
     // by runtime type ID and an assembly's as the display text of the entry just past the type IDs by the index the
     // type table gives it, when the program is built with NetWasmTypeNames and its host provides the file; without
-    // them a type reads as its ID, type#<id>, as a stack frame without a symbol reads method#<id>, and an assembly
-    // name reads AssemblyNameUnavailable.
+    // them a type reads as its ID, type#<id>, as a stack frame without a symbol reads method#<id>, and one of the
+    // program's assemblies as its index, assembly#<index>.
     internal static class TypeSymbols
     {
         internal const string AssemblyNameUnavailable = "<Assembly name unavailable>";
@@ -70,6 +70,8 @@ namespace System
         }
 
         internal static string IdName(int typeId) => "type#" + typeId.ToString();
+
+        internal static string AssemblyIdName(int index) => "assembly#" + index.ToString();
     }
 
     // One type's names, formed by the compiler as .NET forms them.

@@ -46,7 +46,7 @@ public sealed class TypeNameCorpusTests
         using var assets = TestAssets.Create();
         ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
 
-        Assert.Equal(0x1ff, executor.Execute(new CompilationScenario(
+        Assert.Equal(0x3ff, executor.Execute(new CompilationScenario(
             "TypeNameFallbacks", Source, "NetWasm.Correctness.TypeNames.EntryPoint", true, target, 0, [])
         {
             EntryMethodName = "Fallbacks",
@@ -109,6 +109,16 @@ public sealed class TypeNameCorpusTests
                         var all = true;
                         foreach (var name in reads[index]()) all &= IsTypeId(name);
                         if (all && typeof(Outer.Inner).Namespace is null && typeof(Point).Namespace is null) fallbacks |= 1 << index;
+                    }
+                    // An assembly's name is not a type name: a program that reads one carries the names of its
+                    // assemblies in its module, whatever NetWasmTypeNames says, so it reads the same with or without
+                    // the sidecar, and a lookup by that name finds the assembly.
+                    var assembly = typeof(Point).Assembly;
+                    if (assembly.GetName().Name == "TypeNameFallbacks" && assembly.FullName!.StartsWith("TypeNameFallbacks, ", StringComparison.Ordinal)
+                        && typeof(Point).AssemblyQualifiedName == typeof(Point).FullName + ", " + assembly.FullName
+                        && System.Reflection.Assembly.Load(new System.Reflection.AssemblyName("TypeNameFallbacks")) == assembly)
+                    {
+                        fallbacks |= 1 << reads.Length;
                     }
                     return fallbacks;
                 }

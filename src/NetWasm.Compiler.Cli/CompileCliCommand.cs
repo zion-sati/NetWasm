@@ -88,6 +88,10 @@ internal sealed class CompileCliCommand(
             options.ManagedConditionalSelects,
             options.ManagedByRefNullCheckElimination,
             options.ManagedKnownArgumentSpecialization);
+        if (options.TypeNames == TypeNameScope.None && options.TypeSymbols is not null)
+        {
+            throw CliOptionException.Create("-typenames:None writes no type-symbols sidecar; remove -typesymbols");
+        }
         var entryPoint = options.Target == NwcTarget.Exe ? _entryPoints.Read(options.Input) : null;
         using var session = _sessions.Create(options.WasmTools);
         var compilation = session.Compile(new CompilerOptions(
@@ -102,7 +106,7 @@ internal sealed class CompileCliCommand(
             options.Wit,
             options.World,
             options.Sources,
-            EmitTypeNames: options.TypeNames,
+            EmitTypeNames: options.TypeNames == TypeNameScope.Full,
             EmitStackTrace: options.MethodSymbols is not null,
             EntryMethodToken: entryPoint?.MetadataToken,
             EntryPointKind: EntryPointKinds[options.Target],

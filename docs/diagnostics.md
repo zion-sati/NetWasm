@@ -10,7 +10,7 @@ The size-first Release profile normally leaves those optional features out.
 | --- | --- | --- | --- |
 | `NetWasmStructuredDiagnostics` | `true` | `false` | Structured managed failure reporting for the selected execution contract |
 | `NetWasmManagedStackTrace` | `true` | `false` | Managed stack instrumentation and the frame names in `<program>.wasm.method-symbols`; also backs `System.Diagnostics.StackTrace` and `StackFrame` |
-| `NetWasmTypeNames` | `true` | `true` | Every type's and assembly's names in `<program>.wasm.type-symbols`, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. Without them a name reads `type#<id>`, an assembly name `<Assembly name unavailable>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException` |
+| `NetWasmTypeNames` | `Full` | `Full` | Which type names `<program>.wasm.type-symbols` holds. `Full`: every type's, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. `ExceptionTypeNamesOnly`: only the exception types', for the host's crash reports. `None`: no file. Without the names a type reads `type#<id>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException`. An assembly's name does not depend on it: a program that reads one carries its assemblies' names |
 | `NetWasmDebugInfo` | `true` | `false` | Debug information in the output: each managed method's name, and with `NetWasmManagedStackTrace` DWARF lines that map the code to its C# source lines, which debuggers and Wasmtime's trap backtraces read; see [debugging with Wasmtime and LLDB](#debugging-with-wasmtime-and-lldb) |
 
 The switches are independent. Enable the desired features explicitly, for
@@ -30,8 +30,11 @@ text or stack frames from a deployment whose selected profile omits them.
 
 Supported interop boundaries can still expose a managed type ID, the type's
 name from `<program>.wasm.type-symbols` and the stored message when available.
-Every build writes the names of its exception types to that file, so a host's
-crash report names the type even when the program itself reads `type#<id>`. Turning diagnostics off is not a
+Unless built with `NetWasmTypeNames=None`, every build writes the names of its
+exception types to that file, so a host's crash report names the type even when
+the program itself reads `type#<id>`. A host reads the file once at startup.
+When the deployment has none, or it cannot be read, the report names the type
+`type#<id>` and the host carries on. Turning diagnostics off is not a
 security guarantee that application messages are erased. JavaScript managed
 error payloads preserve the stored nullable message, not a synthesized result
 of the managed `Exception.Message` getter. Null and an explicitly empty string
@@ -52,7 +55,7 @@ program:
 
 | File | Holds | Written |
 | --- | --- | --- |
-| `<program>.wasm.type-symbols` | Type names by runtime type ID | Every build: the exception types; every type when the program reads type names (`NetWasmTypeNames`, on by default) |
+| `<program>.wasm.type-symbols` | Type names by runtime type ID | Unless `NetWasmTypeNames=None`: the exception types; with `Full`, the default, every type when the program reads type names |
 | `<program>.wasm.method-symbols` | Stack frame names by method ID, with file and line in Debug | With `NetWasmManagedStackTrace` |
 | `<program>.wasm.tz-info` | Time zone data | When local time is reachable; see [timezone assets](timezone-assets.md) |
 
@@ -66,7 +69,7 @@ the program:
 wasmtime run --dir bin/Debug/net10.0-netwasm::/netwasm-sidecars bin/Debug/net10.0-netwasm/App.wasm
 ```
 
-A program that reads type names (built with `NetWasmTypeNames`, the default), or
+A program that reads type names (built with `NetWasmTypeNames=Full`, the default), or
 built with `NetWasmManagedStackTrace`, reads its symbols files at startup. A component without a process entry reads them
 when its code first needs a name, in a call to one of its exports, and the Component Model never lets a
 synchronous WIT function wait, so a component that exports one (rather than an

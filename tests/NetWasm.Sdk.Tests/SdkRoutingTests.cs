@@ -1048,6 +1048,159 @@ public sealed class SdkRoutingTests
         Assert.Equal(project.ProjectDirectory, project.Property("RunWorkingDirectory"));
     }
 
+    // NetWasmTypeNames says which type names the type-symbols sidecar holds (#390). Full, the default in every
+    // configuration, and ExceptionTypeNamesOnly write it: the exception types' names, which a host reads once at
+    // startup for its crash reports, and with Full every type's. None writes no file, so the build lists no artifact
+    // for it, and no deployment lists, prefetches or mounts one. The value reaches nwc by name and the compilation
+    // identity, so changing it compiles the program again. These are product decisions: true and false are gone.
+    [Theory]
+    [InlineData("", "Release", "Full", true)]
+    [InlineData("", "Debug", "Full", true)]
+    [InlineData("<NetWasmTypeNames>Full</NetWasmTypeNames>", "Release", "Full", true)]
+    [InlineData("<NetWasmTypeNames>ExceptionTypeNamesOnly</NetWasmTypeNames>", "Release", "ExceptionTypeNamesOnly", true)]
+    [InlineData("<NetWasmTypeNames>ExceptionTypeNamesOnly</NetWasmTypeNames>", "Debug", "ExceptionTypeNamesOnly", true)]
+    [InlineData("<NetWasmTypeNames>None</NetWasmTypeNames>", "Release", "None", false)]
+    [InlineData("<NetWasmTypeNames>None</NetWasmTypeNames>", "Debug", "None", false)]
+    public void TypeNamesDecideWhetherTheTypeSymbolsSidecarIsWritten(
+        string property, string configuration, string value, bool written)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <AssemblyName>Names</AssemblyName>
+            <DesignTimeBuild>true</DesignTimeBuild>
+            {property}
+            """,
+            configuration: configuration,
+            includeCompilerTargets: true,
+            probeTargets: "NetWasmWriteCompilationIdentity");
+
+        Assert.Equal(value, project.Property("NetWasmTypeNames"));
+        Assert.Contains($"typeNames={value}", project.Items("NetWasmCompilationIdentityLine"));
+        if (written)
+        {
+            Assert.EndsWith("Names.wasm.type-symbols", project.Property("NetWasmTypeSymbolsPath"), StringComparison.Ordinal);
+            Assert.Contains("TypeSymbols", project.Items("NetWasmArtifactKind"));
+        }
+        else
+        {
+            Assert.Equal("", project.Property("NetWasmTypeSymbolsPath"));
+            Assert.DoesNotContain("TypeSymbols", project.Items("NetWasmArtifactKind"));
+        }
+        Assert.Contains("CoreModule", project.Items("NetWasmArtifactKind"));
+    }
+
+    // Only the three names are accepted, spelled exactly, besides the obsolete true and false below: the build stops
+    // before it compiles anything (#390).
+    [Theory]
+    [InlineData("full")]
+    [InlineData("None ")]
+    [InlineData("ExceptionTypeNames")]
+    public void TypeNamesTakeOnlyTheThreeValues(string value)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <NetWasmTypeNames>{value}</NetWasmTypeNames>
+            """, includeCompilerTargets: true);
+
+        var (exitCode, output) = project.RunTarget("NetWasmValidateTypeNames");
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("NWSDK116", output, StringComparison.Ordinal);
+        Assert.Contains("it must be exactly Full, ExceptionTypeNamesOnly or None.", output, StringComparison.Ordinal);
+    }
+
+    // true and false, the values before 0.18.0, read as Full and ExceptionTypeNamesOnly with warning NWSDK118, in any
+    // case as MSBuild booleans are: NetWasm.TUnit 0.14.2 to 0.17.0 set true, so their test projects keep building. The
+    // build then is the one the new value gives, with the type-symbols file that value writes.
+    [Theory]
+    [InlineData("true", "Full")]
+    [InlineData("True", "Full")]
+    [InlineData("false", "ExceptionTypeNamesOnly")]
+    [InlineData("FALSE", "ExceptionTypeNamesOnly")]
+    public void ObsoleteTypeNamesValuesReadAsTheirReplacementWithAWarning(string value, string replacement)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <AssemblyName>Names</AssemblyName>
+            <NetWasmTypeNames>{value}</NetWasmTypeNames>
+            """, includeCompilerTargets: true);
+
+        Assert.Equal(replacement, project.Property("NetWasmTypeNames"));
+        Assert.EndsWith("Names.wasm.type-symbols", project.Property("NetWasmTypeSymbolsPath"), StringComparison.Ordinal);
+        var (exitCode, output) = project.RunTarget("NetWasmValidateTypeNames");
+        Assert.True(exitCode == 0, output);
+        Assert.Contains("warning NWSDK118", output, StringComparison.Ordinal);
+        Assert.Contains(
+            $"NetWasmTypeNames '{value}' is obsolete and reads as {replacement}; set NetWasmTypeNames to Full, ExceptionTypeNamesOnly or None.",
+            output, StringComparison.Ordinal);
+        Assert.DoesNotContain("NWSDK116", output, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("Full")]
+    [InlineData("ExceptionTypeNamesOnly")]
+    [InlineData("None")]
+    public void EachTypeNamesValuePassesValidation(string value)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <NetWasmTypeNames>{value}</NetWasmTypeNames>
+            """, includeCompilerTargets: true);
+
+        var (exitCode, output) = project.RunTarget("NetWasmValidateTypeNames");
+        Assert.True(exitCode == 0, output);
+        Assert.DoesNotContain("NWSDK11", output, StringComparison.Ordinal);
+    }
+
+    // None writes no sidecar, so a path for one is a contradiction the build names rather than ignores.
+    [Fact]
+    public void NoTypeNamesRejectAnExplicitTypeSymbolsPath()
+    {
+        using var project = EvaluationProject.Create("""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <NetWasmTypeNames>None</NetWasmTypeNames>
+            <NetWasmTypeSymbolsPath>$(MSBuildProjectDirectory)/names.type-symbols</NetWasmTypeSymbolsPath>
+            """, includeCompilerTargets: true);
+
+        var (exitCode, output) = project.RunTarget("NetWasmValidateTypeNames");
+        Assert.NotEqual(0, exitCode);
+        Assert.Contains("NWSDK117", output, StringComparison.Ordinal);
+    }
+
+    // A build with None deletes the type-symbols file an earlier build in the same output wrote, so switching a
+    // project from Full to None leaves nothing for a deployment to pick up (#390); a build that writes the file
+    // leaves it to the compiler.
+    [Theory]
+    [InlineData("None", false)]
+    [InlineData("ExceptionTypeNamesOnly", true)]
+    [InlineData("Full", true)]
+    public void AnUnwrittenTypeSymbolsFileFromAnEarlierBuildIsDeleted(string value, bool kept)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            <AssemblyName>Names</AssemblyName>
+            <OutputPath>$(MSBuildProjectDirectory)/out/</OutputPath>
+            <AppendRuntimeIdentifierToOutputPath>false</AppendRuntimeIdentifierToOutputPath>
+            <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+            <NetWasmTypeNames>{value}</NetWasmTypeNames>
+            """, includeCompilerTargets: true, files: new Dictionary<string, string>
+        {
+            ["out/Names.wasm.type-symbols"] = "earlier build",
+        });
+        var earlier = System.IO.Path.Combine(project.ProjectDirectory, "out", "Names.wasm.type-symbols");
+        Assert.Equal(earlier, System.IO.Path.GetFullPath(project.Property("_NetWasmDefaultTypeSymbolsPath")));
+        Assert.True(File.Exists(earlier));
+
+        var (exitCode, output) = project.RunTarget("NetWasmRemoveUnwrittenSidecars");
+        Assert.True(exitCode == 0, output);
+        Assert.Equal(kept, File.Exists(earlier));
+    }
+
     [Fact]
     public void SymbolsSidecarsArePublishedForEveryDeploymentMode()
     {
@@ -1071,6 +1224,14 @@ public sealed class SdkRoutingTests
             Assert.Contains($"<MediaType>{mediaType}</MediaType>", compilerTargets, StringComparison.Ordinal);
             Assert.Contains($"$(OutputPath)$(AssemblyName).wasm.{role}", compilerTargets, StringComparison.Ordinal);
         }
+
+        // Each deployment mode lists the type-symbols file only where the build writes one (#390): with
+        // NetWasmTypeNames=None the path is empty, and an item for it would deploy a file that is not there.
+        const string listedWhenWritten =
+            "Include=\"$(NetWasmTypeSymbolsPath)\" Condition=\"'$(NetWasmTypeSymbolsPath)' != ''\"";
+        Assert.Equal(4, toolchainTargets.Split(listedWhenWritten, StringSplitOptions.None).Length - 1);
+        Assert.Equal(4, toolchainTargets.Split("Include=\"$(NetWasmTypeSymbolsPath)\"", StringSplitOptions.None).Length - 1);
+        Assert.Contains("<NetWasmArtifact " + listedWhenWritten + ">", compilerTargets, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1912,6 +2073,10 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmStructuredDiagnostics=$(NetWasmStructuredDiagnostics)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmDebugInfo=$(NetWasmDebugInfo)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmMethodSymbolsPath=$(NetWasmMethodSymbolsPath)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmTypeNames=$(NetWasmTypeNames)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmTypeSymbolsPath=$(NetWasmTypeSymbolsPath)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmDefaultTypeSymbolsPath=$(_NetWasmDefaultTypeSymbolsPath)" />
+                    <Message Importance="High" Text="__NETWASM_ITEM__NetWasmArtifactKind=@(NetWasmArtifact->'%(Kind)', '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_PROP__Features=$(Features)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmOptimization=$(NetWasmOptimization)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmManagedInliningHints=$(NetWasmManagedInliningHints)" />

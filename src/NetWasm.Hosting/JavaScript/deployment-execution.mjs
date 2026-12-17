@@ -7,6 +7,7 @@ import { validateInputSource } from "./input-source.mjs";
 import { validateOutputSink } from "./output-sink-stream.mjs";
 import { createManagedExceptionOutput } from "./managed-exception-output.mjs";
 import { reportUnexpectedFailure } from "./unexpected-failure.mjs";
+import { createSharedSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const factoryKeys = [
   "createFilesystem",
@@ -85,6 +86,9 @@ export function createDeploymentExecution(options) {
         "The execution host could not prepare application output.", error);
     }
 
+    // The sidecar mount runs before the loader here; both read the symbols files through one execution's shared reads,
+    // so each file is read once.
+    const sharedReads = createSharedSidecarReads();
     let outcome;
     try {
       outcome = await options.executeWithResources(Object.freeze({
@@ -92,7 +96,12 @@ export function createDeploymentExecution(options) {
         signal: input.signal,
         releaseActions: output.releaseActions,
         createFilesystem: () => options.createFilesystem(request.grants.preopens),
-        createMaterializer: options.createSidecarMaterializer,
+        createMaterializer: mountReadOnlyFile => {
+          const materialize = options.createSidecarMaterializer(mountReadOnlyFile);
+          return typeof materialize === "function"
+            ? request => materialize(Object.freeze({ ...request, sharedReads }))
+            : materialize;
+        },
         execute: async ({ filesystem, signal }) => {
           let providers;
           try {
@@ -119,7 +128,7 @@ export function createDeploymentExecution(options) {
 
           let result;
           try {
-            result = await executeWithProviders(providers, signal);
+            result = await executeWithProviders(providers, signal, sharedReads);
           } finally {
             await providers.release();
           }
@@ -140,13 +149,14 @@ export function createDeploymentExecution(options) {
     }
 
     // The executeStrategy that suits the deployment kind, over the prepared providers.
-    function executeWithProviders(providers, signal) {
+    function executeWithProviders(providers, signal, sharedReads) {
       if (manifest.deploymentKind !== "raw") {
         return executeStrategy(Object.freeze({
           artifacts: manifest.artifacts,
           contractKey: manifest.executionContract,
           imports: providers.componentImports,
           managedExceptionReporting: createManagedExceptionOutput(output.stderr),
+          sharedReads,
           signal,
         }));
       }
@@ -163,6 +173,7 @@ export function createDeploymentExecution(options) {
           stderr: output.stderr,
         })),
         providers: providers.rawProviders,
+        sharedReads,
         signal,
       }));
     }

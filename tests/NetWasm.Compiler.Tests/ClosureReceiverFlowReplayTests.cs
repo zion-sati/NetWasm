@@ -115,13 +115,17 @@ public sealed class ClosureReceiverFlowReplayTests
     // offset, but each keeps its call-site key and takes its own first-build admission. The declaration's union would
     // let the list call reach the array type's override, which the constant-argument reduction had specialized for what
     // the array call passes. A call whose key the first build did not record, or recorded for a declaration it does
-    // not stand for, takes the declaration's union, as does a call an inlined body brings: copies of one call can be
-    // inlined in one and kept in another, so its key may have been recorded for another copy's receivers.
+    // not stand for, takes the declaration's union. So does a call an inlined body brings, once a build optimized the
+    // body again: copies of one call can be inlined in one build and kept in another, so its key may have been recorded
+    // for another copy's receivers. A body only reductions rewrote was not inlined into again, and its inlined calls
+    // keep their keys' admissions as its own calls do.
     [Theory]
     [InlineData("kept")]
     [InlineData("unrecorded")]
     [InlineData("other declaration")]
     [InlineData("inlined")]
+    [InlineData("inlined, optimized again")]
+    [InlineData("inlined, optimized earlier")]
     public void ARenumberedBodysCallsKeepTheirOwnAdmissionsByCallSite(string keys)
     {
         var first = new ClosureReceiverFlow.Admissions(
@@ -159,22 +163,25 @@ public sealed class ClosureReceiverFlowReplayTests
             CallSite = keys switch
             {
                 "unrecorded" => CallSites.Decoded(77),
-                "inlined" => Inlined,
+                "inlined" or "inlined, optimized again" or "inlined, optimized earlier" => Inlined,
                 _ => CallSites.Decoded(31),
             },
         });
+        if (keys == "inlined, optimized again") ledger.OptimizedAgain.Add("Caller");
 
         var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger,
-            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true)).SiteAdmissions();
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true),
+            optimizedEarlier: keys == "inlined, optimized earlier" ? new HashSet<string>(StringComparer.Ordinal) { "Caller" } : null)
+            .SiteAdmissions();
 
         HashSet<CliTypeIdentity> union = [ArraySeq, ListSeq];
         switch (keys)
         {
-            case "kept":
+            case "kept" or "inlined":
                 Assert.Equal([ArraySeq], sites["Caller@22"].Receivers);
                 Assert.Equal([ListSeq], sites["Caller@33"].Receivers);
                 break;
-            case "unrecorded" or "inlined":
+            case "unrecorded" or "inlined, optimized again" or "inlined, optimized earlier":
                 Assert.Equal([ArraySeq], sites["Caller@22"].Receivers);
                 Assert.Equal(union, sites["Caller@33"].Receivers);
                 break;
@@ -535,6 +542,56 @@ public sealed class ClosureReceiverFlowReplayTests
             return;
         }
         Assert.Equal([ArraySeq], Assert.Single(sites).Value.Receivers);
+    }
+
+    // A loop twin made since the first build compiles its method's IL, but the optimizer inlined into it on its own:
+    // a call it has with an inlined key takes the union of its method's calls of the declaration, not what the method's
+    // own call with that key admitted. Its own IL's calls still answer by their keys.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AStandInsInlinedCallTakesItsMethodsUnion(bool inlined)
+    {
+        var definition = new MethodDefinitionModel(new EntityKey(ValidationTestData.Assembly, 0x06000005),
+            new EntityKey(ValidationTestData.Assembly, 0x02000001), "Work", true, MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var owner = CliTypeIdentity.Named(ValidationTestData.Assembly, "", "Unit", false);
+        var original = new MethodInstanceModel(definition, owner, [], definition.Signature);
+        var twin = LoopTwins.Of(original);
+        var key = inlined ? Inlined : CallSites.Decoded(7);
+        var first = new ClosureReceiverFlow.Admissions(
+            new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+            new Dictionary<string, ClosureReceiverFlow.MethodCalls>
+            {
+                [original.CanonicalName] = new(
+                    [(7, MapToString.CanonicalName), (8, MapToString.CanonicalName)],
+                    new Dictionary<string, ReceiverFlowAdmission>
+                    {
+                        [$"{original.CanonicalName}@7"] = new([ArraySeq], Bounded: false),
+                        [$"{original.CanonicalName}@8"] = new([ListSeq], Bounded: false),
+                    },
+                    Declarations: new Dictionary<string, ImmutableArray<string>>
+                    {
+                        [MapToString.CanonicalName] = [$"{original.CanonicalName}@7", $"{original.CanonicalName}@8"],
+                    },
+                    CallSites: new Dictionary<long, ImmutableArray<(string Site, string Declaration)>>
+                    {
+                        [key] = [($"{original.CanonicalName}@7", MapToString.CanonicalName)],
+                    }),
+            });
+        var ledger = new ReachabilityLedger();
+        foreach (var method in new[] { original, twin })
+        {
+            var body = ValidationTestData.ManagedMethodBody(
+                [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())], method.Definition, method);
+            if (method.IsConstructed) ledger.ConstructedMethods.Add(method.CanonicalName, body);
+            else ledger.Methods.Add(method.Definition.Key, body);
+        }
+        ledger.DispatchDeclarations.Add($"{twin.CanonicalName}@9", Call(twin.CanonicalName, 9, MapToString) with { CallSite = key });
+
+        var sites = ClosureReceiverFlow.Replay(first, static (_, _) => false, ledger, ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            new ReplayedExpansions(verifies: true)).SiteAdmissions();
+
+        Assert.Equal(inlined ? [ArraySeq, ListSeq] : [ArraySeq], Assert.Single(sites).Value.Receivers);
     }
 
     // A bounded call admits every target of its slot use within its bounds. A reduction that reaches new code adds

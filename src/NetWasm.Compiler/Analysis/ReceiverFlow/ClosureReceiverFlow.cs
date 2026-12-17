@@ -302,7 +302,7 @@ internal sealed class ClosureReceiverFlow
                 group.GroupBy(static call => call.Declaration.Declaration.CanonicalName, StringComparer.Ordinal)
                     .ToDictionary(static calls => calls.Key, static calls => calls.Select(static call => call.Site)
                         .ToImmutableArray(), StringComparer.Ordinal),
-                group.Where(static call => call.Declaration.CallSite > 0)
+                group.Where(static call => call.Declaration.CallSite != 0)
                     .GroupBy(static call => call.Declaration.CallSite)
                     .ToDictionary(static calls => calls.Key, static calls => calls
                         .Select(static call => (call.Site, call.Declaration.Declaration.CanonicalName)).ToImmutableArray())));
@@ -441,10 +441,10 @@ internal sealed class ClosureReceiverFlow
             foreach (var group in GatedCalls(Ledger).GroupBy(static call => call.Declaration.Caller, StringComparer.Ordinal))
             {
                 (string Method, MethodCalls Calls)? first = null;
+                var optimizedAgain = Ledger.OptimizedAgain.Contains(group.Key) || _optimizedEarlier.Contains(group.Key);
                 if (_replayedMethods.TryGetValue(group.Key, out var calls))
                 {
-                    if (!Ledger.OptimizedAgain.Contains(group.Key) && !_optimizedEarlier.Contains(group.Key) &&
-                        calls.Calls.SetEquals(AsFirstBuilt(group.Key, group)))
+                    if (!optimizedAgain && calls.Calls.SetEquals(AsFirstBuilt(group.Key, group)))
                     {
                         foreach (var (site, declaration) in group)
                         {
@@ -456,12 +456,14 @@ internal sealed class ClosureReceiverFlow
                     first = (group.Key, calls);
                 }
                 if ((first ?? StandIn(group.Key)) is not { } own) continue;
+                // Only the method's own body, as the first build optimized it, has the inlined calls its record has.
+                var inlinedKeys = first is not null && !optimizedAgain;
                 var sources = Sources(group.Key, own);
                 // The calls of one slot use in the body that keep no recorded call's key take one admission.
                 var unions = new Dictionary<DispatchSlot, ReceiverFlowAdmission?>();
                 foreach (var (site, declaration) in group)
                 {
-                    if (ByCallSite(group.Key, declaration, own) is { } kept)
+                    if (ByCallSite(group.Key, declaration, own, inlinedKeys) is { } kept)
                     {
                         replayed.Add(site, kept);
                         continue;
@@ -548,18 +550,25 @@ internal sealed class ClosureReceiverFlow
     // would also take the receivers of the body's other calls of that declaration: a method that calls set_TwoDigitYearMax
     // on a GregorianCalendar with 2060 and on a calendar that keeps Calendar's setter with 2029 would reach Calendar's
     // setter with 2060, where the constant-argument reduction had specialized it for the 2029 its one caller passed.
-    // Only a call the method's own IL makes answers by its key (CallSites.Decoded; ReplayOf records no other). The
-    // copies of one call need not share what happens to them later: a terminal continuation's suffix is copied at each
-    // return of the callee inlined before it, and a later inlining round may inline one copy and keep another. The
-    // calls an inlined copy brings carry keys made from its call's, which a body optimized again would give the kept
-    // copy's inlined calls too, with admissions that saw only the other copy's receivers. An own call's record holds
-    // every copy the first build kept, and a later rewrite starts from that optimized body, so it has no other.
+    // A call an inlined body brings (an inlined key) answers by its key only in the method's own body that no build
+    // optimized again since the first (inlinedKeys). The copies of one call need not share what happens to them later:
+    // a terminal continuation's suffix is copied at each return of the callee inlined before it, and a later inlining
+    // round may inline one copy and keep another. The calls an inlined copy brings carry keys made from its call's,
+    // which a body optimized again would give the kept copy's inlined calls too, with admissions that saw only the
+    // other copy's receivers. A body only the reductions rewrote since was not inlined into again (ReachableMethodAnalyzer
+    // proves a rewritten body and optimizes only one OptimizesAgain asks for), so every call it has with an inlined key
+    // is one the record holds. Taking the union, a method that inlines MethodBase.Invoke(object, object[]) on its own
+    // override and on a type that keeps the base's would, once a decided branch renumbered it, reach the override from
+    // the other call with the null it passes, where the constant-argument reduction had specialized the override for
+    // the object the first call passes. An own call's record holds every copy the first build kept, and a later rewrite
+    // starts from that optimized body, so it has no other. A loop twin or known-argument copy (StandIn) was optimized on
+    // its own, and answers only its own IL's calls.
     // Null, for the declaration's union, where the call has no key of its own, the record has no call with it, or one
     // of those calls had a declaration the call's does not stand for or had no admission.
     private ReceiverFlowAdmission? ByCallSite(string caller, DispatchDeclaration declaration,
-        (string Method, MethodCalls Calls) own)
+        (string Method, MethodCalls Calls) own, bool inlinedKeys)
     {
-        if (declaration.CallSite <= 0 || own.Calls.CallSites is not { } keyed ||
+        if (declaration.CallSite == 0 || declaration.CallSite < 0 && !inlinedKeys || own.Calls.CallSites is not { } keyed ||
             !keyed.TryGetValue(declaration.CallSite, out var firstCalls))
         {
             return null;

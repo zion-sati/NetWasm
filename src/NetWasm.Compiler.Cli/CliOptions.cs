@@ -107,7 +107,9 @@ internal sealed record CompileCliOptions(
     public string? CompilerMetadata { get; init; }
     public string? TypeSymbols { get; init; }
     public string? MethodSymbols { get; init; }
-    public bool TypeNames { get; init; }
+    // The names the type-symbols sidecar holds, as the SDK's NetWasmTypeNames spells them; ExceptionTypeNamesOnly
+    // when -typenames is absent.
+    public TypeNameScope TypeNames { get; init; } = TypeNameScope.ExceptionTypeNamesOnly;
     // The collector the program is compiled for; none when -gc is absent.
     public RuntimeCollector? Collector { get; init; }
     public string? CallbackObject { get; init; }
@@ -239,7 +241,7 @@ internal sealed record CompileCliOptions(
             CompilerMetadata = options.Single("compilermetadata"),
             TypeSymbols = options.Single("typesymbols"),
             MethodSymbols = options.Single("methodsymbols"),
-            TypeNames = options.Toggle("typenames"),
+            TypeNames = ParseTypeNames(options.Single("typenames")),
             Collector = ParseCollector(options.Single("gc")),
             CallbackObject = options.Single("callbackobject"),
             Wit = options.Single("wit"),
@@ -408,6 +410,14 @@ internal sealed record CompileCliOptions(
         : RuntimeCollector.Named(value) ?? throw CliOptionException.Create(
             "-gc must be " + string.Join(", ", RuntimeCollector.All.Take(RuntimeCollector.All.Length - 1)
                 .Select(collector => $"'{collector.Name}'")) + $" or '{RuntimeCollector.All[^1].Name}'");
+
+    internal static TypeNameScope ParseTypeNames(string? value) => value switch
+    {
+        null or "ExceptionTypeNamesOnly" => TypeNameScope.ExceptionTypeNamesOnly,
+        "Full" => TypeNameScope.Full,
+        "None" => TypeNameScope.None,
+        _ => throw CliOptionException.Create("-typenames must be 'Full', 'ExceptionTypeNamesOnly' or 'None'"),
+    };
 
     internal static FinalWasmOptimization ParseOptimization(string? value) => value switch
     {

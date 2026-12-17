@@ -363,6 +363,7 @@ function createDirectExport({
     let w2 = 0;
     let w3 = 0;
     let invoked = false;
+    let failure;
     try {
       if (count > 0) w0 = l0(arguments[p0], handles);
       if (count > 1) w1 = l1(arguments[p1], handles);
@@ -384,7 +385,8 @@ function createDirectExport({
       }
       return liftReturn === null ? undefined : liftReturn(value, getMemory, handles, target, targetLayout);
     } catch (cause) {
-      throw callFailure(cause);
+      // The failure is made here, before the handles are released, and thrown once they are.
+      failure = callFailure(cause);
     } finally {
       // Strings and handle values first, in the order their handles were taken, as lowerArguments records them.
       if (transientSlots !== 0) releaseSlots(handles, transientSlots, w0, w1, w2, w3);
@@ -392,6 +394,7 @@ function createDirectExport({
       if (!invoked && objectSlots !== 0) releaseSlots(handles, objectSlots, w0, w1, w2, w3);
       leaveExport();
     }
+    throw failure;
     },
   }.managedExport);
 }

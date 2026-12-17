@@ -17,6 +17,7 @@ import { createProviderExecutionComposition } from "./provider-execution-composi
 import { selectProviderKind } from "./provider-kind-selector.mjs";
 import { createScopeReleaseCommand } from "./scope-release-command.mjs";
 import { selectProgramSidecars } from "./program-sidecar-selector.mjs";
+import { createSharedSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const optionKeys = ["configuration", "manifestUrl", "platform", "stderr", "stdout"];
 const configurationKeys = ["applicationImports", "arguments", "environment", "grants"];
@@ -107,8 +108,12 @@ export function createBrowserComponentExportSession(options) {
         throw new TypeError(
           "browser component export-session deployment identity is invalid");
       }
+      // The loader reads the symbols files first and the sidecar mount after it; both read through this open's
+      // shared reads, so each file is read once.
+      const sharedReads = createSharedSidecarReads();
       const loaded = await loadComponent(Object.freeze({
         artifacts: manifest.artifacts,
+        sharedReads,
         signal: null,
       }));
 
@@ -129,6 +134,7 @@ export function createBrowserComponentExportSession(options) {
       });
       const mount = await materializeSidecars(Object.freeze({
         selection,
+        sharedReads,
         signal: null,
       }));
       if (mount !== null) releaseActions.push(mount.release);

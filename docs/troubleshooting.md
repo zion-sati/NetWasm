@@ -57,8 +57,19 @@ the library works. Set
 download. Set it to `false` and libraries report their full messages.
 
 **A type's name reads `type#` and a number.** The project sets
-`NetWasmTypeNames=false`, which leaves names out. Remove it to get names back;
-a program that never reads a name pays nothing for them either way.
+`NetWasmTypeNames` to `ExceptionTypeNamesOnly` or `None`, which leave names
+out. Remove it, or set `Full`, the default, to get names back; a program that
+never reads a name pays nothing for them either way.
+
+**The build stops with `NWSDK116`.** `NetWasmTypeNames` takes `Full`,
+`ExceptionTypeNamesOnly` or `None`, spelled exactly.
+
+**Warning `NWSDK118`: `NetWasmTypeNames` 'true' is obsolete.** Earlier
+releases took `true` and `false`. They still work: `true` reads as `Full` and
+`false` as `ExceptionTypeNamesOnly`. Set the new value to drop the warning.
+NetWasm.TUnit, from 0.14.2 on, sets `true` for a test project that leaves the
+property unset, so such a project gets the warning until it sets
+`<NetWasmTypeNames>Full</NetWasmTypeNames>` itself.
 
 **Local time is UTC.** NetWasm never takes the time zone from the host: set
 the `TZ` environment variable and ship the zone's data, as

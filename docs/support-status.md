@@ -79,7 +79,14 @@ service) or NetWasm's Node.js and browser hosts, must implement the imports
 declared by the selected world. NetWasm never uses WASI Preview 1; an engine
 without the Component Model can load a plain core module (`<OutputType>CoreModule</OutputType>`),
 which has no WASI, so its system APIs throw `PlatformNotSupportedException`
-unless the host provides those services through the module's world.
+unless the host provides those services through the module's world. Besides its
+world, such a module imports one function of NetWasm's when the program uses
+randomized hashing (string hash codes, `HashCode`, and the dictionaries and
+records built on them) or creates an unseeded `Random`: `get-random-u64` from
+`cm32p2|netwasm:runtime/random@1` (`cm64p2|` on wasm64). It takes nothing and
+returns an `i64` of fresh random bits on every call; they seed randomized
+hashing against hash flooding, so the host should take them from a secure
+source.
 
 | Project | Output | Runs in |
 | --- | --- | --- |
@@ -88,7 +95,7 @@ unless the host provides those services through the module's world.
 | HTTP service (a Component whose world is `service`) | Component, `wasi:http/service` | `wasmtime serve`, Spin, wasmCloud |
 | WIT worker (`<OutputType>WitWebWorker</OutputType>`) | Component with the application's world | Browser workers |
 | JavaScript module (`<OutputType>JsModule</OutputType>`) | Raw core module and NetWasm's JavaScript host | Browser pages and workers, Node.js |
-| Plain core module (`<OutputType>CoreModule</OutputType>`) | Self-contained core module importing only its world, no WASI | Any engine with the required features |
+| Plain core module (`<OutputType>CoreModule</OutputType>`) | Self-contained core module importing only its world (and NetWasm's random bits when it uses randomized hashing), no WASI | Any engine with the required features |
 
 ## Conditional capabilities and deployment inputs
 
@@ -185,23 +192,25 @@ frames' C# lines; see [debug information](#debug-information-dwarf).
 
 ### Type names
 
-A program carries no type names itself. `NetWasmTypeNames`, on in every
-configuration, writes every type's names, and the names of the assemblies
-`Type.Assembly` can return, to `<program>.wasm.type-symbols` beside the program
-when the program reads a name, and the program loads them at startup (see
+A program carries no type names itself. `NetWasmTypeNames=Full`, the default in
+every configuration, writes every type's names to `<program>.wasm.type-symbols`
+beside the program when the program reads a name, and the program loads them at
+startup (see
 [program sidecars](diagnostics.md#program-sidecars)). A program that never reads
 a name carries neither the names nor the code that loads them. Names form as
 .NET forms them: `typeof(List<int>).FullName` is
 ``System.Collections.Generic.List`1[[System.Int32, NetWasm.CoreLib, Version=…, Culture=neutral, PublicKeyToken=null]]``,
 its `ToString()` is ``System.Collections.Generic.List`1[System.Int32]``, and
 `Assembly.FullName` and `GetName()` read the assembly's display name. CoreLib's
-assembly is `NetWasm.CoreLib`, where .NET's is `System.Private.CoreLib`.
+assembly is `NetWasm.CoreLib`, where .NET's is `System.Private.CoreLib`. An
+assembly's name does not depend on `NetWasmTypeNames`: a program that reads one
+carries its assemblies' names in its own module.
 
-Built with `NetWasmTypeNames=false`, or run where its host mounts no sidecars, a
-program has no type names. `Type.Name`, `Type.FullName` and `Type.ToString()`
+Built with `NetWasmTypeNames` set to `ExceptionTypeNamesOnly` or `None`, or run
+where its host mounts no sidecars, a program has no type names. `Type.Name`, `Type.FullName` and `Type.ToString()`
 return `type#<id>`, the type's runtime type ID in decimal (`type#37`), whether
 the `Type` came from `typeof` or `GetType()`. `Type.Namespace` returns `null`,
-and `Type.AssemblyQualifiedName` returns `type#37, <Assembly name unavailable>`.
+and `Type.AssemblyQualifiedName` returns `type#37, ` and the assembly's name.
 The default `Object.ToString()` returns the same text, and `Exception.ToString()`
 and framework messages that name a type use it. Each type has its own text, the
 same however code reaches the type, so a dictionary keyed by type name keeps

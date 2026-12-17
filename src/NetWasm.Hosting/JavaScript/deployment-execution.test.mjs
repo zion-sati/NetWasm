@@ -123,11 +123,38 @@ test("executes a component through validated providers and owned resources", asy
   assert.notEqual(providerRequest.stderr, stderr);
   const strategyRequest = f.calls.find(([name]) => name === "strategy")[1];
   assert.deepEqual(Object.keys(strategyRequest).sort(), [
-    "artifacts", "contractKey", "imports", "managedExceptionReporting", "signal",
+    "artifacts", "contractKey", "imports", "managedExceptionReporting", "sharedReads", "signal",
   ]);
   assert.equal(strategyRequest.imports, componentImports);
   assert.equal(typeof strategyRequest.managedExceptionReporting.reportImmediate, "function");
   assert.equal(typeof strategyRequest.managedExceptionReporting.reportEnriched, "function");
+});
+
+// Issue 390: the sidecar mount runs before the loader on this path; both read the symbols files through one
+// execution's shared reads, so each file is read once.
+for (const kind of ["component", "raw"]) {
+  test(`the ${kind} sidecar mount and loader share one execution's reads`, async () => {
+    const f = fixture({ loadManifest: async () => manifest(kind) });
+    await f.execute(execution());
+    const mountRequest = f.calls.find(([name]) => name === "materialize")[1];
+    const strategyRequest = f.calls.find(([name]) => name === "strategy")[1];
+    assert.deepEqual(Object.keys(mountRequest).sort(), ["selection", "sharedReads", "signal"]);
+    assert.equal(typeof mountRequest.sharedReads.wrap, "function");
+    assert.strictEqual(strategyRequest.sharedReads, mountRequest.sharedReads);
+
+    await f.execute(execution());
+    const mounts = f.calls.filter(([name]) => name === "materialize");
+    assert.notStrictEqual(mounts[1][1].sharedReads, mountRequest.sharedReads);
+  });
+}
+
+test("a materializer factory that returns no action fails the sidecar mount", async () => {
+  const f = fixture({ createSidecarMaterializer: () => null });
+  const outcome = await f.execute(execution());
+  assert.deepEqual([outcome.completionKind, outcome.primaryFailure.code], [
+    "hostFailure", "host.sidecar-materialize",
+  ]);
+  assert.equal(f.calls.some(([name]) => name === "strategy"), false);
 });
 
 test("derives raw interop from the root and never from the public request", async () => {
@@ -137,7 +164,7 @@ test("derives raw interop from the root and never from the public request", asyn
   assert.equal(outcome.exitCode, 17);
   const strategyRequest = f.calls.find(([name]) => name === "strategy")[1];
   assert.deepEqual(Object.keys(strategyRequest).sort(), [
-    "artifacts", "contractKey", "prepareInterop", "providers", "signal",
+    "artifacts", "contractKey", "prepareInterop", "providers", "sharedReads", "signal",
   ]);
   assert.equal(strategyRequest.providers, rawProviders);
   const interop = Object.freeze({ abi: {}, adapter: {}, manifest: {} });

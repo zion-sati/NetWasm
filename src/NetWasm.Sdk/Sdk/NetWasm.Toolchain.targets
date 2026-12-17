@@ -1036,7 +1036,7 @@
         <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmDeploymentArtifact>
-      <_NetWasmDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
@@ -1242,7 +1242,7 @@
         <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmBrowserDeploymentArtifact>
-      <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
@@ -1513,7 +1513,7 @@
         <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmWorkerDeploymentArtifact>
-      <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
@@ -1713,7 +1713,7 @@
         <Role>worker-javascript</Role>
         <MediaType>text/javascript</MediaType>
       </_NetWasmWitWorkerDeploymentArtifact>
-      <_NetWasmWitWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmWitWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>

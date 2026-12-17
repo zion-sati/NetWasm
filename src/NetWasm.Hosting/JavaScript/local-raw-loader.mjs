@@ -4,9 +4,10 @@
 import { createLocalArtifactTransport } from "./local-artifact-transport.mjs";
 import { importLocalVerifiedModule } from "./local-verified-module-importer.mjs";
 import { loadRawArtifacts } from "./raw-artifact-loader.mjs";
+import { shareSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const factoryKeys = Object.freeze(["manifestPath"]);
-const requestKeys = new Set(["artifacts", "signal"]);
+const requestKeys = new Set(["artifacts", "sharedReads", "signal"]);
 const requiredRequestKeys = Object.freeze(["artifacts"]);
 
 export function createLocalRawLoader(options) {
@@ -15,12 +16,12 @@ export function createLocalRawLoader(options) {
 
   return Object.freeze(function loadLocalRaw(request = {}) {
     assertRequest(request);
-    const { artifacts, signal = null } = request;
+    const { artifacts, sharedReads, signal = null } = request;
     return loadRawArtifacts({
       deploymentKind: "raw",
       artifacts,
       signal,
-      readArtifact: transport.readArtifact,
+      readArtifact: shareSidecarReads(sharedReads, transport.readArtifact),
       hashBytes: transport.hashBytes,
       importModule: importLocalVerifiedModule,
       compileModule: bytes => WebAssembly.compile(bytes),

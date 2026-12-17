@@ -8,6 +8,10 @@
     <IsPackable>false</IsPackable>
     <!-- NetWasm qualifies against the previous TUnit release. -->
     <NetWasmTUnitPackageVersion>0.16.0</NetWasmTUnitPackageVersion>
+    <!-- That release's props set NetWasmTypeNames to true when a project leaves it empty, which the SDK reads as Full
+         with obsolete warning NWSDK118; this file is imported before package props, so the suites name Full and
+         build without it. -->
+    <NetWasmTypeNames>Full</NetWasmTypeNames>
     <!-- System.Text.Encodings.Web, System.Net.Requests and System.Net.Http grant their suites internals under
          upstream's Open key. -->
     <SignAssembly>true</SignAssembly>

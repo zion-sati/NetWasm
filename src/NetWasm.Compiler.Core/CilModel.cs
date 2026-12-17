@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 
@@ -238,9 +239,11 @@ public sealed record CilMethodBody(
     ImmutableArray<CilInstruction> Instructions)
 {
     // Decoded IL holds no switch: the decoder lowers each one to compare-and-branch tests (CilSwitchLowerer) and no
-    // later pass makes one, so analyses, rewrites and emission handle none. A body made with one fails where it is made.
-    public ImmutableArray<CilInstruction> Instructions { get; init => field = WithoutSwitches(value); } =
-        WithoutSwitches(Instructions);
+    // later pass makes one, so analyses, rewrites and emission handle none. Each instruction has its own offset, as the
+    // rewrites that look instructions up by offset need. A body made otherwise fails where it is made, not in the pass
+    // that first looks it up.
+    public ImmutableArray<CilInstruction> Instructions { get; init => field = Validated(value); } =
+        Validated(Instructions);
 
     public ArrayBoundsProof? ArrayBoundsProof { get; init; }
 
@@ -297,15 +300,33 @@ public sealed record CilMethodBody(
     // PlatformNotSupportedException, and NW1025 reports it at build time.
     public UndefinedUnsafeAccessor? UndefinedAccessor { get; init; }
 
-    private static ImmutableArray<CilInstruction> WithoutSwitches(ImmutableArray<CilInstruction> instructions)
+    private static ImmutableArray<CilInstruction> Validated(ImmutableArray<CilInstruction> instructions)
     {
         if (instructions.IsDefault) return instructions;
+        var increasing = true;
+        var previous = int.MinValue;
         foreach (var instruction in instructions)
         {
             if (instruction.Operation == CilOperation.Switch)
             {
                 throw new InvalidOperationException(
                     $"A method body holds a switch at IL_{instruction.Offset:x4}; switches are lowered when IL is decoded.");
+            }
+            increasing &= instruction.Offset > previous;
+            previous = instruction.Offset;
+        }
+        // Offsets almost always increase, which makes them distinct without a set.
+        if (!increasing)
+        {
+            var seen = new HashSet<int>();
+            foreach (var instruction in instructions)
+            {
+                if (!seen.Add(instruction.Offset))
+                {
+                    throw new InvalidOperationException(
+                        $"A method body holds two instructions at IL_{instruction.Offset:x4}; each instruction of a " +
+                        "body has its own offset.");
+                }
             }
         }
         return instructions;
