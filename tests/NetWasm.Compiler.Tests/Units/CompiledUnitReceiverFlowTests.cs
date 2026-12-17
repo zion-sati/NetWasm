@@ -39,6 +39,15 @@ public sealed class CompiledUnitReceiverFlowTests
         public static class Unchanged { public static int Measure() => Store.Value.Map(value => value.ToString()).Count(); }
         """;
 
+    private const string Before = """
+        namespace Flow;
+        public static class Entry
+        {
+            private static readonly Seq<int> Other = new ListSeq<int>([5, 6, 7]);
+            public static int Run(int input) => Unchanged.Measure() + Other.Map(value => value.ToString()).Count();
+        }
+        """;
+
     [Theory]
     [InlineData(FinalWasmOptimization.None)]
     [InlineData(FinalWasmOptimization.Oz)]
@@ -49,14 +58,7 @@ public sealed class CompiledUnitReceiverFlowTests
         var library = assets.CompileSource("Flow.Library", Library);
         // Both versions construct a ListSeq<int> and map it to string elsewhere, so the program's types and methods are
         // the same; only the second brings the ListSeq to the unchanged method's call.
-        var before = assets.CompileSource("Flow.App", """
-            namespace Flow;
-            public static class Entry
-            {
-                private static readonly Seq<int> Other = new ListSeq<int>([5, 6, 7]);
-                public static int Run(int input) => Unchanged.Measure() + Other.Map(value => value.ToString()).Count();
-            }
-            """, library);
+        var before = assets.CompileSource("Flow.App", Before, library);
         var options = new CompilerOptions(before, [assets.CoreLib, library], "Flow.Entry", "Run", [], WasmTarget.Wasm32,
             Optimization: optimization)
         {
@@ -92,5 +94,35 @@ public sealed class CompiledUnitReceiverFlowTests
 
         Assert.True(kept.ApplicationModule.AsSpan().SequenceEqual(clean.ApplicationModule),
             "the kept compile reused a unit whose call lost the new receiver");
+    }
+
+    // An audit build checks the receiver of each call the flow narrowed (here the unchanged method's, which only an
+    // ArraySeq reaches). A compile that replays the last one (the early cutoff, and verification of it) keeps the check:
+    // each replayed body is the one emission writes.
+    [Fact]
+    public void AnAuditedCallReplaysWithItsAudit()
+    {
+        using var assets = TestAssets.Create();
+        var library = assets.CompileSource("Flow.Library", Library);
+        var options = new CompilerOptions(assets.CompileSource("Flow.App", Before, library), [assets.CoreLib, library],
+            "Flow.Entry", "Run", [], WasmTarget.Wasm32, Optimization: FinalWasmOptimization.None)
+        {
+            ReceiverFlowAudit = true,
+        };
+        var plain = NetWasmCompiler.Compile(options).ApplicationModule;
+        var units = Path.Combine(assets.Directory, "obj");
+        foreach (var step in new[] { "cold", "unchanged" })
+        {
+            var restored = NetWasmCompiler.Compile(options with
+            {
+                IntermediateOutputPath = units,
+                CompiledUnits = true,
+                VerifyCompiledUnits = true,
+            }).ApplicationModule;
+            Assert.True(plain.AsSpan().SequenceEqual(restored), $"{step}: the module differs from a plain compile");
+        }
+
+        var summary = File.ReadAllText(Path.Combine(units, "netwasm-units", "last-compile.txt"));
+        Assert.Matches(@"replayed [1-9]\d*, missed 0;", summary);
     }
 }

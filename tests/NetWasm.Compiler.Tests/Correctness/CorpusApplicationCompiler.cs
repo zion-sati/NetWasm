@@ -30,10 +30,11 @@ internal sealed class CorpusApplicationCompiler(
         var requestPath = compilerRequest.ModulePath + ".request.json";
         var responsePath = compilerRequest.ModulePath + ".response.json";
         requests.Write(requestPath, compilerRequest);
+        // Each compile the host makes for the request gets the per-process limit.
         var request = new QualifiedProcessRequest(
             environment.DotNetPath,
             [environment.CompilerHostPath, requestPath, responsePath],
-            environment.ProcessTimeout)
+            environment.ProcessTimeout * environment.CompilerHostCompiles)
         {
             Progress = (completed, total) => progress.ReportCompilerPhases(
                 compilation.Fixture.Name, compilerRequest.Target, completed, total),

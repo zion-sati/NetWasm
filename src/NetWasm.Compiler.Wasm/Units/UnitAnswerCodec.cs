@@ -20,7 +20,7 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// </summary>
 internal static class UnitAnswerCodec
 {
-    private const byte Format = 4;
+    private const byte Format = 5;
 
     // The answer's encoding, or null for a kind that keeps no value. A site's caller is the
     // key's own ("caller@offset"), so it is written only when it is not.
@@ -157,8 +157,8 @@ internal static class UnitAnswerCodec
                     writer.Int(guard.Address);
                     writer.Bool(guard.Direct is not null);
                     if (guard.Direct is { } direct) writer.Entity(direct);
+                    // The function index is the recording compile's; a replay takes the last compile's from its plans.
                     writer.String(guard.Constructed);
-                    writer.Int(guard.FunctionIndex.IsPresent ? guard.FunctionIndex.Value : -1);
                     break;
                 }
             case UnitQueryKind.ExceptionMetadata:
@@ -200,6 +200,16 @@ internal static class UnitAnswerCodec
                     // Whether receiver flow alone decides its targets, so its emission keeps no unchecked fallback: a
                     // site decoded without it replayed with the fallback a compile under receiver flow left out.
                     writer.Bool(site.PreciseTargets);
+                    // The receiver flow audit's receivers, message and failure method, which an audit build's emission
+                    // checks the receiver with: a site decoded without them replayed with no check. An audited site
+                    // carries all three (ReceiverFlowReportingClosureBuilder sets them together).
+                    writer.Bool(!site.AuditedReceivers.IsDefault);
+                    if (!site.AuditedReceivers.IsDefault)
+                    {
+                        writer.Types(site.AuditedReceivers);
+                        writer.String(site.AuditMessage);
+                        writer.Method(site.AuditFailure!);
+                    }
                     tail = writer.Length;
                     writer.Int(site.Targets.Length);
                     foreach (var target in site.Targets)
@@ -446,11 +456,7 @@ internal static class UnitAnswerCodec
                     var address = reader.Int();
                     EntityKey? direct = reader.Bool() ? reader.Entity() : null;
                     var constructed = reader.String();
-                    var function = reader.Int();
-                    value = new UnitLookup<StaticInitializerGuard>(true, new(address, direct, constructed)
-                    {
-                        FunctionIndex = function >= 0 ? OptionalFunctionIndex.At(function) : OptionalFunctionIndex.Missing,
-                    });
+                    value = new UnitLookup<StaticInitializerGuard>(true, new(address, direct, constructed));
                     break;
                 }
             case UnitQueryKind.ExceptionMetadata:
@@ -482,6 +488,9 @@ internal static class UnitAnswerCodec
                     var declaration = reader.Method();
                     var shares = reader.Bool();
                     var precise = reader.Bool();
+                    var audited = reader.Bool() ? reader.Types() : default;
+                    var message = audited.IsDefault ? null : reader.String();
+                    var failure = audited.IsDefault ? null : reader.Method();
                     var count = reader.Int();
                     var targets = ImmutableArray.CreateBuilder<DispatchTargetModel>(count);
                     for (var index = 0; index < count; index++)
@@ -493,6 +502,9 @@ internal static class UnitAnswerCodec
                     {
                         SharesObjectDispatch = shares,
                         PreciseTargets = precise,
+                        AuditedReceivers = audited,
+                        AuditMessage = message,
+                        AuditFailure = failure,
                     };
                 });
                 break;

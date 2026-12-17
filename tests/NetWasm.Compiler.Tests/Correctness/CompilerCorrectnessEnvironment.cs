@@ -21,6 +21,15 @@ internal sealed record CompilerCorrectnessEnvironment(
     internal const string BuildConfigurationEnvironmentVariable =
         "NETWASM_TEST_BUILD_CONFIGURATION";
 
+    internal const string CompiledUnitsEnvironmentVariable = "NETWASM_TEST_COMPILED_UNITS";
+
+    // The compiles the compiler host makes for one request, each allowed ProcessTimeout: the request's own and, under
+    // NETWASM_TEST_COMPILED_UNITS=verify, up to three more (a plain one when the request itself uses compiled units,
+    // then capturing and restoring; CompilerHostUnitVerification).
+    public int CompilerHostCompiles { get; init; } = 1;
+
+    public static int CompilesPerRequest(string? compiledUnits) => compiledUnits == "verify" ? 4 : 1;
+
     public static CompilerCorrectnessEnvironment Discover(string? startDirectory = null)
     {
         var repositoryRoot = TestAssets.FindRepositoryRoot(startDirectory);
@@ -53,7 +62,10 @@ internal sealed record CompilerCorrectnessEnvironment(
             Path.Combine(repositoryRoot, "tests", "NetWasm.Testing.CompilerHost",
                 "bin", configuration, "net10.0", "NetWasm.Testing.CompilerHost.dll"),
             // Ten minutes unless NETWASM_TEST_EXECUTION_TIMEOUT_SECONDS sets it for a slow machine (ProcessExits).
-            ProcessExits.Limit);
+            ProcessExits.Limit)
+        {
+            CompilerHostCompiles = CompilesPerRequest(Environment.GetEnvironmentVariable(CompiledUnitsEnvironmentVariable)),
+        };
     }
 
     internal static string ResolveBuildConfiguration(

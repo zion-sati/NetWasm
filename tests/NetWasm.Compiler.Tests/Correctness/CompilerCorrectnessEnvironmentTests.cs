@@ -78,5 +78,17 @@ public sealed class CompilerCorrectnessEnvironmentTests
             Path.GetDirectoryName(environment.DotNetPath)!, "shared", "Microsoft.NETCore.App",
             environment.DesktopOracleFrameworkVersion)));
         Assert.Equal(TimeSpan.FromMinutes(10), environment.ProcessTimeout);
+        Assert.Equal(CompilerCorrectnessEnvironment.CompilesPerRequest(
+            System.Environment.GetEnvironmentVariable(CompilerCorrectnessEnvironment.CompiledUnitsEnvironmentVariable)),
+            environment.CompilerHostCompiles);
     }
+
+    // Verifying compiled units makes up to three compiles beside the request's own; anything else makes only its own.
+    [Theory]
+    [InlineData(null, 1)]
+    [InlineData("", 1)]
+    [InlineData("off", 1)]
+    [InlineData("verify", 4)]
+    public void CompilesPerRequestCountsTheVerifyingCompiles(string? compiledUnits, int compiles) =>
+        Assert.Equal(compiles, CompilerCorrectnessEnvironment.CompilesPerRequest(compiledUnits));
 }
