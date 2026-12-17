@@ -921,11 +921,13 @@
     </NetWasmReadLazyPiecesTask>
   </Target>
 
-  <!-- A test project or a browser application prepares the Node.js host as it builds. -->
+  <!-- A test project or a browser application prepares the Node.js host as it builds. A no-build call prepares the
+       deployment where it asks for it, and componentizes inside that preparation: the hook stands aside there, as asking
+       for the preparation again from inside it is a circular dependency (MSB4006). -->
   <Target Name="_NetWasmPrepareHostInBuild"
           AfterTargets="NetWasmSdkComponentize"
           DependsOnTargets="NetWasmSdkPrepareLocalDeployment"
-          Condition="'$(_NetWasmPrepareHostOnBuild)' == 'true'" />
+          Condition="'$(_NetWasmPrepareHostOnBuild)' == 'true' AND '$(NoBuild)' != 'true'" />
 
   <!-- Any other application prepares it when dotnet run asks for ComputeRunArguments, in a call of its own after the
        build, or after none with no-build. That call has run neither the build nor its reference resolution, which the
