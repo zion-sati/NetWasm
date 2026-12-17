@@ -106,6 +106,16 @@ namespace System.Runtime.InteropServices.WebAssembly
             Action<nuint> release) =>
             WitFutures.Start(value, intrinsics, size, alignment, lower, release);
 
+        public static Threading.Tasks.Task LiftFuture(
+            int readable,
+            WitFutureIntrinsics intrinsics) =>
+            WitFutures.Read(readable, intrinsics);
+
+        public static int LowerFuture(
+            Threading.Tasks.Task value,
+            WitFutureIntrinsics intrinsics) =>
+            WitFutures.Start(value, intrinsics);
+
         // Generated bindings for a callback-lifted export: its start passes the export's Task and
         // the completion that lowers its result into task.return, and returns the callback code;
         // its callback delivers each event.

@@ -108,24 +108,28 @@ public sealed class WitWorkerTaggedValueCodecWriter(string kind) : IWitWorkerVal
             ? new[] { ("ok", request.Layout.Value.GetProperty("ok")), ("err", request.Layout.Value.GetProperty("err")) }
             : request.Layout.Value.GetProperty("cases").EnumerateArray()
                 .Select(item => (item.GetProperty("name").GetString()!, item.GetProperty("type"))).ToArray();
-        var csWrite = new List<string>(); var csRead = new List<string>();
-        var jsWrite = new List<string>(); var jsRead = new List<string>();
+        var csWrite = new List<string>();
+        var csRead = new List<string>();
+        var jsWrite = new List<string>();
+        var jsRead = new List<string>();
         for (var index = 0; index < cases.Length; index++)
         {
             var (tag, type) = cases[index];
             var name = request.Identifier(tag);
+            var factoryName = name == "Tag" ? "TagCase" : name;
             var hasValue = type.ValueKind != JsonValueKind.Null;
             var csPayload = hasValue ? WitWorkerValueCodecRequest.Write(type,
                 kind == "result" ? "value." + (index == 0 ? "Ok" : "Error") : $"value.{name}Value") : "";
             var csReadPayload = hasValue ? WitWorkerValueCodecRequest.Read(type) : "default(WitUnit)";
             var csTest = kind == "result" ? (index == 0 ? "value.IsOk" : "!value.IsOk") : $"value.Tag == {request.Name}Tag.{name}";
             csWrite.Add($"if ({csTest}) {{ Writeu32(writer, {index}u); {csPayload} return; }}");
-            csRead.Add($"case {index}u: return {request.Name}.{(kind == "result" ? index == 0 ? "FromOk" : "FromError" : name)}({(kind == "result" || hasValue ? csReadPayload : "")});");
+            csRead.Add($"case {index}u: return {request.Name}.{(kind == "result" ? index == 0 ? "FromOk" : "FromError" : factoryName)}({(kind == "result" || hasValue ? csReadPayload : "")});");
             jsWrite.Add($"case {WitWorkerValueCodecRequest.Json(tag)}: writeu32(writer, {index}); {(hasValue ? WitWorkerValueCodecRequest.Write(type, "value.val", true) : "")} return;");
             var payload = hasValue ? WitWorkerValueCodecRequest.Read(type, true) : "undefined";
             jsRead.Add($"case {index}: return {{ tag: {WitWorkerValueCodecRequest.Json(tag)}{(hasValue || kind == "result" ? $", val: {payload}" : "")} }};");
         }
-        return new(string.Join("\n", csWrite) + "\nthrow InvalidWire();",
+        return new(
+            string.Join("\n", csWrite) + "\nthrow InvalidWire();",
             "switch (Readu32(reader)) { " + string.Join("\n", csRead) + " default: throw InvalidWire(); }",
             "switch (value.tag) { " + string.Join("\n", jsWrite) + " default: throw invalidWire(); }",
             "switch (readu32(reader)) { " + string.Join("\n", jsRead) + " default: throw invalidWire(); }");

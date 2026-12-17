@@ -217,8 +217,7 @@ public sealed class WitBindingSyntaxFormatter(
                 "a WIT stream without an element type is not supported yet"),
             "future" when kind.Value.ValueKind != JsonValueKind.Null =>
                 $"global::System.Threading.Tasks.Task<{FormatTypeName(document, kind.Value)}>",
-            "future" => throw WitBindingException.Invalid(
-                "a WIT future without a value is not supported yet"),
+            "future" => "global::System.Threading.Tasks.Task",
             _ => throw WitBindingException.Invalid(
                 $"unsupported anonymous WIT type '{kind.Name}'"),
         };

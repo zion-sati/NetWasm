@@ -162,6 +162,19 @@ public sealed class WitWorkerCSharpClientWriterTests
     }
 
     [Fact]
+    public void EmitsTagNamedVariantFactoryInWorkerClient()
+    {
+        var contract = WitWorkerClientGenerationFixture.Contract(
+            (42, "value", """{"variant":{"cases":[{"name":"tag","type":null}]}}"""));
+        var source = WitWorkerCSharpClientComposition.CreateWriter()
+            .Write(WitWorkerClientGenerationFixture.Request() with { ContractJson = contract });
+        var cs = Encoding.UTF8.GetString(source.CSharp);
+
+        Assert.Contains(" TagCase() => new(", cs, StringComparison.Ordinal);
+        Assert.Contains(".TagCase()", cs, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void RejectsMissingWriterCapabilities()
     {
         var contracts = WitWorkerContractComposition.CreateReader();

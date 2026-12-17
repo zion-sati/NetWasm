@@ -21,6 +21,48 @@ public sealed class WitCanonicalMarshallingWriterTests
     }
 
     [Fact]
+    public void ScopesEachLoweredListTemporaryInAnAggregate()
+    {
+        var list = Type(0, "numbers", """{"list":"u32"}""");
+        var record = Type(
+            1,
+            "envelope",
+            """{"record":{"fields":[{"name":"first","type":0},{"name":"second","type":0}]}}""");
+        var function = new WitFunction(
+            "round-trip",
+            [new WitParameter("value", new WitTypeReference.Defined(1))],
+            new WitTypeReference.Defined(1),
+            new WitFunctionKind("freestanding"));
+        var @interface = new WitInterface(
+            0,
+            "api",
+            "example:test@1.0.0",
+            ImmutableDictionary<string, int>.Empty
+                .Add("numbers", 0)
+                .Add("envelope", 1),
+            [function]);
+        var world = new WitWorld(
+            0,
+            "test",
+            "example:test@1.0.0",
+            [new WitWorldItem("api", 0, null)],
+            []);
+        var document = new WitDocument([], [@interface], [world], [list, record], "{}");
+
+        var source = WitCanonicalMarshallingWriterFixture.Create()
+            .Generate(document, world);
+
+        Assert.Contains(
+            "{\n            var __list0 = LowerType0(value.First, exportBoundary);",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "{\n            var __list0 = LowerType0(value.Second, exportBoundary);",
+            source,
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NestedResourcesUseBoundarySpecificOwnershipSemantics()
     {
         var resource = Type(0, "counter", "\"resource\"");

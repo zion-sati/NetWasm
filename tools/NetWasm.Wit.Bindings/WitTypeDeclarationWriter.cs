@@ -184,21 +184,23 @@ public sealed class WitTypeDeclarationWriter(
         foreach (var item in cases)
         {
             var caseName = item.GetProperty("name").GetString()!;
+            var ident = _syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName));
+            var factoryName = ident == "Tag" ? "TagCase" : ident;
             var type = item.GetProperty("type");
             if (type.ValueKind == JsonValueKind.Null)
             {
-                writer.Line($"public static {name} {_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}() => new({name}Tag.{_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))});");
+                writer.Line($"public static {name} {factoryName}() => new({name}Tag.{ident});");
             }
             else
             {
-                writer.Line($"public static {name} {_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}({_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, type))} value) => new({name}Tag.{_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}, {_syntax.Format(new WitBindingSyntaxRequest.Variable(caseName))}: value);");
+                writer.Line($"public static {name} {factoryName}({_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, type))} value) => new({name}Tag.{ident}, {_syntax.Format(new WitBindingSyntaxRequest.Variable(caseName))}: value);");
             }
         }
         writer.Line();
-        writer.Line($"private {name}({name}Tag tag{VariantConstructorParameters(document, cases)})");
+        writer.Line($"private {name}({name}Tag __tag{VariantConstructorParameters(document, cases)})");
         writer.Line("{");
         writer.Indent();
-        writer.Line("Tag = tag;");
+        writer.Line("Tag = __tag;");
         foreach (var item in cases.Where(item =>
                      item.GetProperty("type").ValueKind != JsonValueKind.Null))
         {

@@ -218,19 +218,33 @@ public sealed class WitBindingIntrinsicsSectionWriter(
         (string Module, string Function, int Index) source)
     {
         var (module, function, index) = source;
-        var (name, size, alignment, lift, lower, release) = PayloadOperations(document, payload);
         writer.Line($"internal sealed class Future{id} : WitFutureIntrinsics");
         writer.Line("{");
         writer.Indent();
         writer.Line($"internal static readonly Future{id} Instance = new();");
         writer.Line();
-        writer.Line($"internal static global::System.Threading.Tasks.Task<{name}> Lift(int readable) =>");
-        writer.Line($"    CanonicalAbi.LiftFuture(readable, Instance, {size}, {alignment}, LiftPayload);");
-        writer.Line();
-        writer.Line($"internal static int Lower(global::System.Threading.Tasks.Task<{name}> value) =>");
-        writer.Line($"    CanonicalAbi.LowerFuture(value, Instance, {size}, {alignment}, LowerPayload, ReleasePayload);");
-        writer.Line();
-        WritePayloadHelpers(writer, name, "Payload", lift, lower, release);
+
+        if (payload.ValueKind == JsonValueKind.Null)
+        {
+            writer.Line("internal static global::System.Threading.Tasks.Task Lift(int readable) =>");
+            writer.Line("    CanonicalAbi.LiftFuture(readable, Instance);");
+            writer.Line();
+            writer.Line("internal static int Lower(global::System.Threading.Tasks.Task value) =>");
+            writer.Line("    CanonicalAbi.LowerFuture(value, Instance);");
+            writer.Line();
+        }
+        else
+        {
+            var (name, size, alignment, lift, lower, release) = PayloadOperations(document, payload);
+            writer.Line($"internal static global::System.Threading.Tasks.Task<{name}> Lift(int readable) =>");
+            writer.Line($"    CanonicalAbi.LiftFuture(readable, Instance, {size}, {alignment}, LiftPayload);");
+            writer.Line();
+            writer.Line($"internal static int Lower(global::System.Threading.Tasks.Task<{name}> value) =>");
+            writer.Line($"    CanonicalAbi.LowerFuture(value, Instance, {size}, {alignment}, LowerPayload, ReleasePayload);");
+            writer.Line();
+            WritePayloadHelpers(writer, name, "Payload", lift, lower, release);
+        }
+
         writer.Line("public override long New() => __New();");
         writer.Line("public override int Read(int readable, nuint buffer) => __Read(readable, buffer);");
         writer.Line("public override int Write(int writable, nuint buffer) => __Write(writable, buffer);");

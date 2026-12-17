@@ -445,5 +445,59 @@ namespace System.Runtime.InteropServices.WebAssembly
                 intrinsics.DropWritable(writable);
             }
         }
+
+        internal static async Task Read(
+            int readable,
+            WitFutureIntrinsics intrinsics)
+        {
+            var buffer = CanonicalAbi.Allocate(1, 1);
+            try
+            {
+                var status = intrinsics.Read(readable, buffer);
+                var result = unchecked((uint)await PlatformServices.AwaitCopyOnEventLoop(readable, status).ConfigureAwait(false));
+                if ((result & 0xF) != Completed)
+                {
+                    throw new IOException("The future's writer dropped it without a value.");
+                }
+            }
+            finally
+            {
+                CanonicalAbi.Free(buffer);
+                intrinsics.DropReadable(readable);
+            }
+        }
+
+        internal static int Start(
+            Task value,
+            WitFutureIntrinsics intrinsics)
+        {
+            if (value == null || intrinsics == null)
+            {
+                throw new ArgumentNullException();
+            }
+
+            var ends = intrinsics.New();
+            _ = Write(value, unchecked((int)(ends >> 32)), intrinsics);
+            return unchecked((int)ends);
+        }
+
+        private static async Task Write(
+            Task value,
+            int writable,
+            WitFutureIntrinsics intrinsics)
+        {
+            var buffer = CanonicalAbi.Allocate(1, 1);
+            try
+            {
+                await value.ConfigureAwait(false);
+                var status = intrinsics.Write(writable, buffer);
+                await PlatformServices.AwaitCopyOnEventLoop(writable, status).ConfigureAwait(false);
+            }
+            finally
+            {
+                CanonicalAbi.Free(buffer);
+                intrinsics.DropWritable(writable);
+            }
+        }
     }
 }

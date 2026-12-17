@@ -749,7 +749,11 @@ public abstract class WitBindingMethodSectionBase(
             CanonicalAbiTypeKind.Result =>
                 $"{tag} == 0 ? {typeName}.FromOk({payloads[0] ?? "default"}) : {typeName}.FromError({payloads[1] ?? "default"})",
             _ => $"{tag} switch {{ {string.Join(", ", kind.Value.GetProperty("cases").EnumerateArray().Select((item, index) =>
-                $"{index} => {typeName}.{_syntax.Format(new WitBindingSyntaxRequest.Identifier(item.GetProperty("name").GetString()!))}({payloads[index]})"))}, _ => throw new ArgumentException() }}",
+            {
+                var rawName = _syntax.Format(new WitBindingSyntaxRequest.Identifier(item.GetProperty("name").GetString()!));
+                var factoryName = rawName == "Tag" ? "TagCase" : rawName;
+                return $"{index} => {typeName}.{factoryName}({payloads[index]})";
+            }))}, _ => throw new ArgumentException() }}",
         };
     }
 
@@ -1453,7 +1457,7 @@ public abstract class WitBindingMethodSectionBase(
         : $"(nuint)(UIntPtr.Size == 8 ? {wasm64} : {wasm32})";
 
     private static string Add(string left, string right) =>
-        right is "0" or "(nuint)0" ? left : $"({left} + {right})";
+        right is "0" or "(nuint)0" ? left : left is "0" or "(nuint)0" ? right : $"{left} + {right}";
 
     private static string Zero(CliValueKind kind) => kind switch
     {

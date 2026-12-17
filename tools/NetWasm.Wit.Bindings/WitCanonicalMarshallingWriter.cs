@@ -274,9 +274,11 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     exportBoundary),
             ["list"] = () =>
             {
-                writer.Line($"var __list{defined.Id} = LowerType{defined.Id}({value}, {exportBoundary});");
-                writer.Line($"CanonicalAbi.WriteAddress({address}, {offset}, __list{defined.Id}.Address);");
-                writer.Line($"CanonicalAbi.WriteAddress({address}, {Add(offset, "(nuint)UIntPtr.Size")}, __list{defined.Id}.Length);");
+                writer.Line("{");
+                writer.Line($"    var __list{defined.Id} = LowerType{defined.Id}({value}, {exportBoundary});");
+                writer.Line($"    CanonicalAbi.WriteAddress({address}, {offset}, __list{defined.Id}.Address);");
+                writer.Line($"    CanonicalAbi.WriteAddress({address}, {Add(offset, "(nuint)UIntPtr.Size")}, __list{defined.Id}.Length);");
+                writer.Line("}");
             },
             ["record"] = () => WriteRecord(
                 writer, document, reference, kind.Value, address, offset, value, exportBoundary),
@@ -805,8 +807,9 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         var payloadOffset = Add(offset, PayloadOffset(document, reference));
         var arms = cases.Select((item, index) =>
         {
-            var name = _syntax.Format(new WitBindingSyntaxRequest.Identifier(
+            var rawName = _syntax.Format(new WitBindingSyntaxRequest.Identifier(
                 item.GetProperty("name").GetString()!));
+            var name = rawName == "Tag" ? "TagCase" : rawName;
             var caseType = item.GetProperty("type");
             var argument = caseType.ValueKind == JsonValueKind.Null
                 ? string.Empty
@@ -816,9 +819,9 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     address,
                     payloadOffset,
                     exportBoundary);
-            return $"{index} => {typeName}.{name}({argument})";
+            return $"case {index}: return {typeName}.{name}({argument});";
         });
-        return $"{tag} switch {{ {string.Join(", ", arms)}, _ => throw new ArgumentException() }}";
+        return $"((global::System.Func<{typeName}>)(() => {{ switch ({tag}) {{ {string.Join(" ", arms)} default: throw new ArgumentException(); }} }}))()";
     }
 
     private string LiftFlags(
@@ -1034,7 +1037,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         : $"(nuint)(UIntPtr.Size == 8 ? {wasm64} : {wasm32})";
 
     private static string Add(string left, string right) =>
-        right is "0" or "(nuint)0" ? left : $"({left} + {right})";
+        right is "0" or "(nuint)0" ? left : left is "0" or "(nuint)0" ? right : $"{left} + {right}";
 
     private static bool ContainsAllocation(CanonicalAbiType type) =>
         type.Kind switch
