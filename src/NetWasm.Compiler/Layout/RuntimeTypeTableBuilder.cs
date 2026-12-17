@@ -241,11 +241,12 @@ internal sealed class RuntimeTypeTableBuilder(
                 : null;
 
         // A generic parameter's base type as .NET reports it: ValueType under the struct constraint,
-        // otherwise Object, where the program has that type.
+        // otherwise Object, where the program has that type. Without ValueType's facts the table would give a
+        // struct-constrained parameter no base where .NET gives ValueType, so the build stops instead.
         int ParameterBase(uint flags) => (flags & (uint)RuntimeTypeFactsFlags.ValueType) == 0
             ? ids.GetValueOrDefault("primitive:object")
-            : types.Values.FirstOrDefault(facts =>
-                facts.Identity.Shape == CliTypeShape.Named && facts.Identity.FullName == "System.ValueType")?.TypeId ?? 0;
+            : types.Values.First(facts =>
+                facts.Identity.Shape == CliTypeShape.Named && facts.Identity.FullName == "System.ValueType").TypeId;
 
         // A registered generic type parameter's owner, by canonical name.
         static string Owner(PendingRuntimeTypeFacts type) => type.Identity.CanonicalName[

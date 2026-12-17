@@ -78,7 +78,7 @@ internal sealed class ByReferenceLocalForwarder(
             return new(body, forwardedOthers.ToImmutable());
         }
         // The body's stacks, built once a local qualifies.
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>>? entryStacks = null;
+        StackDictionary? entryStacks = null;
         StackSlotProducers? producers = null;
         IJoinedLocalAddresses? joined = null;
         var rewritten = instructions.ToBuilder();

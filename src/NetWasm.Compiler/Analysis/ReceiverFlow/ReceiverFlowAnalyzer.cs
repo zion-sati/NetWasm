@@ -31,7 +31,7 @@ internal sealed class ReceiverFlowAnalyzer(ReceiverFlowServices services) : IRec
         ArgumentNullException.ThrowIfNull(roots);
         var started = Stopwatch.GetTimestamp();
         var engine = new ReceiverFlowEngine(_services, new ReachableProgramFlowView(program, roots),
-            IgnoredReceiverFlowSummaries.Instance);
+            IgnoredReceiverFlowSummaries.Instance, NoReceiverFlowSummaryMemo.Instance);
         engine.ReachRoots();
         engine.Settle();
         var reachedOnly = engine.Precision();

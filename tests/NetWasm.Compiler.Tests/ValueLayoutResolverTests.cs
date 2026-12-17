@@ -441,7 +441,7 @@ public sealed class ValueLayoutResolverTests
         var state = new ManagedValueLayoutState();
         var genericFieldKeyRepublished1 = genericFieldKey with { MetadataToken = genericFieldKey.MetadataToken + 100 };
         var inlineFieldKeyRepublished2 = inlineFieldKey with { MetadataToken = inlineFieldKey.MetadataToken + 101 };
-        var resolver = new ValueLayoutResolver(
+        ValueLayoutResolver Resolver(ManagedValueLayoutState layouts) => new(
             new Definitions([
                 new TypeDefinitionModel(
                     genericKey,
@@ -480,7 +480,8 @@ public sealed class ValueLayoutResolverTests
             new FieldDefinitionModel(inlineFieldKeyRepublished2, inlineKey, "Element", reference, false)]),
             new ExplicitValueLayoutResolver(),
             WasmTargetLayout.For(WasmTarget.Wasm32),
-            state, new FieldLayoutFailureBinder());
+            layouts, new FieldLayoutFailureBinder());
+        var resolver = Resolver(state);
 
         var genericLayout = ((IValueLayoutResolver)resolver).Resolve(generic);
 
@@ -490,13 +491,13 @@ public sealed class ValueLayoutResolverTests
 
         Assert.True(publishedDefinitionFields.Length + publishedConstructedFields.Length > 0);
 
-        state.Fields.Clear();
+        // The same layouts with the type's scalar layout cached but its fields not published and its metadata not complete.
+        var cached = new ManagedValueLayoutState();
+        foreach (var (type, layout) in state.Values) cached.Values.Add(type, layout);
+        foreach (var type in state.CompletedMetadataLayouts.Where(type => type != generic)) cached.CompletedMetadataLayouts.Add(type);
+        state = cached;
 
-        state.ConstructedFields.Clear();
-
-        state.CompletedMetadataLayouts.Remove(generic);
-
-        var cachedLayout = ((IValueLayoutResolver)resolver).Resolve(generic);
+        var cachedLayout = ((IValueLayoutResolver)Resolver(state)).Resolve(generic);
 
 
 
@@ -550,7 +551,7 @@ public sealed class ValueLayoutResolverTests
             "Reference",
             false);
         var state = new ManagedValueLayoutState();
-        var resolver = new ValueLayoutResolver(
+        ValueLayoutResolver Resolver(ManagedValueLayoutState layouts) => new(
             new Definitions([
                 new TypeDefinitionModel(
                     genericKey,
@@ -586,16 +587,17 @@ public sealed class ValueLayoutResolverTests
             ]),
             new ExplicitValueLayoutResolver(),
             WasmTargetLayout.For(WasmTarget.Wasm32),
-            state, new FieldLayoutFailureBinder());
+            layouts, new FieldLayoutFailureBinder());
+        var resolver = Resolver(state);
 
         var genericLayout = ((IValueLayoutResolver)resolver).Resolve(generic);
 
-        state.Values.Remove(generic);
+        // The type's metadata complete without its scalar layout.
+        var incomplete = new ManagedValueLayoutState();
+        incomplete.CompletedMetadataLayouts.Add(generic);
 
+        Assert.Throws<InvalidOperationException>(() => ((IValueLayoutResolver)Resolver(incomplete)).Resolve(generic));
 
-        Assert.Throws<InvalidOperationException>(() => ((IValueLayoutResolver)resolver).Resolve(generic));
-
-        state.Values[generic] = genericLayout;
         var inlineLayout = ((IValueLayoutResolver)resolver).Resolve(inline);
 
         Assert.Equal(4, genericLayout.Size);

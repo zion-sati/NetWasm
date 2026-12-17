@@ -8,7 +8,7 @@ using NetWasm.Compiler.ControlFlow.Structuring;
 
 namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 
-internal sealed class StructuredControlFlowBuilderProbe : IStructuredControlFlowBuilder
+internal sealed class StructuredControlFlowBuilderProbe : SynchronousStructuredControlFlowBuilder
 {
     internal int CallCount { get; private set; }
 
@@ -21,7 +21,7 @@ internal sealed class StructuredControlFlowBuilderProbe : IStructuredControlFlow
         [],
         []);
 
-    public StructuredSequenceDraft Build(
+    public override StructuredSequenceDraft Build(
         ControlFlowStructuringState state,
         int? start,
         int? stop,
@@ -33,7 +33,7 @@ internal sealed class StructuredControlFlowBuilderProbe : IStructuredControlFlow
         return new StructuredSequenceDraft(ImmutableArray<StructuredRegionDraft>.Empty);
     }
 
-    public StructuredDispatcherDraft Build(
+    public override StructuredDispatcherDraft Build(
         ControlFlowStructuringState state,
         int? entry,
         ImmutableHashSet<int> component,

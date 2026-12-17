@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -36,7 +37,7 @@ internal sealed class BranchingSequenceStepExecutor(
     private sealed record Branch(int TrueStart, int FalseStart, int? Join, ImmutableHashSet<int> AnalysisBlocks,
         bool Overlaps);
 
-    public StructuredSequenceStepResult Execute(
+    public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         int currentBlockOffset,
@@ -57,9 +58,10 @@ internal sealed class BranchingSequenceStepExecutor(
                 // Both edges reach the next block, as a branch to the next instruction does: the
                 // condition is still evaluated, and consumed by an if whose arms are empty.
                 AddConditional(state, block, StructuredSequenceDraft.Empty, StructuredSequenceDraft.Empty, regions);
-                return new StructuredSequenceStepResult(
+                yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                     StructuredSequenceStepDisposition.Continue,
-                    branchTarget);
+                    branchTarget));
+                yield break;
             }
             var branch = Plan(state, current.Value, stop, allowed);
             var join = branch.Join;
@@ -83,17 +85,19 @@ internal sealed class BranchingSequenceStepExecutor(
                         .ToArray(),
                     join,
                     analysisAllowed);
-                regions.Add(structuredControlFlowBuilder.Build(
+                yield return HeapCall.Call(structuredControlFlowBuilder.Structure(
                     state,
                     current.Value,
                     component,
                     allowed,
                     dispatcherJoin,
                     [.. path]));
+                regions.Add(state.Returned<StructuredDispatcherDraft>());
                 current = dispatcherJoin;
-                return new StructuredSequenceStepResult(
+                yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                     StructuredSequenceStepDisposition.Continue,
-                    current);
+                    current));
+                yield break;
             }
             // An else-if chain: while one arm of the condition is a closed region and the other starts the next
             // condition, entered from this one alone, that condition joins the chain here instead of being reached by
@@ -101,31 +105,35 @@ internal sealed class BranchingSequenceStepExecutor(
             // ends where the next condition does not qualify; what follows is structured as the recursion would.
             if (join is int chainJoin && Links(state, block, branch, chainJoin, allowed) is { Count: > 0 } links)
             {
-                regions.Add(Chain(structuredControlFlowBuilder, state, chainJoin, links, allowed, path));
+                yield return HeapCall.Call(Chain(structuredControlFlowBuilder, state, chainJoin, links, allowed, path));
+                regions.Add(state.Returned<StructuredRegionDraft>());
             }
             else
             {
-                var whenTrue = structuredControlFlowBuilder.Build(state,
+                yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
                     branch.TrueStart,
                     join,
                     allowed,
-                    [.. path]);
-                var whenFalse = structuredControlFlowBuilder.Build(state,
+                    [.. path]));
+                var whenTrue = state.Returned<StructuredSequenceDraft>();
+                yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
                     branch.FalseStart,
                     join,
                     allowed,
-                    [.. path]);
+                    [.. path]));
+                var whenFalse = state.Returned<StructuredSequenceDraft>();
                 AddConditional(state, block, whenTrue, whenFalse, regions);
             }
             current = join;
-            return new StructuredSequenceStepResult(
+            yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
-                current);
+                current));
+            yield break;
         }
 
-        return new StructuredSequenceStepResult(
+        yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
             StructuredSequenceStepDisposition.NotHandled,
-            current);
+            current));
     }
 
     // One condition of an else-if chain: its block, its arm that is a closed region (and whether that region reaches
@@ -181,7 +189,7 @@ internal sealed class BranchingSequenceStepExecutor(
     // each condition to it, but an arm, a closed region, reaches no condition, and what follows the last link reaches
     // one only through the chain's first condition, which the path holds; a path per link would cost the chain's
     // length squared.
-    private StructuredRegionDraft Chain(
+    private IEnumerable<HeapCall<object?>> Chain(
         IStructuredControlFlowBuilder builder,
         ControlFlowStructuringState state,
         int join,
@@ -191,9 +199,15 @@ internal sealed class BranchingSequenceStepExecutor(
     {
         var flat = _elseIfChains.Flattens(links.Count);
         var nestsOrdered = flat && OrderedComparisonArms.Nests(links.Count);
-        var bodies = links.Select(link => builder.Build(state, link.BodyStart, join, allowed, [.. path])).ToArray();
+        var bodies = new StructuredSequenceDraft[links.Count];
+        for (var index = 0; index < links.Count; index++)
+        {
+            yield return HeapCall.Call(builder.Structure(state, links[index].BodyStart, join, allowed, [.. path]));
+            bodies[index] = state.Returned<StructuredSequenceDraft>();
+        }
         var last = links[^1];
-        var remainder = builder.Build(state, last.Continuation, join, allowed, [.. path]);
+        yield return HeapCall.Call(builder.Structure(state, last.Continuation, join, allowed, [.. path]));
+        var remainder = state.Returned<StructuredSequenceDraft>();
         // The flat sequence from the current link on, last region first.
         var following = new List<StructuredRegionDraft>(remainder.Regions.Reverse());
         StructuredIfDraft? conditional = null;
@@ -219,9 +233,9 @@ internal sealed class BranchingSequenceStepExecutor(
             }
             following.Add(conditional);
         }
-        return flat
+        yield return HeapCall.Return<object?>(flat
             ? new StructuredLabeledBlockDraft(join, new StructuredSequenceDraft([.. Enumerable.Reverse(following)]))
-            : conditional!;
+            : conditional!);
     }
 
     // An arm with no code: none, or a lone branch out.

@@ -115,7 +115,7 @@ choices trade size for speed or features:
 | Choice | Effect |
 | --- | --- |
 | `NetWasmOptimization` | `Oz`, the Release default, is the smallest; `O3` is faster and larger. See [optimization](optimization.md). |
-| `NetWasmGarbageCollector` | `Compact`, the default, is the smallest; `NetWasm` and `NetWasmGen` are faster and larger. See [garbage collectors](runtime-garbage-collection.md). |
+| `NetWasmGarbageCollector` | `Compact`, the default, is the smallest; `NetWasm` and `NetWasmGen` are faster and larger, and the better choice for server-side workloads. See [garbage collectors](runtime-garbage-collection.md). |
 | `NetWasmTypeNames=false` | Leaves out the type-names sidecar, and the code that loads it, from a program that reads type names; names then read `type#<id>`. |
 | `NetWasmManagedStackTrace` | Off in Release: no stack-trace instrumentation and no method-symbols sidecar. |
 | `UseSystemResourceKeys` | True by default: libraries report resource keys instead of carrying their full messages. |

@@ -7,14 +7,13 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Layout;
 
+// The layouts a compile resolves, only ever added to (AddedLayouts).
 internal sealed class ManagedValueLayoutState
 {
-    public Dictionary<EntityKey, FieldLayout> Fields { get; } = [];
-    public Dictionary<string, FieldLayout> ConstructedFields { get; } =
-        new(StringComparer.Ordinal);
-    public Dictionary<CliTypeIdentity, ValueLayout> Values { get; } = [];
-
-    public HashSet<CliTypeIdentity> CompletedMetadataLayouts { get; } = [];
+    public AddedLayouts<EntityKey, FieldLayout> Fields { get; } = new();
+    public AddedLayouts<string, FieldLayout> ConstructedFields { get; } = new(StringComparer.Ordinal);
+    public AddedLayouts<CliTypeIdentity, ValueLayout> Values { get; } = new();
+    public AddedLayoutSet<CliTypeIdentity> CompletedMetadataLayouts { get; } = new();
 
     public ManagedValueLayoutState() { }
 
@@ -22,9 +21,8 @@ internal sealed class ManagedValueLayoutState
     {
         ArgumentNullException.ThrowIfNull(source);
         foreach (var pair in source.Fields) Fields.Add(pair.Key, pair.Value);
-        foreach (var pair in source.ConstructedFields)
-            ConstructedFields.Add(pair.Key, pair.Value);
+        foreach (var pair in source.ConstructedFields) ConstructedFields.Add(pair.Key, pair.Value);
         foreach (var pair in source.Values) Values.Add(pair.Key, pair.Value);
-        CompletedMetadataLayouts.UnionWith(source.CompletedMetadataLayouts);
+        foreach (var type in source.CompletedMetadataLayouts) CompletedMetadataLayouts.Add(type);
     }
 }

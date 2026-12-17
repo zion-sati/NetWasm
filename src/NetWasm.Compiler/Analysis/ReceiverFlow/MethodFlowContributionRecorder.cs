@@ -52,7 +52,7 @@ internal sealed class MethodFlowContributionRecorder(
                     .ToImmutableArray(),
                 StringComparer.Ordinal);
         bool IsDispatchSite(string key) => program.DispatchCallSites.ContainsKey(key);
-        var contributions = program.MethodContributions.ToBuilder();
+        var contributions = new Dictionary<string, MethodContribution>(program.MethodContributions, StringComparer.Ordinal);
         foreach (var (name, contribution) in program.MethodContributions)
         {
             if (!bodies.TryGetValue(name, out var body)) continue;
@@ -63,7 +63,7 @@ internal sealed class MethodFlowContributionRecorder(
                 FlowSites = sitesByCaller.GetValueOrDefault(name, []),
             };
         }
-        return program with { MethodContributions = contributions.ToImmutable() };
+        return program with { MethodContributions = contributions };
     }
 
     // The contribution and the flow fingerprint as one: either changing changes it.

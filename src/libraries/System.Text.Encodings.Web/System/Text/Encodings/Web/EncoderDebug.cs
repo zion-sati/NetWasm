@@ -1,23 +1,24 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace System.Text.Encodings.Web;
 
 // No-op stand-ins for System.Diagnostics.Debug, which the upstream encoder sources call. The library is built without
-// DEBUG, so the upstream calls would compile away anyway; these keep the sources unchanged.
+// DEBUG, so the upstream calls would compile away anyway; these keep the sources unchanged. Assert's condition carries
+// DoesNotReturnIf(false), as System.Diagnostics.Debug.Assert's does, so nullable analysis reads the sources' asserts as
+// it does upstream.
 internal static class Debug
 {
-    internal static void Assert(bool condition, string? message = null) { }
+    internal static void Assert([DoesNotReturnIf(false)] bool condition, string? message = null) { }
     internal static void Fail(string? message) { }
 }
 
 // The encoders' hexadecimal digits, standing in for upstream's internal HexConverter (uppercase only, which is all the
-// encoders use). The digits are computed rather than read from a lookup table, as upstream computes them: on NetWasm a
-// static table costs a static-field read and a bounds check per digit, and the escapers write two to six digits for
-// every escaped char. The methods are AggressiveInlining, as upstream's are, because at the Oz level NetWasm only
-// inlines calls made inside loops and the escapers call these from straight-line code.
+// encoders use). As upstream's do, the methods compute the digits rather than read them from a table, and they are
+// AggressiveInlining.
 internal static class EncoderHexConverter
 {
     // Writes value's two uppercase hex digits as bytes at buffer[startingIndex] and buffer[startingIndex + 1].

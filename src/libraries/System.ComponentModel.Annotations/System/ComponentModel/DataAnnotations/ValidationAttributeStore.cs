@@ -2,9 +2,13 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
 // NetWasm adaptations: a type's and its properties' attributes, and its properties' names and types, come from the
-// table the compiler builds (ValidatedPropertyTable) instead of TypeDescriptor. A type the table does not name carries
-// no validation attribute: it has no properties to validate, and a member name on it is taken as a property without
-// attributes, of any type, since there is nothing to read the name or the type from.
+// table the compiler builds (ValidatedPropertyTable) instead of TypeDescriptor. The table lists the properties that carry
+// a ValidationAttribute or a DisplayAttribute; GetPropertyType alone asks it for the others' names and types, so only a
+// program that reaches TryValidateProperty or ValidateProperty pays for them. A name the table does not list carries no
+// attribute: the property paths check it through GetPropertyType first, and the other paths pass only listed names. A
+// type the table does not name carries no validation or display attribute: it has no properties to validate, and a
+// member name on it is taken as a property without attributes, of any type, since there is nothing to read the name or
+// the type from.
 
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -95,8 +99,7 @@ namespace System.ComponentModel.DataAnnotations
         {
             EnsureValidationContext(validationContext);
             var typeItem = GetTypeStoreItem(validationContext.ObjectType);
-            var item = typeItem.GetPropertyStoreItem(validationContext.MemberName!);
-            return item.PropertyType;
+            return typeItem.GetPropertyType(validationContext.MemberName!);
         }
 
         /// <summary>
@@ -170,6 +173,7 @@ namespace System.ComponentModel.DataAnnotations
             private readonly Type _type;
             private readonly ValidatedType? _table;
             private Dictionary<string, PropertyStoreItem>? _propertyStoreItems;
+            private Dictionary<string, Type>? _unattributedPropertyTypes;
 
             internal TypeStoreItem(Type type, ValidatedType? table)
                 : base(table?.Attributes ?? [])
@@ -182,19 +186,38 @@ namespace System.ComponentModel.DataAnnotations
 
             internal PropertyStoreItem GetPropertyStoreItem(string propertyName)
             {
-                if (!TryGetPropertyStoreItem(propertyName, out PropertyStoreItem? item))
+                // NetWasm: a name the table does not list carries no attribute. The property paths have checked it
+                // through GetPropertyType, and the other paths pass only listed names.
+                return TryGetPropertyStoreItem(propertyName, out PropertyStoreItem? item) ? item : PropertyStoreItem.Unattributed;
+            }
+
+            // NetWasm: the property's type, from the table's listed properties or, for another name, from the names and
+            // types only this path asks the table for (ValidatedPropertyTable.UnattributedOf).
+            internal Type GetPropertyType(string propertyName)
+            {
+                if (TryGetPropertyStoreItem(propertyName, out PropertyStoreItem? item))
                 {
-                    // NetWasm: a type the table does not name carries no validation attribute, so a name on it is taken
-                    // as a property without attributes (upstream would check the name and the value's type).
-                    if (_table is null)
+                    return item.PropertyType;
+                }
+                // A type the table does not name carries no validation or display attribute, so a name on it is taken as
+                // a property without attributes, of any type (upstream would check the name and the value's type).
+                if (_table is null)
+                {
+                    return PropertyStoreItem.Unattributed.PropertyType;
+                }
+                if (_unattributedPropertyTypes == null)
+                {
+                    lock (_syncRoot)
                     {
-                        return PropertyStoreItem.Unattributed;
+                        _unattributedPropertyTypes ??= CreateUnattributedPropertyTypes();
                     }
+                }
+                if (!_unattributedPropertyTypes.TryGetValue(propertyName, out Type? propertyType))
+                {
                     throw new ArgumentException(SR.Format(SR.AttributeStore_Unknown_Property, _type.Name, propertyName),
                                                 nameof(propertyName));
                 }
-
-                return item;
+                return propertyType;
             }
 
             internal bool TryGetPropertyStoreItem(string propertyName, [NotNullWhen(true)] out PropertyStoreItem? item)
@@ -227,6 +250,16 @@ namespace System.ComponentModel.DataAnnotations
 
                 return propertyStoreItems;
             }
+
+            private Dictionary<string, Type> CreateUnattributedPropertyTypes()
+            {
+                var propertyTypes = new Dictionary<string, Type>();
+                foreach (ValidatedProperty property in ValidatedPropertyTable.UnattributedOf(_type) ?? [])
+                {
+                    propertyTypes[property.Name] = property.PropertyType;
+                }
+                return propertyTypes;
+            }
         }
 
         /// <summary>
@@ -234,7 +267,8 @@ namespace System.ComponentModel.DataAnnotations
         /// </summary>
         private sealed class PropertyStoreItem : StoreItem
         {
-            // NetWasm: a member of a type the table does not name. Any value can be assigned to object.
+            // NetWasm: a name the table does not list, which carries no attribute; on a type the table does not name, a
+            // member of any type (any value can be assigned to object).
             internal static readonly PropertyStoreItem Unattributed = new PropertyStoreItem(typeof(object), []);
 
             internal PropertyStoreItem(Type propertyType, Attribute[] attributes)

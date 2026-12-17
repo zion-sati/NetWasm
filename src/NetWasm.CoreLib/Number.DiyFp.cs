@@ -53,9 +53,11 @@ namespace System
                 this.e = e;
             }
 
-            // A forwarder small enough to inline, so the product's arithmetic takes the significands and exponents as
-            // values: a call that received the DiyFp locals by address kept them, and every DiyFp of the caller, in a
-            // frame in memory that each call zeroed (Grisu3's was 416 bytes).
+            // NetWasm: upstream multiplies through `in DiyFp` directly. This forwarder is small enough to inline, so the
+            // product's arithmetic takes the significands and exponents as values: a call that received the DiyFp
+            // locals by address kept them, and every DiyFp of the caller, in a frame in memory that each call zeroed
+            // (Grisu3's was 416 bytes). The forwarder can go once the compiler keeps a small struct passed by reference
+            // only to be read out of memory.
             public DiyFp Multiply(in DiyFp other) => Multiply(f, e, other.f, other.e);
 
             private static DiyFp Multiply(ulong f, int e, ulong otherF, int otherE)

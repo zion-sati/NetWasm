@@ -218,7 +218,7 @@ public sealed class StructuredControlFlowBuilderTests
 
     private sealed class RecordingSequenceStepExecutor(
         StructuredSequenceStepResult? result = null,
-        Exception? exception = null) : IStructuredSequenceStepExecutor
+        Exception? exception = null) : SynchronousSequenceStepExecutor
     {
         private readonly StructuredSequenceStepResult _result = result ?? new(
             StructuredSequenceStepDisposition.NotHandled,
@@ -228,7 +228,7 @@ public sealed class StructuredControlFlowBuilderTests
 
         public List<HashSet<int>> Paths { get; } = [];
 
-        public StructuredSequenceStepResult Execute(
+        public override StructuredSequenceStepResult Execute(
             IStructuredControlFlowBuilder structuredControlFlowBuilder,
             ControlFlowStructuringState state,
             int currentBlockOffset,

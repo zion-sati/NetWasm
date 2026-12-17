@@ -150,5 +150,25 @@ class CompilerTestRunnerShardPlanTests(unittest.TestCase):
         self.assertIn("Cannot read test results", log)
 
 
+class CompilerTestRunnerListingTests(unittest.TestCase):
+    """The plan's listing applies the exclusion every shard's filter ends in, so the plan lists no test a shard cannot
+    select: a Performance test in the plan made a passing shard fail for not running it."""
+
+    def test_listing_without_a_requested_filter_excludes_the_normal_runs_exclusion(self):
+        self.assertEqual("Category!=Performance", RUNNER.listing_filter(None, "Category!=Performance"))
+
+    def test_listing_with_a_requested_filter_applies_both(self):
+        self.assertEqual(
+            "(FullyQualifiedName~Foo|Name=Bar)&Category!=Performance",
+            RUNNER.listing_filter("FullyQualifiedName~Foo|Name=Bar", "Category!=Performance"),
+        )
+
+    def test_the_listing_excludes_what_every_shard_filter_excludes(self):
+        shards = RUNNER.load_shard_module(REPOSITORY)
+        shard_filter = shards.create_vstest_filter(["NetWasm.Compiler.Tests.FirstTests.Run"])
+        self.assertTrue(shard_filter.endswith(f"&{shards.NORMAL_RUN_EXCLUSION}"))
+        self.assertEqual(shards.NORMAL_RUN_EXCLUSION, RUNNER.listing_filter(None, shards.NORMAL_RUN_EXCLUSION))
+
+
 if __name__ == "__main__":
     unittest.main()

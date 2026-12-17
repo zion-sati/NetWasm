@@ -25,6 +25,7 @@ internal sealed class CompilationAnalysisBuilder(
     IJavaScriptHostRequirementReporter javaScriptHostRequirements,
     IUnplannedAttributeQueryReporter unplannedAttributeQueries,
     IGenericRecursionReporter genericRecursion,
+    IUndefinedUnsafeAccessorReporter undefinedAccessors,
     IYoungConstructorProverFactory youngConstructors,
     ICompilerReceiverFlowReportWriter receiverFlowReports,
     IJsonEnumMemberNameValidator jsonEnumMemberNames,
@@ -58,6 +59,8 @@ internal sealed class CompilationAnalysisBuilder(
         throw new ArgumentNullException(nameof(unplannedAttributeQueries));
     private readonly IGenericRecursionReporter _genericRecursion = genericRecursion ??
         throw new ArgumentNullException(nameof(genericRecursion));
+    private readonly IUndefinedUnsafeAccessorReporter _undefinedAccessors = undefinedAccessors ??
+        throw new ArgumentNullException(nameof(undefinedAccessors));
 
     public CompilationAnalysis Analyze(
         MetadataCompilationSnapshot metadata,
@@ -104,6 +107,7 @@ internal sealed class CompilationAnalysisBuilder(
         _javaScriptHostRequirements.Report(program, symbols, world.JavaScriptHost, preparation.JavaScriptInteropAsError);
         _unplannedAttributeQueries.Report(program);
         _genericRecursion.Report(program);
+        _undefinedAccessors.Report(program);
         // Whether a method's this can be null depends on every call of it, so its
         // proof waits for the whole program.
         var proven = _receivers.Create(types, fields, methods, methodInstances, symbols,

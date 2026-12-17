@@ -15,8 +15,13 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
     IRuntimeImportResolver imports,
     IRootPublicationEmitter roots,
     IAddressInstructionEmitter addresses,
-    IImplicitExceptionEmitter exceptions) : IRuntimeIntrinsicEmitter
+    IImplicitExceptionEmitter exceptions,
+    IRectangularArrayFailureEmitter failures) : IRuntimeIntrinsicEmitter
 {
+    // By failure (IRectangularArrayFailureEmitter). CoreLib throws for a negative length before it calls.
+    private static readonly ManagedExceptionKind[] Failures =
+        [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow, ManagedExceptionKind.ArgumentOutOfRange];
+
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var elementId = request.Instruction.Context.NumericTemporaryI4;
@@ -53,6 +58,9 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
                 Get(code, elementId);
                 Call(code, request, RuntimeImportSymbol.AllocateReferenceArray);
                 Set(code, result);
+                IfNull(code, result);
+                exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, request.Instruction.Context.ManagedThrowFunction);
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             }
             else
             {
@@ -62,14 +70,21 @@ internal sealed class ArrayCreateSharedInstanceIntrinsicEmitter(
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
                 Allocate(request, code, typeId, elementId, rank, result, RuntimeImportSymbol.AllocateRectangularArray);
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+                // The allocator checks the shape in CoreCLR's order and names the failure at the bounds address.
+                IfNull(code, result);
+                failures.Emit(code, () => Get(code, request.Local(2, CliValueKind.NativeInt)), Failures,
+                    request.Instruction.Context.ManagedThrowFunction);
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             }
-            Get(code, result);
-            addresses.Emit(code, AddressOperation.EqualZero);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-            exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, request.Instruction.Context.ManagedThrowFunction);
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         }
+    }
+
+    private void IfNull(IWasmInstructionWriter code, int result)
+    {
+        Get(code, result);
+        addresses.Emit(code, AddressOperation.EqualZero);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
     }
 
     // A rectangular array of references: no element size, and its elements are references.

@@ -514,7 +514,7 @@ public sealed class RectangularArrayEmitterTests
     [InlineData(CliValueKind.ManagedReference, false)]
     [InlineData(CliValueKind.I4, true)]
     [InlineData(CliValueKind.ManagedReference, true)]
-    public void AllocationValidatesDimensionsPublishesRootAndCallsRuntime(
+    public void AllocationPublishesRootCallsRuntimeAndThrowsTheFailureItNames(
         CliValueKind elementKind,
         bool bounded)
     {
@@ -547,13 +547,21 @@ public sealed class RectangularArrayEmitterTests
             layouts,
             CreateTypeOperands(new FakeProgram()),
             WasmRuntimeImports.CreateCatalog(),
-            exceptions);
+            new RectangularArrayFailureEmitter(exceptions));
 
         Emit(emitter, request);
 
         Assert.Equal([CliValueKind.ManagedReference], request.Stack);
-        Assert.Equal(bounded ? 2 : 0,
-            exceptions.Kinds.Count(kind => kind == ManagedExceptionKind.ArgumentOutOfRange));
+        // The runtime checks the shape in CoreCLR's order; the code only throws the failure it names.
+        Assert.Equal(
+            bounded
+                ? [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow, ManagedExceptionKind.ArgumentOutOfRange]
+                : [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow],
+            exceptions.Kinds);
+        var instructions = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        Assert.Single(instructions, instruction => instruction.Opcode == WasmOpcodes.BranchTable);
+        Assert.DoesNotContain(instructions, instruction => instruction.Opcode is WasmOpcodes.I32LessThanSigned or
+            WasmOpcodes.I64GreaterThanSigned);
         Assert.Contains(WasmOpcodes.Call, GetCodeBytes(request));
     }
 

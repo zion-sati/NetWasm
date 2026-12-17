@@ -208,8 +208,11 @@ internal sealed class CompiledUnitPreparer(CompiledUnitState state) : ICompiledU
         var units = new List<(string Identity, ImmutableArray<UnitDependency> Dependencies)>(emissions.Count);
         foreach (var (identity, emission) in emissions)
         {
-            // Those the capturer keeps: emitted, not restored, and without a filter environment.
-            if (emission.Unit is null && emission.Environment.IsEmpty) units.Add((identity, emission.Dependencies));
+            // Those the capturer keeps: emitted, not restored, and without a filter environment; then the facts of its
+            // root map, when this compile recorded them, which the capturer keeps with it.
+            if (emission.Unit is not null || !emission.Environment.IsEmpty) continue;
+            units.Add((identity, emission.Dependencies));
+            if (state.RootMapDependencies.TryGetValue(identity, out var rootMap)) units.Add((identity, rootMap));
         }
         state.EmittedSegments.Prepare(units);
     }

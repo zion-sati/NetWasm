@@ -112,8 +112,7 @@ namespace System.Text.Encodings.Web
 
             internal override int EncodeUtf8(Rune value, Span<byte> destination)
             {
-                byte preescapedForm = _preescapedMap.Lookup(value);
-                if (preescapedForm != 0)
+                if (_preescapedMap.TryLookup(value, out byte preescapedForm))
                 {
                     if ((uint)destination.Length <= 1) { goto OutOfSpace; }
                     destination[0] = (byte)'\\';
@@ -143,10 +142,7 @@ namespace System.Text.Encodings.Web
                     else
                     {
                         // Write 12 bytes: "\uXXXX\uYYYY"
-                        // The surrogate pair, computed here rather than through out parameters (Unicode Table 3-5), so that the
-                        // method takes no local's address.
-                        char highSurrogate = (char)(((uint)value.Value + ((0xD800u - 0x40u) << 10)) >> 10);
-                        char lowSurrogate = (char)(((uint)value.Value & 0x3FFu) + 0xDC00u);
+                        UnicodeHelpers.GetUtf16SurrogatePairFromAstralScalarValue((uint)value.Value, out char highSurrogate, out char lowSurrogate);
                         if ((uint)destination.Length <= 11) { goto OutOfSpaceInner; }
                         destination[0] = (byte)'\\';
                         destination[1] = (byte)'u';
@@ -167,8 +163,7 @@ namespace System.Text.Encodings.Web
 
             internal override int EncodeUtf16(Rune value, Span<char> destination)
             {
-                byte preescapedForm = _preescapedMap.Lookup(value);
-                if (preescapedForm != 0)
+                if (_preescapedMap.TryLookup(value, out byte preescapedForm))
                 {
                     if ((uint)destination.Length <= 1) { goto OutOfSpace; }
                     destination[0] = '\\';
@@ -198,10 +193,7 @@ namespace System.Text.Encodings.Web
                     else
                     {
                         // Write 12 chars: "\uXXXX\uYYYY"
-                        // The surrogate pair, computed here rather than through out parameters (Unicode Table 3-5), so that the
-                        // method takes no local's address.
-                        char highSurrogate = (char)(((uint)value.Value + ((0xD800u - 0x40u) << 10)) >> 10);
-                        char lowSurrogate = (char)(((uint)value.Value & 0x3FFu) + 0xDC00u);
+                        UnicodeHelpers.GetUtf16SurrogatePairFromAstralScalarValue((uint)value.Value, out char highSurrogate, out char lowSurrogate);
                         if ((uint)destination.Length <= 11) { goto OutOfSpaceInner; }
                         destination[0] = '\\';
                         destination[1] = 'u';

@@ -1,0 +1,57 @@
+{
+  "build": {
+    "cargo": "cargo 1.98.1 (797e8a9bc 2026-08-05)",
+    "command": "cargo xtask build release",
+    "node": "v26.7.0",
+    "pathRemapping": {
+      "cargoHome": "/_/cargo",
+      "checkout": "/_/jco"
+    },
+    "pnpm": "10.17.1",
+    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)"
+  },
+  "builder": {
+    "assetName": "jco-bindgen-1.41.0-netwasm.7.zip",
+    "recipePath": "eng/jco-bindgen.json",
+    "releaseTag": "jco-bindgen-v1.41.0-netwasm.7",
+    "repository": "https://github.com/zion-sati/NetWasm.NativeTools.git",
+    "revision": "fc2b19f16f8499361f2843af0b30f16d450d2031"
+  },
+  "description": "Identify genuine declared-result errors in generated bindings, complete stream reads with values the host already supplied, resume yielded guests on the next macrotask instead of a clamped timer, wake a host copy when its event is pending instead of polling with a timer, release streams, futures and copy buffers once they are done, lower an async import's results once, wake the scheduler when a suspended thread may be ready instead of polling, and carry byte streams as Uint8Arrays, read JCO_DEBUG inside a try so a host that refuses the read still loads the bindings, and return a core module the component holds unchanged as its byte range in the component rather than a copy, so a core module of any size can be transpiled.",
+  "effectiveVersion": "1.41.0+netwasm.7",
+  "license": "Apache-2.0 WITH LLVM-exception",
+  "licensePath": "LICENSE.upstream",
+  "licenseSha256": "268872b9816f90fd8e85db5a28d33f8150ebb8dd016653fb39ef1f94f2686bc5",
+  "replacements": [
+    {
+      "originalSha256": "1d8adc0872cc1ed47779610cc7ab09add0ca7cecdf723a1c5b294f805683e69e",
+      "path": "js-component-bindgen-component.core.wasm",
+      "sha256": "64d9ff59fa97729a9686e003532571c34cb43fce645af770e8fd414db6e5ad4d",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm"
+    },
+    {
+      "originalSha256": "c7c5d0f6e7c06db2486570c4d09e6364a020af383a6219a4d25083c07672cf69",
+      "path": "js-component-bindgen-component.js",
+      "sha256": "ba3a8445ddb28c6d0b8c0ea438a8acafd58050277f851fea21c0ec2cb60c60e8",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.js"
+    },
+    {
+      "originalSha256": "05d43e9805e592b4c7f790352440ff4344700b21a53e285abadb44a294df516c",
+      "path": "transpile.js",
+      "sha256": "fa26efc7129015988264066a087ed22a7a94329f7bd175456402c7057f63f360",
+      "targetPath": "node_modules/@bytecodealliance/jco-transpile/dist/transpile.js"
+    }
+  ],
+  "schemaVersion": 2,
+  "sourcePatch": {
+    "path": "jco-netwasm.patch",
+    "sha256": "45635d383a67386f287fbf90962ab96b9509d955d28dbc228f256264065506b8"
+  },
+  "upstream": {
+    "jcoTranspileVersion": "0.23.0",
+    "jcoVersion": "1.41.0",
+    "repository": "https://github.com/bytecodealliance/jco",
+    "revision": "04fe1e247df7c53a09ac047b30f24fa2386aa7c8",
+    "tag": "jco-v1.41.0"
+  }
+}

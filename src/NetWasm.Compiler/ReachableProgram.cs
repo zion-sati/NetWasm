@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
@@ -27,7 +28,7 @@ public sealed record ReachableProgram(
     ImmutableDictionary<CliTypeIdentity, MethodInstanceModel> Finalizers,
     ImmutableHashSet<ManagedExceptionKind> ImplicitExceptions)
 {
-    internal ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>> TypeDependencyPaths { get; init; } =
+    internal IReadOnlyDictionary<string, ImmutableStack<CompilerDependencyStep>> TypeDependencyPaths { get; init; } =
         ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
 
     // How the closure reached each host import method (WIT, JavaScript or native), by definition.
@@ -69,10 +70,10 @@ public sealed record ReachableProgram(
 
     // What each analyzed method adds to the whole program, by canonical name: an edit that
     // keeps every changed method's contribution leaves the rest of the program as it was.
-    internal ImmutableDictionary<string, NetWasm.Compiler.Analysis.MethodContribution> MethodContributions { get; init; } =
+    internal IReadOnlyDictionary<string, NetWasm.Compiler.Analysis.MethodContribution> MethodContributions { get; init; } =
         ImmutableDictionary<string, NetWasm.Compiler.Analysis.MethodContribution>.Empty;
 
-    public ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; init; } =
+    public IReadOnlyDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; init; } =
         ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite>.Empty;
 
     public ImmutableArray<ManagedDelegateBinding> DelegateBindings { get; init; } = [];

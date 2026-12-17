@@ -57,6 +57,33 @@ public sealed class UnitPreparedAnswersTests
         Assert.Equal(Written(units, prepare: false), Bytes(prepared));
     }
 
+    // Prepare also finds the keys and queries the segment already holds, root maps' facts' too, and Add looks up only
+    // the rest: units prepared after others are held write the same bytes, a unit whose query the segment holds with
+    // another answer is refused after interning the keys before it, and a unit left out of Prepare is looked up in turn.
+    [Fact]
+    public void UnitsPreparedAfterOthersAreHeldWriteTheBytesUnitsAddedInTurnWrite()
+    {
+        var units = Enumerable.Range(0, 300).Select(static index => Rooted(Unit($"Program::M{index}",
+                Site(index % 40, index % 3), Site(40 + index % 7, index % 2),
+                new UnitDependency(UnitQueryKind.StringTypeId, $"Program::M{index % 150}", new(1, 2))),
+            Site(60 + index % 11, index % 3), Site(index % 40, index % 3))).ToArray();
+        var refused = Unit("Program::Refused", Site(200, 0),
+            new UnitDependency(UnitQueryKind.TypeTestSite, $"Program::Run@{5:x8}", new(8, 5)));
+        CompiledUnit[] before = units[..150];
+        CompiledUnit[] after = [.. units[150..225], refused, .. units[225..]];
+
+        var serial = new UnitSegmentWriter();
+        foreach (var unit in before) Assert.True(serial.Add(unit));
+        foreach (var unit in after) Assert.Equal(unit != refused, serial.Add(unit));
+        var prepared = new UnitSegmentWriter();
+        foreach (var unit in before) Assert.True(prepared.Add(unit));
+        prepared.Prepare([.. after[..^1].SelectMany(static unit =>
+            new[] { (unit.Identity, unit.Dependencies), (unit.Identity, unit.RootMapDependencies) })]);
+        foreach (var unit in after) Assert.Equal(unit != refused, prepared.Add(unit));
+
+        Assert.Equal(Bytes(serial), Bytes(prepared));
+    }
+
     private static byte[] Written(CompiledUnit[] units, bool prepare)
     {
         var writer = new UnitSegmentWriter();
@@ -80,6 +107,9 @@ public sealed class UnitPreparedAnswersTests
             Value = new UnitLookup<TypeTestSiteModel>(true,
                 new("Program::Run", site, Matching[variant], [.. Matching.Skip(variant)])),
         };
+
+    private static CompiledUnit Rooted(CompiledUnit unit, params UnitDependency[] facts) =>
+        unit with { RootMap = [1, 2, 3, 4], RootMapDependencies = [.. facts] };
 
     private static CompiledUnit Unit(string identity, params UnitDependency[] sites) =>
         new(identity, new(1, 2), [.. sites], [0x00, 0x0B], [], 1) { FunctionName = identity };

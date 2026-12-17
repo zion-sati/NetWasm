@@ -52,7 +52,7 @@ internal sealed class NormalLeaveTargetFinder : INormalLeaveTargetFinder
                     // group's continuation routes through this one.
                     if (Holds(handlerChildren, block.StartOffset))
                     {
-                        if (!ranges.Any(range => target >= range.Start && target < range.End)) targets.Add(target);
+                        if (!InAny(ranges, target)) targets.Add(target);
                         continue;
                     }
                     // A child's leave stays inside this region only when its target
@@ -63,6 +63,97 @@ internal sealed class NormalLeaveTargetFinder : INormalLeaveTargetFinder
             }
         }
         return [.. targets.Order()];
+    }
+
+    // A leave that leaves a group leaves each child it lies in: out of the group's try, it is out of a child there, and
+    // out of all the group's ranges, out of a child in a handler. So a child's targets hold every leave of its code that
+    // leaves the group, and the group reads its own code only: the blocks of its try and handlers outside its children's
+    // ranges (code between a child's try and its handlers stays the group's to read). Built children first, the
+    // method's code is read once and each target passed up as far as it leaves.
+    public int[] Find(ControlFlowStructuringState state,
+        IEnumerable<CilExceptionRegion> regions,
+        IReadOnlyCollection<NestedLeaveTargets> children)
+    {
+        ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(regions);
+        ArgumentNullException.ThrowIfNull(children);
+        var array = regions.ToArray();
+        var tryOffset = array[0].TryOffset;
+        var tryEnd = checked(tryOffset + array[0].TryLength);
+        (int Start, int End)[] ranges = [.. array
+            .Select(region => (
+                region.HandlerOffset,
+                checked(region.HandlerOffset + region.HandlerLength)))
+            .Prepend((tryOffset, tryEnd))];
+        var spans = Merge([.. children.Select(child => child.Group)]);
+        var handlerSpans = Merge([.. children.Where(child => child.InHandler).Select(child => child.Group)]);
+        // The children's own ranges in order: their targets cover the blocks there.
+        var covered = children
+            .SelectMany(child => child.Group.Regions
+                .Select(region => (Start: region.HandlerOffset, End: checked(region.HandlerOffset + region.HandlerLength)))
+                .Prepend((Start: child.Group.TryOffset, End: child.Group.TryEnd)))
+            .Distinct()
+            .OrderBy(range => range.Start)
+            .ToArray();
+        var blocks = s_byStart.GetValue(state.Graph, graph => [.. graph.Blocks.OrderBy(block => block.StartOffset)]);
+        var targets = new HashSet<int>();
+        foreach (var (start, end) in ranges)
+        {
+            var index = FirstAtOrAfter(blocks, start);
+            while (index < blocks.Length && blocks[index].StartOffset < end)
+            {
+                var block = blocks[index];
+                if (CoveringEnd(covered, block.StartOffset) is int coveredEnd)
+                {
+                    index = FirstAtOrAfter(blocks, coveredEnd);
+                    continue;
+                }
+                index++;
+                if (!state.Graph.ReachableBlocks.Contains(block.Index)) continue;
+                foreach (var instruction in block.Instructions)
+                {
+                    if (instruction.Operation != CilOperation.Leave) continue;
+                    var target = ((CilOperand.BranchTarget)instruction.Operand).Offset;
+                    if (Holds(handlerSpans, block.StartOffset))
+                    {
+                        if (!InAny(ranges, target)) targets.Add(target);
+                        continue;
+                    }
+                    if (!(Holds(spans, block.StartOffset) && target >= tryOffset && target < tryEnd)) targets.Add(target);
+                }
+            }
+        }
+        foreach (var child in children)
+        {
+            foreach (var target in child.Targets)
+            {
+                if (child.InHandler ? !InAny(ranges, target) : target < tryOffset || target >= tryEnd) targets.Add(target);
+            }
+        }
+        return [.. targets.Order()];
+    }
+
+    // The end of the range holding the offset, when one does.
+    private static int? CoveringEnd((int Start, int End)[] ranges, int offset)
+    {
+        var low = 0;
+        var high = ranges.Length;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (ranges[middle].Start <= offset) low = middle + 1;
+            else high = middle;
+        }
+        return low > 0 && offset < ranges[low - 1].End ? ranges[low - 1].End : null;
+    }
+
+    private static bool InAny((int Start, int End)[] ranges, int offset)
+    {
+        foreach (var (start, end) in ranges)
+        {
+            if (offset >= start && offset < end) return true;
+        }
+        return false;
     }
 
     // The groups' spans, each from its try to the end of its last handler, merged and in order.

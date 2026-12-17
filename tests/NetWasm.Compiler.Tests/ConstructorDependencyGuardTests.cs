@@ -103,6 +103,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.ReachableProgramBuilderFactory",
         "NetWasm.Compiler.Analysis.ReachingStores",
         "NetWasm.Compiler.Analysis.ReceiverFlow.ClosureReceiverFlowFactory",
+        "NetWasm.Compiler.Analysis.ReceiverFlow.FlowContributionRecordingClosureBuilder",
         "NetWasm.Compiler.Analysis.ReceiverFlow.MethodFlowContributionRecorder",
         "NetWasm.Compiler.Analysis.ReceiverFlow.OneMethodCallProgramReducer",
         "NetWasm.Compiler.Analysis.ReceiverFlow.ReachableProgramFlowView",

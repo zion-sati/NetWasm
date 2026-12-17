@@ -56,31 +56,40 @@ internal static class WasmExpressionRemapper
 
     // A function body: its locals, then its instructions to the end of the body.
     public static void Body(ReadOnlySpan<byte> code, int start, int length, WasmMergeIndices indices, WasmMergeSink? sink) =>
-        Instructions(code, start, Locals(code, start), start + length, false, indices, sink);
+        Instructions(code, start, Locals(code, start, indices), start + length, false, indices, sink);
 
     // Each instruction of a function body, by its offset and its opcode (a prefixed instruction by its prefix), as the
     // debug line writer reads a linked module; nothing is copied.
     public static void Walk(ReadOnlySpan<byte> code, int start, int length, Action<int, byte> visit)
     {
         ArgumentNullException.ThrowIfNull(visit);
-        Instructions(code, start, Locals(code, start), start + length, false, WasmMergeIndices.None, null, visit);
+        Instructions(code, start, Locals(code, start, WasmMergeIndices.None), start + length, false, WasmMergeIndices.None,
+            null, visit);
     }
 
-    private static int Locals(ReadOnlySpan<byte> code, int at)
+    private static int Locals(ReadOnlySpan<byte> code, int at, WasmMergeIndices indices)
     {
         for (var groups = WasmMergeRead.Unsigned(code, ref at); groups > 0; groups--)
         {
             WasmMergeRead.Skip(code, ref at);
-            WasmMergeRead.ValueType(code, ref at);
+            ValueType(code, ref at, indices);
         }
         return at;
+    }
+
+    // A value type in a body: a typed reference's heap type names a type index, so a copy that renumbers types
+    // refuses it, where a read in place takes it.
+    private static void ValueType(ReadOnlySpan<byte> code, ref int at, WasmMergeIndices indices)
+    {
+        if (WasmMergeRead.ValueType(code, ref at) && indices.Types is not null) throw WasmMergeRead.TypedReferences();
     }
 
     // Each index a function body names, told to the observer by index space as it is read; nothing is copied.
     public static void Observe(ReadOnlySpan<byte> code, int start, int length, IWasmIndexObserver observer)
     {
         ArgumentNullException.ThrowIfNull(observer);
-        Instructions(code, start, Locals(code, start), start + length, false, WasmMergeIndices.None, null, null, observer);
+        Instructions(code, start, Locals(code, start, WasmMergeIndices.None), start + length, false, WasmMergeIndices.None,
+            null, null, observer);
     }
 
     // A constant expression, through its end; returns where it ends.
@@ -151,7 +160,7 @@ internal static class WasmExpressionRemapper
                     break;
                 case Immediate.SelectTyped:
                     for (var types = WasmMergeRead.Unsigned(code, ref at); types > 0; types--)
-                        WasmMergeRead.ValueType(code, ref at);
+                        ValueType(code, ref at, indices);
                     break;
                 case Immediate.Tag:
                     Observed(code, ref at, ref copied, indices.Tags, sink, observer, WasmIndexSpace.Tag);
@@ -294,7 +303,12 @@ internal static class WasmExpressionRemapper
     {
         var first = WasmMergeRead.Byte(code, ref at);
         if (first is 0x63 or 0x64)
-            throw WasmMergeRead.Invalid("a core module uses typed references, which the merger does not renumber");
+        {
+            // A block type that is a typed reference: its heap type names a type index.
+            if (indices.Types is not null) throw WasmMergeRead.TypedReferences();
+            WasmMergeRead.Skip(code, ref at);
+            return;
+        }
         if (first is >= 0x40 and <= 0x7f) return;
         at--;
         Index(code, ref at, ref copied, indices.Types, sink, signed: true);

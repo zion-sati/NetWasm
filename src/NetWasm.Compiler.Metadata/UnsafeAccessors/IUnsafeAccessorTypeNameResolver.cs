@@ -7,7 +7,7 @@ namespace NetWasm.Compiler.Metadata.UnsafeAccessors;
 
 internal interface IUnsafeAccessorTypeNameResolver
 {
-    // The type an UnsafeAccessorTypeAttribute names for an accessor declared in the given assembly, or null
-    // when the program has no such type.
-    TypeDefinitionModel? Resolve(string typeName, AssemblyIdentity accessorAssembly);
+    // The type an UnsafeAccessorTypeAttribute names for an accessor in the given scope, or the exception the CLR
+    // throws at the call when the name is invalid or the program has no such type.
+    UnsafeAccessorNamedType Resolve(string typeName, UnsafeAccessorTypeNameScope scope);
 }

@@ -74,9 +74,9 @@ public sealed class ValidatedStructuredMethodBuilderTests
             throw new InvalidOperationException();
     }
 
-    private sealed class UnusedStructuredControlFlowBuilder : IStructuredControlFlowBuilder
+    private sealed class UnusedStructuredControlFlowBuilder : SynchronousStructuredControlFlowBuilder
     {
-        public StructuredSequenceDraft Build(
+        public override StructuredSequenceDraft Build(
             ControlFlowStructuringState state,
             int? start,
             int? stop,
@@ -84,7 +84,7 @@ public sealed class ValidatedStructuredMethodBuilderTests
             HashSet<int> path) =>
             throw new InvalidOperationException();
 
-        public StructuredDispatcherDraft Build(
+        public override StructuredDispatcherDraft Build(
             ControlFlowStructuringState state,
             int? entry,
             ImmutableHashSet<int> component,

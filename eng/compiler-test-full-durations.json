@@ -18694,7 +18694,7 @@
       "durationSeconds": 0.0064598
     },
     "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop": {
-      "cases": 2,
+      "cases": 8,
       "durationSeconds": 4744.2650637
     },
     "NetWasm.Compiler.Tests.ParameterInfoMetadataContractCompilationTests.ParameterDescriptorFieldsAndRuntimeBoundaryRemainDistinct": {
@@ -38683,8 +38683,14 @@
     "NetWasm.Compiler.Tests.PackedValueLayoutResolverTests.PacksSequentialPrimitiveFields(pack: 4, alignment: 4, size: 12)": 2.57e-05,
     "NetWasm.Compiler.Tests.PackedValueLayoutResolverTests.PacksSequentialPrimitiveFields(pack: 64, alignment: 4, size: 12)": 2.96e-05,
     "NetWasm.Compiler.Tests.PackedValueLayoutResolverTests.PacksSequentialPrimitiveFields(pack: 8, alignment: 4, size: 12)": 3.08e-05,
-    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm32)": 1725.0035574,
-    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm64)": 3019.2615063,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm32, group: 0)": 431.25088935,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm32, group: 1)": 431.25088935,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm32, group: 2)": 431.25088935,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm32, group: 3)": 431.25088935,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm64, group: 0)": 754.815376575,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm64, group: 1)": 754.815376575,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm64, group: 2)": 754.815376575,
+    "NetWasm.Compiler.Tests.ParallelLinqCompilationTests.QueriesMatchDesktop(target: Wasm64, group: 3)": 754.815376575,
     "NetWasm.Compiler.Tests.ParameterInfoMetadataContractCompilationTests.ParameterDescriptorFieldsAndRuntimeBoundaryRemainDistinct(target: Wasm32)": 10.1070519,
     "NetWasm.Compiler.Tests.ParameterInfoMetadataContractCompilationTests.ParameterDescriptorFieldsAndRuntimeBoundaryRemainDistinct(target: Wasm64)": 9.0322661,
     "NetWasm.Compiler.Tests.PartitionerContractCompilationTests.PartitionerAdaptersMatchDesktop(target: Wasm32)": 7.8623389,

@@ -12,8 +12,8 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // A null reference is a constant too: the load an unwritten reference-typed static field folds to (see
 // UnwrittenStaticFieldProgramReducer), a dup of it, and a load of a local it was stored to decide brtrue and brfalse
 // and compare with another null. A null local's loads stay loads (an int32 local's become int32 constants), and a
-// null feeds no arithmetic. A local load is a constant too when every path into it stored the same one, as the flow
-// across blocks finds (ConstantValueFlow). So is a reference that is not null, a literal or a load of a local every path
+// null feeds no arithmetic. A local or argument load is a constant too when every path into it stored the same one, as
+// the flow across blocks finds (ConstantValueFlow): a specialized copy's constant argument, stored at its entry. So is a reference that is not null, a literal or a load of a local every path
 // stored one to (a literal, a new object of a class, an array), and a dup of either: it decides brtrue and brfalse,
 // as an inlined callee's null test of the literal a caller passed, and compares unequal to a null; nothing is known
 // of two such references compared, or of one in arithmetic.
@@ -59,8 +59,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
             {
                 var instruction = original;
                 if (instruction.Operation == CilOperation.Nop) continue;
-                if (instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index local } &&
-                    Int32Load(locals, facts, instruction, local.Value) is { } constant)
+                if (Int32Load(locals, facts, instruction) is { } constant)
                 {
                     instruction = instruction with { Operation = CilOperation.LoadInt32, Operand = new CilOperand.ConstantI4(constant) };
                     rewritten[instruction.Offset] = instruction;
@@ -73,8 +72,10 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                     continue;
                 }
 
-                if (instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index nullLocal } &&
-                    (nullLocals.Contains(nullLocal.Value) || (facts.TryGetValue(instruction.Offset, out var known) && known.IsNull)))
+                if ((instruction is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index nullLocal } &&
+                        nullLocals.Contains(nullLocal.Value)) ||
+                    (instruction.Operation is CilOperation.LoadLocal or CilOperation.LoadArgument &&
+                        facts.TryGetValue(instruction.Offset, out var known) && known.IsNull))
                 {
                     producers.Add(instruction);
                     nulls.Add(instruction.Offset);
@@ -89,7 +90,7 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
                 }
 
                 if (instruction.Operation == CilOperation.LoadString ||
-                    (instruction.Operation == CilOperation.LoadLocal &&
+                    (instruction.Operation is CilOperation.LoadLocal or CilOperation.LoadArgument &&
                         facts.TryGetValue(instruction.Offset, out var reference) && reference.IsNonNull))
                 {
                     producers.Add(instruction);
@@ -274,11 +275,15 @@ internal sealed class ConstantBranchRewriter(IControlFlowGraphBuilder graphs, IC
         return changed ? body with { Instructions = [.. body.Instructions.Select(instruction => rewritten[instruction.Offset])] } : body;
     }
 
-    // The int32 a local load reads: one stored earlier in this block, or one every path into the load stored.
-    private static int? Int32Load(Dictionary<int, int> locals, ConstantValueFacts facts, CilInstruction load, int local) =>
-        locals.TryGetValue(local, out var value) ? value
-            : facts.TryGetValue(load.Offset, out var known) && known.IsInt32 ? known.Value
-            : null;
+    // The int32 a local or argument load reads: a local's stored earlier in this block, or one every path into the load
+    // stored.
+    private static int? Int32Load(Dictionary<int, int> locals, ConstantValueFacts facts, CilInstruction load) => load switch
+    {
+        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index local } when locals.TryGetValue(local.Value, out var value) => value,
+        { Operation: CilOperation.LoadLocal or CilOperation.LoadArgument } when
+            facts.TryGetValue(load.Offset, out var known) && known.IsInt32 => known.Value,
+        _ => null,
+    };
 
     // A producer's value: its int32 constant, or 0 for a null reference.
     private static int Value(CilInstruction producer, HashSet<int> nulls) =>

@@ -380,7 +380,9 @@
       <_NetWasmPortablePdbCandidate Include="@(ReferenceCopyLocalPaths->'%(RootDir)%(Directory)%(Filename).pdb')" />
       <_NetWasmPortablePdbCandidate Include="$([System.IO.Path]::ChangeExtension('$(NetWasmRuntimeCoreLibPath)', '.pdb'))"
                                     Condition="'$(NetWasmRuntimeCoreLibPath)' != ''" />
-      <_NetWasmPortablePdbInput Include="@(_NetWasmPortablePdbCandidate)"
+      <!-- A referenced project's PDB is a candidate twice, beside its .dll and as a copy-local file of its own; the
+           identity lists each PDB once. -->
+      <_NetWasmPortablePdbInput Include="@(_NetWasmPortablePdbCandidate->Distinct())"
                                 Condition="Exists('%(Identity)')" />
       <!-- nwc's own files: the executable and every assembly beside it, which a framework-dependent nwc (built from
            source) runs; a rebuild in place may rewrite only the compiler's libraries. Another nwc, or one rebuilt in

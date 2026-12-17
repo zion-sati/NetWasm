@@ -108,13 +108,9 @@ public sealed class DataAnnotationsTests
         await Assert.That(exception.Message).IsEqualTo("The Customer field is required.");
         await Assert.That(exception.ValidationAttribute is RequiredAttribute).IsTrue();
 
-#if !DEBUG
-        // NetWasm's Debug build can't lower Validator.GetValidationErrorsAsync yet (NW1011); TryValidateValueAsync,
-        // which reaches it as well, fails the same way without this change.
         results.Clear();
         await Assert.That(await Validator.TryValidateObjectAsync(order, new ValidationContext(order), results, true)).IsFalse();
         await Assert.That(results.Count).IsEqualTo(2);
-#endif
     }
 
     [Test]
@@ -147,6 +143,49 @@ public sealed class DataAnnotationsTests
         await Assert.That(unknown.Message).Contains("'{0}' does not contain a public property named '{1}'., Order, Nope");
         await Assert.That(wrongType.Message).Contains("must be of type '{1}'., Quantity, System.Int32");
 #endif
+    }
+
+    [Test]
+    public async Task APropertyWithoutAttributesIsCheckedByNameAndType()
+    {
+        var account = new Account { Name = "a" };
+        var results = new List<ValidationResult>();
+
+        await Assert.That(Validator.TryValidateProperty("x", new ValidationContext(account) { MemberName = "Note" }, results)).IsTrue();
+        await Assert.That(Validator.TryValidateProperty(3, new ValidationContext(account) { MemberName = "Visits" }, results)).IsTrue();
+        await Assert.That(results.Count).IsEqualTo(0);
+        var wrongType = Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty(5, new ValidationContext(account) { MemberName = "Note" }, results));
+        await Assert.That(wrongType.ParamName).IsEqualTo("value");
+        var unknown = Assert.Throws<ArgumentException>(() =>
+            Validator.ValidateProperty("x", new ValidationContext(account) { MemberName = "Missing" }));
+        await Assert.That(unknown.ParamName).IsEqualTo("propertyName");
+#if DESKTOP_ORACLE
+        await Assert.That(wrongType.Message).IsEqualTo(
+            "The value for property 'Note' must be of type 'System.String'. (Parameter 'value')");
+#else
+        await Assert.That(wrongType.Message).Contains("must be of type '{1}'., Note, System.String");
+#endif
+
+        // The object's own validation reads only the property that carries an attribute.
+        account.Name = null;
+        await Assert.That(Validator.TryValidateObject(account, new ValidationContext(account), results, true)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("The Name field is required. [Name]");
+        await Assert.That(new ValidationContext(account) { MemberName = "Note" }.DisplayName).IsEqualTo("Note");
+    }
+
+    [Test]
+    public async Task ADisplayAttributeAloneNamesItsMember()
+    {
+        var person = new Labeled();
+        var results = new List<ValidationResult>();
+
+        await Assert.That(new ValidationContext(person) { MemberName = "Name" }.DisplayName).IsEqualTo("Full name");
+        await Assert.That(new ValidationContext(person) { MemberName = "Age" }.DisplayName).IsEqualTo("Age");
+        await Assert.That(Validator.TryValidateObject(person, new ValidationContext(person), results, true)).IsTrue();
+        await Assert.That(Validator.TryValidateProperty(4, new ValidationContext(person) { MemberName = "Age" }, results)).IsTrue();
+        Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty("x", new ValidationContext(person) { MemberName = "Age" }, results));
     }
 
     [Test]
@@ -230,6 +269,24 @@ public sealed class DataAnnotationsTests
     private sealed class Unchecked
     {
         public int Count { get; set; }
+    }
+
+    private sealed class Account
+    {
+        public string Note { get; set; } = "";
+
+        [Required]
+        public string? Name { get; set; }
+
+        public int Visits { get; set; }
+    }
+
+    private sealed class Labeled
+    {
+        [Display(Name = "Full name")]
+        public string? Name { get; set; }
+
+        public int Age { get; set; }
     }
 
     private class Package

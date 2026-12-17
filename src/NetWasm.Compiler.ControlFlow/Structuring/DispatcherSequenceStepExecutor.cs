@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -19,7 +20,7 @@ internal sealed class DispatcherSequenceStepExecutor(
         allowedBlocks ?? throw new ArgumentNullException(nameof(allowedBlocks));
     private readonly ILoopActiveBlockRetentionSelector _activeBlockRetention =
         activeBlockRetention ?? throw new ArgumentNullException(nameof(activeBlockRetention));
-    public StructuredSequenceStepResult Execute(
+    public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         int currentBlockOffset,
@@ -61,8 +62,8 @@ internal sealed class DispatcherSequenceStepExecutor(
             state.EnclosingLoopExits[loop.Exit] = state.LabelScope;
             try
             {
-                BuildLoop(structuredControlFlowBuilder, state, loop, allowed, loopAllowed, effectiveContinue,
-                    clipsLoopBoundary, path, retainedActiveBlocks, regions);
+                yield return HeapCall.Call(BuildLoop(structuredControlFlowBuilder, state, loop, allowed, loopAllowed,
+                    effectiveContinue, clipsLoopBoundary, path, retainedActiveBlocks, regions));
             }
             finally
             {
@@ -82,17 +83,19 @@ internal sealed class DispatcherSequenceStepExecutor(
                 regions.Count = first;
                 regions.Add(new StructuredLabeledBlockDraft(loop.Exit, built));
             }
-            return new StructuredSequenceStepResult(
+            yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
-                loop.Exit);
+                loop.Exit));
+            yield break;
         }
 
-        return new StructuredSequenceStepResult(
+        yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
             StructuredSequenceStepDisposition.NotHandled,
-            current);
+            current));
     }
 
-    private void BuildLoop(
+    // Returns nothing: the loop goes into regions.
+    private IEnumerable<HeapCall<object?>> BuildLoop(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         LoopRegion loop,
@@ -106,7 +109,7 @@ internal sealed class DispatcherSequenceStepExecutor(
     {
         if (loop.Condition is not int condition)
         {
-            regions.Add(BuildUnconditionalLoop(
+            yield return HeapCall.Call(BuildUnconditionalLoop(
                 structuredControlFlowBuilder,
                 state,
                 loop,
@@ -114,7 +117,9 @@ internal sealed class DispatcherSequenceStepExecutor(
                 clipsLoopBoundary,
                 path,
                 retainedActiveBlocks));
-            return;
+            regions.Add(state.Returned<StructuredLoopDraft>());
+            yield return HeapCall.Return<object?>(null);
+            yield break;
         }
         var conditionBlock = state.Graph.GetBlock(condition);
         var conditionIsOriginal = state.ClaimedBlockBodies.Add(conditionBlock.Index);
@@ -160,40 +165,44 @@ internal sealed class DispatcherSequenceStepExecutor(
             StructuredSequenceDraft loopBody;
             try
             {
-                loopBody = structuredControlFlowBuilder.Build(state,
+                yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
                     bodyStart,
                     effectiveContinue,
-            _allowedBlocks.Clip(
-                loopAllowed,
-                activeBlocks,
-                retainedActiveBlocks),
-            []);
+                    _allowedBlocks.Clip(
+                        loopAllowed,
+                        activeBlocks,
+                        retainedActiveBlocks),
+                    []));
+                loopBody = state.Returned<StructuredSequenceDraft>();
             }
             finally
             {
                 state.LoopContinueTargets.Pop();
                 state.LoopExitTargets.Pop();
             }
+            yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
+                effectiveContinue,
+                loop.Header,
+                _allowedBlocks.Clip(
+                    loopAllowed,
+                    activeBlocks,
+                    retainedActiveBlocks),
+                []));
+            var continueBody = state.Returned<StructuredSequenceDraft>();
+            yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
+                loop.ConditionExit,
+                loop.Exit,
+                _allowedBlocks.Clip(
+                    loop.ConditionExitComponent.Within(allowed),
+                    activeBlocks,
+                    retainedActiveBlocks),
+                []));
             regions.Add(new StructuredLoopDraft(
                 conditionBlock,
                 continueWhenTrue,
                 loopBody,
-                structuredControlFlowBuilder.Build(state,
-                    effectiveContinue,
-                    loop.Header,
-            _allowedBlocks.Clip(
-                loopAllowed,
-                activeBlocks,
-                retainedActiveBlocks),
-            []),
-                structuredControlFlowBuilder.Build(state,
-                    loop.ConditionExit,
-                    loop.Exit,
-            _allowedBlocks.Clip(
-                loop.ConditionExitComponent.Within(allowed),
-                activeBlocks,
-                    retainedActiveBlocks),
-            []))
+                continueBody,
+                state.Returned<StructuredSequenceDraft>())
             {
                 IsOriginal = conditionIsOriginal,
             });
@@ -207,18 +216,19 @@ internal sealed class DispatcherSequenceStepExecutor(
             StructuredSequenceDraft continueBody;
             try
             {
-                loopBody = structuredControlFlowBuilder.Build(state,
+                yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
                     loop.Header,
                     condition,
-            _allowedBlocks.Clip(
-                loopAllowed,
-                activeBlocks,
-                retainedActiveBlocks),
-            []);
+                    _allowedBlocks.Clip(
+                        loopAllowed,
+                        activeBlocks,
+                        retainedActiveBlocks),
+                    []));
+                loopBody = state.Returned<StructuredSequenceDraft>();
                 // The continuation is still inside this loop. Its early
                 // exits must retain this loop's break target and may run
                 // the condition-exit extension before reaching that target.
-                continueBody = structuredControlFlowBuilder.Build(state,
+                yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
                     state.Graph.Successors[condition]
                         .Single(loop.CoreComponent.Contains),
                     loop.Header,
@@ -226,7 +236,8 @@ internal sealed class DispatcherSequenceStepExecutor(
                         loopAllowed.Union(loop.ConditionExitComponent.Within(allowed)),
                         activeBlocks,
                         retainedActiveBlocks),
-                    []);
+                    []));
+                continueBody = state.Returned<StructuredSequenceDraft>();
             }
             finally
             {
@@ -234,26 +245,29 @@ internal sealed class DispatcherSequenceStepExecutor(
                 state.SuppressedLoopHeaders.Remove(loop.Header);
                 state.LoopExitTargets.Pop();
             }
+            yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
+                loop.ConditionExit,
+                loop.Exit,
+                _allowedBlocks.Clip(
+                    loop.ConditionExitComponent.Within(allowed),
+                    activeBlocks,
+                    retainedActiveBlocks),
+                []));
             regions.Add(new StructuredPostTestLoopDraft(
                 loopBody,
                 conditionBlock,
                 continueWhenTrue,
                 continueBody,
-                structuredControlFlowBuilder.Build(state,
-                    loop.ConditionExit,
-                    loop.Exit,
-            _allowedBlocks.Clip(
-                loop.ConditionExitComponent.Within(allowed),
-                activeBlocks,
-                    retainedActiveBlocks),
-            []))
+                state.Returned<StructuredSequenceDraft>())
             {
                 IsOriginal = conditionIsOriginal,
             });
         }
+        yield return HeapCall.Return<object?>(null);
     }
 
-    private StructuredLoopDraft BuildUnconditionalLoop(
+    // Returns the StructuredLoopDraft.
+    private IEnumerable<HeapCall<object?>> BuildUnconditionalLoop(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         LoopRegion loop,
@@ -280,16 +294,11 @@ internal sealed class DispatcherSequenceStepExecutor(
         state.LoopContinueTargets.Push(loop.Continue);
         try
         {
-            return new StructuredLoopDraft(
-                null,
-                true,
-                structuredControlFlowBuilder.Build(state,
-                    loop.Header,
-                    stop: null,
-                    _allowedBlocks.Clip(loopAllowed, active, retained),
-                    []),
-                StructuredSequenceDraft.Empty,
-                StructuredSequenceDraft.Empty);
+            yield return HeapCall.Call(structuredControlFlowBuilder.Structure(state,
+                loop.Header,
+                stop: null,
+                _allowedBlocks.Clip(loopAllowed, active, retained),
+                []));
         }
         finally
         {
@@ -297,5 +306,11 @@ internal sealed class DispatcherSequenceStepExecutor(
             state.LoopExitTargets.Pop();
             state.SuppressedLoopHeaders.Remove(loop.Header);
         }
+        yield return HeapCall.Return<object?>(new StructuredLoopDraft(
+            null,
+            true,
+            state.Returned<StructuredSequenceDraft>(),
+            StructuredSequenceDraft.Empty,
+            StructuredSequenceDraft.Empty));
     }
 }

@@ -388,7 +388,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
     // give their address away.
     private sealed class Site(
         CilMethodBody body,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> stacks,
+        StackDictionary stacks,
         StackSlotProducers producers,
         Func<StackValueOrigins> origins)
     {
@@ -396,7 +396,7 @@ internal sealed class VectorLocalLaneStoreRewriter(
 
         public CilMethodBody Body { get; } = body;
 
-        public ImmutableDictionary<int, ImmutableArray<CliValueKind>> Stacks { get; } = stacks;
+        public StackDictionary Stacks { get; } = stacks;
 
         public StackSlotProducers Producers { get; } = producers;
 

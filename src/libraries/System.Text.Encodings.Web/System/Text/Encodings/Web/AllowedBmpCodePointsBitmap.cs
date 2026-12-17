@@ -97,10 +97,10 @@ namespace System.Text.Encodings.Web
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public readonly bool IsCharAllowed(char value)
         {
-            // No bounds checks required: every char maps to a valid position in the bitmap.
-            // The index and offset are computed here rather than through _GetIndexAndOffset's out parameters:
-            // NetWasm keeps a local whose address is taken in memory, and this runs for every non-ASCII char.
-            return (Bitmap[(nuint)value >> 5] & (1u << (value & 0x1F))) != 0;
+            // No bounds checks required: every char maps to a valid position in the bitmap
+            _GetIndexAndOffset(value, out nuint index, out int offset);
+            if ((Bitmap[index] & (1u << offset)) != 0) { return true; }
+            else { return false; }
         }
 
         /// <summary>
@@ -110,10 +110,9 @@ namespace System.Text.Encodings.Web
         public readonly bool IsCodePointAllowed(uint value)
         {
             if (!UnicodeUtility.IsBmpCodePoint(value)) { return false; } // we only understand BMP
-
-            // The index and offset are computed here rather than through _GetIndexAndOffset's out parameters,
-            // as in IsCharAllowed.
-            return (Bitmap[(nuint)(value >> 5)] & (1u << (int)(value & 0x1F))) != 0;
+            _GetIndexAndOffset(value, out nuint index, out int offset);
+            if ((Bitmap[index] & (1u << offset)) != 0) { return true; }
+            else { return false; }
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -125,4 +124,3 @@ namespace System.Text.Encodings.Web
         }
     }
 }
-

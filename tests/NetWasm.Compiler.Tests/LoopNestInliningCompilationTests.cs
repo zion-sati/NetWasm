@@ -10,6 +10,7 @@ using NetWasm.TestInfrastructure;
 namespace NetWasm.Compiler.Tests;
 
 using static CompilerTestSupport;
+using static InliningHints;
 
 // A routine of loops called once from a function of loops, the two together far over the loop-nest inlining limit: the
 // module encoder hints the routine never to inline, so Binaryen keeps it a call, and the program computes as desktop
@@ -19,7 +20,6 @@ public sealed class LoopNestInliningCompilationTests
 {
     private const int CallerLoops = 50;
     private const int CalleeLoops = 100;
-    private const string HintSection = "binaryen.inline";
 
     [Theory]
     [InlineData(FinalWasmOptimization.O3)]
@@ -95,78 +95,5 @@ public sealed class LoopNestInliningCompilationTests
         source.AppendLine("    }");
         source.AppendLine("}");
         return source.ToString();
-    }
-
-    // The function-level inlining hint of each function the module hints: 0 never to inline, 127 always.
-    private static Dictionary<uint, byte> Hints(byte[] module)
-    {
-        var hints = new Dictionary<uint, byte>();
-        var (payload, at) = CustomSection(module, HintSection);
-        var count = Leb(payload, ref at);
-        for (var entry = 0u; entry < count; entry++)
-        {
-            var function = Leb(payload, ref at);
-            Assert.Equal(1u, Leb(payload, ref at)); // One annotation,
-            Assert.Equal(0u, Leb(payload, ref at)); // at the function, not an instruction,
-            Assert.Equal(1u, Leb(payload, ref at)); // of one byte.
-            hints[function] = payload[at++];
-        }
-        return hints;
-    }
-
-    // A function's index by the name section's function names.
-    private static uint FunctionIndex(byte[] module, string name)
-    {
-        var (payload, at) = CustomSection(module, "name");
-        while (at < payload.Length)
-        {
-            var kind = payload[at++];
-            var size = (int)Leb(payload, ref at);
-            var end = at + size;
-            if (kind == 1)
-            {
-                var count = Leb(payload, ref at);
-                for (var entry = 0u; entry < count; entry++)
-                {
-                    var index = Leb(payload, ref at);
-                    var length = (int)Leb(payload, ref at);
-                    if (Encoding.UTF8.GetString(payload, at, length) == name) return index;
-                    at += length;
-                }
-            }
-            at = end;
-        }
-        throw new InvalidOperationException($"{name} has no function name.");
-    }
-
-    // A custom section's payload and where its content starts, past the name.
-    private static (byte[] Payload, int At) CustomSection(byte[] module, string name)
-    {
-        var at = 8;
-        while (at < module.Length)
-        {
-            var id = module[at++];
-            var size = (int)Leb(module, ref at);
-            if (id == 0)
-            {
-                var payload = module[at..(at + size)];
-                var start = 0;
-                var length = (int)Leb(payload, ref start);
-                if (Encoding.UTF8.GetString(payload, start, length) == name) return (payload, start + length);
-            }
-            at += size;
-        }
-        throw new InvalidOperationException($"The module has no {name} section.");
-    }
-
-    private static uint Leb(byte[] bytes, ref int at)
-    {
-        var value = 0u;
-        for (var shift = 0; ; shift += 7)
-        {
-            var next = bytes[at++];
-            value |= (uint)(next & 0x7F) << shift;
-            if (next < 0x80) return value;
-        }
     }
 }

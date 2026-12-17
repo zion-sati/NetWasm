@@ -273,7 +273,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     }
                     else
                     {
-                        ReserveResult(argumentType, instruction, instruction.Operation);
+                        ReserveResult(argumentType, instruction, consumed: 0);
                     }
                 }
                 continue;
@@ -296,7 +296,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     }
                     else
                     {
-                        ReserveResult(localType, instruction, instruction.Operation);
+                        ReserveResult(localType, instruction, consumed: 0);
                     }
                 }
                 continue;
@@ -306,7 +306,7 @@ internal sealed class ValueFrameLayoutPlanner(
                 var defaultType = _typeOperands.Resolve(instruction, header.MethodInstance);
                 if (defaultType.StackKind == CliValueKind.ValueType)
                 {
-                    ReserveResult(defaultType, instruction, instruction.Operation);
+                    ReserveResult(defaultType, instruction, consumed: 0);
                 }
                 continue;
             }
@@ -315,7 +315,7 @@ internal sealed class ValueFrameLayoutPlanner(
                 var span = instruction.Operand as CilOperand.ReadOnlySpanData ??
                     throw new InvalidOperationException(
                         "RVA span creation has no span data operand");
-                ReserveResult(span.SpanType, instruction, instruction.Operation);
+                ReserveResult(span.SpanType, instruction, consumed: 0);
                 continue;
             }
             if (instruction.Operation is CilOperation.LoadArrayElement or
@@ -333,7 +333,10 @@ internal sealed class ValueFrameLayoutPlanner(
                     }
                     else
                     {
-                        ReserveResult(elementType, instruction, instruction.Operation);
+                        ReserveResult(elementType, instruction, consumed:
+                            instruction.Operation == CilOperation.LoadArrayElement
+                                ? 2
+                                : checked(operandType.ArrayRank + 1));
                     }
                 }
                 continue;
@@ -349,7 +352,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     }
                     else
                     {
-                        ReserveResult(loadedType, instruction, instruction.Operation);
+                        ReserveResult(loadedType, instruction, consumed: 1);
                     }
                 }
                 continue;
@@ -365,7 +368,8 @@ internal sealed class ValueFrameLayoutPlanner(
                 };
                 if (fieldType.StackKind == CliValueKind.ValueType)
                 {
-                    ReserveResult(fieldType, instruction, instruction.Operation);
+                    ReserveResult(fieldType, instruction,
+                        consumed: instruction.Operation == CilOperation.LoadField ? 1 : 0);
                 }
                 continue;
             }
@@ -374,11 +378,12 @@ internal sealed class ValueFrameLayoutPlanner(
             {
                 var callSite = (CilOperand.CallSite)instruction.Operand;
                 var indirectSignature = callSite.Signature;
-                // An unmanaged calli lowers its arguments and result as a DllImport call does.
+                // An unmanaged calli lowers its arguments and result as a DllImport call does, and consumes its
+                // arguments and the function pointer (issue 226).
                 if (callSite.Unmanaged)
                 {
                     ReserveNativeCall(instruction, (nativeImports ?? NativeImportPlan.Empty)
-                        .CallSites.For(indirectSignature).Lowering);
+                        .CallSites.For(indirectSignature).Lowering, indirectSignature.ParameterTypes.Length + 1);
                     continue;
                 }
                 if (indirectSignature.ReturnSignatureType.StackKind == CliValueKind.ValueType)
@@ -399,9 +404,10 @@ internal sealed class ValueFrameLayoutPlanner(
             if (instruction.Operation == CilOperation.UnboxAny)
             {
                 var unboxedType = _typeOperands.Resolve(instruction, header.MethodInstance);
-                if (unboxedType.IsValueType)
+                // Only a value the stack holds by address needs memory; a primitive, enum or vector unboxes to a local.
+                if (unboxedType.StackKind == CliValueKind.ValueType)
                 {
-                    ReserveResult(unboxedType, instruction, instruction.Operation);
+                    ReserveResult(unboxedType, instruction, consumed: 1);
                 }
                 continue;
             }
@@ -530,7 +536,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     .Select(method => method.Descriptor.Signature.ReturnSignatureType)
                     .Where(type => type.StackKind == CliValueKind.ValueType &&
                         type.Shape == CliTypeShape.GenericInstantiation &&
-                        type.ElementType?.FullName == "System.Nullable`1")
+                        type.ElementType!.FullName == "System.Nullable`1")
                     .Distinct().Select(_values.GetValueLayout).ToArray();
                 if (results.Length != 0)
                 {
@@ -560,7 +566,7 @@ internal sealed class ValueFrameLayoutPlanner(
                         type.Shape == CliTypeShape.GenericInstantiation)
                     .Distinct()
                     .Select(type => (Type: type, Underlying: type.TypeArguments[0]))
-                    .Where(item => item.Type.ElementType?.FullName == "System.Nullable`1")
+                    .Where(item => item.Type.ElementType!.FullName == "System.Nullable`1")
                     .Select(item => _values.GetValueLayout(item.Type))
                     .ToArray();
                 if (results.Length != 0)
@@ -587,7 +593,8 @@ internal sealed class ValueFrameLayoutPlanner(
                 if (nativeImports is null || !nativeImports.ByMethod.TryGetValue(calledMethod.Key, out var native))
                     throw new CompilerException(new(DiagnosticCode.CompilerInvariant,
                         "A native call has no published ABI plan.", calledMethod.Name, instruction.Offset));
-                ReserveNativeCall(instruction, native.Abi.Lowering);
+                ReserveNativeCall(instruction, native.Abi.Lowering,
+                    checked(callSignature.ParameterTypes.Length + (calledMethod.IsStatic ? 0 : 1)));
                 return;
             }
             var receiverType = instruction.Operand is CilOperand.MethodInstance receiver
@@ -615,7 +622,7 @@ internal sealed class ValueFrameLayoutPlanner(
             }
         }
 
-        void ReserveNativeCall(CilInstruction instruction, NativeAbiSignaturePlan lowering)
+        void ReserveNativeCall(CilInstruction instruction, NativeAbiSignaturePlan lowering, int consumed)
         {
             foreach (var parameter in lowering.Parameters)
             {
@@ -623,7 +630,7 @@ internal sealed class ValueFrameLayoutPlanner(
                     ReserveNativeArgument(instruction, parameter);
             }
             if (lowering.Result.LogicalType.StackKind is CliValueKind.ValueType or CliValueKind.V128)
-                ReserveNativeResult(instruction, lowering.Result);
+                ReserveNativeResult(instruction, lowering.Result, consumed);
         }
 
         void ReserveUniqueResult(CliTypeIdentity type, int instructionOffset)
@@ -634,13 +641,14 @@ internal sealed class ValueFrameLayoutPlanner(
             size = checked(size + layout.Size);
         }
 
+        // consumed: the evaluation-stack values the instruction pops; its result takes the first one's slot.
         void ReserveResult(
             CliTypeIdentity type,
             CilInstruction instruction,
-            CilOperation operation)
+            int consumed)
         {
             var layout = _values.GetValueLayout(type);
-            ReserveStackResult(instruction, operation, layout.Size, _slotAlignments.Resolve(type, layout.Alignment));
+            ReserveStackResult(instruction, consumed, layout.Size, _slotAlignments.Resolve(type, layout.Alignment));
         }
 
         void ReserveNativeArgument(
@@ -656,12 +664,12 @@ internal sealed class ValueFrameLayoutPlanner(
                 _slotAlignments.Resolve(parameter.Value.LogicalType, parameter.Value.Alignment));
         }
 
-        void ReserveNativeResult(CilInstruction instruction, NativeAbiValuePlan value)
+        void ReserveNativeResult(CilInstruction instruction, NativeAbiValuePlan value, int consumed)
         {
             ValidateNativeStorage(value);
             ReserveStackResult(
                 instruction,
-                instruction.Operation,
+                consumed,
                 value.Size,
                 _slotAlignments.Resolve(value.LogicalType, value.Alignment));
         }
@@ -676,11 +684,11 @@ internal sealed class ValueFrameLayoutPlanner(
 
         void ReserveStackResult(
             CilInstruction instruction,
-            CilOperation operation,
+            int consumed,
             int storageSize,
             int alignment)
         {
-            var slot = GetResultStackSlot(instruction, operation);
+            var slot = GetResultStackSlot(instruction, consumed);
             if (!stackRequirements.TryGetValue(slot, out var requirement))
             {
                 requirement = new(storageSize, alignment, []);
@@ -695,27 +703,9 @@ internal sealed class ValueFrameLayoutPlanner(
             stackRequirements[slot] = requirement;
         }
 
-        int GetResultStackSlot(CilInstruction instruction, CilOperation operation)
+        int GetResultStackSlot(CilInstruction instruction, int consumed)
         {
-            var entryCount = method.InstructionEntryStacks[instruction.Offset].Length;
-            var consumed = operation switch
-            {
-                CilOperation.LoadArgument or CilOperation.LoadLocal or
-                    CilOperation.LoadStaticField or CilOperation.DefaultValue or
-                    CilOperation.CreateReadOnlySpanFromRva => 0,
-                CilOperation.LoadObject or CilOperation.LoadField or
-                    CilOperation.UnboxAny => 1,
-                CilOperation.LoadArrayElement => 2,
-                CilOperation.LoadRectangularArrayElement => checked(
-                    _typeOperands.Resolve(instruction, header.MethodInstance).ArrayRank + 1),
-                CilOperation.Call or CilOperation.CallVirtual => GetCallConsumed(instruction),
-                // An unmanaged calli consumes its arguments and the function pointer (issue 226).
-                CilOperation.CallIndirect =>
-                    ((CilOperand.CallSite)instruction.Operand).Signature.ParameterTypes.Length + 1,
-                _ => throw new InvalidOperationException(
-                    $"Instruction '{operation}' does not produce a planned value temporary."),
-            };
-            var slot = checked(entryCount - consumed);
+            var slot = checked(method.InstructionEntryStacks[instruction.Offset].Length - consumed);
             if ((uint)slot >= (uint)header.MaxStack)
             {
                 throw new CompilerException(new(
@@ -725,20 +715,6 @@ internal sealed class ValueFrameLayoutPlanner(
                     instruction.Offset));
             }
             return slot;
-        }
-
-        int GetCallConsumed(CilInstruction instruction)
-        {
-            var calledMethod = instruction.Operand switch
-            {
-                CilOperand.MethodInstance methodTarget => methodTarget.Value.Definition,
-                CilOperand.Entity entityTarget => _methods.GetMethod(entityTarget.Key),
-                _ => throw new InvalidOperationException("call has no method operand"),
-            };
-            var signature = instruction.Operand is CilOperand.MethodInstance instanceTarget
-                ? instanceTarget.Value.Signature
-                : calledMethod.Signature;
-            return checked(signature.ParameterTypes.Length + (calledMethod.IsStatic ? 0 : 1));
         }
 
         void ReserveTransient(

@@ -529,16 +529,16 @@ public sealed class RuntimeIntrinsicRegistryTests
     }
 
     [Fact]
-    public void RegistryRecognizesArrayLengthContract()
+    public void RegistryRecognizesArrayNativeLengthContract()
     {
         var assembly = new AssemblyIdentity("in-memory");
         var declaringType = new EntityKey(assembly, 3);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 4),
             declaringType,
-            "get_Length",
+            "get_NativeLength",
             false,
-            MethodSignatureModel.Create(CliValueKind.I4),
+            MethodSignatureModel.Create(CliValueKind.NativeInt),
             0);
 
         AssertIntrinsic(
@@ -546,7 +546,7 @@ public sealed class RuntimeIntrinsicRegistryTests
                 new DictionarySymbolFormatter((declaringType, "System.Array")),
                 [method]),
             method.Key,
-            RuntimeIntrinsic.ArrayLength);
+            RuntimeIntrinsic.ArrayNativeLength);
     }
 
     [Fact]

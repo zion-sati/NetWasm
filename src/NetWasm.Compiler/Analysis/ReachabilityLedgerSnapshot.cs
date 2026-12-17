@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler;
@@ -29,7 +30,7 @@ internal sealed record ReachabilityLedgerSnapshot(
     ImmutableDictionary<CliTypeIdentity, MethodInstanceModel> Finalizers,
     ImmutableHashSet<ManagedExceptionKind> ImplicitExceptions,
     ImmutableHashSet<CliTypeIdentity> AllocatedTypes,
-    ImmutableDictionary<string, DispatchDeclaration> DispatchDeclarations,
+    IReadOnlyDictionary<string, DispatchDeclaration> DispatchDeclarations,
     // Each slot use's targets, in receiver order.
     ImmutableDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> DispatchTargets,
     ImmutableDictionary<string, MethodInstanceModel> CallableMethods,
@@ -37,14 +38,14 @@ internal sealed record ReachabilityLedgerSnapshot(
     ImmutableDictionary<EntityKey, MethodDefinitionModel> WitImports,
     ImmutableArray<HostCallbackDeclaration> HostCallbacks,
     ImmutableDictionary<EntityKey, JavaScriptAsyncMethodBinding> JavaScriptAsyncBindings,
-    ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites)
+    IReadOnlyDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites)
 {
     internal ImmutableDictionary<string, MethodInstanceModel> SharedObjectDispatch { get; init; } =
         ImmutableDictionary<string, MethodInstanceModel>.Empty;
 
     internal SharedArrayPlan? SharedArrays { get; init; }
 
-    internal ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>> TypeDependencyPaths { get; init; } =
+    internal IReadOnlyDictionary<string, ImmutableStack<CompilerDependencyStep>> TypeDependencyPaths { get; init; } =
         ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
 
     internal ImmutableHashSet<EnumMetadataRequirement> EnumMetadataRequirements { get; init; } = [];
@@ -71,7 +72,7 @@ internal sealed record ReachabilityLedgerSnapshot(
 
     internal ImmutableHashSet<EntityKey> ModuleInitializers { get; init; } = [];
 
-    internal ImmutableDictionary<string, MethodContribution> Contributions { get; init; } =
+    internal IReadOnlyDictionary<string, MethodContribution> Contributions { get; init; } =
         ImmutableDictionary<string, MethodContribution>.Empty;
 
     internal ImmutableDictionary<string, MethodInstanceModel> JavaScriptConversions { get; init; } =
@@ -143,6 +144,22 @@ internal sealed record ReachabilityLedgerSnapshot(
         return paths.ToImmutable();
     }
 
+    // Each slot's targets in receiver then method order; the slots are ordered side by side.
+    private static ImmutableDictionary<DispatchSlot, ImmutableArray<DispatchTargetModel>> OrderedTargets(
+        ReachabilityLedger ledger)
+    {
+        var slots = ledger.DispatchTargets.ToArray();
+        var ordered = OrderedParallel.Map(slots.Length, index => slots[index].Value.Values
+            .OrderBy(target => target.ReceiverType.CanonicalName, StringComparer.Ordinal)
+            .ThenBy(target => target.Method.CanonicalName, StringComparer.Ordinal)
+            .ToImmutableArray());
+        var targets = ImmutableDictionary.CreateBuilder<DispatchSlot, ImmutableArray<DispatchTargetModel>>();
+        for (var index = 0; index < slots.Length; index++) targets.Add(slots[index].Key, ordered[index]);
+        return targets.ToImmutable();
+    }
+
+    // A build's ledger is its own and is not written after its snapshot (ReachabilityLedgerFactory makes one per build), so
+    // the snapshot reads the hash tables only lookups and order-free readers use as they are, without a copy each round.
     internal static ReachabilityLedgerSnapshot From(ReachabilityLedger ledger) => new(
         ledger.Methods.ToImmutable(),
         ledger.ConstructedMethods.ToImmutable(),
@@ -158,24 +175,19 @@ internal sealed record ReachabilityLedgerSnapshot(
         ledger.Finalizers.ToImmutable(),
         ledger.ImplicitExceptions.ToImmutable(),
         ImmutableHashSet.CreateRange(ledger.AllocatedTypes),
-        ledger.DispatchDeclarations.ToImmutableDictionary(StringComparer.Ordinal),
-        ledger.DispatchTargets.ToImmutableDictionary(
-            pair => pair.Key,
-            pair => pair.Value.Values
-                .OrderBy(target => target.ReceiverType.CanonicalName, StringComparer.Ordinal)
-                .ThenBy(target => target.Method.CanonicalName, StringComparer.Ordinal)
-                .ToImmutableArray()),
+        ledger.DispatchDeclarations,
+        OrderedTargets(ledger),
         ledger.CallableMethods.ToImmutable(),
         ledger.JavaScriptImports.ToImmutable(),
         ledger.WitImports.ToImmutable(),
         ledger.HostCallbacks.ToImmutable(),
             ledger.JavaScriptAsyncBindings.ToImmutable(),
-            ledger.ManagedCallSites.ToImmutable())
+            ledger.ManagedCallSites)
     {
-        TypeDependencyPaths = ledger.TypeDependencyPaths.ToImmutableDictionary(StringComparer.Ordinal),
+        TypeDependencyPaths = ledger.TypeDependencyPaths,
         ImportDependencyPaths = ImportPaths(ledger),
         ModuleInitializers = ledger.ModuleInitializers.ToImmutable(),
-        Contributions = ledger.Contributions.ToImmutableDictionary(StringComparer.Ordinal),
+        Contributions = ledger.Contributions,
         JavaScriptConversions = ledger.JavaScriptConversions.ToImmutable(),
         ProducesJavaScriptErrors = ledger.ProducesJavaScriptErrors,
         EnumMetadataRequirements = ledger.EnumMetadataRequirements.ToImmutable(),

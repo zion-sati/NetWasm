@@ -71,6 +71,29 @@ public sealed class AggregateFieldHoistingRewriterTests
         Assert.Equal(rewritten.Instructions.Length - 3, rewritten.Instructions.Count(static instruction => instruction.CallSite != 0));
     }
 
+    // Every instruction keeps all it carries, in its place or replaced: a return's line, and whether it is a lowered
+    // runtime-async method's suspension (CilInstruction.Suspends), stay with it.
+    [Fact]
+    public void RewriteKeepsWhatEachInstructionCarries()
+    {
+        var body = Body();
+        body = body with
+        {
+            Instructions = body.Instructions
+                .SetItem(4, body.Instructions[4] with { SequencePointOffset = 11 })
+                .SetItem(9, body.Instructions[9] with { Suspends = true, SequencePointOffset = 12 }),
+        };
+
+        var rewritten = new AggregateFieldHoistingRewriter(new FixedPlanner(Plan(body))).Rewrite(body);
+
+        var suspension = Assert.Single(rewritten.Instructions, static instruction => instruction.Suspends);
+        Assert.Same(rewritten.Instructions[^1], suspension);
+        Assert.Equal(12, suspension.LineOffset);
+        // The field read the cache replaces keeps its line.
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[7].Operation);
+        Assert.Equal(11, rewritten.Instructions[7].LineOffset);
+    }
+
     [Fact]
     public void RewriteReturnsUnchangedBodyForEmptyPlan()
     {

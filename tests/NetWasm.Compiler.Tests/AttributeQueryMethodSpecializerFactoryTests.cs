@@ -175,7 +175,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
                 (".ctor", true, 0), (".ctor", false, 1), (".ctor", false, 0));
             AddType("System", "NullReferenceException", ("Other", false, 0), (".ctor", false, 1), (".ctor", false, 0));
             AddType("System", "ArgumentNullException", ("Other", false, 1), (".ctor", false, 0), (".ctor", false, 1));
-            AddType("System", "SerializableAttribute");
+            AddType("System", "SerializableAttribute", ("Other", false, 0));
             AddType("System.Runtime.InteropServices", "ComImportAttribute");
             AddType("System.Runtime.InteropServices", "StructLayoutAttribute");
             AddType("System", "AttributeUsageAttribute");

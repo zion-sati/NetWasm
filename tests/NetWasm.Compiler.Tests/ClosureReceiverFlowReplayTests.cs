@@ -30,9 +30,14 @@ public sealed class ClosureReceiverFlowReplayTests
     // A key an inlined body's call carries: its call's key and the callee's own.
     private static readonly long Inlined = CallSites.Inlined(CallSites.Decoded(5), CallSites.Decoded(31));
 
-    // The first build: Caller maps to text at 20 (array receivers) and to numbers at 31 (list receivers).
+    // The first build: Caller maps to text at 20 (array receivers) and to numbers at 31 (list receivers). Its slot uses
+    // hold what their calls admitted, as a first build's do.
     private static ClosureReceiverFlow.Admissions FirstBuild() => new(
-        new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(),
+        new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>
+        {
+            [new(CilOperation.CallVirtual, MapToString.CanonicalName)] = ([ArraySeq, Sequence], []),
+            [new(CilOperation.CallVirtual, MapToNumber.CanonicalName)] = ([ListSeq], []),
+        },
         new Dictionary<string, ClosureReceiverFlow.MethodCalls>
         {
             ["Caller"] = new(
@@ -592,6 +597,47 @@ public sealed class ClosureReceiverFlowReplayTests
         Assert.False(gate.Holds(new(known, Call("Caller", 20, MapToString), ArraySeq)));
         Assert.True(gate.Holds(new(known, Call("Caller", 20, MapToString), ListSeq)));
         Assert.False(gate.Holds(new(unknown, Call("Caller", 31, MapToNumber), ListSeq)));
+    }
+
+    // A call the one-method rewrite renamed to a sealed type's override waits at the override's slot use, which the
+    // first build may know only from calls that admitted no receiver (a generic instantiation whose value is only ever
+    // null): the replayed gate admits there what the first build admitted at the slot use the call named then, so the
+    // renamed call's receiver is not held. Unrenamed, the slot use admits nothing.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplayedGateAdmitsARenamedCallsReceiversAtTheSlotUseItNamesNow(bool renamed)
+    {
+        var sealedText = CliTypeIdentity.Named(new("Test"), "Test", "SealedText", false);
+        var sealedMap = Map(sealedText);
+        var overrideSlot = new DispatchSlot(CilOperation.CallVirtual, sealedMap.CanonicalName);
+        var first = FirstBuild();
+        var slots = new Dictionary<DispatchSlot, (HashSet<CliTypeIdentity> Receivers, List<FlowBound> Bounds)>(first.Slots)
+        {
+            [overrideSlot] = ([], []),
+        };
+        var renames = new RenamedCalls();
+        if (renamed) renames.Record("Caller", 20, new("Caller@20", MapToString.CanonicalName, sealedMap.CanonicalName));
+
+        var gate = ClosureReceiverFlow.Replay(first with { Slots = slots }, static (_, _) => false, new ReachabilityLedger(),
+            ReceiverFlowDispatchPolicy.EveryVirtualCall, new ReplayedExpansions(verifies: true), renames).Gate;
+
+        Assert.Equal(!renamed, gate.Holds(new(overrideSlot, Call("Caller", 20, sealedMap), ArraySeq)));
+    }
+
+    // Every call the rewrite renames had an admission, which a replay takes from the first build's calls of its
+    // declaration: a rename from a slot use the first build kept no admission of fails the build.
+    [Fact]
+    public void ARenameFromASlotUseTheFirstBuildNeverAdmittedAtFailsTheReplay()
+    {
+        var renames = new RenamedCalls();
+        renames.Record("Caller", 20, new("Caller@20", "Unseen", MapToString.CanonicalName));
+
+        var failure = Assert.Throws<InvalidOperationException>(() => ClosureReceiverFlow.Replay(FirstBuild(),
+            static (_, _) => false, new ReachabilityLedger(), ReceiverFlowDispatchPolicy.EveryVirtualCall,
+            new ReplayedExpansions(verifies: true), renames));
+
+        Assert.Contains("Caller@20", failure.Message, StringComparison.Ordinal);
     }
 
     // A replay admits what the first build's flow followed. Once its closure opens a comparison's group the first build

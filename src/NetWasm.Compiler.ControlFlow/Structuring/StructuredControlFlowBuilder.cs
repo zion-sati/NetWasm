@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -20,16 +21,16 @@ internal sealed class StructuredControlFlowBuilder(
     private readonly IStructuredSequenceStepExecutor _sequenceSteps = sequenceSteps ??
         throw new ArgumentNullException(nameof(sequenceSteps));
 
-    public StructuredSequenceDraft Build(ControlFlowStructuringState state,
+    public IEnumerable<HeapCall<object?>> Structure(ControlFlowStructuringState state,
         int? start,
         int? stop,
         ImmutableHashSet<int> allowed,
         HashSet<int> path) =>
-        Build(state, start, stop, allowed, path, fallsOutTo: stop);
+        StructureSequence(state, start, stop, allowed, path, fallsOutTo: stop);
 
     // Falling out of the sequence goes on to fallsOutTo: its stop, or for a dispatcher's exit, where falling out of the
     // dispatcher goes.
-    private StructuredSequenceDraft Build(ControlFlowStructuringState state,
+    private IEnumerable<HeapCall<object?>> StructureSequence(ControlFlowStructuringState state,
         int? start,
         int? stop,
         ImmutableHashSet<int> allowed,
@@ -47,12 +48,13 @@ internal sealed class StructuredControlFlowBuilder(
         }
         try
         {
-            var built = BuildSequence(state, start, stop, allowed, path);
+            yield return HeapCall.Call(BuildRegions(state, start, stop, allowed, path));
+            var built = state.Returned<StructuredSequenceDraft>();
             // Code in a loop nested in the sequence that leaves for where it falls out to branches to the label ending
             // it, so the branch goes on to that block as falling out of the sequence does.
-            return fallsOutTo is int target && state.BranchedSequenceExits.Remove(target)
+            yield return HeapCall.Return<object?>(fallsOutTo is int target && state.BranchedSequenceExits.Remove(target)
                 ? new StructuredSequenceDraft([new StructuredLabeledBlockDraft(target, built)])
-                : built;
+                : built);
         }
         finally
         {
@@ -71,7 +73,7 @@ internal sealed class StructuredControlFlowBuilder(
         }
     }
 
-    private StructuredSequenceDraft BuildSequence(ControlFlowStructuringState state,
+    private IEnumerable<HeapCall<object?>> BuildRegions(ControlFlowStructuringState state,
         int? start,
         int? stop,
         ImmutableHashSet<int> allowed,
@@ -127,8 +129,9 @@ internal sealed class StructuredControlFlowBuilder(
 
             path.Add(current.Value);
 
-            var sequenceStep = _sequenceSteps.Execute(
-                this, state, current.Value, stop, allowed, path, regions);
+            yield return HeapCall.Call(_sequenceSteps.Structure(
+                this, state, current.Value, stop, allowed, path, regions));
+            var sequenceStep = state.Returned<StructuredSequenceStepResult>();
             if (sequenceStep.Disposition == StructuredSequenceStepDisposition.Continue)
             {
                 current = sequenceStep.NextBlockOffset;
@@ -149,9 +152,10 @@ internal sealed class StructuredControlFlowBuilder(
                 state.ClaimedBlockBodies.Add(block.Index)));
             current = successors.Length == 0 ? null : successors[0];
         }
-        return new StructuredSequenceDraft(regions.ToImmutable());
+        yield return HeapCall.Return<object?>(new StructuredSequenceDraft(regions.ToImmutable()));
     }
-    public StructuredDispatcherDraft Build(ControlFlowStructuringState state,
+
+    public IEnumerable<HeapCall<object?>> Structure(ControlFlowStructuringState state,
         int? entry,
         ImmutableHashSet<int> component,
         ImmutableHashSet<int> allowed,
@@ -178,18 +182,20 @@ internal sealed class StructuredControlFlowBuilder(
         state.ActiveDispatchers.Push(shellBuild.OwnedBlocks);
         try
         {
-            return shell with
+            var exits = ImmutableArray.CreateBuilder<StructuredDispatcherExitDraft>(shell.Exits.Length);
+            foreach (var exit in shell.Exits)
             {
-                Exits = [.. shell.Exits.Select(exit =>
-                    new StructuredDispatcherExitDraft(
-                        exit.TargetBlock,
-                        Build(state,
-                            exit.TargetBlock,
-                            stop: exitStop,
-                            allowed,
-                            [.. path],
-                            fallsOutTo)))],
-            };
+                yield return HeapCall.Call(StructureSequence(state,
+                    exit.TargetBlock,
+                    stop: exitStop,
+                    allowed,
+                    [.. path],
+                    fallsOutTo));
+                exits.Add(new StructuredDispatcherExitDraft(
+                    exit.TargetBlock,
+                    state.Returned<StructuredSequenceDraft>()));
+            }
+            yield return HeapCall.Return<object?>(shell with { Exits = exits.MoveToImmutable() });
         }
         finally
         {

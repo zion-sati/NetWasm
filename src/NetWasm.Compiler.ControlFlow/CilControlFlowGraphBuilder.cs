@@ -160,6 +160,7 @@ internal sealed class CilControlFlowGraphBuilder : IControlFlowGraphBuilder
         var open = new List<int>();
         var next = 0;
         // Every block holds an instruction: Build cuts each at the next leader after its first.
+        var throwing = new List<int>();
         foreach (var block in blocks.OrderBy(block => block.StartOffset))
         {
             targets.Clear();
@@ -167,17 +168,26 @@ internal sealed class CilControlFlowGraphBuilder : IControlFlowGraphBuilder
             var last = block.Instructions[^1].Offset;
             while (next < byStart.Length && regions[byStart[next]].TryOffset <= last) open.Add(byStart[next++]);
             open.RemoveAll(index => regions[index].TryOffset + regions[index].TryLength <= first);
-            foreach (var index in open)
+            // The offsets of the block's instructions that may transfer control exceptionally, in order, found once:
+            // a region holds one when the first at or after its try's start lies before its end.
+            throwing.Clear();
+            foreach (var instruction in block.Instructions)
             {
-                var region = regions[index];
-                var tryEnd = region.TryOffset + region.TryLength;
-                foreach (var instruction in block.Instructions)
+                if (CilSafepointClassifier.MayTransferControlExceptionally(instruction))
                 {
-                    if (instruction.Offset >= region.TryOffset && instruction.Offset < tryEnd &&
-                        CilSafepointClassifier.MayTransferControlExceptionally(instruction))
+                    throwing.Add(instruction.Offset);
+                }
+            }
+            if (throwing.Count != 0)
+            {
+                foreach (var index in open)
+                {
+                    var region = regions[index];
+                    var at = throwing.BinarySearch(region.TryOffset);
+                    if (at < 0) at = ~at;
+                    if (at < throwing.Count && throwing[at] < region.TryOffset + region.TryLength)
                     {
                         targets.Add(blockAtOffset[region.FilterOffset ?? region.HandlerOffset]);
-                        break;
                     }
                 }
             }
@@ -331,6 +341,7 @@ internal sealed class CilControlFlowGraphBuilder : IControlFlowGraphBuilder
                     pending.Push(blockAtOffset[filterOffset]);
             }
         }
+        if (!reached.AsSpan().Contains(false)) return EveryBlock.Of(reached.Length);
         var reachable = ImmutableHashSet.CreateBuilder<int>();
         for (var block = 0; block < reached.Length; block++)
         {

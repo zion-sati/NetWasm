@@ -13,9 +13,9 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 
 internal interface IValidatedTypePlanner
 {
-    // The type's entry, or null where neither the type, a base, nor one of its listed properties carries a
-    // ValidationAttribute (or the type is not one an instance can have: open, a generic definition, abstract or an
-    // interface).
+    // The type's entry, or null where neither the type nor a base carries a ValidationAttribute and none of its listed
+    // properties carries a ValidationAttribute or a DisplayAttribute (or the type is not one an instance can have: open,
+    // a generic definition, abstract or an interface).
     ValidatedTypePlan? Plan(CliTypeIdentity type);
 }
 
@@ -29,8 +29,10 @@ internal interface IValidatedTypePlanner
 //   MemberDescriptor.FilterAttributesIfNeeded keys them by TypeId, a later attribute of a type already listed takes the
 //   earlier one's place, except where the type allows several (CustomValidationAttribute's TypeId is unique). Only
 //   ValidationAttributes and DisplayAttribute are kept, the attributes the store reads.
-// A type is in the table when it or a property carries a ValidationAttribute; a DisplayAttribute alone does not put it
-// there. An attribute that cannot be built at compile time makes the type's entry a failure rather than the build's.
+// A type is in the table when it carries a ValidationAttribute or a property carries a ValidationAttribute or a
+// DisplayAttribute, which ValidationContext.DisplayName reads on any type. The entry lists the properties that carry one,
+// with the getter of each that carries a ValidationAttribute; the others are listed apart, by name and type only. An
+// attribute that cannot be built at compile time makes the type's entry a failure rather than the build's.
 internal sealed class ValidatedTypePlanner(
     IReadOnlyDictionary<EntityKey, ImmutableArray<PropertyDefinitionModel>> declaredProperties,
     IPropertyAttributeDescriptorReader propertyAttributes,
@@ -70,7 +72,8 @@ internal sealed class ValidatedTypePlanner(
     public ValidatedTypePlan? Plan(CliTypeIdentity type)
     {
         ArgumentNullException.ThrowIfNull(type);
-        if (type.ContainsGenericParameters || type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation) ||
+        // The closure's run-time and allocated types are closed, so an open one is a generic definition's own type.
+        if (type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation) ||
             _definitions.ResolveTypeIdentity(type) is { IsInterface: true } or { IsAbstract: true } ||
             _definitions.ResolveTypeIdentity(type).GenericArity != type.TypeArguments.Length)
         {
@@ -85,19 +88,23 @@ internal sealed class ValidatedTypePlanner(
         var listed = Listed(hierarchy);
         var properties = listed.Select(property => (property.Declaration, property.Level,
             Attributes: Attributes(hierarchy, property.Level, property.Declaration.Name))).ToArray();
-        if (ownAttributes.IsEmpty && !properties.Any(property => property.Attributes.Any(Validates)))
+        if (ownAttributes.IsEmpty && properties.All(property => property.Attributes.Count == 0))
         {
             return null;
         }
         try
         {
             return new(type, [.. ownAttributes.Select(_constructions.Plan)],
-                [.. properties.Select(property => Property(property.Declaration, hierarchy[property.Level],
-                    [.. property.Attributes.Select(_constructions.Plan)]))]);
+                [.. properties.Where(property => property.Attributes.Count > 0)
+                    .Select(property => Property(property.Declaration, hierarchy[property.Level],
+                        [.. property.Attributes.Select(_constructions.Plan)], property.Attributes.Any(Validates)))],
+                [.. properties.Where(property => property.Attributes.Count == 0)
+                    .Select(property => new UnattributedPropertyPlan(property.Declaration.Name,
+                        property.Declaration.PropertyType.Substitute(hierarchy[property.Level].TypeArguments)))]);
         }
         catch (CompilerException exception)
         {
-            return new(type, [], []) { Failure = exception.Diagnostic.Message };
+            return new(type, [], [], []) { Failure = exception.Diagnostic.Message };
         }
     }
 
@@ -164,12 +171,14 @@ internal sealed class ValidatedTypePlanner(
         _declaredProperties.GetValueOrDefault(_definitions.ResolveTypeIdentity(type).Key, []);
 
     private ValidatedPropertyPlan Property(PropertyDefinitionModel declaration, CliTypeIdentity owner,
-        ImmutableArray<AttributeConstructionPlan> attributes)
+        ImmutableArray<AttributeConstructionPlan> attributes, bool validated)
     {
         var getter = declaration.Getter!.Value;
         return new(declaration.Name, declaration.PropertyType.Substitute(owner.TypeArguments),
-            _methodInstances.ResolveMethodInstance(getter.Assembly, getter.MetadataToken, declaration.Name, 0,
-                new CliGenericContext(owner.TypeArguments, [])),
+            validated
+                ? _methodInstances.ResolveMethodInstance(getter.Assembly, getter.MetadataToken, declaration.Name, 0,
+                    new CliGenericContext(owner.TypeArguments, []))
+                : null,
             attributes);
     }
 }

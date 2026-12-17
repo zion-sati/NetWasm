@@ -349,16 +349,16 @@ internal sealed class BeforeFieldInitEntryInitializer(
     };
 
     private bool HasInitializer(EntityKey type) =>
-        _types.GetTypeDefinition(type).Methods.Any(method => _methods.GetMethod(method).Name == ".cctor");
+        _types.GetTypeDefinition(type).FindStaticConstructor(_methods) is not null;
 
     // The method's own precise type, which its invocation initializes.
     private bool IsOwnTriggeredType(CilMethodBody body, StaticFieldOwner owner) =>
         OwnTypeInitialization.TriggeredByInvocation(body.Method) &&
         new StaticFieldOwner(body.Method.DeclaringType, body.MethodInstance?.DeclaringType).Initializes(owner) &&
         _types.GetTypeDefinition(owner.Type) is { IsBeforeFieldInit: false } definition &&
-        definition.Methods.Any(method => _methods.GetMethod(method).Name == ".cctor");
+        definition.FindStaticConstructor(_methods) is not null;
 
     private bool InitializesOnAccess(EntityKey type) =>
         _types.GetTypeDefinition(type) is { IsBeforeFieldInit: true } definition &&
-        definition.Methods.Any(method => _methods.GetMethod(method).Name == ".cctor");
+        definition.FindStaticConstructor(_methods) is not null;
 }

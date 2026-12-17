@@ -358,6 +358,69 @@ public sealed class ConstantValueFlowTests
         }
     }
 
+    // An argument a starg writes is followed as a local is, across blocks, unless its address is taken.
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void AStoredArgumentIsFollowedUnlessItsAddressIsTaken(bool addressTaken, bool known)
+    {
+        var body = Locals(
+            Instruction(0, CilOperation.LoadNull),
+            Instruction(1, CilOperation.StoreArgument, new CilOperand.Index(1)),
+            Instruction(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
+            addressTaken
+                ? Instruction(4, CilOperation.LoadArgumentAddress, new CilOperand.Index(1))
+                : Instruction(4, CilOperation.LoadNull),
+            Instruction(5, CilOperation.Pop),
+            Instruction(6, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            Instruction(7, CilOperation.Return));
+
+        Assert.Equal(known, Solve(body).TryGetValue(6, out var value));
+        Assert.Equal(known ? KnownConstant.Null : default, value);
+    }
+
+    // An instance method's `this` is not followed and its parameters are numbered after it; an int32 parameter holds an
+    // int32.
+    [Fact]
+    public void AnInstanceMethodsParametersComeAfterItsThis()
+    {
+        var definition = Method().Definition with
+        {
+            IsStatic = false,
+            Signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4),
+        };
+        var body = new CilMethodBody(definition, 4, [CliValueKind.I4], [
+            Instruction(0, CilOperation.LoadNull),
+            Instruction(1, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(5)),
+            Instruction(3, CilOperation.StoreArgument, new CilOperand.Index(1)),
+            Instruction(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(5, CilOperation.Pop),
+            Instruction(6, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            Instruction(7, CilOperation.Return)]);
+
+        var facts = Solve(body);
+
+        Assert.False(facts.TryGetValue(4, out _));
+        Assert.True(facts.TryGetValue(6, out var value));
+        Assert.Equal(KnownConstant.Int32(5), value);
+    }
+
+    // A method with no int32 or reference local or parameter follows nothing.
+    [Fact]
+    public void AMethodWithNothingToFollowKnowsNothing()
+    {
+        var definition = Method().Definition with { Signature = MethodSignatureModel.Create(CliValueKind.I4) };
+        var body = new CilMethodBody(definition, 4, [CliValueKind.I8], [
+            Instruction(0, CilOperation.LoadInt64, new CilOperand.ConstantI8(1)),
+            Instruction(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.Return)]);
+
+        Assert.False(Solve(body).TryGetValue(2, out _));
+    }
+
     private static CilMethodBody Locals(params CilInstruction[] instructions) =>
         new(Method().Definition, 4, [CliValueKind.ManagedReference, CliValueKind.I4], [.. instructions]);
 

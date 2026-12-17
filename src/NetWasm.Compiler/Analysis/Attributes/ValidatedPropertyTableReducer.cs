@@ -11,13 +11,16 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Attributes;
 
-// Mediator: answers DataAnnotations' ValidatedPropertyTable.Of(Type) and GetValue(Type, object, int) in the settled
-// program, which Validator's object and property paths and ValidationContext.DisplayName reach in place of
-// TypeDescriptor's reflection. Each call becomes a comparison of its Type with the program's run-time types that carry a
-// ValidationAttribute on themselves, a base or a listed property (ValidatedTypePlanner), each answering for that type:
-// its entry, or its property's value read through the getter. Any other type answers null. The run-time types are the
-// closure's (a typeof, a GetType() result, an allocation), so the answer roots no type; a program that never reaches
-// either call gets no table, and one that reaches them pays only for the types that carry validation attributes.
+// Mediator: answers DataAnnotations' ValidatedPropertyTable.Of(Type), GetValue(Type, object, int) and
+// UnattributedOf(Type) in the settled program, which Validator's object and property paths and
+// ValidationContext.DisplayName reach in place of TypeDescriptor's reflection. Each call becomes a comparison of its Type
+// with the program's run-time types that carry a ValidationAttribute on themselves or a base, or a ValidationAttribute or
+// DisplayAttribute on a listed property (ValidatedTypePlanner), each answering for that type: its entry, its property's
+// value read through the getter, or its other properties' names and types. Any other type answers null. The run-time
+// types are the closure's (a typeof, a GetType() result, an allocation), so the answer roots no type; a program that
+// never reaches the calls gets no table, and one that reaches them pays only for the types and properties that carry
+// those attributes, for the getters of those that carry a ValidationAttribute, and for the other properties' names and
+// types only where it reaches UnattributedOf (TryValidateProperty and ValidateProperty).
 //
 // The closure grows as the answers reach getters and attribute constructors, so each round answers the calls again from
 // the method's own body, as RuntimeTypeAttributeQueryReducer does; a body whose cases are unchanged is left as it is,
@@ -26,6 +29,7 @@ internal sealed class ValidatedPropertyTableReducer(
     ICalledMethodResolver calls,
     EntityKey table,
     EntityKey value,
+    EntityKey unattributed,
     IValidatedTypePlanner planner,
     IValidatedPropertyTableCilBuilder builder,
     IAttributeQueryBodyRewriter bodies) : IReachableProgramReducer
@@ -86,9 +90,11 @@ internal sealed class ValidatedPropertyTableReducer(
                 continue;
             }
             var arguments = method.Signature.ParameterSignatureTypes;
-            var fragment = method.Definition.Key == table
-                ? _builder.BuildTable(cases, arguments, nextLocal)
-                : _builder.BuildValue(cases, arguments, nextLocal);
+            var key = method.Definition.Key;
+            var call = key == table ? ValidatedPropertyTableCall.Of
+                : key == value ? ValidatedPropertyTableCall.GetValue
+                : ValidatedPropertyTableCall.UnattributedOf;
+            var fragment = _builder.Build(call, cases, arguments, nextLocal);
             replacements.Add(instruction.Offset, fragment);
             nextLocal += fragment.LocalTypes.Length;
         }
@@ -98,7 +104,7 @@ internal sealed class ValidatedPropertyTableReducer(
     // The table call an instruction makes, if it makes one.
     private MethodInstanceModel? Answered(CilInstruction instruction) =>
         instruction.Operation == CilOperation.Call && _calls.Resolve(instruction) is { } method &&
-        (method.Definition.Key == table || method.Definition.Key == value)
+        (method.Definition.Key == table || method.Definition.Key == value || method.Definition.Key == unattributed)
             ? method
             : null;
 

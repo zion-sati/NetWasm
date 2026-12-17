@@ -802,6 +802,8 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
                     File.Delete(tempFile);
                     tempDirectory.Delete();
                     Console.WriteLine($"tempgone: {File.Exists(tempFile)} {Directory.Exists(tempDirectory.FullName)}");
+                    // A NUL in the prefix ends the template's string early: it no longer ends in six X's.
+                    Console.WriteLine($"tempnul: {Try(() => Directory.CreateTempSubdirectory("\0"))} {Try(() => Directory.CreateTempSubdirectory("ab\0"))} {Try(() => Directory.CreateTempSubdirectory("a\0b"))}");
 
                     var link = Path.Combine(root, "link.txt");
                     File.CreateSymbolicLink(link, "a/note.txt");
@@ -895,6 +897,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             "temp: True .tmp 0 True\n" +
             "tempdir: True True True\n" +
             "tempgone: False False\n" +
+            "tempnul: IOException IOException IOException\n" +
             "link: a/note.txt hello 10 True a/note.txt\n" +
             "dirlink: True True alink/note.txt\n" +
             "recursive: a/note.txt,alink/note.txt,keeplink/kept.txt,link.txt\n" +
@@ -2936,7 +2939,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
     }
 
     // Compiles Main to a WASI 0.3 command component and returns its path.
-    private static async Task<string> PackageProgram(
+    internal static async Task<string> PackageProgram(
         TestAssets assets,
         string assembly,
         ManagedExecutableCompletionShape completion,

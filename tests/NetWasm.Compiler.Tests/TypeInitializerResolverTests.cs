@@ -44,7 +44,8 @@ public sealed class TypeInitializerResolverTests
         }
 
         Assert.Equal(2, classifier.Count);
-        Assert.Equal(4, methods.Count);
+        // Each type's two methods are read once to find its initializer, and the initializer once to classify it.
+        Assert.Equal(6, methods.Count);
     }
 
     // A type with a static method and, when asked for, a .cctor.

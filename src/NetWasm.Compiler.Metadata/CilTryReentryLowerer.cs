@@ -218,6 +218,15 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
         ZoneNesting? nesting)
     {
         var reentries = new Dictionary<int, Reentry>();
+        // The regions of each try, in order: a leave can re-enter only a try it enters.
+        var regionsByTry = new Dictionary<Zone, List<int>>();
+        for (var index = 0; index < exceptionRegions.Length; index++)
+        {
+            var tryZone = TryOf(exceptionRegions[index]);
+            if (!regionsByTry.TryGetValue(tryZone, out var list)) regionsByTry[tryZone] = list = [];
+            list.Add(index);
+        }
+        var candidates = new List<int>();
         foreach (var instruction in instructions)
         {
             if (instruction is not { Operation: CilOperation.Leave, Operand: CilOperand.BranchTarget { Offset: var target } })
@@ -225,16 +234,23 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
                 continue;
             }
             var source = Around(nesting, exceptionRegions, instruction.Offset);
-            var entered = ZonesAround(nesting, exceptionRegions, target).Where(zone => !source(zone)).ToArray();
+            var entered = Entered(nesting, exceptionRegions, source, instruction.Offset, target);
             if (entered.Length == 0)
             {
                 continue;
             }
-            foreach (var region in exceptionRegions)
+            candidates.Clear();
+            foreach (var zone in entered)
             {
+                if (zone.Kind == ZoneKind.Try && regionsByTry.TryGetValue(zone, out var list)) candidates.AddRange(list);
+            }
+            candidates.Sort();
+            foreach (var index in candidates)
+            {
+                var region = exceptionRegions[index];
                 var tryZone = TryOf(region);
                 if (region.Kind is CilExceptionRegionKind.Catch or CilExceptionRegionKind.Filter &&
-                    source(HandlerOf(region)) && entered.Contains(tryZone) &&
+                    source(HandlerOf(region)) &&
                     entered.All(zone => zone == tryZone ||
                         zone.Kind == ZoneKind.Try && zone.Start == target && tryZone.Contains(zone)))
                 {
@@ -244,6 +260,30 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
             }
         }
         return reentries;
+    }
+
+    // The zones around the target that are not around the leave: up the range tree from the target's innermost range to
+    // the first range that holds the leave too, so a leave costs the zones it enters, not every zone around its target.
+    private static Zone[] Entered(
+        ZoneNesting? nesting,
+        ImmutableArray<CilExceptionRegion> exceptionRegions,
+        Func<Zone, bool> source,
+        int offset,
+        int target)
+    {
+        if (nesting is null || !nesting.InnermostAt.TryGetValue(offset, out var from) ||
+            !nesting.InnermostAt.TryGetValue(target, out var to))
+        {
+            return [.. ZonesAround(nesting, exceptionRegions, target).Where(zone => !source(zone))];
+        }
+        var entered = new List<Zone>();
+        for (var range = to;
+             range >= 0 && !(from >= 0 && nesting.Enter[range] <= nesting.Enter[from] && nesting.Exit[from] <= nesting.Exit[range]);
+             range = nesting.Parents[range])
+        {
+            entered.AddRange(nesting.RangeZones[range]);
+        }
+        return [.. entered];
     }
 
     // Whether a zone is around the offset: its range is the offset's innermost range or one of that range's parents,

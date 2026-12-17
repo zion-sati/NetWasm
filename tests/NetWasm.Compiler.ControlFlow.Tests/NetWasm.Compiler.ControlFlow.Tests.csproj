@@ -12,6 +12,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../TestInfrastructure/StructuredSequenceFixtures.cs" Link="StructuredSequenceFixtures.cs" />
+    <Compile Include="../TestInfrastructure/StructuredNestingFixture.cs" Link="StructuredNestingFixture.cs" />
     <Compile Include="../TestInfrastructure/MethodSignatureModelFactories.cs" Link="MethodSignatureModelFactories.cs" />
   </ItemGroup>
 </Project>

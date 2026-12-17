@@ -9,6 +9,7 @@ namespace NetWasm.Compiler.Analysis;
 
 internal interface IMemberExecutionPlanner
 {
+    // Reads only the reachable methods that ask for member execution (IMemberExecutionDemandClassifier).
     MemberExecutionPlan Plan(
         IEnumerable<MethodInstanceModel> reachableMethods,
         IEnumerable<MethodInstanceModel> methodDescriptors,

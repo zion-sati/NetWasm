@@ -19,6 +19,6 @@ internal sealed class ValueTypeInitializationClassifier(ITypeDefinitionResolver 
         ArgumentNullException.ThrowIfNull(type);
         if (!type.IsValueType) return false;
         var owner = _types.ResolveTypeIdentity(type);
-        return owner.IsBeforeFieldInit || !owner.Methods.Any(key => _methods.GetMethod(key).Name == ".cctor");
+        return owner.IsBeforeFieldInit || owner.FindStaticConstructor(_methods) is null;
     }
 }

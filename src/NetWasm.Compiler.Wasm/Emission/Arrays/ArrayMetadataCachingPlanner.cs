@@ -8,6 +8,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Methods;
 
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
@@ -29,7 +30,8 @@ internal sealed class ArrayMetadataCachingPlanner(
         var loopEntries = new Dictionary<StructuredBlockId, HashSet<int>>();
         var preTested = new HashSet<StructuredBlockId>();
         var nestedLoops = new HashSet<StructuredBlockId>();
-        CollectLoopOffsets(method.Body, method, false, false, loopOffsets, loopEntries, preTested, nestedLoops);
+        new LoopOffsetCollection(method, loopEntries, preTested, nestedLoops)
+            .Walk(method.Body, new(Repeating: false, Enclosed: false, loopOffsets));
         if (loopOffsets.Count == 0)
         {
             return ArrayMetadataCachingPlan.Empty;
@@ -80,6 +82,14 @@ internal sealed class ArrayMetadataCachingPlanner(
             return ArrayMetadataCachingPlan.Empty;
         }
         var selectedAccesses = accesses.Where(pair => selected.Contains(pair.Value)).ToImmutableDictionary();
+        // A loop whose blocks also occur outside it (a copy that splitting an irreducible cycle placed before the
+        // loop) can run one of its accesses before its entry checks anything, so only an exclusive loop checks.
+        if (hoistNullChecks && preTested.Count != 0)
+        {
+            preTested.IntersectWith(StructuredLoopRegions.Collect(method)
+                .Where(loop => loop.Exclusive && loop.Region is StructuredLoop { Condition: not null })
+                .Select(loop => ((StructuredLoop)loop.Region).Condition!.Block));
+        }
         var entryChecks = hoistNullChecks
             ? EntryNullChecks(method, preTested, selectedAccesses)
             : [];
@@ -170,80 +180,98 @@ internal sealed class ArrayMetadataCachingPlanner(
         return checks.ToImmutable();
     }
 
-    // `enclosed` is whether a loop with an entry encloses the sequence; loops
-    // inside one are collected into `nestedLoops`.
-    private static void CollectLoopOffsets(
-        StructuredSequence sequence,
+    // Where a sequence stands: whether it repeats, whether a loop with an entry encloses it (loops inside one are
+    // collected into nestedLoops), and the offsets its repeating code adds to.
+    private readonly record struct LoopScope(bool Repeating, bool Enclosed, HashSet<int> Offsets);
+
+    // The offsets of the code that repeats, and each conditional loop's entry offsets, walked without recursion. A
+    // conditional loop's body and continue body add to the loop's own offsets, which join the enclosing ones and the
+    // loop's entry before its exit body is walked.
+    private sealed class LoopOffsetCollection(
         StructuredMethod method,
-        bool repeating,
-        bool enclosed,
-        HashSet<int> offsets,
         Dictionary<StructuredBlockId, HashSet<int>> loopEntries,
         HashSet<StructuredBlockId> preTested,
-        HashSet<StructuredBlockId> nestedLoops)
+        HashSet<StructuredBlockId> nestedLoops) : StructuredSequenceWalker<LoopScope>
     {
-        foreach (var region in sequence.Regions)
+        private readonly Stack<HashSet<int>> _loops = new();
+
+        protected override void VisitLeaf(StructuredRegion region, LoopScope scope)
         {
             switch (region)
             {
                 case StructuredCode code:
-                    Add(code.Occurrence, repeating);
+                    Add(code.Occurrence, scope.Repeating, scope.Offsets);
                     break;
                 case StructuredSwitch table:
-                    Add(table.Head, repeating);
-                    break;
-                case StructuredIf conditional:
-                    Add(conditional.Condition, repeating);
-                    CollectLoopOffsets(conditional.WhenTrue, method, repeating, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    CollectLoopOffsets(conditional.WhenFalse, method, repeating, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    break;
-                case StructuredLoop { Condition: { } condition } loop:
-                    preTested.Add(condition.Block);
-                    AddLoop(condition, loop.Body, loop.ContinueBody);
-                    CollectLoopOffsets(loop.ExitBody, method, repeating, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    break;
-                case StructuredPostTestLoop loop:
-                    AddLoop(loop.Condition, loop.Body, loop.ContinueBody);
-                    CollectLoopOffsets(loop.ExitBody, method, repeating, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    break;
-                case StructuredLoop loop:
-                    // Like a dispatcher, an unconditional loop has no entry
-                    // condition to snapshot metadata before; its body repeats.
-                    CollectLoopOffsets(loop.Body, method, true, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    break;
-                case StructuredLabeledBlock labeled:
-                    CollectLoopOffsets(labeled.Body, method, repeating, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    break;
-                case StructuredLabeledLoop labeled:
-                    // Like an unconditional loop, its body repeats.
-                    CollectLoopOffsets(labeled.Body, method, true, enclosed, offsets, loopEntries, preTested, nestedLoops);
-                    break;
-                case StructuredDispatcher dispatcher:
-                    foreach (var block in dispatcher.Blocks) Add(block.Occurrence, true);
-                    foreach (var exit in dispatcher.Exits)
-                        CollectLoopOffsets(exit.Body, method, repeating, enclosed, offsets, loopEntries, preTested, nestedLoops);
+                    Add(table.Head, scope.Repeating, scope.Offsets);
                     break;
             }
         }
 
-        void Add(StructuredBlockOccurrence occurrence, bool inLoop)
+        protected override void Enter(StructuredRegion region, LoopScope scope)
+        {
+            switch (region)
+            {
+                case StructuredIf conditional:
+                    Add(conditional.Condition, scope.Repeating, scope.Offsets);
+                    break;
+                case StructuredLoop { Condition: { } condition }:
+                    preTested.Add(condition.Block);
+                    EnterLoop(condition, scope);
+                    break;
+                case StructuredPostTestLoop loop:
+                    EnterLoop(loop.Condition, scope);
+                    break;
+                case StructuredDispatcher dispatcher:
+                    foreach (var block in dispatcher.Blocks) Add(block.Occurrence, true, scope.Offsets);
+                    break;
+            }
+        }
+
+        protected override LoopScope EnterBody(StructuredRegion region, int index, LoopScope scope)
+        {
+            switch (region)
+            {
+                case StructuredLoop { Condition: not null } when index < 2:
+                    return new(true, true, _loops.Peek());
+                case StructuredLoop { Condition: { } condition }:
+                    LeaveLoop(condition, scope);
+                    return scope;
+                case StructuredPostTestLoop when index < 2:
+                    return new(true, true, _loops.Peek());
+                case StructuredPostTestLoop loop:
+                    LeaveLoop(loop.Condition, scope);
+                    return scope;
+                // Like a dispatcher, an unconditional loop has no entry condition to snapshot metadata before; its
+                // body repeats. Its continue and exit bodies are empty (StructuredTargetValidator).
+                case StructuredLoop:
+                    return scope with { Repeating = true };
+                // Like an unconditional loop, its body repeats.
+                case StructuredLabeledLoop:
+                    return scope with { Repeating = true };
+                default:
+                    return scope;
+            }
+        }
+
+        private void EnterLoop(StructuredBlockOccurrence condition, LoopScope scope)
+        {
+            if (scope.Enclosed) nestedLoops.Add(condition.Block);
+            _loops.Push(method.Blocks[condition.Block].Instructions.Select(value => value.Offset).ToHashSet());
+        }
+
+        private void LeaveLoop(StructuredBlockOccurrence condition, LoopScope scope)
+        {
+            var current = _loops.Pop();
+            scope.Offsets.UnionWith(current);
+            if (loopEntries.TryGetValue(condition.Block, out var existing)) existing.UnionWith(current);
+            else loopEntries.Add(condition.Block, current);
+        }
+
+        private void Add(StructuredBlockOccurrence occurrence, bool inLoop, HashSet<int> offsets)
         {
             if (inLoop)
                 offsets.UnionWith(method.Blocks[occurrence.Block].Instructions.Select(value => value.Offset));
-        }
-
-        void AddLoop(
-            StructuredBlockOccurrence condition,
-            StructuredSequence body,
-            StructuredSequence continuation)
-        {
-            if (enclosed) nestedLoops.Add(condition.Block);
-            var current = method.Blocks[condition.Block].Instructions.Select(value => value.Offset).ToHashSet();
-            CollectLoopOffsets(body, method, true, true, current, loopEntries, preTested, nestedLoops);
-            CollectLoopOffsets(continuation, method, true, true, current, loopEntries, preTested, nestedLoops);
-            offsets.UnionWith(current);
-            if (loopEntries.TryGetValue(condition.Block, out var existing)) existing.UnionWith(current);
-            else loopEntries.Add(condition.Block, current);
         }
     }
 }

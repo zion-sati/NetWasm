@@ -114,10 +114,10 @@ public sealed class WasmLoopBranchLayout : IWasmLoopBranchLayout
         return new(parameters, results);
     }
 
-    private static byte[] ValueTypes(byte[] module, ref int at)
+    private static WasmValueType[] ValueTypes(byte[] module, ref int at)
     {
-        var types = new byte[WasmMergeRead.Unsigned(module, ref at)];
-        for (var index = 0; index < types.Length; index++) types[index] = WasmMergeRead.Byte(module, ref at);
+        var types = new WasmValueType[WasmMergeRead.Unsigned(module, ref at)];
+        for (var index = 0; index < types.Length; index++) types[index] = WasmValueType.Read(module, ref at);
         return types;
     }
 

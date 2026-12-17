@@ -162,7 +162,7 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
         RuntimeIntrinsic intrinsic) => intrinsic switch
         {
             RuntimeIntrinsic.StringLength or
-            RuntimeIntrinsic.ArrayLength or
+            RuntimeIntrinsic.ArrayNativeLength or
             RuntimeIntrinsic.ArrayRank or
             RuntimeIntrinsic.ArrayPrimitiveElementType or
             RuntimeIntrinsic.JSObjectDispose or
@@ -171,9 +171,10 @@ public sealed class RuntimeIntrinsicExceptionRequirementProviderTests
             RuntimeIntrinsic.EnumEquals or
             RuntimeIntrinsic.EnumGetHashCode or
             RuntimeIntrinsic.EnumGetTypeCode => [ManagedExceptionKind.NullReference],
+            RuntimeIntrinsic.ArrayCreateRectangularInstance or RuntimeIntrinsic.ArrayCreateBoundedInstance or
+                RuntimeIntrinsic.ArrayCreateSharedInstance =>
+                [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow, ManagedExceptionKind.ArgumentOutOfRange],
             RuntimeIntrinsic.ArrayElementType or RuntimeIntrinsic.ArrayCreateInstance or
-                RuntimeIntrinsic.ArrayCreateRectangularInstance or RuntimeIntrinsic.ArrayCreateBoundedInstance or
-                RuntimeIntrinsic.ArrayCreateSharedInstance or
                 RuntimeIntrinsic.AllocateUninitializedObject or
                 RuntimeIntrinsic.StringAllocate => [ManagedExceptionKind.OutOfMemory],
             // The frozen OutOfMemoryException it returns is built only when required.

@@ -122,10 +122,11 @@ class SdkConsumerArtifactTests(unittest.TestCase):
 
     def test_new_project_fixtures_follow_the_template_target_framework(self):
         # A fixture that stands for a new project targets what the template creates; only the TUnit consumer pins
-        # a framework (it uses the released TUnit-NetWasm pinned in tests/libraries, which ships for netwasm0.1).
+        # a framework (it uses the released TUnit-NetWasm pinned in tests/libraries, which ships for
+        # net10.0-netwasm1.0, so a netwasm0.1 project cannot restore it).
         script = SCRIPT.read_text(encoding="utf-8")
         pinned = re.findall(r"<TargetFramework>([^<$%]+)</TargetFramework>", script)
-        self.assertEqual(["netwasm0.1"], pinned)
+        self.assertEqual(["net10.0-netwasm"], pinned)
         self.assertNotIn("/netwasm0.1/", script)
 
 

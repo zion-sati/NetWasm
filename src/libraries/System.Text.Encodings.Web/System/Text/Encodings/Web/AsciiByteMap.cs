@@ -27,11 +27,24 @@ namespace System.Text.Encodings.Web
         }
 
         /// <summary>
-        /// Returns the byte <paramref name="key"/> maps to, or 0 if it is non-ASCII or has no mapping.
-        /// Callers test the result rather than an out parameter, so they take no local's address.
+        /// Returns false if <paramref name="key"/> is non-ASCII or if it
+        /// maps to a zero value.
         /// </summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        internal readonly byte Lookup(Rune key) => key.IsAscii ? Buffer[(uint)key.Value] : (byte)0;
+        internal readonly bool TryLookup(Rune key, out byte value)
+        {
+            if (key.IsAscii)
+            {
+                byte entry = Buffer[(uint)key.Value];
+                if (entry != 0)
+                {
+                    value = entry;
+                    return true;
+                }
+            }
+
+            value = default;
+            return false;
+        }
     }
 }
-

@@ -110,6 +110,27 @@ public sealed class BoxedReceiverCallRewriterTests
         Assert.Equal([1, 0, 0, 1, 1, 1, 1, 1, 1, 1], Enumerable.Range(0, 10).Select(index => CallSiteStamps.Copies(body, result, index)));
     }
 
+    // A lowered runtime-async method's suspension return leaves its protected blocks (CilInstruction.Suspends); like
+    // every instruction the rewrite keeps, it keeps all it carries, its line among them.
+    [Fact]
+    public void KeptInstructionsKeepWhatTheyCarry()
+    {
+        var body = Body(
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.Box, new CilOperand.TypeIdentity(Value)),
+            I(2, CilOperation.CastClass, new CilOperand.TypeIdentity(Shape)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+            I(4, CilOperation.CallVirtual, Area),
+            I(5, CilOperation.Return) with { Suspends = true, SequencePointOffset = 9 });
+
+        var result = new Fixture().Rule().Rewrite(body);
+
+        var suspension = Assert.Single(result.Instructions, static instruction => instruction.Suspends);
+        Assert.Same(result.Instructions[^1], suspension);
+        Assert.Equal(CilOperation.Return, suspension.Operation);
+        Assert.Equal(9, suspension.LineOffset);
+    }
+
     // A box of an enum, whose methods System.Enum implements, and of a value type
     // whose method is inherited or a default interface method, takes the
     // constrained call too: ConstrainedCallRewriter binds it to that one method,

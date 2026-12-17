@@ -256,7 +256,7 @@ internal sealed class MethodAnalysisParts
             // Folding before inlining sees constant arguments before they are spilled to locals.
             new MethodSpecializer(parts.ConstantCallFolding is null ? [] : [parts.ConstantCallFolding]),
             parts.DispatchTargets,
-            new FinalizerResolver(typeDefinitions, methodRepository, baseTypes),
+            new CachingFinalizerResolver(new FinalizerResolver(typeDefinitions, methodRepository, baseTypes)),
             typeDefinitions,
             new Loops.ArrayLoopMethodResolver(typeFinder, methodRepository, methodInstances, symbols),
             new Loops.SpanLengthResolver(typeFinder, methodRepository, methodInstances, symbols),

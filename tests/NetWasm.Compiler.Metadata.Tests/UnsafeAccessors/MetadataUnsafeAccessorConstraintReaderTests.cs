@@ -38,6 +38,22 @@ public sealed class MetadataUnsafeAccessorConstraintReaderTests
         Assert.Empty(constraints.MethodParameters[1].Types);
     }
 
+    // A type's own parameters, for checking the arguments a constructed name gives it.
+    [Fact]
+    public void ReadsATypesOwnParameters()
+    {
+        using var fixture = new Fixture("valid");
+        var reader = fixture.Create();
+        var type = Assert.Single(reader.Read(fixture.Owner));
+        Assert.Equal(GenericParameterAttributes.ReferenceTypeConstraint, type.Attributes);
+        Assert.Equal(["Test.LocalConstraint", "Test.ExternalConstraint"], type.Types.Select(constraint => constraint.FullName));
+        using var empty = new Fixture("empty");
+        Assert.Empty(empty.Create().Read(empty.Owner));
+        Assert.Throws<ArgumentNullException>(() => reader.Read((TypeDefinitionModel)null!));
+        using var gap = new Fixture("type-gap");
+        Assert.Throws<BadImageFormatException>(() => gap.Create().Read(gap.Owner));
+    }
+
     [Fact]
     public void NongenericDeclarationsProduceEmptyGroups()
     {
@@ -61,7 +77,7 @@ public sealed class MetadataUnsafeAccessorConstraintReaderTests
     public void MissingMethodFailsBeforeAccessingMetadata()
     {
         using var fixture = new Fixture("empty");
-        Assert.Throws<ArgumentNullException>(() => fixture.Create().Read(null!));
+        Assert.Throws<ArgumentNullException>(() => fixture.Create().Read((MethodDefinitionModel)null!));
         Assert.Equal(0, fixture.ResolvedDefinitions);
     }
 
@@ -113,9 +129,11 @@ public sealed class MetadataUnsafeAccessorConstraintReaderTests
                 ImmutableDictionary<int, EntityHandle>.Empty);
             Method = new(new(Assembly, MetadataTokens.GetToken(method)), new(Assembly, MetadataTokens.GetToken(owner)),
                 "Access", true, MethodSignatureModel.Create(CliValueKind.Void), 0);
+            Owner = new(new(Assembly, MetadataTokens.GetToken(owner)), "Test", "Owner", false, [], []);
         }
 
         internal MethodDefinitionModel Method { get; }
+        internal TypeDefinitionModel Owner { get; }
         internal int ResolvedDefinitions { get; private set; }
         internal IUnsafeAccessorConstraintReader Create() => ThroughContract(new MetadataUnsafeAccessorConstraintReader(
             ImmutableDictionary<AssemblyIdentity, MetadataAssemblySnapshot>.Empty.Add(Assembly, _snapshot), this));

@@ -52,14 +52,11 @@ public sealed class AllocationCapabilityAnalyzer(
         var directIdentities = request.Methods.ToDictionary(
             pair => pair.Key,
             pair => pair.Value.Method.CanonicalName);
-        var bodies = request.Methods
-            .Select(pair => (Identity: directIdentities[pair.Key], pair.Value))
-            .Concat(request.ConstructedMethods.Select(pair =>
-                (Identity: pair.Key, pair.Value)))
-            .ToDictionary(
-                pair => pair.Identity,
-                pair => pair.Value,
-                StringComparer.Ordinal);
+        KeyValuePair<string, ManagedMethodBody>[] bodies =
+        [
+            .. request.Methods.Select(pair => KeyValuePair.Create(directIdentities[pair.Key], pair.Value)),
+            .. request.ConstructedMethods,
+        ];
         var directInitializers = request.Methods
             .Where(pair => pair.Value.Method.Definition.Name == ".cctor")
             .ToDictionary(
@@ -71,40 +68,28 @@ public sealed class AllocationCapabilityAnalyzer(
                 pair => pair.Value.Method.DeclaringType.CanonicalName,
                 pair => pair.Key,
                 StringComparer.Ordinal);
-        var intrinsicBodies = bodies
-            .Where(pair => _intrinsics.TryGetIntrinsic(
-                pair.Value.Method.Definition.Key,
-                out _))
-            .Select(pair => pair.Key)
-            .ToHashSet(StringComparer.Ordinal);
-        var analyzed = bodies.Where(pair => !intrinsicBodies.Contains(pair.Key)).ToArray();
-        var paths = OrderedParallel.Map(analyzed.Length, index => _returnPaths.Analyze(analyzed[index].Value));
-        var pathsOf = new Dictionary<string, CollectionReturnPaths>(analyzed.Length, StringComparer.Ordinal);
-        for (var index = 0; index < analyzed.Length; index++) pathsOf.Add(analyzed[index].Key, paths[index]);
-        // A method returns after collecting when it can return after a point that collects: a type initializer (whose
-        // cached-failure dispatch can run allocating exception filters even when its managed body allocates nothing),
-        // an allocation that can be followed by a return, or a raise (whose exception the runtime allocates) caught by
-        // a handler that returns.
-        var returning = analyzed
-            .Where(pair => pair.Value.Method.Definition.Name == ".cctor" ||
-                pathsOf[pair.Key].ReturnsAfterRaising ||
-                Instructions(pair.Value).Any(instruction =>
-                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction) &&
-                    pathsOf[pair.Key].ReturningOffsets.Contains(instruction.Offset)))
-            .Select(pair => pair.Key)
-            .ToHashSet(StringComparer.Ordinal);
-        var allocating = analyzed
-            .Where(pair => returning.Contains(pair.Key) ||
-                Instructions(pair.Value).Any(instruction =>
-                    CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction)))
-            .Select(pair => pair.Key)
-            .ToHashSet(StringComparer.Ordinal);
+        // Intrinsic bodies are left out. The others' return paths, and whether they collect by themselves, are found
+        // on all cores: one at a time this took 2 s of the issue-253 SampleApp's program builds on the i7.
+        var classified = OrderedParallel.Map(bodies.Length, index => Classify(bodies[index].Value));
+        var analyzed = new List<KeyValuePair<string, ManagedMethodBody>>(bodies.Length);
+        var pathsOf = new Dictionary<string, CollectionReturnPaths>(bodies.Length, StringComparer.Ordinal);
+        var returning = new HashSet<string>(StringComparer.Ordinal);
+        var allocating = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < bodies.Length; index++)
+        {
+            if (classified[index] is not { } own) continue;
+            var identity = bodies[index].Key;
+            analyzed.Add(bodies[index]);
+            pathsOf.Add(identity, own.Paths);
+            if (own.Returns) returning.Add(identity);
+            if (own.Returns || own.Allocates) allocating.Add(identity);
+        }
 
         // A method allocates when it calls one that does: the least fixed point from the directly allocating methods.
         var calls = new CallSites(
             directIdentities, directInitializers, constructedInitializers, request.DispatchCallSites);
         Close(allocating,
-            [.. bodies.Where(pair => !allocating.Contains(pair.Key) && !intrinsicBodies.Contains(pair.Key))],
+            [.. analyzed.Where(pair => !allocating.Contains(pair.Key))],
             static (_, _) => true, calls);
 
         // A method also returns after collecting when it can return after a call that may: the least fixed point, as
@@ -136,6 +121,32 @@ public sealed class AllocationCapabilityAnalyzer(
 
     private static ImmutableArray<CilInstruction> Instructions(ManagedMethodBody method) =>
         method.Body.Instructions;
+
+    // A method's own part: none for an intrinsic. A method returns after collecting by itself when it can return after
+    // a point that collects: a type initializer (whose cached-failure dispatch can run allocating exception filters
+    // even when its managed body allocates nothing), an allocation that can be followed by a return, or a raise (whose
+    // exception the runtime allocates) caught by a handler that returns. It allocates by itself when it does that or
+    // has any point that collects.
+    private OwnCapabilities? Classify(ManagedMethodBody method)
+    {
+        if (_intrinsics.TryGetIntrinsic(method.Method.Definition.Key, out _)) return null;
+        var paths = _returnPaths.Analyze(method);
+        var returns = method.Method.Definition.Name == ".cctor" || paths.ReturnsAfterRaising;
+        var allocates = false;
+        foreach (var instruction in Instructions(method))
+        {
+            if (!CilSafepointClassifier.RequiresUnconditionalRootDecision(instruction)) continue;
+            allocates = true;
+            if (paths.ReturningOffsets.Contains(instruction.Offset))
+            {
+                returns = true;
+                break;
+            }
+        }
+        return new(paths, returns, allocates);
+    }
+
+    private sealed record OwnCapabilities(CollectionReturnPaths Paths, bool Returns, bool Allocates);
 
     // The least fixed point of the set over the candidates: a candidate joins it when one of the instructions the
     // filter passes calls a member (CallsAllocatingMethod). Each candidate is checked against the set as it stood, on

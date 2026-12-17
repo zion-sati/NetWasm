@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
@@ -42,107 +43,97 @@ internal static class EndFinallyPlacement
     private static bool EndsWithEndFinally(StructuredBlockDraft block) =>
         block.Block.Terminator.Operation == CilOperation.EndFinally;
 
-    // The validator's rule on a draft: an endfinally stands where falling out of it reaches the handler's end.
-    private static bool HasMisplacedEndFinally(StructuredSequenceDraft sequence, bool ends)
+    // The validator's rule on a draft: an endfinally stands where falling out of it reaches the handler's end. The
+    // nested sequences wait in a heap stack, each with whether falling out of it ends the handler.
+    private static bool HasMisplacedEndFinally(StructuredSequenceDraft handler, bool ends)
     {
-        for (var index = 0; index < sequence.Regions.Length; index++)
+        var pending = new Stack<(StructuredSequenceDraft Sequence, bool Ends)>();
+        pending.Push((handler, ends));
+        while (pending.TryPop(out var current))
         {
-            var last = ends && index == sequence.Regions.Length - 1;
-            var misplaced = sequence.Regions[index] switch
+            var (sequence, sequenceEnds) = current;
+            for (var index = 0; index < sequence.Regions.Length; index++)
             {
-                StructuredBlockDraft block => !last && EndsWithEndFinally(block),
-                StructuredSequenceDraft nested => HasMisplacedEndFinally(nested, last),
-                StructuredIfDraft conditional => HasMisplacedEndFinally(conditional.WhenTrue, last) ||
-                    HasMisplacedEndFinally(conditional.WhenFalse, last),
-                StructuredLoopDraft loop => HasMisplacedEndFinally(loop.Body, ends: false) ||
-                    HasMisplacedEndFinally(loop.ContinueBody, ends: false) ||
-                    HasMisplacedEndFinally(loop.ExitBody, last),
-                StructuredPostTestLoopDraft loop => HasMisplacedEndFinally(loop.Body, ends: false) ||
-                    HasMisplacedEndFinally(loop.ContinueBody, ends: false) ||
-                    HasMisplacedEndFinally(loop.ExitBody, last),
-                StructuredLabeledBlockDraft labeled => HasMisplacedEndFinally(labeled.Body, ends: false),
-                StructuredLabeledLoopDraft loop => HasMisplacedEndFinally(loop.Body, last),
-                _ => false,
-            };
-            if (misplaced)
-            {
-                return true;
+                var last = sequenceEnds && index == sequence.Regions.Length - 1;
+                switch (sequence.Regions[index])
+                {
+                    case StructuredBlockDraft block when !last && EndsWithEndFinally(block):
+                        return true;
+                    case StructuredSequenceDraft nested:
+                        pending.Push((nested, last));
+                        break;
+                    case StructuredIfDraft conditional:
+                        pending.Push((conditional.WhenTrue, last));
+                        pending.Push((conditional.WhenFalse, last));
+                        break;
+                    case StructuredLoopDraft loop:
+                        pending.Push((loop.Body, false));
+                        pending.Push((loop.ContinueBody, false));
+                        pending.Push((loop.ExitBody, last));
+                        break;
+                    case StructuredPostTestLoopDraft loop:
+                        pending.Push((loop.Body, false));
+                        pending.Push((loop.ContinueBody, false));
+                        pending.Push((loop.ExitBody, last));
+                        break;
+                    case StructuredLabeledBlockDraft labeled:
+                        pending.Push((labeled.Body, false));
+                        break;
+                    case StructuredLabeledLoopDraft loop:
+                        pending.Push((loop.Body, last));
+                        break;
+                }
             }
         }
+
         return false;
     }
 
     // Every occurrence of a block that ends with endfinally, outside dispatchers (which branch out on their own) and
     // nested exception regions (whose handlers are their own).
-    private static void Collect(StructuredSequenceDraft sequence, Dictionary<int, StructuredBlockDraft> blocks)
+    private static void Collect(StructuredSequenceDraft sequence, Dictionary<int, StructuredBlockDraft> blocks) =>
+        new EndFinallySearch(blocks).Visit(sequence);
+
+    // The sequence with each occurrence of the endfinally block replaced by a branch to the labeled block that ends
+    // where its code follows.
+    private static StructuredSequenceDraft Redirect(StructuredSequenceDraft sequence, int block) =>
+        new Redirection(block).Rebuild(sequence);
+
+    // The handler's own code: its nested sequences and bodies, but not a dispatcher's exits.
+    private static bool HoldsHandlerCode(StructuredRegionDraft region) =>
+        region is StructuredSequenceDraft ||
+        (region is not StructuredDispatcherDraft && StructuredDraftBodies.HasBodies(region));
+
+    private sealed class EndFinallySearch(Dictionary<int, StructuredBlockDraft> blocks) : StructuredSequenceDraftVisitor
     {
-        foreach (var region in sequence.Regions)
+        protected override bool Descends(StructuredRegionDraft region) => HoldsHandlerCode(region);
+
+        protected override void VisitLeaf(StructuredRegionDraft region)
         {
-            switch (region)
+            if (region is StructuredBlockDraft block && EndsWithEndFinally(block))
             {
-                case StructuredBlockDraft block when EndsWithEndFinally(block):
-                    blocks.TryAdd(block.Block.Index, block);
-                    break;
-                case StructuredSequenceDraft nested:
-                    Collect(nested, blocks);
-                    break;
-                case StructuredIfDraft conditional:
-                    Collect(conditional.WhenTrue, blocks);
-                    Collect(conditional.WhenFalse, blocks);
-                    break;
-                case StructuredLoopDraft loop:
-                    Collect(loop.Body, blocks);
-                    Collect(loop.ContinueBody, blocks);
-                    Collect(loop.ExitBody, blocks);
-                    break;
-                case StructuredPostTestLoopDraft loop:
-                    Collect(loop.Body, blocks);
-                    Collect(loop.ContinueBody, blocks);
-                    Collect(loop.ExitBody, blocks);
-                    break;
-                case StructuredLabeledBlockDraft labeled:
-                    Collect(labeled.Body, blocks);
-                    break;
-                case StructuredLabeledLoopDraft loop:
-                    Collect(loop.Body, blocks);
-                    break;
+                blocks.TryAdd(block.Block.Index, block);
             }
         }
     }
 
-    // The sequence with each occurrence of the endfinally block replaced by a branch to the labeled block that ends
-    // where its code follows.
-    private static StructuredSequenceDraft Redirect(StructuredSequenceDraft sequence, int block)
+    private sealed class Redirection(int block) :
+        StructuredSequenceDraftRebuilder<StructuredRegionDraft, StructuredSequenceDraft, ValueTuple>
     {
-        var regions = ImmutableArray.CreateBuilder<StructuredRegionDraft>(sequence.Regions.Length);
-        foreach (var region in sequence.Regions)
-        {
-            regions.Add(region switch
-            {
-                StructuredBlockDraft code when code.Block.Index == block => new StructuredLabelBranchDraft(block),
-                StructuredSequenceDraft nested => Redirect(nested, block),
-                StructuredIfDraft conditional => conditional with
-                {
-                    WhenTrue = Redirect(conditional.WhenTrue, block),
-                    WhenFalse = Redirect(conditional.WhenFalse, block),
-                },
-                StructuredLoopDraft loop => loop with
-                {
-                    Body = Redirect(loop.Body, block),
-                    ContinueBody = Redirect(loop.ContinueBody, block),
-                    ExitBody = Redirect(loop.ExitBody, block),
-                },
-                StructuredPostTestLoopDraft loop => loop with
-                {
-                    Body = Redirect(loop.Body, block),
-                    ContinueBody = Redirect(loop.ContinueBody, block),
-                    ExitBody = Redirect(loop.ExitBody, block),
-                },
-                StructuredLabeledBlockDraft labeled => labeled with { Body = Redirect(labeled.Body, block) },
-                StructuredLabeledLoopDraft loop => loop with { Body = Redirect(loop.Body, block) },
-                _ => region,
-            });
-        }
-        return new(regions.MoveToImmutable());
+        protected override bool Descends(StructuredRegionDraft region) => HoldsHandlerCode(region);
+
+        protected override StructuredRegionDraft RebuildLeaf(StructuredRegionDraft region) =>
+            region is StructuredBlockDraft code && code.Block.Index == block
+                ? new StructuredLabelBranchDraft(block)
+                : region;
+
+        protected override StructuredRegionDraft RebuildRegion(
+            StructuredRegionDraft region,
+            StructuredSequenceDraft[] bodies,
+            ValueTuple state) => StructuredDraftBodies.With(region, bodies);
+
+        protected override StructuredSequenceDraft CreateSequence(
+            ImmutableArray<StructuredRegionDraft> regions,
+            StructuredSequenceDraft original) => new(regions);
     }
 }

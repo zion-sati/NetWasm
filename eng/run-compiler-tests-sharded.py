@@ -32,6 +32,8 @@ REPOSITORY_ROOT_ENVIRONMENT_VARIABLE = "NETWASM_TEST_REPOSITORY_ROOT"
 # The property that lets one test process run an unfiltered selection (tests/NetWasm.Compiler.Tests): each shard is one
 # process by design, and selects its tests through a run settings filter rather than --filter.
 ONE_PROCESS_PROPERTY = "-p:NetWasmTestsInOneProcess=true"
+TESTHOST_SHUTDOWN_TIMEOUT_VARIABLE = "VSTEST_TESTHOST_SHUTDOWN_TIMEOUT"
+TESTHOST_SHUTDOWN_TIMEOUT_MILLISECONDS = "60000"
 DEPENDENCY_ROOT_ENVIRONMENT_VARIABLE = "NETWASM_DEPENDENCY_ROOT"
 
 
@@ -61,6 +63,12 @@ def unrun_planned_tests(source: Path, items: list[object], results_file: Path) -
         return check.missing_items(plan, check.load_results([results_file]))
     except ValueError as error:
         return [str(error)]
+
+
+def listing_filter(requested: str | None, normal_run_exclusion: str) -> str:
+    """The filter the plan's listing uses: every shard's filter ends in the normal run's exclusion, so the listing
+    applies it too, as CI's does. A plan listing tests no shard can select fails the shard that does not run them."""
+    return f"({requested})&{normal_run_exclusion}" if requested else normal_run_exclusion
 
 
 # The memory one shard process needs at its peak, with the compiler, Node.js and wasm-opt it starts: eight shards of
@@ -180,14 +188,17 @@ def run_shard(
         if shared_test_output is None:
             raise ValueError("A built test output is required when collecting coverage.")
         shutil.copytree(shared_test_output, isolated_test_output)
+        # coverlet.msbuild, not its data collector: a step of Directory.Build.targets keeps compiler-generated classes
+        # in the report, and only the MSBuild integration runs build steps before the report is made.
         coverage_arguments = (
             f"-p:OutputPath={isolated_test_output}{os.sep}",
-            "--collect",
-            "XPlat Code Coverage",
+            "-p:CollectCoverage=true",
+            "-p:CoverletOutputFormat=json",
+            f"-p:CoverletOutput={test_results / 'coverage'}{os.sep}coverage.json",
         )
-        run_settings += (
-            "DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.Format=json",
-        )
+        # Coverlet writes the hits as the test host exits, and vstest stops the host 100 ms after the run unless told
+        # to wait: a host stopped sooner leaves its modules' hits out of the report.
+        environment[TESTHOST_SHUTDOWN_TIMEOUT_VARIABLE] = TESTHOST_SHUTDOWN_TIMEOUT_MILLISECONDS
     command = test_command(
         dotnet,
         project,
@@ -300,7 +311,8 @@ def main() -> int:
             project,
             args.configuration,
             "--list-tests",
-            *(("--filter", args.filter) if args.filter else ()),
+            "--filter",
+            listing_filter(args.filter, shard_module.NORMAL_RUN_EXCLUSION),
         ),
         cwd=source,
         env=os.environ.copy(),
@@ -412,7 +424,17 @@ def main() -> int:
         coverage_reports = [
             Path(str(outcome["coverage"]))
             for outcome in outcomes
+            if "coverage" in outcome
         ]
+        # coverlet.msbuild writes no report for a run with a failed test: the passing shards' coverage is still merged,
+        # and the run fails on the failed shard below.
+        missing = [int(outcome["index"]) + 1 for outcome in outcomes if "coverage" not in outcome]
+        if missing:
+            print(
+                f"Compiler shards {', '.join(map(str, missing))} wrote no coverage report; "
+                "the merged coverage leaves their tests out.",
+                file=sys.stderr,
+            )
         if coverage_output.is_file():
             coverage_reports.insert(0, coverage_output)
         try:

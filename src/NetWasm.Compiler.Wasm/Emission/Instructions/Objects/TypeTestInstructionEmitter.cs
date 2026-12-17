@@ -61,11 +61,16 @@ internal sealed class TypeTestInstructionEmitter(
                 returnNullOnFailure, request.Context.ManagedThrowFunction, request.Target.RuntimeImportSelection);
             return;
         }
+        var runs = Runs(site, out var shared);
+        if (returnNullOnFailure && shared.Count == 0)
+        {
+            EmitUnguardedInstanceTest(code, request.Context, valueLocal, runs);
+            return;
+        }
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
         EmitReferenceEqualZero(code);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.If, WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        var runs = Runs(site, out var shared);
         if (runs.Count == 0 && shared.Count == 0)
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
@@ -107,6 +112,32 @@ internal sealed class TypeTestInstructionEmitter(
         EmitFailedTest(code, valueLocal, returnNullOnFailure, request.Context.ManagedThrowFunction);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+    }
+
+    // isinst needs no branch on null when its test calls nothing: the type id is read from null as from an object
+    // (address 0 is always in the memory, whatever it holds), and a failed test stores null, which null already is. So
+    // the value is kept or cleared by its type alone, with a select: a branch over the clear is taken by every test that
+    // matches where the engine lays the clear on the fall-through (Cranelift on aarch64), and the optimizer leaves
+    // `if (!match) value = null` a branch. The guard on null had cost a taken branch per test the same way. castclass
+    // keeps the guard, as null passes it without a throw, and so does a test that asks the runtime about a shared array,
+    // which reads through the object.
+    private void EmitUnguardedInstanceTest(
+        IWasmInstructionWriter code, MethodEmissionContext context, int valueLocal, List<(int First, int Last)> runs)
+    {
+        if (runs.Count == 0)
+        {
+            EmitFailedTest(code, valueLocal, returnNullOnFailure: true, context.ManagedThrowFunction);
+            return;
+        }
+        var typeId = context.NumericTemporaryI4Second;
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Load, WasmInstructionOperand.Memory(2, (uint)(0))));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)typeId)));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
+        addresses.Emit(code, 0);
+        EmitMembership(code, typeId, runs, 0, runs.Count);
+        code.Write(WasmInstruction.NoOperand(WasmOpcodes.Select));
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(valueLocal))));
     }
 
     // The matching type ids as runs of consecutive ids, in order. The ids from

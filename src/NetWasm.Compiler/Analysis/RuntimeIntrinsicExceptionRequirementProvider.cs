@@ -49,7 +49,7 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
         return intrinsic switch
         {
             RuntimeIntrinsic.StringLength or
-            RuntimeIntrinsic.ArrayLength or
+            RuntimeIntrinsic.ArrayNativeLength or
             RuntimeIntrinsic.ArrayRank or
             RuntimeIntrinsic.ArrayPrimitiveElementType or
             RuntimeIntrinsic.JSObjectDispose or
@@ -59,9 +59,11 @@ internal sealed class RuntimeIntrinsicExceptionRequirementProvider(
             RuntimeIntrinsic.EnumGetHashCode or
             RuntimeIntrinsic.EnumGetTypeCode => [NullReference],
 
+            // The allocator checks a rectangular shape in CoreCLR's order (IRectangularArrayFailureEmitter).
+            RuntimeIntrinsic.ArrayCreateRectangularInstance or RuntimeIntrinsic.ArrayCreateBoundedInstance or
+                RuntimeIntrinsic.ArrayCreateSharedInstance => [OutOfMemory, Overflow, ArgumentOutOfRange],
+
             RuntimeIntrinsic.ArrayElementType or RuntimeIntrinsic.ArrayCreateInstance or
-                RuntimeIntrinsic.ArrayCreateRectangularInstance or RuntimeIntrinsic.ArrayCreateBoundedInstance or
-                RuntimeIntrinsic.ArrayCreateSharedInstance or
                 RuntimeIntrinsic.AllocateUninitializedObject or
                 RuntimeIntrinsic.StringAllocate => [OutOfMemory],
             // Throws nothing; it returns the OutOfMemoryException frozen in the image.

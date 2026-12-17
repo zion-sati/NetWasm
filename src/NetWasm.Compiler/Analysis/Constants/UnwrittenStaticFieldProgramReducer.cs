@@ -85,7 +85,7 @@ internal sealed class UnwrittenStaticFieldProgramReducer(
         if (!initializers.TryGetValue(declaringType, out var initializes))
         {
             var owner = _typeDefinitions.ResolveTypeIdentity(_typeIdentities.GetTypeIdentity(declaringType));
-            initializes = owner.Methods.Select(_methods.GetMethod).Any(method => method.Name == ".cctor");
+            initializes = owner.FindStaticConstructor(_methods) is not null;
             initializers.Add(declaringType, initializes);
         }
         return initializes;

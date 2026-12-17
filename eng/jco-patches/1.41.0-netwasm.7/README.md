@@ -1,6 +1,6 @@
 # Jco 1.41.0 NetWasm patch
 
-This patch makes six changes to Jco's generated JavaScript. It exposes
+This patch changes Jco's generated JavaScript and its transpile API. It exposes
 `_util.isComponentError`, a predicate for genuine declared-result errors that
 uses module-private identity rather than trusting error properties (proposed
 upstream in bytecodealliance/jco#2425). It also completes a stream read with
@@ -28,37 +28,48 @@ streams. And it wakes the scheduler, rather than polling every 10 ms, when an
 event becomes pending, a subtask resolves or backpressure changes, so a guest
 waiting on the host resumes as soon as the host is done; and it carries a
 stream<u8>'s bytes as Uint8Arrays copied in bulk rather than as JavaScript
-arrays filled one byte at a time. The patch is based on Jco
-tag `jco-v1.41.0` at commit `04fe1e247df7c53a09ac047b30f24fa2386aa7c8`.
+arrays filled one byte at a time. The generated code reads `JCO_DEBUG` inside a
+`try`, so a host that refuses the read, such as Deno with a scoped `--allow-env`,
+still loads the bindings. Last, the bindgen returns a core module the component
+holds unchanged as its byte range in the component rather than a copy, and
+jco-transpile's `transpileBytes` takes the bytes from the component: one list
+returned from a component holds at most 2^28 - 1 bytes, so a core module of
+256 MiB or more could not be transpiled (reported upstream in
+bytecodealliance/jco#2642). Because the module's results and the code that reads
+them change together, three files are replaced, all built from the same source:
+the bindgen module, its generated bindings and jco-transpile's compiled
+`dist/transpile.js`. The patch is based on Jco tag `jco-v1.41.0` at commit
+`04fe1e247df7c53a09ac047b30f24fa2386aa7c8`.
 
 The authoritative build recipe lives in `NetWasm.NativeTools` at commit
-`0b0cffa04478f478f33969a58f4a04ca36f9dc78`. It pins the upstream source,
+`fc2b19f16f8499361f2843af0b30f16d450d2031`. It pins the upstream source,
 patch, tool versions and release identity, applies deterministic Rust path
-remapping, runs the bindgen crate's tests, exercises the built module against a
-declared-error component, and rejects build-machine paths before packaging.
+remapping, runs the bindgen crate's tests, exercises the built files against a
+declared-error component, a refused `JCO_DEBUG` read and a core module returned as
+a range of the component, and rejects build-machine paths before packaging.
 
-To reproduce the checked-in replacement:
+To reproduce the checked-in replacements:
 
 1. Check out the exact `NetWasm.NativeTools` builder commit recorded above.
 2. Run its pinned builder:
 
    ```sh
    python3 eng/build-jco-bindgen.py \
-     --output /tmp/js-component-bindgen-component.core.wasm \
+     --output-dir /tmp/jco-bindgen-outputs \
      --receipt /tmp/jco-build-receipt.json \
      --cache /tmp/jco-build-cache
    ```
 
 3. Run `eng/package-jco-bindgen-release.py` there to validate the receipt and
    deterministic archive.
-4. Copy the validated module here and verify every SHA-256 digest in
+4. Copy the three validated files here and verify every SHA-256 digest in
    `patch-manifest.json`.
 
 Keep changes to the Jco build procedure in `NetWasm.NativeTools`; this directory
-retains the consumed module, reviewable source patch, license and pinned
+retains the consumed files, reviewable source patch, license and pinned
 provenance only. The path remapping is part of the artifact contract because
 unmapped Rust panic locations expose the producing machine's build paths.
 
-The staging script verifies the original upstream artifact, the source patch,
-the upstream license and the rebuilt replacement before publishing a toolchain
+The staging script verifies the original upstream artifacts, the source patch,
+the upstream license and the rebuilt replacements before publishing a toolchain
 asset generation.

@@ -90,26 +90,16 @@ public sealed class ReceiverFlowRestartCompilationTests
     }
 
     [Fact]
-    public void ARestartIsTakenOnce()
-    {
-        var restart = new ReceiverFlowRestart();
-        Assert.False(restart.Take());
-        restart.Request();
-        Assert.True(restart.Take());
-        Assert.False(restart.Take());
-    }
-
-    [Fact]
     public void OnlyAReductionThatChangesTheProgramAsksForARestart()
     {
         var restart = new ReceiverFlowRestart();
         var unchanged = new ReceiverFlowRestartingReducer(new FixedReducer(new Dictionary<string, CilMethodBody>()), restart);
         Assert.Empty(unchanged.Reduce(EmptyProgram(), ReachabilityRoots.Empty));
-        Assert.False(restart.Take());
+        Assert.False(restart.Requested);
         var body = new CilMethodBody(Run(), 0, [], []);
         var changing = new ReceiverFlowRestartingReducer(new FixedReducer(new Dictionary<string, CilMethodBody> { ["M"] = body }), restart);
         Assert.Same(body, changing.Reduce(EmptyProgram(), ReachabilityRoots.Empty)["M"]);
-        Assert.True(restart.Take());
+        Assert.True(restart.Requested);
     }
 
     [Fact]

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -31,7 +32,7 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     private readonly IContinuationDispatcherBuilder _continuationDispatchers =
         continuationDispatchers ?? throw new ArgumentNullException(nameof(continuationDispatchers));
 
-    public StructuredSequenceStepResult Execute(
+    public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         int currentBlockOffset,
@@ -44,7 +45,8 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
 
         if (state.ExceptionGroupsByEntry.TryGetValue(current.Value, out var exceptionGroup))
         {
-            exceptionGroup = Placed(structuredControlFlowBuilder, state, exceptionGroup);
+            yield return HeapCall.Call(Placed(structuredControlFlowBuilder, state, exceptionGroup));
+            exceptionGroup = state.Returned<StructuredExceptionGroupDraft>();
             var fallthroughTarget = exceptionGroup.NormalContinuations.IsEmpty
                 ? (int?)null
                 : state.Graph.GetBlockAtOffset(
@@ -89,9 +91,10 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                         exceptionGroup.NormalContinuations[index].TargetOffset).Index
                     : null;
             }
-            return new StructuredSequenceStepResult(
+            yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
-                current);
+                current));
+            yield break;
         }
 
         if (state.DispatchersByNode.TryGetValue(current.Value, out var dispatcher))
@@ -125,22 +128,24 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                     _reachableBlocks.Find(state, exit, join, allowed))])
                 ? _reachableBlocks.Find(state, current.Value, join, allowed)
                 : dispatcher;
-            regions.Add(structuredControlFlowBuilder.Build(
+            yield return HeapCall.Call(structuredControlFlowBuilder.Structure(
                 state,
                 current.Value,
                 dispatcherComponent,
                 allowed,
                 join,
                 [.. path]));
+            regions.Add(state.Returned<StructuredDispatcherDraft>());
             current = join;
-            return new StructuredSequenceStepResult(
+            yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
                 StructuredSequenceStepDisposition.Continue,
-                current);
+                current));
+            yield break;
         }
 
-        return new StructuredSequenceStepResult(
+        yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
             StructuredSequenceStepDisposition.NotHandled,
-            current);
+            current));
     }
 
     // A group whose continuations run past the next protected block needs a dispatcher over the code to the method's
@@ -149,14 +154,16 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
     // laying out its own as well would repeat the code after it inside each enclosing one, doubling the method's code
     // with each such group (a using block with a return, ten times in a row, gave 1,024 copies of the last one). Laid
     // out on its own, it has its dispatcher built here. Each form is made once per group, however often it is placed.
-    private StructuredExceptionGroupDraft Placed(
+    // Returns the StructuredExceptionGroupDraft to place.
+    private IEnumerable<HeapCall<object?>> Placed(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         StructuredExceptionGroupDraft group)
     {
         if (group.PendingContinuationDispatcher is not { } pending)
         {
-            return group;
+            yield return HeapCall.Return<object?>(group);
+            yield break;
         }
         if (state.ActiveDispatchers.TryPeek(out var enclosing) &&
             group.NormalContinuations.All(continuation =>
@@ -170,20 +177,22 @@ internal sealed class ExceptionRegionSequenceStepExecutor(
                     ContinuationJoinBlock = null,
                 });
             }
-            return enclosed;
+            yield return HeapCall.Return<object?>(enclosed);
+            yield break;
         }
         if (!state.DispatchedExceptionGroups.TryGetValue(group, out var dispatched))
         {
+            yield return HeapCall.Call(_continuationDispatchers.Structure(
+                structuredControlFlowBuilder,
+                state,
+                pending.Targets,
+                pending.End));
             state.DispatchedExceptionGroups.Add(group, dispatched = group with
             {
-                ContinuationDispatcher = _continuationDispatchers.Build(
-                    structuredControlFlowBuilder,
-                    state,
-                    pending.Targets,
-                    pending.End),
+                ContinuationDispatcher = state.Returned<StructuredDispatcherDraft>(),
                 PendingContinuationDispatcher = null,
             });
         }
-        return dispatched;
+        yield return HeapCall.Return<object?>(dispatched);
     }
 }

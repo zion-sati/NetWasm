@@ -26,12 +26,7 @@ public sealed class ControlFlowDominanceAnalyzer : IControlFlowDominanceAnalyzer
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(blocks);
-        var handlerEntries = new HashSet<int>();
-        foreach (var region in graph.MethodBody.ExceptionRegions)
-        {
-            handlerEntries.Add(graph.GetBlockAtOffset(region.HandlerOffset).Index);
-            if (region.FilterOffset is int filter) handlerEntries.Add(graph.GetBlockAtOffset(filter).Index);
-        }
+        var handlerEntries = graph.HandlerEntries;
         var roots = new List<int>();
         foreach (var block in blocks)
         {

@@ -329,6 +329,30 @@ public sealed class SdkRoutingTests
         Assert.True(witExit == 0, wit);
     }
 
+    // A component host such as Wasmtime runs the module itself, so an application's build prepares no Node.js host:
+    // dotnet run and a local publish prepare it under obj. A test project's test run executes what its build wrote, and
+    // a browser application's run serves its build's site, so those prepare it in bin as they build.
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("<IsTestProject>true</IsTestProject>", true)]
+    [InlineData("<IsTestingPlatformApplication>true</IsTestingPlatformApplication>", true)]
+    [InlineData("<NetWasmPublishTarget>browser</NetWasmPublishTarget>", true)]
+    public void OnlyTestProjectsAndBrowserApplicationsPrepareTheNodeHostAsTheyBuild(string properties, bool onBuild)
+    {
+        using var project = EvaluationProject.Create($"""
+            <TargetFramework>netwasm0.1</TargetFramework>
+            <OutputType>Exe</OutputType>
+            {properties}
+            """);
+
+        Assert.Equal(onBuild ? "true" : string.Empty, project.Property("_NetWasmPrepareHostOnBuild"));
+        var root = project.Property("NetWasmDeploymentRoot");
+        Assert.True(Path.IsPathFullyQualified(root), root);
+        var parent = Path.Combine(project.ProjectDirectory, onBuild ? "bin" : "obj") + Path.DirectorySeparatorChar;
+        Assert.True(root.StartsWith(parent, StringComparison.Ordinal) && root.EndsWith(".netwasm", StringComparison.Ordinal),
+            $"{root} is not a .netwasm directory under {parent}");
+    }
+
     // Issue #140: dotnet run computes its command with ComputeRunArguments, and
     // never runs the Run target, so a library's diagnostic is raised there.
     [Fact]
@@ -899,10 +923,14 @@ public sealed class SdkRoutingTests
             "DependsOnTargets=\"NetWasmSdkResolveBuildEnvironment;$(NetWasmComponentizeDependsOn);$(NetWasmRawBuildDependsOn)\"",
             toolchainTargets,
             StringComparison.Ordinal);
+        // A raw deployment reads its imports from the binding manifest the build persisted, so a no-build publish
+        // gets them too.
         Assert.Contains(
-            "<_NetWasmDeploymentRequiredImportModule Include=\"@(_NetWasmRequiredImportModule)\"",
+            "<NetWasmReadRawBindingManifestTask Condition=\"'$(NetWasmRawWasm)' == 'true'\"",
             toolchainTargets,
             StringComparison.Ordinal);
+        Assert.DoesNotContain("Include=\"@(_NetWasmRequiredImportModule)\"", toolchainTargets, StringComparison.Ordinal);
+        Assert.Contains("NWSDK115", toolchainTargets, StringComparison.Ordinal);
         // WASI 0.3 commands have one world: the WASI 0.2 reactor's HTTP variant is gone.
         Assert.DoesNotContain("async-http-command", toolchainTargets, StringComparison.Ordinal);
         Assert.DoesNotContain("async-command", toolchainTargets, StringComparison.Ordinal);
@@ -1837,6 +1865,8 @@ public sealed class SdkRoutingTests
                     <Message Importance="High" Text="__NETWASM_PROP__HasRuntimeOutput=$(HasRuntimeOutput)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmRequiresHostTools=$(NetWasmRequiresHostTools)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmBrowserPublishDir=$(NetWasmBrowserPublishDir)" />
+                    <Message Importance="High" Text="__NETWASM_PROP__NetWasmDeploymentRoot=$(NetWasmDeploymentRoot)" />
+                    <Message Importance="High" Text="__NETWASM_PROP___NetWasmPrepareHostOnBuild=$(_NetWasmPrepareHostOnBuild)" />
                     <Message Importance="High" Text="__NETWASM_PROP__NetWasmWorkerPublishDir=$(NetWasmWorkerPublishDir)" />
                     <Message Importance="High" Text="__NETWASM_ITEM__PackageReference=@(PackageReference, '{ItemSeparator}')" />
                     <Message Importance="High" Text="__NETWASM_ITEM__PackageReferenceNoWarn=@(PackageReference->'%(Identity)|%(NoWarn)', '{ItemSeparator}')" />

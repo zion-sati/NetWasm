@@ -21,9 +21,13 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
     IRuntimeImportResolver imports,
     IRootPublicationEmitter roots,
     IAddressInstructionEmitter addresses,
-    IImplicitExceptionEmitter exceptions,
+    IRectangularArrayFailureEmitter failures,
     IKeyedDispatchEmitter keyedDispatch) : IRuntimeIntrinsicEmitter
 {
+    // By failure (IRectangularArrayFailureEmitter). CoreLib throws for a negative length before it calls.
+    private static readonly ManagedExceptionKind[] Failures =
+        [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow, ManagedExceptionKind.ArgumentOutOfRange];
+
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
         var elementId = request.Instruction.Context.NumericTemporaryI4;
@@ -70,7 +74,9 @@ internal sealed class ArrayCreateRectangularInstanceIntrinsicEmitter(
                 addresses.Emit(code, AddressOperation.EqualZero);
                 code.Write(WasmInstruction.WithOperand(WasmOpcodes.If,
                     WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-                exceptions.Emit(code, ManagedExceptionKind.OutOfMemory, request.Instruction.Context.ManagedThrowFunction);
+                // The allocator checks the shape in CoreCLR's order and names the failure at the bounds address.
+                failures.Emit(code, () => Get(code, request.Local(2, CliValueKind.NativeInt)), Failures,
+                    request.Instruction.Context.ManagedThrowFunction);
                 code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             }
             ));

@@ -353,6 +353,8 @@ public sealed class JavaScriptInteropWithoutHostCompilationTests
     [Theory]
     [InlineData("[JSImport(\"each\", \"Lib.m\")] public static extern void Each(Action<ArraySegment<byte>> visit);",
         "JSImport callbacks support")]
+    [InlineData("[JSImport(\"each\", \"Lib.m\")] public static extern void Each(Delegate visit);",
+        "JSImport callback delegate has no Invoke method")]
     [InlineData("[JSImport(\"answer\")] public static extern int Answer();", "must name a global function")]
     [InlineData("[JSImport(\"answer\", \"Lib.m\")] public extern int Answer();", "bodyless static method")]
     public void AnImportNetWasmsInteropDoesNotTakeStopsAComponentsBuild(string declaration, string reason)

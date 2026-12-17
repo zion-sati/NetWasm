@@ -21,10 +21,11 @@ public sealed class CalleeMethodBodyReader(IMethodBodyReader bodies) : ICalleeMe
     {
         try
         {
-            // A body that only throws for a member its IL names but NetWasm lacks is no body to analyze or inline,
-            // as .NET does not inline a method it cannot compile.
+            // A body that only throws for a member its IL names but NetWasm lacks, or for an accessor whose shape .NET
+            // leaves undefined, is no body to analyze or inline: .NET does not inline a method it cannot compile, and
+            // the call keeps the accessor that NW1025 reports reached.
             var decoded = read();
-            body = decoded.MissingMember is null ? decoded : null;
+            body = decoded.MissingMember is null && decoded.UndefinedAccessor is null ? decoded : null;
             return body is not null;
         }
         catch (CompilerException)

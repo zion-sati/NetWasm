@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
@@ -138,6 +139,43 @@ public sealed class EnumIntrinsicEmitterTests
         var bytes = code.ToArray();
         Assert.Contains(expectedLessThan, bytes);
         Assert.Contains(expectedGreaterThan, bytes);
+    }
+
+    // A type wider than ushort answers -1, 0 or 1 as (left > right) - (left < right): no branch between the two tests,
+    // which an engine would otherwise take on every comparison that is not less.
+    [Theory]
+    [InlineData(true, true, false, WasmOpcodes.I64LessThanSigned, WasmOpcodes.I64GreaterThanSigned)]
+    [InlineData(false, true, true, WasmOpcodes.I64LessThanUnsigned, WasmOpcodes.I64GreaterThanUnsigned)]
+    [InlineData(true, false, true, WasmOpcodes.I32LessThanSigned, WasmOpcodes.I32GreaterThanSigned)]
+    [InlineData(false, false, false, WasmOpcodes.I32LessThanUnsigned, WasmOpcodes.I32GreaterThanUnsigned)]
+    public void AWideEnumComparesWithoutABranch(
+        bool isSigned,
+        bool wide,
+        bool constrained,
+        byte expectedLessThan,
+        byte expectedGreaterThan)
+    {
+        var program = new EnumProgram(isSigned, wide);
+        var layouts = new EnumLayouts(program.UnderlyingType);
+        var code = new RecordingInstructionWriter();
+
+        ((IEnumCompareToEmitter)CreateCompareTo(program, layouts)).EmitCompareTo(
+            code,
+            constrained ? CliValueKind.ManagedAddress : CliValueKind.ManagedReference,
+            constrained ? StateType : null,
+            0,
+            1,
+            2,
+            4,
+            3, OptionalFunctionIndex.At(7));
+
+        var opcodes = code.ToInstructions().Select(instruction => instruction.Opcode).ToArray();
+        var greater = Array.IndexOf(opcodes, expectedGreaterThan);
+        var less = Array.IndexOf(opcodes, expectedLessThan);
+        Assert.InRange(greater, 0, opcodes.Length - 1);
+        Assert.True(less > greater, "the greater-than test comes first");
+        Assert.Equal([WasmOpcodes.I32Subtract, WasmOpcodes.LocalSet], opcodes[(less + 1)..(less + 3)]);
+        Assert.DoesNotContain(WasmOpcodes.If, opcodes[greater..less]);
     }
 
     [Fact]

@@ -33,7 +33,7 @@ internal sealed class BlockRangeStructurer(
             allowed, new HashSet<int>()));
         return reducibleControlFlow is not null &&
             StructuredDispatcherDrafts.Contains(structured) &&
-            HoldsNoOtherRegion(state.Graph.MethodBody.ExceptionRegions, offset, length) &&
+            state.Graph.RegionBlocks.HoldsNoOtherRegion(offset, length) &&
             reducibleControlFlow.Structure(state.Validated, new StructuringRange(entry, allowed)) is { } labeled
                 ? labeled
                 : structured;
@@ -66,27 +66,5 @@ internal sealed class BlockRangeStructurer(
         {
             state.EndLabelScope(enclosing);
         }
-    }
-
-    // Whether the range is a whole protected block or handler inside which no other region starts: its only edges out
-    // are its leaves, and no transfer inside it crosses a region's boundary.
-    private static bool HoldsNoOtherRegion(ImmutableArray<CilExceptionRegion> regions, int offset, int length)
-    {
-        var end = offset + length;
-        var whole = false;
-        foreach (var region in regions)
-        {
-            var asProtected = region.TryOffset == offset && region.TryLength == length;
-            var asHandler = region.HandlerOffset == offset && region.HandlerLength == length;
-            whole |= asProtected || asHandler;
-            if ((!asProtected && Inside(region.TryOffset)) || (!asHandler && Inside(region.HandlerOffset)) ||
-                (region.FilterOffset is int filter && Inside(filter)))
-            {
-                return false;
-            }
-        }
-        return whole;
-
-        bool Inside(int at) => at >= offset && at < end;
     }
 }

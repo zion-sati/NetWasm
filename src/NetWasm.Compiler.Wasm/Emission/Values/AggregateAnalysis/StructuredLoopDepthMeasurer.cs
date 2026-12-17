@@ -12,68 +12,68 @@ internal sealed class StructuredLoopDepthMeasurer : IStructuredLoopDepthMeasurer
     public Dictionary<StructuredBlockId, int> Measure(StructuredSequence body)
     {
         ArgumentNullException.ThrowIfNull(body);
-        var depths = new Dictionary<StructuredBlockId, int>();
-        Visit(body, 0);
-        return depths;
+        var measurement = new Measurement();
+        measurement.Walk(body, 0);
+        return measurement.Depths;
+    }
 
-        void Add(StructuredBlockOccurrence? occurrence, int depth)
+    // Each block's deepest loop nesting, walked without recursion; the context is the loop depth. A loop's condition
+    // and a dispatcher's blocks are inside it, a loop's exit body and a dispatcher's exits are not.
+    private sealed class Measurement : StructuredSequenceWalker<int>
+    {
+        public Dictionary<StructuredBlockId, int> Depths { get; } = [];
+
+        protected override void VisitLeaf(StructuredRegion region, int depth)
         {
-            if (occurrence is not null)
+            switch (region)
             {
-                depths[occurrence.Block] = Math.Max(depths.GetValueOrDefault(occurrence.Block), depth);
+                case StructuredCode code:
+                    Add(code.Occurrence, depth);
+                    break;
+                case StructuredSwitch table:
+                    Add(table.Head, depth);
+                    foreach (var block in table.Chain)
+                    {
+                        Add(block, depth);
+                    }
+                    break;
             }
         }
 
-        void Visit(StructuredSequence sequence, int depth)
+        protected override void Enter(StructuredRegion region, int depth)
         {
-            foreach (var region in sequence.Regions)
+            switch (region)
             {
-                switch (region)
-                {
-                    case StructuredCode code:
-                        Add(code.Occurrence, depth);
-                        break;
-                    case StructuredSwitch table:
-                        Add(table.Head, depth);
-                        foreach (var block in table.Chain)
-                        {
-                            Add(block, depth);
-                        }
-                        break;
-                    case StructuredIf conditional:
-                        Add(conditional.Condition, depth);
-                        Visit(conditional.WhenTrue, depth);
-                        Visit(conditional.WhenFalse, depth);
-                        break;
-                    case StructuredLoop loop:
-                        Add(loop.Condition, depth + 1);
-                        Visit(loop.Body, depth + 1);
-                        Visit(loop.ContinueBody, depth + 1);
-                        Visit(loop.ExitBody, depth);
-                        break;
-                    case StructuredPostTestLoop loop:
-                        Add(loop.Condition, depth + 1);
-                        Visit(loop.Body, depth + 1);
-                        Visit(loop.ContinueBody, depth + 1);
-                        Visit(loop.ExitBody, depth);
-                        break;
-                    case StructuredLabeledBlock labeled:
-                        Visit(labeled.Body, depth);
-                        break;
-                    case StructuredLabeledLoop labeled:
-                        Visit(labeled.Body, depth + 1);
-                        break;
-                    case StructuredDispatcher dispatcher:
-                        foreach (var block in dispatcher.Blocks)
-                        {
-                            Add(block.Occurrence, depth + 1);
-                        }
-                        foreach (var exit in dispatcher.Exits)
-                        {
-                            Visit(exit.Body, depth);
-                        }
-                        break;
-                }
+                case StructuredIf conditional:
+                    Add(conditional.Condition, depth);
+                    break;
+                case StructuredLoop loop:
+                    Add(loop.Condition, depth + 1);
+                    break;
+                case StructuredPostTestLoop loop:
+                    Add(loop.Condition, depth + 1);
+                    break;
+                case StructuredDispatcher dispatcher:
+                    foreach (var block in dispatcher.Blocks)
+                    {
+                        Add(block.Occurrence, depth + 1);
+                    }
+                    break;
+            }
+        }
+
+        protected override int EnterBody(StructuredRegion region, int index, int depth) => region switch
+        {
+            StructuredLoop or StructuredPostTestLoop when index < 2 => depth + 1,
+            StructuredLabeledLoop => depth + 1,
+            _ => depth,
+        };
+
+        private void Add(StructuredBlockOccurrence? occurrence, int depth)
+        {
+            if (occurrence is not null)
+            {
+                Depths[occurrence.Block] = Math.Max(Depths.GetValueOrDefault(occurrence.Block), depth);
             }
         }
     }

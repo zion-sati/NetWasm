@@ -21,4 +21,21 @@
     <None Include="../../global.json" Link="IntegrationAssets/global.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- The SDK's wasi:http service bridge, generated from its template as the SDK does, compiles here against fakes of
+       the bindings it calls (HttpService/FakeWasiHttpBindings.cs), so its tests drive the template's own code. -->
+  <Target Name="GenerateHttpServiceBridgeUnderTest" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <_HttpServiceBridgeUnderTest>$(IntermediateOutputPath)HttpServiceExports.g.cs</_HttpServiceBridgeUnderTest>
+      <_HttpServiceBridgeSource>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../src/NetWasm.Sdk/Sdk/HttpServiceExports.cs.template').Replace('__NAMESPACE__', 'NetWasm.Sdk.Tests.HttpService.Bridge'))</_HttpServiceBridgeSource>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_HttpServiceBridgeUnderTest)"
+                      Lines="$([MSBuild]::Escape('$(_HttpServiceBridgeSource)'))"
+                      Overwrite="true"
+                      WriteOnlyWhenDifferent="true" />
+    <ItemGroup>
+      <Compile Include="$(_HttpServiceBridgeUnderTest)" />
+      <FileWrites Include="$(_HttpServiceBridgeUnderTest)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

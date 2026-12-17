@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Runtime.CompilerServices;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
@@ -22,6 +23,13 @@ ITargetLayout layouts,
     IGeneratedFunctionWriterFactory writers,
     IStructResultScratchPlanner structResultScratch) : IFilterFuncletEmitter
 {
+    // A method's filters share its value frame plan: it is planned once per method and plans, not once per filter, so
+    // a method with a filter at every level of its nesting does not plan its whole frame again for each of them.
+    private static readonly ConditionalWeakTable<StructuredMethod, PlannedFrame> s_frames = new();
+
+    private sealed record PlannedFrame(NativeImportPlan? NativeImports, MemberExecutionPlan? MemberExecution,
+        ValueFrameLayout Layout);
+
     public FilterFuncletEmission Emit(
         FilterFunclet filter,
         FilterEnvironmentLayout environment,
@@ -54,17 +62,18 @@ ITargetLayout layouts,
         var numericTemporaryI8 = checked(numericTemporaryI4 + 1);
         var dispatcherProgramCounter = checked(numericTemporaryI8 + 1);
         // The filter's frame is its method's, which reserves storage for the method's native calls by their plan.
-        var valueLayout = valueFrames.Create(filter.Method, nativeImports, memberExecution) with
+        var valueLayout = Frame(filter.Method, nativeImports, memberExecution) with
         {
             Size = environment.Size,
         };
-        var localTypes = WasmLocalLayoutPlanner.CreateFilterLocals(header);
+        // One builder for the locals added below, as MethodEmissionContextFactory does: ImmutableArray.Add copies.
+        var localTypes = WasmLocalLayoutPlanner.CreateFilterLocals(header).ToBuilder();
         var anchorLocals = ImmutableDictionary.CreateBuilder<int, int>();
         for (var index = 0; index < rootMap.AnchorPlan.Anchors.Length; index++)
         {
             if (environment.AnchorOffsets.ContainsKey(index)) continue;
-            anchorLocals.Add(index, checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            anchorLocals.Add(index, checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.ManagedAddress);
         }
         // The locals the filter's calls move returned fields through, last, as a method's are.
         var structResults = new Dictionary<CliValueKind, ImmutableArray<int>.Builder>();
@@ -72,8 +81,8 @@ ITargetLayout layouts,
                      FilterCapturedSlots.EnumerateInstructions(filter.Method, filter.Clause.FilterBody), memberExecution))
         {
             if (!structResults.TryGetValue(kind, out var ofKind)) structResults.Add(kind, ofKind = ImmutableArray.CreateBuilder<int>());
-            ofKind.Add(checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(kind);
+            ofKind.Add(checked(parameterCount + localTypes.Count));
+            localTypes.Add(kind);
         }
         var context = new MethodEmissionContext(
             rootMap,
@@ -109,7 +118,7 @@ ITargetLayout layouts,
         var code = output.Instructions;
         WasmLocalDeclarationWriter.Write(
             output.Bytes,
-            localTypes,
+            localTypes.ToImmutable(),
             layouts.Target);
         WriteLocalGet(code, 1);
         if (environment.RootFrameOffset != 0)
@@ -153,6 +162,20 @@ ITargetLayout layouts,
         return new(
             output.Snapshots.Read(),
             sequenceEmission.OriginalBlockEmissionCounts);
+    }
+
+    private ValueFrameLayout Frame(StructuredMethod method, NativeImportPlan? nativeImports,
+        MemberExecutionPlan? memberExecution)
+    {
+        if (s_frames.TryGetValue(method, out var planned) &&
+            ReferenceEquals(planned.NativeImports, nativeImports) &&
+            ReferenceEquals(planned.MemberExecution, memberExecution))
+        {
+            return planned.Layout;
+        }
+        var layout = valueFrames.Create(method, nativeImports, memberExecution);
+        s_frames.AddOrUpdate(method, new(nativeImports, memberExecution, layout));
+        return layout;
     }
 
     private void EmitAddressConstant(IWasmInstructionWriter code, int value)

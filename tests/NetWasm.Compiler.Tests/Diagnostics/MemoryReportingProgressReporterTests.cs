@@ -74,6 +74,50 @@ public sealed class MemoryReportingProgressReporterTests
         Assert.True(time.Timers[1].Disposed);
     }
 
+    // A timer's Dispose does not wait for a tick it has already started: a tick that arrives after its compilation
+    // completed, failed or gave way to the next one logs nothing, as that compilation's log may be closed.
+    [Fact]
+    public void ATickOnItsWayWhenTheCompilationEndsLogsNothing()
+    {
+        var (reporter, _, logger, time) = Create();
+        reporter.Report(CompilerProgressStage.Start);
+        var timer = Assert.Single(time.Timers);
+        reporter.Report(CompilerProgressStage.Complete);
+        var logged = logger.Messages.Count;
+
+        timer.Fire();
+
+        Assert.Equal(logged, logger.Messages.Count);
+    }
+
+    [Fact]
+    public void AnEarlierCompilationsTickLogsNothingIntoTheNext()
+    {
+        var (reporter, _, logger, time) = Create();
+        reporter.Report(CompilerProgressStage.Start);
+        reporter.Report(CompilerProgressStage.Start);
+        var logged = logger.Messages.Count;
+
+        time.Timers[0].Fire();
+        Assert.Equal(logged, logger.Messages.Count);
+        time.Timers[1].Fire();
+
+        Assert.Equal(logged + 1, logger.Messages.Count);
+    }
+
+    [Fact]
+    public void ATickAfterDisposeLogsNothing()
+    {
+        var (reporter, _, logger, time) = Create();
+        reporter.Report(CompilerProgressStage.Start);
+        reporter.Dispose();
+        var logged = logger.Messages.Count;
+
+        Assert.Single(time.Timers).Fire();
+
+        Assert.Equal(logged, logger.Messages.Count);
+    }
+
     [Fact]
     public void ReadsNothingAndStartsNoTimerWhenNoLoggerTakesItsEntries()
     {

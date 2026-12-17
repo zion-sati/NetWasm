@@ -223,6 +223,44 @@ public sealed class ConstantBranchRewriterTests
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[6].Operation);
     }
 
+    // An argument every path stores the same constant to decides its branches as a local would: a specialized copy
+    // stores its constant argument at entry, and an int32 argument's loads become the int32.
+    [Theory]
+    [InlineData(CilOperation.LoadNull, CilOperation.BranchIfTrue, CilOperation.Nop)]
+    [InlineData(CilOperation.LoadString, CilOperation.BranchIfFalse, CilOperation.Nop)]
+    [InlineData(CilOperation.LoadInt32, CilOperation.BranchIfTrue, CilOperation.Branch)]
+    public void FoldsABranchOnAStoredArgument(CilOperation stored, CilOperation branch, CilOperation folded)
+    {
+        var definition = Method().Definition with
+        {
+            Signature = stored == CilOperation.LoadInt32
+                ? MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.I4, CliValueKind.I4)
+                : Method().Definition.Signature,
+        };
+        var body = new CilMethodBody(definition, 4, [CliValueKind.I4], [
+            stored switch
+            {
+                CilOperation.LoadString => Instruction(0, stored, new CilOperand.UserString("x")),
+                CilOperation.LoadInt32 => Instruction(0, stored, new CilOperand.ConstantI4(3)),
+                _ => Instruction(0, stored),
+            },
+            Instruction(1, CilOperation.StoreArgument, new CilOperand.Index(1)),
+            Instruction(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(5)),
+            Instruction(4, CilOperation.Nop),
+            Instruction(5, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            Instruction(6, branch, new CilOperand.BranchTarget(9)),
+            Instruction(7, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            Instruction(8, CilOperation.Return),
+            Instruction(9, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            Instruction(10, CilOperation.Return)]);
+
+        var rewritten = Rule(body).Rewrite(body);
+
+        Assert.Equal(CilOperation.StoreArgument, rewritten.Instructions[1].Operation);
+        Assert.Equal(folded, rewritten.Instructions[6].Operation);
+    }
+
     // A null never compares with an integer constant, which verifiable IL does not do.
     [Fact]
     public void DoesNotCompareANullWithAnInteger()

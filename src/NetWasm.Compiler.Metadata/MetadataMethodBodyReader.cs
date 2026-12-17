@@ -53,7 +53,7 @@ internal sealed class MetadataMethodBodyReader(
         { IsRuntimeAsync: true } => runtimeAsync.Build(method, runtimeAsyncSources.Read(method)),
         { HasBody: false, RuntimeAsyncBodyOf: not null } =>
             runtimeAsync.Build(method, runtimeAsyncSources.Read(RuntimeAsyncBodies.Of(methods, method))),
-        { HasBody: false, UnsafeAccessor: not null } => accessorBodies.Build(method, _accessors.Value.Resolve(method)),
+        { HasBody: false, UnsafeAccessor: not null } => Accessor(method),
         { HasBody: false, IsDelegateAsynchronousCall: true } => delegateAsynchronousCalls.Build(method),
         { HasBody: false, UnboundNativeImport: not null } => unboundNativeImports.Build(method),
         { HasBody: false, RequiresJavaScriptHost: true } or { HasBody: false, UnboundJSImport: not null } =>
@@ -67,6 +67,17 @@ internal sealed class MetadataMethodBodyReader(
         _ when unsafeIntrinsics.Build(method) is { } intrinsic => intrinsic,
         _ => Decode(method),
     };
+
+    // An accessor whose shape .NET leaves undefined compiles to a body that throws, which the compilation reports
+    // (NW1025).
+    private CilMethodBody Accessor(MethodInstanceModel method)
+    {
+        var binding = _accessors.Value.Resolve(method);
+        var body = accessorBodies.Build(method, binding);
+        return binding is UnsafeAccessorBinding.Failure { Undefined: { } reason }
+            ? body with { UndefinedAccessor = new(symbols.Format(method.Definition), reason) }
+            : body;
+    }
 
     // A method whose IL names a member its declaring type lacks, or a type its assembly lacks, compiles to a body
     // that throws when called, as .NET fails such a method when it first compiles it; the compilation reports it

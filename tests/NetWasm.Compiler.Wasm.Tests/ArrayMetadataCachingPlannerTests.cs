@@ -392,6 +392,53 @@ public sealed class ArrayMetadataCachingPlannerTests
         Assert.Empty(plan.LoopEntries);
     }
 
+    // Labels place the blocks of a split irreducible cycle: a labeled loop's body repeats, as an unconditional loop's
+    // does, with no entry condition to snapshot before, and a labeled block's code repeats when the code around it
+    // does. A switch's head is code of its sequence too.
+    [Fact]
+    public void LabeledRegionsAndSwitchHeadsRepeatAsTheirSequencesDo()
+    {
+        var method = Create(false);
+        var head = new StructuredBlockOccurrence(new(1), StructuredBlockRole.Owner);
+        method = method with
+        {
+            Body = new([new StructuredLabeledLoop(new(0), new([
+                new StructuredLabeledBlock(new(1), new([new StructuredSwitch(head, [], [new(1)], new(1))])),
+            ]))]),
+        };
+
+        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true);
+
+        Assert.Equal([new ArrayReferenceSlot(false, 1)], plan.Slots.ToArray());
+        Assert.Empty(plan.LoopEntries);
+    }
+
+    // A pre-test loop's first null check moves to its entry while another loop, a labeled or a post-test one, holds
+    // code of its own: that loop's being exclusive is no pre-test condition to check at an entry.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnotherKindOfLoopLeavesThePreTestEntryCheck(bool labeled)
+    {
+        var method = Create(false);
+        var exit = new StructuredSequence([new StructuredCode(new(new(1), StructuredBlockRole.Owner))]);
+        StructuredRegion other = labeled
+            ? new StructuredLabeledLoop(new(1), exit)
+            : new StructuredPostTestLoop(StructuredSequence.Empty, new(new(1), StructuredBlockRole.Owner), true,
+                StructuredSequence.Empty, StructuredSequence.Empty);
+        method = method with
+        {
+            Body = new([new StructuredLoop(new(new(0), StructuredBlockRole.Owner), true,
+                StructuredSequence.Empty, StructuredSequence.Empty, new([other]))]),
+        };
+
+        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true, true);
+
+        Assert.True(plan.EntryNullChecks.TryGetValue(new(0), out var checks));
+        Assert.Equal([new ArrayReferenceSlot(false, 0)], checks.ToArray());
+        Assert.Contains(new ArrayReferenceSlot(false, 1), plan.Slots);
+    }
+
     [Fact]
     public void RejectsMissingResolverAndMethod()
     {
@@ -572,6 +619,23 @@ public sealed class ArrayMetadataCachingPlannerTests
         Assert.Equal(hoisted ? [1] : [], plan.CheckedAccesses.ToArray());
     }
 
+    // A copy of the condition placed ahead of the loop (as splitting an irreducible cycle places one) reads the array
+    // before the loop's entry runs, so a check moved to that entry would come too late for it.
+    [Fact]
+    public void ALoopWhoseConditionAlsoRunsAheadOfItKeepsItsNullChecks()
+    {
+        var method = Create(false);
+        method = method with
+        {
+            Body = new([new StructuredCode(new(new(0), StructuredBlockRole.ExecutingReplica)), .. method.Body.Regions]),
+        };
+
+        var plan = new ArrayMetadataCachingPlanner(new Arguments()).Plan(method, true, true);
+
+        Assert.Empty(plan.EntryNullChecks);
+        Assert.Empty(plan.CheckedAccesses);
+    }
+
     [Theory]
     [InlineData("lengths", new[] { 0, 1 })]
     [InlineData("repeated", new[] { 0 })]
@@ -647,7 +711,7 @@ public sealed class ArrayMetadataCachingPlannerTests
                 EndOffset = 20 + steps.Length,
                 Instructions = instructions,
             }),
-            InstructionEntryStacks = method.InstructionEntryStacks.Remove(2).Remove(3)
+            InstructionEntryStacks = method.InstructionEntryStacks.Remove(2).Remove(3).ToImmutableDictionary()
                 .AddRange(steps.Select((step, index) => new KeyValuePair<int, ImmutableArray<CliValueKind>>(20 + index, step.Stack))),
         };
     }

@@ -187,11 +187,11 @@ public sealed class DispatcherSequenceStepExecutorTests
     }
 
     // Records the label scope registered for the exit while it builds, and branches to the exit as a nested loop does.
-    private sealed class BranchingLoopBuilder(int exit) : IStructuredControlFlowBuilder
+    private sealed class BranchingLoopBuilder(int exit) : SynchronousStructuredControlFlowBuilder
     {
         internal List<int> ScopesOfTheExit { get; } = [];
 
-        public StructuredSequenceDraft Build(ControlFlowStructuringState state,
+        public override StructuredSequenceDraft Build(ControlFlowStructuringState state,
             int? start, int? stop, ImmutableHashSet<int> allowed, HashSet<int> path)
         {
             ScopesOfTheExit.Add(state.EnclosingLoopExits[exit]);
@@ -199,16 +199,16 @@ public sealed class DispatcherSequenceStepExecutorTests
             return new StructuredSequenceDraft([new StructuredLabelBranchDraft(exit)]);
         }
 
-        public StructuredDispatcherDraft Build(ControlFlowStructuringState state,
+        public override StructuredDispatcherDraft Build(ControlFlowStructuringState state,
             int? entry, ImmutableHashSet<int> component, ImmutableHashSet<int> allowed,
             int? exitStop, HashSet<int> path) => throw new InvalidOperationException();
     }
 
-    private sealed class RecordingLoopBuilder : IStructuredControlFlowBuilder
+    private sealed class RecordingLoopBuilder : SynchronousStructuredControlFlowBuilder
     {
         internal List<Call> Calls { get; } = [];
 
-        public StructuredSequenceDraft Build(ControlFlowStructuringState state,
+        public override StructuredSequenceDraft Build(ControlFlowStructuringState state,
             int? start, int? stop, ImmutableHashSet<int> allowed, HashSet<int> path)
         {
             Calls.Add(new(start, stop, allowed,
@@ -216,7 +216,7 @@ public sealed class DispatcherSequenceStepExecutorTests
             return new StructuredSequenceDraft([]);
         }
 
-        public StructuredDispatcherDraft Build(ControlFlowStructuringState state,
+        public override StructuredDispatcherDraft Build(ControlFlowStructuringState state,
             int? entry, ImmutableHashSet<int> component, ImmutableHashSet<int> allowed,
             int? exitStop, HashSet<int> path) => throw new InvalidOperationException();
 

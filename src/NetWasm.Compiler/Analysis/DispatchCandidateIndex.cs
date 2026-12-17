@@ -105,17 +105,22 @@ internal sealed class DispatchCandidateIndex(
             return [];
         }
 
+        // The receiver is classified against its groups' contracts side by side, as a group's receivers are against
+        // its contract (CreateGroup).
+        var groups = GroupsFor(candidate.Receiver).ToArray();
+        var compatible = OrderedParallel.Map(groups.Length,
+            index => _relationships.Classify(candidate.Receiver, groups[index].Contract).IsAssignmentCompatible);
         var slots = new List<SlotUse>();
         var compatibleGroups = new List<ContractGroup>();
-        foreach (var group in GroupsFor(candidate.Receiver))
+        for (var index = 0; index < groups.Length; index++)
         {
-            if (!_relationships.Classify(candidate.Receiver, group.Contract).IsAssignmentCompatible)
+            if (!compatible[index])
             {
                 continue;
             }
 
-            compatibleGroups.Add(group);
-            slots.AddRange(group.Slots);
+            compatibleGroups.Add(groups[index]);
+            slots.AddRange(groups[index].Slots);
         }
 
         slots.Sort(static (left, right) => left.Ordinal.CompareTo(right.Ordinal));
@@ -144,17 +149,19 @@ internal sealed class DispatchCandidateIndex(
     private bool Admits(CliTypeIdentity bound, CliTypeIdentity receiver) =>
         _relationships.Classify(receiver, bound).IsAssignmentCompatible;
 
+    // The receivers are classified against the contract side by side: one at a time they took 5 s of the issue-253
+    // SampleApp's closure on the i7, most of it the first build's, which meets each pair first.
     private ContractGroup CreateGroup(CliTypeIdentity contract)
     {
+        var found = ReceiversFor(contract);
+        var receivers = found as IReadOnlyList<CliTypeIdentity> ?? [.. found];
+        var compatible = OrderedParallel.Map(receivers.Count,
+            index => _relationships.Classify(receivers[index], contract).IsAssignmentCompatible);
         var compatibleReceivers = new List<CliTypeIdentity>();
-        foreach (var receiver in ReceiversFor(contract))
+        for (var index = 0; index < receivers.Count; index++)
         {
-            if (_relationships.Classify(receiver, contract).IsAssignmentCompatible)
-            {
-                compatibleReceivers.Add(receiver);
-            }
+            if (compatible[index]) compatibleReceivers.Add(receivers[index]);
         }
-
         return new ContractGroup(contract, compatibleReceivers);
     }
 
@@ -178,7 +185,8 @@ internal sealed class DispatchCandidateIndex(
         }
     }
 
-    // The receivers that may be assignable to the contract, in the order they arrived.
+    // The receivers that may be assignable to the contract, in the order they arrived: those filed under its own key
+    // and those under every key, each list already in that order, merged.
     private IEnumerable<CliTypeIdentity> ReceiversFor(CliTypeIdentity contract)
     {
         var keys = _relationshipKeys.Resolve(contract);
@@ -186,10 +194,20 @@ internal sealed class DispatchCandidateIndex(
         {
             return _receiverOrder;
         }
-        var filed = _receiversByKey.GetValueOrDefault(keys.Own) ?? [];
-        return filed.Concat(_unboundedReceivers)
-            .OrderBy(entry => entry.Order)
-            .Select(entry => entry.Receiver);
+        return Merged(_receiversByKey.GetValueOrDefault(keys.Own) ?? [], _unboundedReceivers);
+    }
+
+    private static IEnumerable<CliTypeIdentity> Merged(
+        List<(int Order, CliTypeIdentity Receiver)> left,
+        List<(int Order, CliTypeIdentity Receiver)> right)
+    {
+        var (l, r) = (0, 0);
+        while (l < left.Count && r < right.Count)
+        {
+            yield return left[l].Order < right[r].Order ? left[l++].Receiver : right[r++].Receiver;
+        }
+        while (l < left.Count) yield return left[l++].Receiver;
+        while (r < right.Count) yield return right[r++].Receiver;
     }
 
     private void FileGroup(ContractGroup group) => _groupTargets.Add(group, group.Contract);

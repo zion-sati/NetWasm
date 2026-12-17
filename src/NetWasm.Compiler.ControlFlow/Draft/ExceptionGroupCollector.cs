@@ -12,95 +12,73 @@ internal sealed class ExceptionGroupCollector : IExceptionGroupCollector
     public ImmutableArray<StructuredExceptionGroupDraft> Collect(StructuredMethodDraft method)
     {
         ArgumentNullException.ThrowIfNull(method);
-
-        var seen = new HashSet<StructuredExceptionGroupDraft>(ReferenceEqualityComparer.Instance);
-        var groups = ImmutableArray.CreateBuilder<StructuredExceptionGroupDraft>();
-
+        var search = new GroupSearch();
         foreach (var exceptionGroup in method.ExceptionGroups)
         {
-            AddGroup(exceptionGroup);
+            search.Add(exceptionGroup);
         }
 
-        AddSequence(method.Body);
-        return groups.ToImmutable();
+        search.Visit(method.Body);
+        return search.Groups.ToImmutable();
+    }
 
-        void AddGroup(StructuredExceptionGroupDraft exceptionGroup)
+    // Each group once, in the order a walk of its code meets it: a group's protected parts, its handlers and filters,
+    // its continuations and its continuation dispatcher, with the groups their code holds, without recursion.
+    private sealed class GroupSearch : StructuredSequenceDraftVisitor
+    {
+        private readonly HashSet<StructuredExceptionGroupDraft> _seen = new(ReferenceEqualityComparer.Instance);
+
+        public ImmutableArray<StructuredExceptionGroupDraft>.Builder Groups { get; } =
+            ImmutableArray.CreateBuilder<StructuredExceptionGroupDraft>();
+
+        internal void Add(StructuredExceptionGroupDraft exceptionGroup) => Run(() => AddGroup(exceptionGroup));
+
+        protected override void VisitLeaf(StructuredRegionDraft region)
         {
-            if (!seen.Add(exceptionGroup))
+            if (region is StructuredExceptionRegionDraft exception)
+            {
+                AddGroup(exception.Group);
+            }
+        }
+
+        private void AddGroup(StructuredExceptionGroupDraft exceptionGroup)
+        {
+            if (!_seen.Add(exceptionGroup))
             {
                 return;
             }
 
-            groups.Add(exceptionGroup);
+            Groups.Add(exceptionGroup);
             foreach (var part in exceptionGroup.ProtectedParts)
             {
                 switch (part)
                 {
                     case StructuredExceptionCodeDraft code:
-                        AddSequence(code.Body);
+                        Schedule(code.Body);
                         break;
                     case StructuredNestedExceptionGroupDraft nested:
-                        AddGroup(nested.Group);
+                        Schedule(() => AddGroup(nested.Group));
                         break;
                 }
             }
 
             foreach (var clause in exceptionGroup.Clauses)
             {
-                AddSequence(clause.HandlerBody);
+                Schedule(clause.HandlerBody);
                 if (clause.FilterBody is not null)
                 {
-                    AddSequence(clause.FilterBody);
+                    Schedule(clause.FilterBody);
                 }
             }
 
             foreach (var continuation in exceptionGroup.NormalContinuations)
             {
-                AddSequence(continuation.Body);
+                Schedule(continuation.Body);
             }
 
             if (exceptionGroup.ContinuationDispatcher is not null)
             {
-                AddSequence(new StructuredSequenceDraft([exceptionGroup.ContinuationDispatcher]));
-            }
-        }
-
-        void AddSequence(StructuredSequenceDraft sequence)
-        {
-            foreach (var region in sequence.Regions)
-            {
-                switch (region)
-                {
-                    case StructuredExceptionRegionDraft exception:
-                        AddGroup(exception.Group);
-                        break;
-                    case StructuredIfDraft conditional:
-                        AddSequence(conditional.WhenTrue);
-                        AddSequence(conditional.WhenFalse);
-                        break;
-                    case StructuredLoopDraft loop:
-                        AddSequence(loop.Body);
-                        AddSequence(loop.ContinueBody);
-                        AddSequence(loop.ExitBody);
-                        break;
-                    case StructuredPostTestLoopDraft loop:
-                        AddSequence(loop.Body);
-                        AddSequence(loop.ContinueBody);
-                        AddSequence(loop.ExitBody);
-                        break;
-                    case StructuredLabeledBlockDraft block:
-                        AddSequence(block.Body);
-                        break;
-                    case StructuredLabeledLoopDraft loop:
-                        AddSequence(loop.Body);
-                        break;
-                    case StructuredDispatcherDraft dispatcher:
-                        foreach (var exit in dispatcher.Exits)
-                        {
-                            AddSequence(exit.Body);
-                        }
-                        break;
-                }
+                Schedule(new StructuredSequenceDraft([exceptionGroup.ContinuationDispatcher]));
             }
         }
     }

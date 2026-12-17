@@ -10,6 +10,23 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class MemberExecutionPlannerTests
 {
+    // Only a method whose intrinsic executes a member, reads or writes a field, or invokes a delegate dynamically asks
+    // for member execution; the closure gives the planner only those.
+    [Theory]
+    [InlineData(RuntimeIntrinsic.MemberExecuteMethod, true)]
+    [InlineData(RuntimeIntrinsic.DelegateDynamicInvoke, true)]
+    [InlineData(RuntimeIntrinsic.MemberReadField, true)]
+    [InlineData(RuntimeIntrinsic.MemberWriteField, true)]
+    [InlineData(RuntimeIntrinsic.ObjectArrayDelegateAdapterCreate, false)]
+    public void OnlyMemberIntrinsicsDemandExecution(RuntimeIntrinsic intrinsic, bool demands)
+    {
+        var f = new ExecutionPlannerFixture();
+        var classifier = f.DemandClassifier();
+
+        Assert.Equal(demands ? intrinsic : null, classifier.Classify(f.Demand(1, intrinsic)));
+        Assert.Null(classifier.Classify(f.Method(2, "Plain", isStatic: true)));
+    }
+
     [Fact]
     public void DynamicInvokePlansClosedDelegateDescriptorsAndDedicatedSupport()
     {
@@ -216,14 +233,18 @@ public sealed class MemberExecutionPlannerTests
     public void PlanRejectsNullDependenciesAndInputs()
     {
         var f = new ExecutionPlannerFixture();
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, f, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, null!, f, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, null!, f, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, null!, f, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, null!, f, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, null!, f, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, null!, f));
-        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(f, f, f, f, f, f, f, null!));
+        var d = f.DemandClassifier();
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionDemandClassifier(null!));
+        Assert.Throws<ArgumentNullException>(() => d.Classify(null!));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(null!, f, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, null!, f, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, null!, f, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, null!, f, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, null!, f, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, null!, f, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, null!, f, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, null!, f));
+        Assert.Throws<ArgumentNullException>(() => new MemberExecutionPlanner(d, f, f, f, f, f, f, f, null!));
         var planner = f.MemberPlanner();
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, [], []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan([], null!, []));

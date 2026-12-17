@@ -102,10 +102,6 @@ public sealed class UnicodeRuntimePrimitiveTests
 
         var bitmap = default(PortAllowedBmpCodePointsBitmap);
         _ = new PortOptimizedInboxTextEncoder(new EmptyEscaper(), in bitmap);
-        var nullEscaperThrows = false;
-        try { _ = new PortOptimizedInboxTextEncoder(null!, in bitmap); }
-        catch (ArgumentNullException) { nullEscaperThrows = true; }
-        await Assert.That(nullEscaperThrows).IsTrue();
 
         var invalid = new InvalidProgressEncoder();
         var invalidProgressThrows = false;

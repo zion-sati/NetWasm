@@ -39,6 +39,20 @@ public sealed class InstanceCanonicalNameTests
     }
 
     [Fact]
+    public void EqualInstancesMadeApartShareOneName()
+    {
+        var signature = new MethodSignatureModel(First, []);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 2), "Shared", true, signature, 0);
+        var first = new MethodInstanceModel(definition, First, [Second], signature);
+        var second = new MethodInstanceModel(definition, First, [Second], signature);
+        var field = new FieldDefinitionModel(new(Assembly, 0x04000003), new(Assembly, 2), "Shared", CliValueKind.I4, false);
+
+        Assert.Same(first.CanonicalName, second.CanonicalName);
+        Assert.Same(new FieldInstanceModel(field, Second, First).CanonicalName,
+            new FieldInstanceModel(field, Second, First).CanonicalName);
+    }
+
+    [Fact]
     public void AFieldCopyNamesItsOwnDeclaringType()
     {
         var definition = new FieldDefinitionModel(new(Assembly, 0x04000001), new(Assembly, 2), "Value", CliValueKind.I4, false);

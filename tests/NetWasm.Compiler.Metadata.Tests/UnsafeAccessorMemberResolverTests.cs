@@ -200,6 +200,10 @@ public sealed class UnsafeAccessorMemberResolverTests
             ValidationCount++;
             return ConstraintsValid;
         }
+        ImmutableArray<UnsafeAccessorGenericParameterConstraints> IUnsafeAccessorConstraintReader.Read(TypeDefinitionModel type) =>
+            throw new NotSupportedException();
+        public bool Validate(UnsafeAccessorGenericConstraints accessor, UnsafeAccessorGenericParameterConstraints required,
+            CliTypeIdentity argument) => throw new NotSupportedException();
         public bool Compare(CliTypeIdentity left, CliTypeIdentity right, bool includeModifiers)
         {
             if (!includeModifiers)

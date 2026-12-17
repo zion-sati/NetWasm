@@ -305,6 +305,22 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
+    // A field whose only store puts back its default: Run's load of it folds to 0.
+    private const string DefaultStore = """
+        public static class EntryPoint
+        {
+            public static int Flag;
+
+            public static int Run(int input)
+            {
+                Reset();
+                return Flag != 0 ? input * 2 : input + 1;
+            }
+
+            private static void Reset() { Flag = 0; }
+        }
+        """;
+
     // A field of a generic type nothing writes: every load of it folds to its default. Its owner has a static
     // constructor, so a folded load still takes the field's address to run it, and a method names the field the same
     // way whether it reads it folded or writes it.
@@ -429,6 +445,10 @@ public sealed class EarlyCutoffDeclineTests
         // operation, so only the fields it writes tell the edit apart.
         { "store", GenericCounter, GenericCounter.Replace("private static int Touch(int value) => value + Holder<int>.Count;",
             "private static int Touch(int value) { Holder<int>.Count = value; return value + 1; }", StringComparison.Ordinal),
+            "changed what it adds to the program" },
+        // A store of the field's default writes nothing, so the last compile folded every load of Flag; the edit stores
+        // a 1 there, which writes it.
+        { "default store", DefaultStore, DefaultStore.Replace("Flag = 0;", "Flag = 1;", StringComparison.Ordinal),
             "changed what it adds to the program" },
         // The edited method, analyzed alone, keeps a load a full compile folds.
         { "folded read", FoldedRead, FoldedRead.Replace("value * 2", "value * 3", StringComparison.Ordinal),

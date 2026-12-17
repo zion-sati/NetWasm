@@ -41,9 +41,7 @@ internal sealed class CodeSplittingModuleCutter(IWasmModuleSplitter splitter, IL
         var methodModels = metadata.Methods.ToDictionary(method => method.Key);
         // A loop twin (LoopTwins) has no metadata row: it is named as the method it copies.
         string PieceMethodName(EntityKey key) =>
-            methodModels.TryGetValue(LoopTwins.IsTwin(key) ? LoopTwins.Original(key) : key, out var method)
-                ? symbols.Format(method)
-                : key.ToString();
+            symbols.Format(methodModels[LoopTwins.IsTwin(key) ? LoopTwins.Original(key) : key]);
         // The module emitter records the function each method compiled to, and every method the program reaches
         // compiled to one.
         var indices = emitted.FunctionIndices!;

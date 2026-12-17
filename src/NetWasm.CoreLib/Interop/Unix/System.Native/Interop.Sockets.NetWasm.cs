@@ -320,29 +320,39 @@ namespace System
             internal static unsafe Error GetSockOpt(SafeHandle socket, SocketOptionLevel optionLevel, SocketOptionName optionName,
                 byte* optionValue, int* optionLen) => GetSockOpt(socket.DangerousGetHandle(), optionLevel, optionName, optionValue, optionLen);
 
+            // As desktop's: a negative length is EFAULT, and ReuseAddress and ExclusiveAddressUse take exactly an int.
+            // Every other option, AcceptConnection included, copies as much of its int as the buffer holds and reports
+            // that length, as getsockopt truncates, so a buffer shorter than an int is never written past.
             internal static unsafe Error GetSockOpt(IntPtr socket, SocketOptionLevel optionLevel, SocketOptionName optionName,
                 byte* optionValue, int* optionLen)
             {
-                if (optionLevel == SocketOptionLevel.Socket && optionName == SocketOptionName.AcceptConnection)
+                if (optionLen == null || *optionLen < 0)
                 {
-                    *(int*)optionValue = s_shapes.TryGetValue(socket, out var shape) && shape.Listening ? 1 : 0;
-                    *optionLen = sizeof(int);
-                    return Error.SUCCESS;
+                    return Error.EFAULT;
                 }
-
-                if (*optionLen < sizeof(int))
+                if (optionLevel == SocketOptionLevel.Socket &&
+                    optionName is SocketOptionName.ReuseAddress or SocketOptionName.ExclusiveAddressUse &&
+                    *optionLen != sizeof(int))
                 {
                     return Error.EINVAL;
                 }
-
-                var error = Network.GetOption(socket, optionLevel, optionName, out var value);
-                if (error == SocketError.Success)
+                int value;
+                if (optionLevel == SocketOptionLevel.Socket && optionName == SocketOptionName.AcceptConnection)
                 {
-                    *(int*)optionValue = value;
-                    *optionLen = sizeof(int);
+                    value = s_shapes.TryGetValue(socket, out var shape) && shape.Listening ? 1 : 0;
                 }
-
-                return Native(error);
+                else
+                {
+                    var error = Network.GetOption(socket, optionLevel, optionName, out value);
+                    if (error != SocketError.Success)
+                    {
+                        return Native(error);
+                    }
+                }
+                var length = Math.Min(*optionLen, sizeof(int));
+                new ReadOnlySpan<byte>(&value, length).CopyTo(new Span<byte>(optionValue, length));
+                *optionLen = length;
+                return Error.SUCCESS;
             }
 
             internal static unsafe Error GetRawSockOpt(SafeHandle socket, int optionLevel, int optionName, byte* optionValue, int* optionLen) =>

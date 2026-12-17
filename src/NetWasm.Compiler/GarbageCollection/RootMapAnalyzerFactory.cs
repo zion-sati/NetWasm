@@ -48,6 +48,7 @@ public sealed class RootMapAnalyzerFactory(
             _calleeArguments.Create(types, methods, dispatchCallSites, typeClassifier),
             _rootSlots,
             new YoungObjectStoreFinder(),
+            new NullStackValueFinder(),
             new MemberExecutionAllocationCallClassifier(types, methods));
     }
 }

@@ -1144,10 +1144,10 @@ print(version)
 PY
 )"
 printf '<Project Sdk="NetWasm.Sdk/%s">\n' "$version" > "$test_root/RuntimeHostTests.csproj"
-# This consumer uses the released TUnit-NetWasm pinned in tests/libraries, which ships for netwasm0.1.
+# This consumer uses the released TUnit-NetWasm pinned in tests/libraries, which ships for net10.0-netwasm1.0: a netwasm0.1 project cannot restore it.
 cat >> "$test_root/RuntimeHostTests.csproj" <<EOF
   <PropertyGroup>
-    <TargetFramework>netwasm0.1</TargetFramework>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
     <IsTestProject>true</IsTestProject>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

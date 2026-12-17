@@ -140,7 +140,7 @@ internal sealed class ThreeWayCompareTestFolder(
     // Code control never reaches has no stacks.
     private static bool ComparesIntegers(
         ThreeWayComparison comparison,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks) =>
+        StackDictionary entryStacks) =>
         comparison.Comparisons.All(instruction => entryStacks.TryGetValue(instruction.Offset, out var entry) &&
             entry[^1] == entry[^2] && entry[^1] is (CliValueKind.I4 or CliValueKind.I8 or CliValueKind.NativeInt));
 

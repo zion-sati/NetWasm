@@ -139,7 +139,8 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
             loops,
             cycles);
         var reducibleControlFlow = dispatcherElimination == DispatcherEliminationPolicy.Reducible
-            ? new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), elseIfChains)
+            ? new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), elseIfChains,
+                new IrreducibleCycleSplitter())
             : null;
         var ranges = new BlockRangeStructurer(structuredControlFlow, reducibleControlFlow);
         var exceptionGroups = new ExceptionGroupStructurer(

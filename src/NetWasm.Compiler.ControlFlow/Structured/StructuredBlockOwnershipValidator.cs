@@ -13,8 +13,7 @@ internal sealed class StructuredBlockOwnershipValidator : IStructuredBlockOwners
     {
         ArgumentNullException.ThrowIfNull(method);
         var owners = new Dictionary<StructuredBlockId, int>();
-        var visitedGroups = new HashSet<StructuredExceptionGroupId>();
-        Visit(method.Body, method, owners, visitedGroups);
+        new Census(method, owners).Walk(method.Body, default);
         var invalid = method.Blocks.Keys
             .Where(block => owners.GetValueOrDefault(block) != 1)
             .ToArray();
@@ -25,91 +24,44 @@ internal sealed class StructuredBlockOwnershipValidator : IStructuredBlockOwners
         }
     }
 
-    private static void Visit(
-        StructuredSequence sequence,
-        StructuredMethod method,
-        Dictionary<StructuredBlockId, int> owners,
-        HashSet<StructuredExceptionGroupId> visitedGroups)
+    // Each owning occurrence, counted without recursion: the walk schedules an exception group's code where its first
+    // region is.
+    private sealed class Census(StructuredMethod method, Dictionary<StructuredBlockId, int> owners) :
+        StructuredOccurrenceWalker<ValueTuple>
     {
-        foreach (var region in sequence.Regions)
-        {
-            switch (region)
-            {
-                case StructuredCode code:
-                    Record(code.Occurrence, owners);
-                    break;
-                case StructuredSwitch table:
-                    Record(table.Head, owners);
-                    foreach (var block in table.Chain)
-                    {
-                        Record(block, owners);
-                    }
-                    break;
-                case StructuredIf conditional:
-                    Record(conditional.Condition, owners);
-                    Visit(conditional.WhenTrue, method, owners, visitedGroups);
-                    Visit(conditional.WhenFalse, method, owners, visitedGroups);
-                    break;
-                case StructuredLoop loop:
-                    if (loop.Condition is { } condition)
-                    {
-                        Record(condition, owners);
-                    }
-                    Visit(loop.Body, method, owners, visitedGroups);
-                    Visit(loop.ContinueBody, method, owners, visitedGroups);
-                    Visit(loop.ExitBody, method, owners, visitedGroups);
-                    break;
-                case StructuredPostTestLoop loop:
-                    Visit(loop.Body, method, owners, visitedGroups);
-                    Record(loop.Condition, owners);
-                    Visit(loop.ContinueBody, method, owners, visitedGroups);
-                    Visit(loop.ExitBody, method, owners, visitedGroups);
-                    break;
-                case StructuredLabeledBlock block:
-                    Visit(block.Body, method, owners, visitedGroups);
-                    break;
-                case StructuredLabeledLoop loop:
-                    Visit(loop.Body, method, owners, visitedGroups);
-                    break;
-                case StructuredDispatcher dispatcher:
-                    foreach (var block in dispatcher.Blocks) Record(block.Occurrence, owners);
-                    foreach (var exit in dispatcher.Exits) Visit(exit.Body, method, owners, visitedGroups);
-                    break;
-                case StructuredExceptionRegion exception:
-                    Visit(exception.Group, method, owners, visitedGroups);
-                    break;
-            }
-        }
-    }
+        private readonly HashSet<StructuredExceptionGroupId> _visitedGroups = [];
 
-    private static void Visit(
-        StructuredExceptionGroupId groupId,
-        StructuredMethod method,
-        Dictionary<StructuredBlockId, int> owners,
-        HashSet<StructuredExceptionGroupId> visitedGroups)
-    {
-        if (!visitedGroups.Add(groupId) || !method.ExceptionGroups.TryGetValue(groupId, out var group)) return;
-        foreach (var part in group.ProtectedParts)
+        protected override void VisitOccurrence(StructuredBlockOccurrence occurrence, ValueTuple context) =>
+            Record(occurrence, owners);
+
+        protected override void VisitExceptionRegion(StructuredExceptionRegion region, ValueTuple context) =>
+            VisitGroup(region.Group);
+
+        private void VisitGroup(StructuredExceptionGroupId groupId)
         {
-            switch (part)
+            if (!_visitedGroups.Add(groupId) || !method.ExceptionGroups.TryGetValue(groupId, out var group)) return;
+            foreach (var part in group.ProtectedParts)
             {
-                case StructuredExceptionCode code:
-                    Visit(code.Body, method, owners, visitedGroups);
-                    break;
-                case StructuredNestedExceptionGroup nested:
-                    Visit(nested.Group, method, owners, visitedGroups);
-                    break;
+                switch (part)
+                {
+                    case StructuredExceptionCode code:
+                        Schedule(code.Body, default);
+                        break;
+                    case StructuredNestedExceptionGroup nested:
+                        Schedule(() => VisitGroup(nested.Group));
+                        break;
+                }
             }
+            foreach (var clause in group.Clauses)
+            {
+                if (clause.FilterBody is not null) Schedule(clause.FilterBody, default);
+                Schedule(clause.HandlerBody, default);
+            }
+            foreach (var continuation in group.NormalContinuations)
+                Schedule(continuation.Body, default);
+            if (group.ContinuationDispatcher is not null)
+                Schedule(new StructuredSequence([group.ContinuationDispatcher]), default);
         }
-        foreach (var clause in group.Clauses)
-        {
-            if (clause.FilterBody is not null) Visit(clause.FilterBody, method, owners, visitedGroups);
-            Visit(clause.HandlerBody, method, owners, visitedGroups);
-        }
-        foreach (var continuation in group.NormalContinuations)
-            Visit(continuation.Body, method, owners, visitedGroups);
-        if (group.ContinuationDispatcher is not null)
-            Visit(new StructuredSequence([group.ContinuationDispatcher]), method, owners, visitedGroups);
     }
 
     private static void Record(

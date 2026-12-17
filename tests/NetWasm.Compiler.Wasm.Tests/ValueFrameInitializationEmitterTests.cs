@@ -57,36 +57,40 @@ public sealed class ValueFrameInitializationEmitterTests
             code.ToInstructions()[0].Opcode);
     }
 
+    // Locals far apart are zeroed each on its own, so the storage between them, and scratch outside them, keeps what its
+    // frame held; one run longer than 256 bytes is filled.
     [Theory]
     [InlineData(WasmTarget.Wasm32, WasmOpcodes.I32Constant)]
     [InlineData(WasmTarget.Wasm64, WasmOpcodes.I64Constant)]
-    public void CoalescesLocalStorageAndLeavesScratchOutsideTheSpanUntouched(
+    public void ZeroesEachRunOfLocalStorageAndLeavesStorageBetweenAndScratchUntouched(
         WasmTarget target,
         byte expectedLengthConstant)
     {
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var addresses = new RecordingValueFrameAddressEmitter();
-        var emitter = CreateEmitter(layouts, addresses);
+        var emitter = CreateEmitter(layouts, addresses, new FixedValueLayoutProvider(300));
         var scalar = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var large = CliTypeIdentity.Named(Assembly, "Fixture", "Large", isValueType: true, CliValueKind.ValueType);
         var context = CreateContext(new ValueFrameLayout(
-            320,
+            720,
             ImmutableDictionary<int, int>.Empty
                 .Add(0, 4)
                 .Add(1, 40)
-                .Add(2, 300),
+                .Add(2, 400),
             [],
-            ImmutableDictionary<int, int>.Empty.Add(17, 308),
+            ImmutableDictionary<int, int>.Empty.Add(17, 708),
             []));
         var code = new RecordingInstructionWriter();
 
         emitter.Initialize(
             code,
-            CreateHeader([scalar, scalar, scalar]),
+            CreateHeader([scalar, scalar, large]),
             context);
 
-        Assert.Equal([4], addresses.Offsets);
+        Assert.Equal([4, 40, 400], addresses.Offsets);
         var instructions = code.ToInstructions();
-        Assert.Contains(
+        Assert.Equal(2, instructions.Count(instruction => instruction.Opcode == WasmOpcodes.I32Store));
+        Assert.Single(
             instructions,
             instruction => instruction.Opcode == WasmOpcodes.Prefixed &&
                 instruction.Operand == WasmInstructionOperand.PrefixedPair(
@@ -98,6 +102,33 @@ public sealed class ValueFrameInitializationEmitterTests
                 (target == WasmTarget.Wasm64
                     ? instruction.Operand.Signed64Value == 300
                     : instruction.Operand.SignedValue == 300));
+    }
+
+    // Ranges that touch, overlap or lie less than RunGap bytes apart join one run, whatever order the layout lists them in.
+    [Fact]
+    public void JoinsRangesLessThanTheRunGapApartIntoOneRun()
+    {
+        var layouts = new RecordingLayoutProvider();
+        var addresses = new RecordingValueFrameAddressEmitter();
+        var emitter = CreateEmitter(layouts, addresses);
+        var wide = CliTypeIdentity.FromStackKind(CliValueKind.I8);
+        var context = CreateContext(new ValueFrameLayout(
+            96,
+            ImmutableDictionary<int, int>.Empty
+                .Add(0, 47 + ValueFrameInitializationEmitter.RunGap)
+                .Add(1, 8)
+                .Add(2, 24 + ValueFrameInitializationEmitter.RunGap - 1)
+                .Add(3, 16),
+            [],
+            [],
+            []));
+
+        emitter.Initialize(new RecordingInstructionWriter(), CreateHeader([wide, wide, wide, wide]), context);
+
+        // [8, 16) and [16, 24) touch, and [39, 47) starts 15 bytes past 24, so the three are one run; [63, 71) starts 16
+        // bytes past 47 and is a run of its own.
+        // Each store addresses its run's start.
+        Assert.Equal([8, 47 + ValueFrameInitializationEmitter.RunGap], addresses.Offsets.Distinct());
     }
 
     [Theory]

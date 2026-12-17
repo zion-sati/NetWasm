@@ -14,7 +14,7 @@ internal sealed record StructuredMethodConstruction(
     StructuredSequence Body,
     ImmutableArray<StructuredExceptionGroupId> TopLevelExceptionGroups,
     ImmutableDictionary<StructuredExceptionGroupId, StructuredExceptionGroup> ExceptionGroups,
-    ImmutableDictionary<int, ImmutableArray<CliValueKind>> InstructionEntryStacks);
+    StackDictionary InstructionEntryStacks);
 
 internal interface IStructuredMethodFactory
 {

@@ -101,6 +101,8 @@ internal sealed class ManagedMethodOptimizerFactory(
         var vectorLanes = new VectorLaneFields(fields, typeDefinitions);
         var joinedAddresses = new JoinedLocalAddressesFactory(
             new MethodBodyValueOriginAnalysis(graphBuilder, stackValidator, new StackValueOriginAnalysis()));
+        var structShapes = new StructSplitShapes(typeDefinitions, fields);
+        var nullableTypes = new Core.Types.NullableTypeResolver();
         return new ManagedMethodOptimizationPipeline(
             staticDataViews,
             constantCallFolding,
@@ -169,10 +171,11 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry),
             new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers),
             new FinallyCloner(settings.FinallyCloningBudget, new RuntimeAsync.RuntimeAsyncInterruptedDropClassifier()),
-            new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
-                typeDefinitions, fields, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
-                new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
-                settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
+            new NullableUnboxSplitter(new NullableUnboxExpander(nullableTypes, structShapes),
+                new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
+                    structShapes, fields, nullableTypes, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
+                    new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
+                    settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals)),
             new Allocations.NonEscapingAllocationReplacer(graphBuilder, stackValidator, calleeBodies, calledMethods, fields,
                 finalizers, initializationTriggers,
                 new StackValueConsumerFinder(new StackEffectResolver(calledMethods)),
@@ -214,6 +217,7 @@ internal sealed class ManagedMethodOptimizerFactory(
             new MethodSpecializer([
                 new ConstantVectorRewriter(calledMethods, intrinsics),
                 new ConstantShuffleRewriter(calledMethods, intrinsics, graphBuilder, stackValidator),
+                new LiteralStringLengthRewriter(graphBuilder, stackValidator, calledMethods, new ReachingStores(StoredSlots.Locals)),
                 new KnownLengthMemmoveRewriter(graphBuilder, stackValidator, calledMethods, new ReachingStores(StoredSlots.Locals),
                     settings.SmallBlockOperations == SmallBlockOperationPolicy.Inline),
             ]),

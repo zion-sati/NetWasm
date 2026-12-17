@@ -434,10 +434,17 @@ namespace System
             internal static string GetCwd() => Environment.CurrentDirectory;
 
             // mkstemps: replaces the six X's before the suffix with random characters and creates
-            // that file, retrying while the name is taken; returns the open file's handle.
+            // that file, retrying while the name is taken; returns the open file's handle. A template
+            // without six X's before its suffix fails with EINVAL, as libc's does.
             internal static unsafe IntPtr MksTemps(byte* template, int suffixLength)
             {
                 var length = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(template).Length;
+                if (!IsTemplate(template, length, suffixLength))
+                {
+                    SetLastError(Error.EINVAL);
+                    return (IntPtr)(-1);
+                }
+
                 for (var attempt = 0; attempt < 100; attempt++)
                 {
                     FillRandom(template + length - suffixLength - 6);
@@ -463,6 +470,12 @@ namespace System
             internal static unsafe byte* MkdTemp(byte* template)
             {
                 var length = MemoryMarshal.CreateReadOnlySpanFromNullTerminated(template).Length;
+                if (!IsTemplate(template, length, 0))
+                {
+                    SetLastError(Error.EINVAL);
+                    return null;
+                }
+
                 for (var attempt = 0; attempt < 100; attempt++)
                 {
                     FillRandom(template + length - 6);
@@ -481,6 +494,18 @@ namespace System
 
                 SetLastError(Error.EEXIST);
                 return null;
+            }
+
+            // Whether the template's length bytes end in six X's and then suffixLength bytes. Its string ends
+            // at its first NUL, so a NUL in a caller's prefix (Directory.CreateTempSubdirectory) shortens it.
+            private static unsafe bool IsTemplate(byte* template, int length, int suffixLength)
+            {
+                if (suffixLength < 0 || length - suffixLength < 6)
+                {
+                    return false;
+                }
+
+                return new ReadOnlySpan<byte>(template + length - suffixLength - 6, 6).IndexOfAnyExcept((byte)'X') < 0;
             }
 
             private static unsafe void FillRandom(byte* name)

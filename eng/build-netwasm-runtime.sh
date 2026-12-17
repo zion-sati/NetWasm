@@ -492,6 +492,10 @@ else
         emcc_args+=(-sMEMORY64=1 -sWASM_BIGINT=1)
     fi
     emcc_args+=(-sSTANDALONE_WASM=1 -sFILESYSTEM=0 -sMALLOC=emmalloc)
+    # The product's memory limit for the target: emcc's default maximum stops at 2 GiB.
+    maximum_memory="$(node -p "require(process.argv[1]).targets[process.argv[2]].defaultMaximumMemorySizeBytes" \
+        "$repo_root/src/NetWasm.Runtime.Pack/runtime/runtime-policy.json" "$target")"
+    emcc_args+=(-sMAXIMUM_MEMORY="$maximum_memory")
     if [[ -n "$link_map" ]]; then
         mkdir -p "$(dirname "$link_map")"
         emcc_args+=(--emit-symbol-map -Wl,--print-gc-sections "-Wl,-Map=$link_map")

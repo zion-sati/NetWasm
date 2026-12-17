@@ -1104,7 +1104,7 @@ public sealed class RootMapTests
             CreateRootDecisions(program),
             CreateCalleeArguments(program),
             new RootSlotAllocator(),
-            new YoungObjectStoreFinder(),
+            new YoungObjectStoreFinder(), new NullStackValueFinder(),
             new CallAt(classified ? 3 : -1));
 
         var map = analyzer.Analyze(new RootMapAnalysisRequest(
@@ -1151,6 +1151,30 @@ public sealed class RootMapTests
         Assert.True(map.Safepoints[2].Roots.AsSpan().SequenceEqual(
             [new RootSource(RootSourceKind.EvaluationStack, 0)]));
         Assert.Equal(1, map.SlotCount);
+    }
+
+    // A null an ldnull left beneath a call is no root: the collector never needs to see it. The argument beneath it
+    // stays rooted.
+    [Fact]
+    public void RootMapLeavesANullBeneathACallUnrooted()
+    {
+        var program = new FakeProgram();
+        var structured = StructuredWithLocals(program, program.GetMethod(EntryKey), [], 3,
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.LoadNull),
+            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(3, CilOperation.Call, new CilOperand.Entity(AllocatorKey)),
+            I(4, CilOperation.Pop),
+            I(5, CilOperation.Pop),
+            I(6, CilOperation.Return));
+
+        var map = CreateAnalyzer(program).Analyze(new RootMapAnalysisRequest(
+            structured,
+            Lookups.Of(new HashSet<EntityKey> { AllocatorKey }),
+            Lookups.Of(new HashSet<string>())));
+
+        Assert.True(map.Safepoints[3].Roots.AsSpan().SequenceEqual(
+            [new RootSource(RootSourceKind.EvaluationStack, 0)]));
     }
 
     // Reference arguments stay rooted by the call site wherever something there
@@ -1446,28 +1470,31 @@ public sealed class RootMapTests
         var anchors = new StackStorageAnchorPlanner(continuations);
         var storage = new StackStorageTypeAnalyzer(program, program, program, EmptyValueLayouts.Instance, continuations);
         Assert.Throws<ArgumentNullException>(() =>
-            new RootMapAnalyzer(null!, storage, continuations, anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder()));
+            new RootMapAnalyzer(null!, storage, continuations, anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, null!, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, null!,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations, null!,
-                CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder()));
+                CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations, anchors, null!,
-                CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder()));
+                CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations, anchors,
-                CreateRootDecisions(program), null!, new RootSlotAllocator(), new YoungObjectStoreFinder()));
+                CreateRootDecisions(program), null!, new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), null!, new YoungObjectStoreFinder()));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), null!, new YoungObjectStoreFinder(), new NullStackValueFinder()));
         Assert.Throws<ArgumentNullException>(() =>
             new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
-                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), null!));
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), null!, new NullStackValueFinder()));
+        Assert.Throws<ArgumentNullException>(() =>
+            new RootMapAnalyzer(EmptyValueLayouts.Instance, storage, continuations,
+                anchors, CreateRootDecisions(program), CreateCalleeArguments(program), new RootSlotAllocator(), new YoungObjectStoreFinder(), null!));
         Assert.Throws<ArgumentNullException>(() => analyzer.Analyze(null!));
         Assert.Throws<ArgumentNullException>(() => analyzer.Analyze(
             new RootMapAnalysisRequest(
@@ -2359,7 +2386,7 @@ public sealed class RootMapTests
             new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
             CreateRootDecisions(program),
             CreateCalleeArguments(program),
-            new RootSlotAllocator(), new YoungObjectStoreFinder());
+            new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder());
         var request = new RootMapAnalysisRequest(
             structured, Lookups.Of(new HashSet<EntityKey>()), Lookups.Of(new HashSet<string>()));
 
@@ -2869,7 +2896,7 @@ public sealed class RootMapTests
             new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
             CreateRootDecisions(program),
             CreateCalleeArguments(program),
-            new RootSlotAllocator(), new YoungObjectStoreFinder()).Analyze(new RootMapAnalysisRequest(
+            new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()).Analyze(new RootMapAnalysisRequest(
                 body,
                 Lookups.Of(new HashSet<EntityKey>()),
                 Lookups.Of(new HashSet<string>())));
@@ -3073,7 +3100,7 @@ public sealed class RootMapTests
                 new StackStorageAnchorPlanner(new StackStorageContinuationAnalyzer()),
                 CreateRootDecisions(program),
                 CreateCalleeArguments(program),
-                new RootSlotAllocator(), new YoungObjectStoreFinder()),
+                new RootSlotAllocator(), new YoungObjectStoreFinder(), new NullStackValueFinder()),
         };
         return analyzers[0];
     }

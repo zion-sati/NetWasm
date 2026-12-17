@@ -13,21 +13,12 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 // reach new code whose receivers a bound covers. A reduction that allocates objects the first build never saw and
 // passes them into code the first build had already settled (a run-time attribute query's attributes, the validation
 // table's attributes and Type objects, which reach Dictionary<object, ...> keys and other shared callees) does not:
-// a call there keeps the receivers the first build admitted, and a receiver it lacks fails dispatch
-// (InvalidCastException).
+// a call there keeps the receivers the first build admitted, and a receiver it lacks either fails dispatch
+// (InvalidCastException) or runs the method its override replaces, silently.
+// The reducers that change the program set Requested; the closure flow's factory clears it when it starts the flow again.
 internal sealed class ReceiverFlowRestart
 {
-    private bool _requested;
-
-    public void Request() => _requested = true;
-
-    // Whether a restart was asked for since the last call; asking clears it.
-    public bool Take()
-    {
-        var requested = _requested;
-        _requested = false;
-        return requested;
-    }
+    public bool Requested { get; set; }
 }
 
 // A reduction that reaches receivers the first build's flow never saw: when it changes the program, the flow runs again
@@ -41,7 +32,7 @@ internal sealed class ReceiverFlowRestartingReducer(IReachableProgramReducer inn
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
         var changes = _inner.Reduce(program, roots);
-        if (!changes.IsEmpty) _restart.Request();
+        if (!changes.IsEmpty) _restart.Requested = true;
         return changes;
     }
 }

@@ -39,10 +39,7 @@ internal sealed class StaticDataViewResolver(
         }
 
         var declaringType = types.GetTypeDefinition(producer.Definition.DeclaringType);
-        if (!declaringType.IsBeforeFieldInit &&
-            declaringType.Methods
-            .Select(methods.GetMethod)
-            .Any(method => method.Name == ".cctor"))
+        if (!declaringType.IsBeforeFieldInit && declaringType.FindStaticConstructor(methods) is not null)
         {
             return Resolution.NotProven;
         }

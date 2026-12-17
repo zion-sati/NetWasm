@@ -134,41 +134,22 @@ namespace System.Text.Encodings.Web
             {
                 if (value.Value == '<')
                 {
-                    if ((uint)destination.Length < 4) { goto OutOfSpace; }
-                    destination[0] = '&';
-                    destination[1] = 'l';
-                    destination[2] = 't';
-                    destination[3] = ';';
+                    if (!"&lt;".AsSpan().TryCopyTo(destination)) { goto OutOfSpace; }
                     return 4;
                 }
                 else if (value.Value == '>')
                 {
-                    if ((uint)destination.Length < 4) { goto OutOfSpace; }
-                    destination[0] = '&';
-                    destination[1] = 'g';
-                    destination[2] = 't';
-                    destination[3] = ';';
+                    if (!"&gt;".AsSpan().TryCopyTo(destination)) { goto OutOfSpace; }
                     return 4;
                 }
                 else if (value.Value == '&')
                 {
-                    if ((uint)destination.Length < 5) { goto OutOfSpace; }
-                    destination[0] = '&';
-                    destination[1] = 'a';
-                    destination[2] = 'm';
-                    destination[3] = 'p';
-                    destination[4] = ';';
+                    if (!"&amp;".AsSpan().TryCopyTo(destination)) { goto OutOfSpace; }
                     return 5;
                 }
                 else if (value.Value == '\"')
                 {
-                    if ((uint)destination.Length < 6) { goto OutOfSpace; }
-                    destination[0] = '&';
-                    destination[1] = 'q';
-                    destination[2] = 'u';
-                    destination[3] = 'o';
-                    destination[4] = 't';
-                    destination[5] = ';';
+                    if (!"&quot;".AsSpan().TryCopyTo(destination)) { goto OutOfSpace; }
                     return 6;
                 }
                 else
@@ -203,12 +184,12 @@ namespace System.Text.Encodings.Web
                     if ((uint)destination.Length <= (uint)idxOfSemicolon) { goto OutOfSpaceInner; }
                     destination[idxOfSemicolon] = ';';
 
-                    // The "&#x" prefix, and the named entities above, are written a char at a time rather than
-                    // copied from string literals. Copying them made NetWasm enter and leave a stack frame on
-                    // every call, so every escaped char paid for it.
-                    destination[0] = '&';
-                    destination[1] = '#';
-                    destination[2] = 'x';
+                    // It's more efficient to write 4 chars at a time instead of 1 char.
+                    // The '0' at the end will be overwritten.
+                    if (!"&#x0".AsSpan().TryCopyTo(destination))
+                    {
+                        Debug.Fail("We should've had enough room to write 4 chars.");
+                    }
 
                     destination = destination.Slice(3, idxOfSemicolon - 3);
                     for (int i = destination.Length - 1; (uint)destination.Length > (uint)i; i--)

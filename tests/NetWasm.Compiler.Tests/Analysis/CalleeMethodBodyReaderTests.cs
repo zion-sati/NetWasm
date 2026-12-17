@@ -40,6 +40,24 @@ public sealed class CalleeMethodBodyReaderTests
         Assert.Null(definitionBody);
     }
 
+    // A body that only throws for a missing member or an accessor whose shape .NET leaves undefined is no body to
+    // inline: the call stays, so the callee stays reached and its warning reported.
+    [Theory]
+    [InlineData("missing member")]
+    [InlineData("undefined accessor")]
+    public void BodiesThatOnlyThrowAreUnavailable(string shape)
+    {
+        var body = shape == "missing member"
+            ? Body with { MissingMember = new(MissingMemberKind.Method, "Gone()", "Callee", 0, "missing") }
+            : Body with { UndefinedAccessor = new("Callee", "undefined") };
+        var reader = new CalleeMethodBodyReader(new Bodies(failure: null, body));
+
+        Assert.False(reader.TryReadMethodBody(Callee, out var instanceBody));
+        Assert.Null(instanceBody);
+        Assert.False(reader.TryReadMethodBody(Callee.Definition, out var definitionBody));
+        Assert.Null(definitionBody);
+    }
+
     [Fact]
     public void OtherFailuresPropagate()
     {
@@ -52,12 +70,12 @@ public sealed class CalleeMethodBodyReaderTests
     public void RequiresABodyReader() =>
         Assert.Throws<ArgumentNullException>(() => new CalleeMethodBodyReader(null!));
 
-    private sealed class Bodies(Exception? failure) : IMethodBodyReader
+    private sealed class Bodies(Exception? failure, CilMethodBody? body = null) : IMethodBodyReader
     {
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => Read();
 
         public CilMethodBody ReadMethodBody(MethodInstanceModel method) => Read();
 
-        private CilMethodBody Read() => failure is null ? Body : throw failure;
+        private CilMethodBody Read() => failure is null ? body ?? Body : throw failure;
     }
 }

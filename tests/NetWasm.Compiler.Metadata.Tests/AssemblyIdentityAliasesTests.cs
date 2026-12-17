@@ -32,6 +32,20 @@ public sealed class AssemblyIdentityAliasesTests
                 new AssemblyIdentity("Reference")));
     }
 
+    // The assemblies named besides the program's own: each alias and each assembly that forwards a type.
+    [Fact]
+    public void NamesEachAliasAndEachForwardingAssembly()
+    {
+        var forwarders = ImmutableDictionary<(AssemblyIdentity Assembly, string FullName), AssemblyIdentity>.Empty
+            .Add((new AssemblyIdentity("Facade"), "N.T"), new AssemblyIdentity("Implementation"));
+        var aliases = ImmutableDictionary<string, string>.Empty.Add("Reference", "Implementation");
+
+        Assert.Equal(["Reference", "Facade"], new AssemblyIdentityAliases(aliases, forwarders).AssemblyNames);
+        Assert.Equal(["Reference"], new AssemblyIdentityAliases(aliases).AssemblyNames);
+        Assert.Empty(AssemblyIdentityAliases.Empty.AssemblyNames);
+        Assert.Empty(default(AssemblyIdentityAliases).AssemblyNames);
+    }
+
     [Fact]
     public void RejectsNullAliasMaps()
     {

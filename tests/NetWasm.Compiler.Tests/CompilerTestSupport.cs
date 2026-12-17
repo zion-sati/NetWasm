@@ -352,9 +352,13 @@ internal static class CompilerTestSupport
             "v.setInt32(p+12,elementType,true);return p;};" +
             "const rectangularArray=(rank,dims,type,element,size,refs,bounded=false)=>{" +
             "if(rank<=0||rank>32)return 0;arrayElementReferences.set(type,Boolean(refs)||valueTypeReferences.get(element)===true);" +
-            "const v=new DataView(memory.buffer),lengths=[];let total=1,stride=1;" +
-            "for(let d=rank-1;d>=0;d--){const n=v.getInt32(dims+d*4,true);lengths[d]=n;" +
-            "if(n<0||n>1073741823||n&&total>1073741823/n)return 0;total*=n;}" +
+            "const v=new DataView(memory.buffer),lengths=[];let total=1,stride=1,fail=-1,past=false;" +
+            // As the runtime and CoreCLR, first dimension to last; the failure goes into the first length.
+            "for(let d=0;d<rank;d++){const n=v.getInt32(dims+d*4,true);lengths[d]=n;" +
+            "if(n<0){fail=1;break;}if(n>0x7FFFFFC7)past=true;" +
+            "if(bounded&&n>0&&v.getInt32(dims+(rank+d)*4,true)+n-1>0x7FFFFFFF){fail=2;break;}" +
+            "total*=n;if(total>0xFFFFFFFF){fail=0;break;}}" +
+            "if(fail<0&&past)fail=0;if(fail>=0){v.setInt32(dims,fail,true);return 0;}" +
             // As in the runtime, every shape has room for its lower bounds,
             // which stay zero without bounds; compiled code reads them there.
             "const shape=raw(rank*12),data=total?raw(total*(refs?4:size)):0;" +

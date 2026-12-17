@@ -3,7 +3,6 @@
 
 using System;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -72,7 +71,7 @@ public sealed class CollectionReturnPathAnalyzer : ICollectionReturnPathAnalyzer
             }
         }
 
-        var returning = ImmutableHashSet.CreateBuilder<int>();
+        var returning = new InstructionOffsetSet.Builder();
         var returnsAfterRaising = false;
         foreach (var block in blocks)
         {
@@ -85,6 +84,6 @@ public sealed class CollectionReturnPathAnalyzer : ICollectionReturnPathAnalyzer
                 returnsAfterRaising |= !unwinding.Contains(handler) && reachesReturn[handler];
             }
         }
-        return new(returning.ToImmutable(), returnsAfterRaising);
+        return new(returning.ToSet(), returnsAfterRaising);
     }
 }

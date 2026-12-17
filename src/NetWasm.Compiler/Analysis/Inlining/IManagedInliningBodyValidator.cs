@@ -3,11 +3,12 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis.Inlining;
 
 internal interface IManagedInliningBodyValidator
 {
-    ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validate(
+    StackDictionary Validate(
         CilMethodBody body);
 }

@@ -62,7 +62,7 @@ public sealed record WasmEmissionRequest(
     // The program builds a JSException holding a JavaScript error, so its exports offer it back to JavaScript.
     public bool ProducesJavaScriptErrors { get; init; }
 
-    public ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; init; } =
+    public IReadOnlyDictionary<ManagedCallSiteKey, ManagedCallSite> ManagedCallSites { get; init; } =
         ImmutableDictionary<ManagedCallSiteKey, ManagedCallSite>.Empty;
 
     public ImmutableArray<ManagedDelegateBinding> DelegateBindings { get; init; } = [];

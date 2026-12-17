@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Attributes;
 
@@ -17,23 +18,37 @@ internal sealed record ValidatedPropertyTableMembers(
     CliTypeIdentity AttributeType,
     CliTypeIdentity PropertyType);
 
+// The ValidatedPropertyTable call a fragment answers.
+internal enum ValidatedPropertyTableCall
+{
+    // ValidatedPropertyTable.Of(Type): consumes the Type and leaves the type's ValidatedType, or null.
+    Of,
+
+    // ValidatedPropertyTable.GetValue(Type, object, int): consumes the three and leaves the property's value, boxed, for a
+    // property with a getter (one that carries a ValidationAttribute), or null.
+    GetValue,
+
+    // ValidatedPropertyTable.UnattributedOf(Type): consumes the Type and leaves the type's unattributed properties, each
+    // with no attributes, or null.
+    UnattributedOf,
+}
+
 internal interface IValidatedPropertyTableCilBuilder
 {
-    // ValidatedPropertyTable.Of(Type): consumes the Type and leaves the type's ValidatedType, or null. The arguments'
-    // types are the call's parameter types, which type the locals that hold them.
-    AttributeCilFragment BuildTable(ImmutableArray<ValidatedTypePlan> cases, ImmutableArray<CliTypeIdentity> arguments,
-        int firstLocal);
-
-    // ValidatedPropertyTable.GetValue(Type, object, int): consumes the three and leaves the property's value, boxed.
-    AttributeCilFragment BuildValue(ImmutableArray<ValidatedTypePlan> cases, ImmutableArray<CliTypeIdentity> arguments,
-        int firstLocal);
+    // The fragment that answers one call of the table. The arguments' types are the call's parameter types, which type
+    // the locals that hold them.
+    AttributeCilFragment Build(ValidatedPropertyTableCall call, ImmutableArray<ValidatedTypePlan> cases,
+        ImmutableArray<CliTypeIdentity> arguments, int firstLocal);
 }
 
 // Builder: each answer stores its arguments in locals and compares the Type with each case's static Type object in turn
 // (typeof, which neither allocates nor throws), as a run-time Type attribute query does (RuntimeTypeAttributeDispatchBuilder).
-// A matching case builds the type's entry, or reads the property whose index matches by calling its getter on the
-// instance (cast to the case's type, or unboxed for a struct); a case whose attributes could not be planned throws
-// PlatformNotSupportedException with the reason. No match answers null.
+// A matching case builds the type's entry or its unattributed properties, or reads the property whose index matches by
+// calling its getter on the instance (cast to the case's type, or unboxed for a struct); a case whose attributes could
+// not be planned throws PlatformNotSupportedException with the reason. No match answers null. GetValue and
+// UnattributedOf compare only the types with something to answer: Validator reads a value only where a property carries a
+// ValidationAttribute, and asks for the unattributed properties only of a type Of described, which a failed case never
+// does.
 internal sealed class ValidatedPropertyTableCilBuilder(
     IAttributeConstructionCilBuilder constructions,
     ValidatedPropertyTableMembers members) : IValidatedPropertyTableCilBuilder
@@ -42,7 +57,13 @@ internal sealed class ValidatedPropertyTableCilBuilder(
         throw new ArgumentNullException(nameof(constructions));
     private readonly ValidatedPropertyTableMembers _members = members ?? throw new ArgumentNullException(nameof(members));
 
-    public AttributeCilFragment BuildTable(ImmutableArray<ValidatedTypePlan> cases, ImmutableArray<CliTypeIdentity> arguments,
+    public AttributeCilFragment Build(ValidatedPropertyTableCall call, ImmutableArray<ValidatedTypePlan> cases,
+        ImmutableArray<CliTypeIdentity> arguments, int firstLocal) =>
+        call == ValidatedPropertyTableCall.Of ? BuildTable(cases, arguments, firstLocal)
+        : call == ValidatedPropertyTableCall.GetValue ? BuildValue(cases, arguments, firstLocal)
+        : BuildUnattributed(cases, arguments, firstLocal);
+
+    private AttributeCilFragment BuildTable(ImmutableArray<ValidatedTypePlan> cases, ImmutableArray<CliTypeIdentity> arguments,
         int firstLocal)
     {
         var fragment = new Fragment(firstLocal, _constructions, Arguments(arguments, 1));
@@ -51,28 +72,54 @@ internal sealed class ValidatedPropertyTableCilBuilder(
         fragment.Dispatch(cases, type, plan =>
         {
             fragment.Attributes(plan.Attributes, _members.AttributeType);
-            var properties = fragment.Local(CliTypeIdentity.SzArray(_members.PropertyType));
-            fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(plan.Properties.Length), 0, 1);
-            fragment.Emit(CilOperation.NewArray, new CilOperand.TypeIdentity(_members.PropertyType), 1, 1);
-            fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(properties), 1, 0);
-            for (var index = 0; index < plan.Properties.Length; index++)
-            {
-                var property = plan.Properties[index];
-                fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(properties), 0, 1);
-                fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(index), 0, 1);
-                fragment.Emit(CilOperation.LoadString, new CilOperand.UserString(property.Name), 0, 1);
-                fragment.TypeObject(property.PropertyType);
-                fragment.Attributes(property.Attributes, _members.AttributeType);
-                fragment.Emit(CilOperation.NewObject, new CilOperand.MethodInstance(_members.PropertyConstructor), 3, 1);
-                fragment.Emit(CilOperation.StoreArrayElementReference, new CilOperand.None(), 3, 0);
-            }
-            fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(properties), 0, 1);
+            Properties(fragment, [.. plan.Properties.Select(property => (property.Name, property.PropertyType))],
+                index => fragment.Attributes(plan.Properties[index].Attributes, _members.AttributeType));
             fragment.Emit(CilOperation.NewObject, new CilOperand.MethodInstance(_members.TypeConstructor), 2, 1);
         }, _members.UnsupportedConstructor);
         return fragment.Build();
     }
 
-    public AttributeCilFragment BuildValue(ImmutableArray<ValidatedTypePlan> cases, ImmutableArray<CliTypeIdentity> arguments,
+    private AttributeCilFragment BuildUnattributed(ImmutableArray<ValidatedTypePlan> cases,
+        ImmutableArray<CliTypeIdentity> arguments, int firstLocal)
+    {
+        var fragment = new Fragment(firstLocal, _constructions, Arguments(arguments, 1));
+        var type = fragment.Local(arguments[0]);
+        fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(type), 1, 0);
+        fragment.Dispatch([.. cases.Where(plan => plan.Failure is null && !plan.Unattributed.IsEmpty)], type, plan =>
+        {
+            // One empty Attribute[] serves every property of the type.
+            var none = fragment.Local(CliTypeIdentity.SzArray(_members.AttributeType));
+            fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(0), 0, 1);
+            fragment.Emit(CilOperation.NewArray, new CilOperand.TypeIdentity(_members.AttributeType), 1, 1);
+            fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(none), 1, 0);
+            Properties(fragment, [.. plan.Unattributed.Select(property => (property.Name, property.PropertyType))],
+                _ => fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(none), 0, 1));
+        }, _members.UnsupportedConstructor);
+        return fragment.Build();
+    }
+
+    // A new ValidatedProperty[] holding each property, its attributes left by attributes(index), left on the stack.
+    private void Properties(Fragment fragment, ImmutableArray<(string Name, CliTypeIdentity Type)> properties,
+        Action<int> attributes)
+    {
+        var array = fragment.Local(CliTypeIdentity.SzArray(_members.PropertyType));
+        fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(properties.Length), 0, 1);
+        fragment.Emit(CilOperation.NewArray, new CilOperand.TypeIdentity(_members.PropertyType), 1, 1);
+        fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(array), 1, 0);
+        for (var index = 0; index < properties.Length; index++)
+        {
+            fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(array), 0, 1);
+            fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(index), 0, 1);
+            fragment.Emit(CilOperation.LoadString, new CilOperand.UserString(properties[index].Name), 0, 1);
+            fragment.TypeObject(properties[index].Type);
+            attributes(index);
+            fragment.Emit(CilOperation.NewObject, new CilOperand.MethodInstance(_members.PropertyConstructor), 3, 1);
+            fragment.Emit(CilOperation.StoreArrayElementReference, new CilOperand.None(), 3, 0);
+        }
+        fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(array), 0, 1);
+    }
+
+    private AttributeCilFragment BuildValue(ImmutableArray<ValidatedTypePlan> cases, ImmutableArray<CliTypeIdentity> arguments,
         int firstLocal)
     {
         var fragment = new Fragment(firstLocal, _constructions, Arguments(arguments, 3));
@@ -82,11 +129,17 @@ internal sealed class ValidatedPropertyTableCilBuilder(
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(index), 1, 0);
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(instance), 1, 0);
         fragment.Emit(CilOperation.StoreLocal, new CilOperand.Index(type), 1, 0);
-        fragment.Dispatch(cases, type, plan =>
+        // The index stays the property's position in the entry (Of(type).Properties).
+        fragment.Dispatch([.. cases.Where(plan => plan.Failure is null &&
+            plan.Properties.Any(property => property.Getter is not null))], type, plan =>
         {
             var toEnd = new List<int>();
             for (var position = 0; position < plan.Properties.Length; position++)
             {
+                if (plan.Properties[position].Getter is not { } getter)
+                {
+                    continue;
+                }
                 var property = plan.Properties[position];
                 fragment.Emit(CilOperation.LoadLocal, new CilOperand.Index(index), 0, 1);
                 fragment.Emit(CilOperation.LoadInt32, new CilOperand.ConstantI4(position), 0, 1);
@@ -95,12 +148,12 @@ internal sealed class ValidatedPropertyTableCilBuilder(
                 if (plan.Type.IsValueType)
                 {
                     fragment.Emit(CilOperation.Unbox, new CilOperand.TypeIdentity(plan.Type), 1, 1);
-                    fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(property.Getter), 1, 1);
+                    fragment.Emit(CilOperation.Call, new CilOperand.MethodInstance(getter), 1, 1);
                 }
                 else
                 {
                     fragment.Emit(CilOperation.CastClass, new CilOperand.TypeIdentity(plan.Type), 1, 1);
-                    fragment.Emit(CilOperation.CallVirtual, new CilOperand.MethodInstance(property.Getter), 1, 1);
+                    fragment.Emit(CilOperation.CallVirtual, new CilOperand.MethodInstance(getter), 1, 1);
                 }
                 if (property.PropertyType.IsValueType)
                 {
@@ -201,13 +254,11 @@ internal sealed class ValidatedPropertyTableCilBuilder(
                 var start = _instructions.Count;
                 foreach (var instruction in construction.Instructions)
                 {
+                    // A construction has no branches (as AttributeQueryCilBuilder places it), so only its offsets move.
                     _instructions.Add(instruction with
                     {
                         Offset = start + instruction.Offset,
                         NextOffset = start + instruction.NextOffset,
-                        Operand = instruction.Operand is CilOperand.BranchTarget target
-                            ? new CilOperand.BranchTarget(start + target.Offset)
-                            : instruction.Operand,
                     });
                 }
                 _locals.AddRange(construction.LocalTypes);

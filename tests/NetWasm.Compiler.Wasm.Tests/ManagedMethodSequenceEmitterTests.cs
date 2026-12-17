@@ -583,8 +583,9 @@ public sealed class ManagedMethodSequenceEmitterTests
             StructuredMethod method,
             StructuredSequence sequence,
             MethodEmissionContext context,
-            Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-            Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?> emitExceptionRegion,
+            Func<StructuredBlockOccurrence, bool, bool, MethodEmissionContext, ConditionValue> emitBlock,
+            Func<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?, IEnumerable<ExceptionRegionWork>>
+                emitExceptionRegion,
             int? loopBreakDepth = null,
             int? loopContinueDepth = null,
             int? exceptionLeaveDepth = null,
@@ -595,18 +596,23 @@ public sealed class ManagedMethodSequenceEmitterTests
             Contexts.Add(context);
             foreach (var item in Blocks)
             {
-                Conditions.Add(emitBlock(item.Block, item.IncludeConditional, item.RecordOriginal));
+                Conditions.Add(emitBlock(item.Block, item.IncludeConditional, item.RecordOriginal, context));
             }
             if (ExceptionGroup is { } group)
             {
                 ExceptionGroup = null;
-                emitExceptionRegion(
+                // Each body the group yields is a sequence of its own, as the real emitter's step stack runs it.
+                foreach (var work in emitExceptionRegion(
                     new StructuredExceptionRegion(group, null),
                     context,
                     loopBreakDepth,
                     loopContinueDepth,
                     dispatcherContinueDepth,
-                    exceptionLeaveDepth);
+                    exceptionLeaveDepth))
+                {
+                    Emit(code, method, work.Body!, work.Context, emitBlock, emitExceptionRegion,
+                        work.LoopBreakDepth, work.LoopContinueDepth, work.ExceptionLeaveDepth);
+                }
             }
         }
     }
@@ -619,13 +625,12 @@ public sealed class ManagedMethodSequenceEmitterTests
         public List<(int? BreakDepth, int? ContinueDepth, int? LeaveDepth)> SequenceDepths { get; } = [];
         public List<int?> EnclosingLeaveDepths { get; } = [];
 
-        public void Emit(
+        public IEnumerable<ExceptionRegionWork> Emit(
             IWasmInstructionWriter code,
             StructuredMethod method,
             StructuredExceptionRegion region,
             MethodEmissionContext context,
             IEntryLookup<StructuredExceptionGroupKey, ExceptionGroupMetadata> exceptionMetadata,
-            Action<StructuredSequence, MethodEmissionContext, int?, int?, int?> emitSequence,
             int? loopBreakDepth = null,
             int? loopContinueDepth = null,
             int? dispatcherContinueDepth = null,
@@ -635,9 +640,9 @@ public sealed class ManagedMethodSequenceEmitterTests
             EnclosingLeaveDepths.Add(enclosingLeaveDepth);
             if (!EmitSequence)
             {
-                return;
+                yield break;
             }
-            emitSequence(
+            yield return ExceptionRegionWork.Sequence(
                 StructuredSequence.Empty,
                 Replica ? context with { RecordOriginalBlockOwnership = false } : context,
                 1,
