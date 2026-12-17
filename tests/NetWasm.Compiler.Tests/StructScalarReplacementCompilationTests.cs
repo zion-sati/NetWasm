@@ -390,6 +390,68 @@ public sealed class StructScalarReplacementCompilationTests
             result.StaticDataEnd));
     }
 
+    // Enumerators that hold a struct and stay whole, as their address escapes to MoveNext: each element's struct is
+    // read field by field from the enumerator, read whole into a call, and read three levels deep (a Pair in a
+    // KeyValuePair in the enumerator).
+    [Theory]
+    [InlineData(FinalWasmOptimization.Oz, 1, 5970)]
+    [InlineData(FinalWasmOptimization.Oz, 4, 35928)]
+    [InlineData(FinalWasmOptimization.O3, 1, 5970)]
+    [InlineData(FinalWasmOptimization.O3, 4, 35928)]
+    public void AStructCurrentOfAWholeEnumeratorReadsAsDesktopDoes(FinalWasmOptimization optimization, int input, int expected)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource($"WholeEnumeratorStructCurrent{optimization}", """
+            using System.Collections.Generic;
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                private struct Pair
+                {
+                    public int A;
+                    public int B;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Take(KeyValuePair<int, int> pair) => pair.Key - pair.Value;
+
+                public static int Run(int input)
+                {
+                    var count = input + 5;
+                    var map = new Dictionary<int, int>();
+                    var pairs = new Dictionary<int, Pair>();
+                    var list = new List<Pair>();
+                    for (var i = 0; i < count; i++)
+                    {
+                        map[i] = i * 3;
+                        pairs[i] = new Pair { A = i, B = i + input };
+                        list.Add(new Pair { A = i, B = 2 * i });
+                    }
+
+                    var fields = 0;
+                    foreach (var kv in map) fields += kv.Key * 7 + kv.Value;
+                    var nested = 0;
+                    foreach (var kv in pairs) nested += kv.Value.B - kv.Key;
+                    var listed = 0;
+                    foreach (var pair in list) listed += pair.B;
+                    var whole = 0;
+                    var walk = map.GetEnumerator();
+                    while (walk.MoveNext())
+                    {
+                        var kv = walk.Current;
+                        whole += Take(kv);
+                    }
+                    return fields + 1000 * nested + 7 * listed + 13 * whole;
+                }
+            }
+            """);
+        var result = Compile(assets, assembly, WasmTarget.Wasm32, optimization, null);
+
+        Assert.Equal(expected, ExecuteWithStandardWasiNode(result.ApplicationModule, assets.Directory, input, WasmTarget.Wasm32,
+            result.StaticDataEnd));
+    }
+
     private static CompilationResult Compile(
         TestAssets assets,
         string assembly,

@@ -164,7 +164,13 @@ internal sealed class StructLocalScalarReplacer(
 
     // Temporaries: the locals earlier rounds built whole values in, which are no candidates; nested: whether a split
     // local has a struct field, whose local the next round may split.
-    private CilMethodBody Split(CilMethodBody body, HashSet<int> temporaries, out HashSet<int> split, out bool nested)
+    private CilMethodBody Split(CilMethodBody body, HashSet<int> temporaries, out HashSet<int> split, out bool nested) =>
+        Split(body, temporaries, [], out split, out nested);
+
+    // Unsplit: the struct locals with a struct field an earlier attempt planned but did not split, which are no
+    // candidates either (see the end of this method).
+    private CilMethodBody Split(CilMethodBody body, HashSet<int> temporaries, HashSet<int> unsplit, out HashSet<int> split,
+        out bool nested)
     {
         split = [];
         nested = false;
@@ -174,7 +180,7 @@ internal sealed class StructLocalScalarReplacer(
         {
             if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } } &&
                 (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) && !temporaries.Contains(local) &&
-                Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields)
+                !unsplit.Contains(local) && Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields)
             {
                 layouts.Add(local, localFields);
                 if (declaredSize) sized.Add(local);
@@ -187,7 +193,8 @@ internal sealed class StructLocalScalarReplacer(
         {
             if (instruction is { Operation: CilOperation.StoreLocal or CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } &&
                 (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) && !temporaries.Contains(local) &&
-                Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields && !declaredSize)
+                !unsplit.Contains(local) && Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields &&
+                !declaredSize)
             {
                 layouts.Add(local, localFields);
                 copyOnly.Add(local);
@@ -573,6 +580,21 @@ internal sealed class StructLocalScalarReplacer(
         _joinSplits.Apply(split, joinSources);
         if (split.Count != 0)
             KeepAmortizedTransfers(graph, instructions, plans, split, joinSources, callResultStores, body.LocalSignatureTypes);
+        // A candidate with a struct field that stays whole is memory to the others, as it was before such structs were
+        // candidates, so plan again without it: its plans would otherwise keep theirs from what its memory allows. An
+        // enumerator whose current value is a struct, as a Dictionary's KeyValuePair is, is one: its address escapes to
+        // its MoveNext, and `var kv = e.Current` then reads Current's fields from it, where a plan of Current as the
+        // enumerator's field kept kv whole, copied out of the enumerator and into kv's slot for every element. A copy's
+        // target has a plan of its own (CopyTarget), so each candidate a plan names is one a plan of its own names.
+        var splitLocals = split;
+        var keptWhole = layouts.Keys.Where(local => !splitLocals.Contains(local) &&
+            layouts[local].Any(static field => field.Type.StackKind == CliValueKind.ValueType) &&
+            plans.Values.Any(plan => plan.Local == local)).ToList();
+        if (keptWhole.Count != 0)
+        {
+            unsplit.UnionWith(keptWhole);
+            return Split(body, temporaries, unsplit, out split, out nested);
+        }
         if (split.Count == 0) return body;
         nested = split.Any(local => layouts[local].Any(static field => field.Type.StackKind == CliValueKind.ValueType));
         return _depths.Fit(Splice(body, layouts, split, plans, callResultStores, temporaries));

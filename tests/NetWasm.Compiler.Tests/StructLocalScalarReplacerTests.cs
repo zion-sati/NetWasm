@@ -743,6 +743,28 @@ public sealed class StructLocalScalarReplacerTests
         Validate(split);
     }
 
+    // `var kv = e.Current; ... kv.Value`, as a foreach over a Dictionary reads its KeyValuePair: the enumerator, a struct
+    // holding a struct, stays whole as its address escapes (to its MoveNext), so kv reads the one field it needs from
+    // the enumerator's memory and is stored nowhere, as it was before structs holding structs were candidates.
+    [Fact]
+    public void AStructReadWholeOutOfAWholeNestReadsOnlyItsFieldFromTheNest()
+    {
+        var body = Body([Nest.Type, Pair.Type], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreArgument, 1)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadField, Field(Nest, 0)).Local(CilOperation.StoreLocal, 1)
+            .Read(1, Pair, 1).Return());
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } &&
+            rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
+        Assert.Contains(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadFieldAddress, Operand: CilOperand.FieldInstance { Value: var field } } &&
+            field.Definition.Name == "P");
+    }
+
     [Fact]
     public void StructArgumentSplitsIntoLocalsCopiedOnEntry()
     {
