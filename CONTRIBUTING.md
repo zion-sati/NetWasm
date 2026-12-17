@@ -78,6 +78,11 @@ change.
 
 ## Scope and review
 
+Before you open or push a pull request, read the
+[review standards](docs/review-standards.md): what a change needs to merge
+without another review round, the tests and lists it updates, coverage, and a
+[checklist](docs/review-standards.md#checklist).
+
 - Keep public behavior, generated output, and tests in the same reviewable
   change where practical.
 - Do not add a dependency or host capability without documenting the resulting
