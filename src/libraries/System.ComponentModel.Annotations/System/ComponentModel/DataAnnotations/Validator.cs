@@ -1,8 +1,8 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 // Ported from dotnet/runtime deae2e32bf0e018e09d64597b7c59b62b73bb3ce.
-// NetWasm adaptations: validating an object or a property, which finds their attributes by reflection, throws
-// PlatformNotSupportedException; validating a value against the attributes given works as upstream's does.
+// NetWasm adaptations: an object's properties and their values come from the table the compiler builds
+// (ValidatedPropertyTable) instead of TypeDescriptor; a getter's exception is wrapped as TypeDescriptor wraps it.
 
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -54,7 +54,6 @@ namespace System.ComponentModel.DataAnnotations
         public static bool TryValidateProperty(object? value, ValidationContext validationContext,
             ICollection<ValidationResult>? validationResults)
         {
-            ThrowReflectionNotSupported();
             // Throw if value cannot be assigned to this property.  That is not a validation exception.
             var propertyType = _store.GetPropertyType(validationContext);
             var propertyName = validationContext.MemberName!;
@@ -149,7 +148,6 @@ namespace System.ComponentModel.DataAnnotations
         public static bool TryValidateObject(object instance, ValidationContext validationContext,
             ICollection<ValidationResult>? validationResults, bool validateAllProperties)
         {
-            ThrowReflectionNotSupported();
             ArgumentNullException.ThrowIfNull(instance);
 
             if (validationContext != null && instance != validationContext.ObjectInstance)
@@ -232,7 +230,6 @@ namespace System.ComponentModel.DataAnnotations
         [RequiresUnreferencedCode("The Type of validationContext.ObjectType cannot be statically discovered.")]
         public static void ValidateProperty(object? value, ValidationContext validationContext)
         {
-            ThrowReflectionNotSupported();
             // Throw if value cannot be assigned to this property.  That is not a validation exception.
             var propertyType = _store.GetPropertyType(validationContext);
             EnsureValidPropertyType(validationContext.MemberName!, propertyType, value);
@@ -272,7 +269,6 @@ namespace System.ComponentModel.DataAnnotations
         [RequiresUnreferencedCode(ValidationContext.InstanceTypeNotStaticallyDiscovered)]
         public static void ValidateObject(object instance, ValidationContext validationContext)
         {
-            ThrowReflectionNotSupported();
             ValidateObject(instance, validationContext, false /*validateAllProperties*/);
         }
 
@@ -305,7 +301,6 @@ namespace System.ComponentModel.DataAnnotations
         public static void ValidateObject(object instance, ValidationContext validationContext,
             bool validateAllProperties)
         {
-            ThrowReflectionNotSupported();
             ArgumentNullException.ThrowIfNull(instance);
             ArgumentNullException.ThrowIfNull(validationContext);
 
@@ -393,7 +388,6 @@ namespace System.ComponentModel.DataAnnotations
             ICollection<ValidationResult>? validationResults,
             CancellationToken cancellationToken = default)
         {
-            ThrowReflectionNotSupported();
             var propertyType = _store.GetPropertyType(validationContext);
             var propertyName = validationContext.MemberName!;
             EnsureValidPropertyType(propertyName, propertyType, value);
@@ -510,7 +504,6 @@ namespace System.ComponentModel.DataAnnotations
             bool validateAllProperties,
             CancellationToken cancellationToken = default)
         {
-            ThrowReflectionNotSupported();
             ArgumentNullException.ThrowIfNull(instance);
 
             if (validationContext != null && instance != validationContext.ObjectInstance)
@@ -599,7 +592,6 @@ namespace System.ComponentModel.DataAnnotations
             ValidationContext validationContext,
             CancellationToken cancellationToken = default)
         {
-            ThrowReflectionNotSupported();
             var propertyType = _store.GetPropertyType(validationContext);
             EnsureValidPropertyType(validationContext.MemberName!, propertyType, value);
 
@@ -651,7 +643,6 @@ namespace System.ComponentModel.DataAnnotations
             ValidationContext validationContext,
             CancellationToken cancellationToken = default)
         {
-            ThrowReflectionNotSupported();
             return ValidateObjectAsync(instance, validationContext, false, cancellationToken);
         }
 
@@ -696,7 +687,6 @@ namespace System.ComponentModel.DataAnnotations
             bool validateAllProperties,
             CancellationToken cancellationToken = default)
         {
-            ThrowReflectionNotSupported();
             ArgumentNullException.ThrowIfNull(instance);
             ArgumentNullException.ThrowIfNull(validationContext);
 
@@ -1235,20 +1225,40 @@ namespace System.ComponentModel.DataAnnotations
         private static List<KeyValuePair<ValidationContext, object?>> GetPropertyValues(object instance,
             ValidationContext validationContext)
         {
-            var properties = TypeDescriptor.GetProperties(instance.GetType());
-            var items = new List<KeyValuePair<ValidationContext, object?>>(properties.Count);
-            foreach (PropertyDescriptor property in properties)
+            // NetWasm: the properties are the compiler's table's (ValidatedPropertyTable), in TypeDescriptor's order.
+            var type = instance.GetType();
+            var properties = _store.GetProperties(type);
+            var items = new List<KeyValuePair<ValidationContext, object?>>(properties.Length);
+            for (var index = 0; index < properties.Length; index++)
             {
+                var property = properties[index];
                 var context = CreateValidationContext(instance, validationContext);
                 context.MemberName = property.Name;
 
                 if (_store.GetPropertyValidationAttributes(context).Any())
                 {
-                    items.Add(new KeyValuePair<ValidationContext, object?>(context, property.GetValue(instance)));
+                    items.Add(new KeyValuePair<ValidationContext, object?>(context, GetValue(type, instance, index, property.Name)));
                 }
             }
 
             return items;
+        }
+
+        // NetWasm: reads a property as TypeDescriptor's ReflectPropertyDescriptor.GetValue does, which wraps a getter's
+        // exception in a TargetInvocationException naming the property and the object (its site's name, if it has one,
+        // otherwise its type's full name).
+        private static object? GetValue(Type type, object instance, int index, string name)
+        {
+            try
+            {
+                return ValidatedPropertyTable.GetValue(type, instance, index);
+            }
+            catch (Exception exception)
+            {
+                var component = (instance as IComponent)?.Site?.Name ?? type.FullName;
+                throw new System.Reflection.TargetInvocationException(
+                    SR.Format(SR.Validator_PropertyAccessorException, name, component, exception.Message), exception);
+            }
         }
 
 
@@ -1362,10 +1372,5 @@ namespace System.ComponentModel.DataAnnotations
 
             internal void ThrowValidationException() => throw new ValidationException(ValidationResult, _validationAttribute, _value);
         }
-
-        // NetWasm: an object's or a property's validation attributes are found by reflection, which NetWasm does not
-        // support; validating a value against the attributes given works.
-        private static void ThrowReflectionNotSupported() =>
-            throw new PlatformNotSupportedException(SR.ValidatorReflectionNotSupported);
     }
 }

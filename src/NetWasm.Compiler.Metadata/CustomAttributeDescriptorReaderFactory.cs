@@ -31,6 +31,21 @@ public sealed class FieldAttributeDescriptorReaderFactory : IFieldAttributeDescr
             new MetadataSignatureTypeResolver(new MetadataTypeResolver(definitions), identities));
 }
 
+public interface IPropertyAttributeDescriptorReaderFactory
+{
+    IPropertyAttributeDescriptorReader Create(MetadataCompilationSnapshot metadata, ITypeDefinitionResolver definitions,
+        ITypeIdentityResolver identities);
+}
+
+public sealed class PropertyAttributeDescriptorReaderFactory : IPropertyAttributeDescriptorReaderFactory
+{
+    public IPropertyAttributeDescriptorReader Create(MetadataCompilationSnapshot metadata,
+        ITypeDefinitionResolver definitions, ITypeIdentityResolver identities) =>
+        new PropertyAttributeDescriptorReader(
+            metadata.Assemblies.ToImmutableDictionary(assembly => assembly.Identity, assembly => assembly.Metadata),
+            new MetadataSignatureTypeResolver(new MetadataTypeResolver(definitions), identities));
+}
+
 public sealed class ModuleAttributeDescriptorReaderFactory : IModuleAttributeDescriptorReaderFactory
 {
     public IModuleAttributeDescriptorReader Create(MetadataCompilationSnapshot metadata,

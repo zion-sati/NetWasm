@@ -80,6 +80,8 @@ internal sealed class MethodAnalysisParts
     public ICalledMethodResolver Calls { get; private init; } = null!;
     // Answers attribute queries on a Type known only at run time, from the closure's run-time types.
     public IReachableProgramReducer RuntimeTypeAttributeQueries { get; private init; } = null!;
+    // Answers DataAnnotations' validation table, from the closure's run-time types.
+    public IReachableProgramReducer ValidatedPropertyTables { get; private init; } = null!;
     // Finds the attribute queries the settled program leaves to their run-time paths (NW1019).
     public Attributes.IUnplannedAttributeQueryFinder UnplannedAttributeQueries { get; private init; } = null!;
     public ITypeOperandResolver Types { get; private init; } = null!;
@@ -196,6 +198,7 @@ internal sealed class MethodAnalysisParts
         var parts = new MethodAnalysisParts
         {
             RuntimeTypeAttributeQueries = attributeQueries.RuntimeTypeQueries,
+            ValidatedPropertyTables = attributeQueries.ValidatedPropertyTables,
             UnplannedAttributeQueries = attributeQueries.UnplannedQueries,
             _factories = factories,
             _methodBodies = methodBodies,

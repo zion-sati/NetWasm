@@ -173,6 +173,7 @@ namespace System
         internal static string Validator_InstanceMustMatchValidationContextInstance => "The instance provided must match the ObjectInstance on the ValidationContext supplied.";
         internal static string Validator_Property_Value_Wrong_Type => "The value for property '{0}' must be of type '{1}'.";
 
-        internal static string ValidatorReflectionNotSupported => "Validating an object or a property finds its validation attributes by reflection, which NetWasm does not support. Validate each value with Validator.TryValidateValue and the attributes it needs, or generate options validation with Microsoft.Extensions.Options' [OptionsValidator].";
+        internal static string ValidatorTableNotCompiled => "This program's validation metadata was not compiled in. Validating an object or a property, or a ValidationContext's DisplayName, needs a program built by the NetWasm compiler.";
+        internal static string Validator_PropertyAccessorException => "Property accessor '{0}' on object '{1}' threw the following exception:'{2}'";
     }
 }
