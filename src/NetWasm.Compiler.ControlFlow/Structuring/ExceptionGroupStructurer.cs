@@ -54,12 +54,10 @@ internal sealed class ExceptionGroupStructurer(
                 [.. group]))
             .ToArray();
         var parents = Parents(sources);
-        // Each group's children in try order, and its index among the groups, from the parent map once.
+        // Each group's children in try order, from the parent map once.
         var childrenOf = new Dictionary<ExceptionGroupSource, List<ExceptionGroupSource>>();
-        var sourceIndex = new Dictionary<ExceptionGroupSource, int>(sources.Length);
         for (var index = 0; index < sources.Length; index++)
         {
-            sourceIndex[sources[index]] = index;
             if (!parents.TryGetValue(sources[index], out var parent)) continue;
             if (!childrenOf.TryGetValue(parent, out var list)) childrenOf[parent] = list = [];
             list.Add(sources[index]);
@@ -79,30 +77,9 @@ internal sealed class ExceptionGroupStructurer(
                     : []))
             .ToArray();
         var protectedCodeAsOneRangeGroups = _nestedFlows.Classify(state, nestedFlowGroups);
-        // The groups a group holds: its descendants, which in valid IL are exactly the groups inside one of its
-        // scopes, in the order of the groups.
-        ExceptionGroupSource[] Descendants(ExceptionGroupSource source)
-        {
-            var found = new List<ExceptionGroupSource>();
-            var pending = new Stack<ExceptionGroupSource>();
-            pending.Push(source);
-            while (pending.Count > 0)
-            {
-                if (!childrenOf.TryGetValue(pending.Pop(), out var children)) continue;
-                foreach (var child in children)
-                {
-                    found.Add(child);
-                    pending.Push(child);
-                }
-            }
-            return [.. found.OrderBy(candidate => sourceIndex[candidate])];
-        }
         // Each group's normal leave targets, its children's first: one pass over the groups in which each reads its own
-        // code and takes from its children the targets that leave it too. That needs every group below it to be
-        // regular: in its parent's try or one handler, not in a filter (which ECMA-335 forbids), with its handlers after
-        // its try. A group with an irregular one below it reads its nested groups' code as well.
+        // code and takes from its children the targets that leave it too.
         var leaveTargetsOf = new Dictionary<ExceptionGroupSource, int[]>(sources.Length);
-        var irregular = new HashSet<ExceptionGroupSource>();
         var pendingGroups = new Stack<(ExceptionGroupSource Source, bool ChildrenDone)>();
         foreach (var root in sources.Where(candidate => !parents.ContainsKey(candidate))) pendingGroups.Push((root, false));
         while (pendingGroups.TryPop(out var item))
@@ -114,29 +91,12 @@ internal sealed class ExceptionGroupStructurer(
                 foreach (var child in groupChildren) pendingGroups.Push((child, false));
                 continue;
             }
-            List<NestedLeaveTargets>? nested = new(groupChildren.Count);
-            foreach (var child in groupChildren)
-            {
-                var scope = _exceptionScopes.Find(item.Source, child)!.Value;
-                if (irregular.Contains(child) || scope.Kind == ExceptionScopeKind.Filter || !Regular(item.Source, child))
-                {
-                    nested = null;
-                    break;
-                }
-                nested.Add(new(child, scope.Kind != ExceptionScopeKind.Protected, leaveTargetsOf[child]));
-            }
-            if (nested is not null)
-            {
-                leaveTargetsOf[item.Source] = _leaveTargets.Find(state, item.Source.Regions, nested);
-                continue;
-            }
-            irregular.Add(item.Source);
-            var descendants = Descendants(item.Source);
-            leaveTargetsOf[item.Source] = _leaveTargets.Find(state,
-                item.Source.Regions,
-                descendants,
-                [.. descendants.Where(candidate => _exceptionScopes.Find(item.Source, candidate)!.Value.Kind !=
-                    ExceptionScopeKind.Protected)]);
+            leaveTargetsOf[item.Source] = _leaveTargets.Find(state, item.Source.Regions,
+            [
+                .. groupChildren.Select(child => new NestedLeaveTargets(child,
+                    _exceptionScopes.Find(item.Source, child)!.Value.Kind != ExceptionScopeKind.Protected,
+                    leaveTargetsOf[child])),
+            ]);
         }
         var methodEnd = state.Graph.MethodBody.Instructions[^1].NextOffset;
         // The groups whose parent structures its protected code as one range: the sequence reaches each of them as it
@@ -146,7 +106,107 @@ internal sealed class ExceptionGroupStructurer(
         // group is built by an iterator on a heap stack, its children before the rest of it, as a recursion would.
         var recursion = new HeapRecursion<StructuredExceptionGroupDraft>();
 
-        IEnumerable<HeapCall<StructuredExceptionGroupDraft>> Build(
+        var builder = new GroupBuilder(this, state, parents, childrenOf, protectedCodeAsOneRangeGroups, leaveTargetsOf,
+            methodEnd, reachedBySequence, recursion);
+
+        var topLevel = sources
+            .Where(source => !parents.ContainsKey(source))
+            .OrderBy(source => source.TryOffset)
+            .ToArray();
+        var builtTopLevel = new StructuredExceptionGroupDraft[topLevel.Length];
+        for (var index = topLevel.Length - 1; index >= 0; index--)
+        {
+            var built = recursion.Run(builder.Build(
+                topLevel[index],
+                index + 1 < topLevel.Length
+                    ? topLevel[index + 1].TryOffset
+                    : methodEnd));
+            builtTopLevel[index] = built;
+            state.ExceptionGroupsByEntry[state.Graph.GetBlockAtOffset(built.TryOffset).Index] = built;
+        }
+        return [.. builtTopLevel];
+    }
+
+
+    private static bool HoldsReachableBlock(int[] starts, int start, int end)
+    {
+        var low = 0;
+        var high = starts.Length;
+        while (low < high)
+        {
+            var middle = low + (high - low) / 2;
+            if (starts[middle] < start) low = middle + 1;
+            else high = middle;
+        }
+        return low < starts.Length && starts[low] < end;
+    }
+
+    // Each group's parent: of the groups with a scope (its try, a filter, a handler) holding the group from its try to
+    // the end of its code, the one whose scope is shortest, the earlier group on a tie. One sweep over the groups in try
+    // order with the scopes open there, which are nested in valid IL: the groups' nesting depth per
+    // group, not every group per group.
+    private static Dictionary<ExceptionGroupSource, ExceptionGroupSource> Parents(ExceptionGroupSource[] sources)
+    {
+        var scopes = new List<(int Start, int End, int Owner)>();
+        for (var owner = 0; owner < sources.Length; owner++)
+        {
+            var source = sources[owner];
+            scopes.Add((source.TryOffset, source.TryEnd, owner));
+            foreach (var region in source.Regions)
+            {
+                if (region.FilterOffset is int filter) scopes.Add((filter, region.HandlerOffset, owner));
+                scopes.Add((region.HandlerOffset, checked(region.HandlerOffset + region.HandlerLength), owner));
+            }
+        }
+        var byStart = scopes.OrderBy(scope => scope.Start).ToArray();
+        var parents = new Dictionary<ExceptionGroupSource, ExceptionGroupSource>();
+        var open = new List<(int Start, int End, int Owner)>();
+        var next = 0;
+        foreach (var child in Enumerable.Range(0, sources.Length).OrderBy(index => sources[index].TryOffset))
+        {
+            var start = sources[child].TryOffset;
+            var extent = sources[child].Extent;
+            while (next < byStart.Length && byStart[next].Start <= start) open.Add(byStart[next++]);
+            open.RemoveAll(scope => scope.End < start);
+            var best = -1;
+            var bestLength = 0;
+            foreach (var scope in open)
+            {
+                if (scope.Owner == child || scope.End < extent) continue;
+                var length = scope.End - scope.Start;
+                // Scopes of one length that hold the child are one range (regions nest), met in the groups' order.
+                if (best < 0 || length < bestLength)
+                {
+                    best = scope.Owner;
+                    bestLength = length;
+                }
+            }
+            if (best >= 0) parents.Add(sources[child], sources[best]);
+        }
+        return parents;
+    }
+    // One Structure call's group building: its iterator and the functions it calls are methods of a class, not local
+    // functions, because the iterator type of a local function nests in its closure's class without the
+    // CompilerGenerated attribute of its own, by which Coverlet tells an iterator's state dispatch from its branches.
+    private sealed class GroupBuilder(
+        ExceptionGroupStructurer owner,
+        ControlFlowStructuringState state,
+        Dictionary<ExceptionGroupSource, ExceptionGroupSource> parents,
+        Dictionary<ExceptionGroupSource, List<ExceptionGroupSource>> childrenOf,
+        IReadOnlySet<ExceptionGroupSource> protectedCodeAsOneRangeGroups,
+        Dictionary<ExceptionGroupSource, int[]> leaveTargetsOf,
+        int methodEnd,
+        HashSet<ExceptionGroupSource> reachedBySequence,
+        HeapRecursion<StructuredExceptionGroupDraft> recursion)
+    {
+        private readonly IExceptionScopeFinder _exceptionScopes = owner._exceptionScopes;
+        private readonly ILoopContinuationBuilder _loopContinuations = owner._loopContinuations;
+        private readonly IBlockRangeStructurer _ranges = owner._ranges;
+        private readonly INormalLeaveTargetFinder _leaveTargets = owner._leaveTargets;
+        private readonly ITerminalContinuationFinder _terminalContinuations = owner._terminalContinuations;
+        private readonly IContinuationExtentFinder _continuationExtents = owner._continuationExtents;
+
+        internal IEnumerable<HeapCall<StructuredExceptionGroupDraft>> Build(
             ExceptionGroupSource source,
             int continuationBoundary)
         {
@@ -421,24 +481,8 @@ internal sealed class ExceptionGroupStructurer(
             }
         }
 
-        var topLevel = sources
-            .Where(source => !parents.ContainsKey(source))
-            .OrderBy(source => source.TryOffset)
-            .ToArray();
-        var builtTopLevel = new StructuredExceptionGroupDraft[topLevel.Length];
-        for (var index = topLevel.Length - 1; index >= 0; index--)
-        {
-            var built = recursion.Run(Build(
-                topLevel[index],
-                index + 1 < topLevel.Length
-                    ? topLevel[index + 1].TryOffset
-                    : methodEnd));
-            builtTopLevel[index] = built;
-            state.ExceptionGroupsByEntry[state.Graph.GetBlockAtOffset(built.TryOffset).Index] = built;
-        }
-        return [.. builtTopLevel];
 
-        StructuredSequenceDraft MarkContinuationOwnership(
+        private StructuredSequenceDraft MarkContinuationOwnership(
             StructuredSequenceDraft sequence) => IsReturnContinuation(sequence)
                 ? new StructuredSequenceDraft([.. sequence.Regions
                     .Cast<StructuredBlockDraft>()
@@ -448,13 +492,13 @@ internal sealed class ExceptionGroupStructurer(
                     })])
                 : sequence;
 
-        bool MarkBlockContinuationOwnership(StructuredBlockDraft block)
+        private bool MarkBlockContinuationOwnership(StructuredBlockDraft block)
         {
             state.ContinuationOwnedBlocks.Add(block.Block.Index);
             return block.IsOriginal;
         }
 
-        static bool IsReturnContinuation(StructuredSequenceDraft sequence)
+        private static bool IsReturnContinuation(StructuredSequenceDraft sequence)
         {
             var blocks = sequence.Regions.OfType<StructuredBlockDraft>().ToArray();
             return blocks.Length == sequence.Regions.Length &&
@@ -463,7 +507,7 @@ internal sealed class ExceptionGroupStructurer(
                     .SequenceEqual([CilOperation.Return]);
         }
 
-        LoopRegion? FindInternalLoop(ExceptionGroupSource source, int target)
+        private LoopRegion? FindInternalLoop(ExceptionGroupSource source, int target)
         {
             var tryEntry = state.Graph.GetBlockAtOffset(source.TryOffset).Index;
             var targetBlock = state.Graph.GetBlockAtOffset(target).Index;
@@ -498,84 +542,13 @@ internal sealed class ExceptionGroupStructurer(
         // at a nop before the try). A loop inside the group breaks out of itself, not out of the group, so the
         // group's continuations cannot use its labels, even where the loop's exit is a continuation's target. Any
         // other header whose loop holds the try's entry is outside the protected code.
-        static bool HoldsGroup(LoopRegion loop, int tryEntry) => loop.Header != tryEntry;
+        private static bool HoldsGroup(LoopRegion loop, int tryEntry) => loop.Header != tryEntry;
 
-        bool IsInProtectedCode(ExceptionGroupSource group, int block)
+        private bool IsInProtectedCode(ExceptionGroupSource group, int block)
         {
             var offset = state.Graph.GetBlock(block).StartOffset;
             return offset >= group.TryOffset && offset < group.TryEnd;
         }
     }
 
-    private static bool HoldsReachableBlock(int[] starts, int start, int end)
-    {
-        var low = 0;
-        var high = starts.Length;
-        while (low < high)
-        {
-            var middle = low + (high - low) / 2;
-            if (starts[middle] < start) low = middle + 1;
-            else high = middle;
-        }
-        return low < starts.Length && starts[low] < end;
-    }
-
-    // Each group's parent: of the groups with a scope (its try, a filter, a handler) holding the group from its try to
-    // the end of its last handler, the one whose scope is shortest, the earlier group on a tie. One sweep over the
-    // groups in try order with the scopes open there, which are nested in valid IL: the groups' nesting depth per
-    // group, not every group per group.
-    // Whether the child's handlers follow its try, so its span from its try to its last handler holds all of it, and
-    // that span lies wholly in the group's try or in one of its handlers.
-    private static bool Regular(ExceptionGroupSource group, ExceptionGroupSource child)
-    {
-        var extent = child.Extent;
-        if (child.TryEnd > extent || child.Regions.Any(region => region.HandlerOffset < child.TryOffset)) return false;
-        if (child.TryOffset >= group.TryOffset && extent <= group.TryEnd) return true;
-        foreach (var region in group.Regions)
-        {
-            if (child.TryOffset >= region.HandlerOffset && extent <= region.HandlerOffset + region.HandlerLength) return true;
-        }
-        return false;
-    }
-
-    private static Dictionary<ExceptionGroupSource, ExceptionGroupSource> Parents(ExceptionGroupSource[] sources)
-    {
-        var scopes = new List<(int Start, int End, int Owner)>();
-        for (var owner = 0; owner < sources.Length; owner++)
-        {
-            var source = sources[owner];
-            scopes.Add((source.TryOffset, source.TryEnd, owner));
-            foreach (var region in source.Regions)
-            {
-                if (region.FilterOffset is int filter) scopes.Add((filter, region.HandlerOffset, owner));
-                scopes.Add((region.HandlerOffset, checked(region.HandlerOffset + region.HandlerLength), owner));
-            }
-        }
-        var byStart = scopes.OrderBy(scope => scope.Start).ToArray();
-        var parents = new Dictionary<ExceptionGroupSource, ExceptionGroupSource>();
-        var open = new List<(int Start, int End, int Owner)>();
-        var next = 0;
-        foreach (var child in Enumerable.Range(0, sources.Length).OrderBy(index => sources[index].TryOffset))
-        {
-            var start = sources[child].TryOffset;
-            var extent = sources[child].Extent;
-            while (next < byStart.Length && byStart[next].Start <= start) open.Add(byStart[next++]);
-            open.RemoveAll(scope => scope.End < start);
-            var best = -1;
-            var bestLength = 0;
-            foreach (var scope in open)
-            {
-                if (scope.Owner == child || scope.End < extent) continue;
-                var length = scope.End - scope.Start;
-                // Scopes of one length that hold the child are one range (regions nest), met in the groups' order.
-                if (best < 0 || length < bestLength)
-                {
-                    best = scope.Owner;
-                    bestLength = length;
-                }
-            }
-            if (best >= 0) parents.Add(sources[child], sources[best]);
-        }
-        return parents;
-    }
 }

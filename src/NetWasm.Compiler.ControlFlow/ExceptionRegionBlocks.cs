@@ -116,7 +116,7 @@ internal sealed class ExceptionRegionBlocks
         {
             return false;
         }
-        var filter = LowerBound(_filters, offset);
+        var filter = AtOrAbove(_filters, offset);
         return (filter == _filters.Length || _filters[filter] >= end) && whole;
     }
 
@@ -148,12 +148,12 @@ internal sealed class ExceptionRegionBlocks
         return true;
     }
 
-    private static int LowerBound(int[] sorted, int value)
+    // The index of a value of the sorted array equal to the given one, else of the first above it: only its value is
+    // read, which is the same whichever of equal values it is.
+    private static int AtOrAbove(int[] sorted, int value)
     {
         var index = Array.BinarySearch(sorted, value);
-        if (index < 0) return ~index;
-        while (index > 0 && sorted[index - 1] == value) index--;
-        return index;
+        return index < 0 ? ~index : index;
     }
 
     private static bool Holds((int Start, int End) range, int offset) => offset >= range.Start && offset < range.End;

@@ -328,6 +328,8 @@ public sealed class StructuredMethodValidatorTests
         {
             Body = new([new New.StructuredExceptionRegion(new(9), null)]),
         }));
+        Assert.Equal("Unknown structured region UnknownRegion.", Assert.Throws<InvalidOperationException>(() =>
+            ValidateTargets(method with { Body = new([new UnknownRegion()]) })).Message);
         // A switch's every target is a label around it.
         Assert.Throws<InvalidOperationException>(() => ValidateTargets(method with
         {
@@ -1285,4 +1287,6 @@ public sealed class StructuredMethodValidatorTests
     {
         public void Validate(New.StructuredMethod method) => calls.Add("edges");
     }
+
+    private sealed record UnknownRegion : New.StructuredRegion;
 }

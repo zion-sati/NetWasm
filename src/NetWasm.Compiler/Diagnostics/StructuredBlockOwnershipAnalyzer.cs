@@ -14,25 +14,35 @@ internal sealed class StructuredBlockOwnershipAnalyzer : IStructuredBlockOwnersh
     {
         ArgumentNullException.ThrowIfNull(method);
 
-        var visits = ImmutableArray.CreateBuilder<StructuredBlockOwnershipVisit>();
-        var firstPaths = new Dictionary<Structured.StructuredBlockId, StructuredBlockOwnershipPath>();
-        var groups = new HashSet<Structured.StructuredExceptionGroupId>();
+        var walk = new Walk(method);
         // The walk holds the structured code's nesting in a heap stack (HeapRecursion), each sequence and group an
         // iterator that yields the walks it needs.
         new Structured.HeapRecursion<ValueTuple>().Run(
-            VisitSequence(method.Body, StructuredBlockOwnershipPath.Root("Body")));
-        return visits.ToImmutable();
+            walk.VisitSequence(method.Body, StructuredBlockOwnershipPath.Root("Body")));
+        return walk.Visits.ToImmutable();
+    }
 
-        void Record(Structured.StructuredBlockOccurrence occurrence, StructuredBlockOwnershipPath path)
+    // One analysis's state. Its walks are methods of a class, not local functions: the iterator types of local
+    // functions nest in their closure's class without the CompilerGenerated attribute of their own, by which Coverlet
+    // tells an iterator's state dispatch from the method's branches.
+    private sealed class Walk(Structured.StructuredMethod method)
+    {
+        private readonly Dictionary<Structured.StructuredBlockId, StructuredBlockOwnershipPath> _firstPaths = [];
+        private readonly HashSet<Structured.StructuredExceptionGroupId> _groups = [];
+
+        public ImmutableArray<StructuredBlockOwnershipVisit>.Builder Visits { get; } =
+            ImmutableArray.CreateBuilder<StructuredBlockOwnershipVisit>();
+
+        private void Record(Structured.StructuredBlockOccurrence occurrence, StructuredBlockOwnershipPath path)
         {
             if (occurrence.Role != Structured.StructuredBlockRole.Owner)
                 return;
-            firstPaths.TryGetValue(occurrence.Block, out var firstPath);
-            visits.Add(new StructuredBlockOwnershipVisit(occurrence.Block.Value, path, firstPath));
-            firstPaths.TryAdd(occurrence.Block, path);
+            _firstPaths.TryGetValue(occurrence.Block, out var firstPath);
+            Visits.Add(new StructuredBlockOwnershipVisit(occurrence.Block.Value, path, firstPath));
+            _firstPaths.TryAdd(occurrence.Block, path);
         }
 
-        IEnumerable<Structured.HeapCall<ValueTuple>> VisitSequence(
+        internal IEnumerable<Structured.HeapCall<ValueTuple>> VisitSequence(
             Structured.StructuredSequence sequence,
             StructuredBlockOwnershipPath path)
         {
@@ -112,11 +122,11 @@ internal sealed class StructuredBlockOwnershipAnalyzer : IStructuredBlockOwnersh
             yield return Structured.HeapCall.Return(default(ValueTuple));
         }
 
-        IEnumerable<Structured.HeapCall<ValueTuple>> VisitGroup(
+        private IEnumerable<Structured.HeapCall<ValueTuple>> VisitGroup(
             Structured.StructuredExceptionGroupId groupId,
             StructuredBlockOwnershipPath path)
         {
-            if (!groups.Add(groupId))
+            if (!_groups.Add(groupId))
             {
                 yield return Structured.HeapCall.Return(default(ValueTuple));
                 yield break;

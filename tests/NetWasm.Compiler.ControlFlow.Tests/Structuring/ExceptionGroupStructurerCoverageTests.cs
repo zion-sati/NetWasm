@@ -385,13 +385,6 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public int[] Find(
             ControlFlowStructuringState state,
             IEnumerable<CilExceptionRegion> regions,
-            IReadOnlyCollection<ExceptionGroupSource> excluded,
-            IReadOnlyCollection<ExceptionGroupSource> handlerExcluded) =>
-            targets.GetValueOrDefault(regions.First().TryOffset, []);
-
-        public int[] Find(
-            ControlFlowStructuringState state,
-            IEnumerable<CilExceptionRegion> regions,
             IReadOnlyCollection<NestedLeaveTargets> children) =>
             targets.GetValueOrDefault(regions.First().TryOffset, []);
     }
@@ -399,13 +392,6 @@ public sealed class ExceptionGroupStructurerCoverageTests
     private sealed class FixedNormalLeaveTargetFinder(int[] targets) :
         INormalLeaveTargetFinder
     {
-        public int[] Find(
-            ControlFlowStructuringState state,
-            IEnumerable<CilExceptionRegion> regions,
-            IReadOnlyCollection<ExceptionGroupSource> excluded,
-            IReadOnlyCollection<ExceptionGroupSource> handlerExcluded) =>
-            regions.First().TryOffset == 0 ? targets : [];
-
         public int[] Find(
             ControlFlowStructuringState state,
             IEnumerable<CilExceptionRegion> regions,

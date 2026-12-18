@@ -121,6 +121,27 @@ public sealed class TypeTestInstructionEmitterTests
         Assert.True(ContainsManagedThrow(GetCodeBytes(request)));
     }
 
+    // An isinst no allocated type passes clears the value outright: nothing to read, nothing to throw.
+    [Fact]
+    public void PlannedIsInstanceWithNoMatchingTypesClearsTheValue()
+    {
+        var caller = CreateCaller();
+        var request = WithSite(
+            CreateRequest(CilOperation.IsInstance),
+            caller,
+            []);
+
+        AsTypeTest(CreateEmitter()).Test(
+            request,
+            GetCodeWriter(request),
+            returnNullOnFailure: true);
+
+        var code = GetCodeBytes(request);
+        Assert.DoesNotContain(WasmOpcodes.I32Load, code);
+        Assert.Contains(WasmOpcodes.LocalSet, code);
+        Assert.False(ContainsManagedThrow(code));
+    }
+
     [Fact]
     public void PlannedSiteReturnsNullForOneMatchingType()
     {

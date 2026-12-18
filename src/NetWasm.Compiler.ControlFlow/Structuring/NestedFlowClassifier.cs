@@ -124,13 +124,7 @@ internal sealed class NestedFlowClassifier : INestedFlowClassifier
                 Close(open, groups, offset);
                 innermost[block.Index] = open.Count == 0 ? -1 : open.Peek();
             }
-            for (; next < order.Length; next++)
-            {
-                var group = order[next];
-                Close(open, groups, groups[group].Source.TryOffset);
-                parent[group] = open.Count == 0 ? -1 : open.Peek();
-                open.Push(group);
-            }
+            // Every try starts a block (the graph puts a boundary at each region's start), so every group has opened.
             var levels = 1;
             while ((1 << levels) < groups.Count) levels++;
             var up = new int[levels][];

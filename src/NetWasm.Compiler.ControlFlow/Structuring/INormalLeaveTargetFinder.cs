@@ -8,9 +8,6 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal interface INormalLeaveTargetFinder
 {
-    // From the group's nested groups, every one of them: the group's own code and each of theirs is read.
-    int[] Find(ControlFlowStructuringState state, IEnumerable<CilExceptionRegion> regions, IReadOnlyCollection<ExceptionGroupSource> excluded, IReadOnlyCollection<ExceptionGroupSource> handlerExcluded);
-
     // From the group's children, each with the targets already found for it: only the group's own code is read.
     int[] Find(ControlFlowStructuringState state, IEnumerable<CilExceptionRegion> regions, IReadOnlyCollection<NestedLeaveTargets> children);
 }

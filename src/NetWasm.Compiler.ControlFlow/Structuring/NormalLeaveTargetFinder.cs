@@ -10,60 +10,13 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 // The targets of the leaves that take control out of a group normally. Only the blocks inside the group's own try and
-// handlers are read, found by a binary search over the method's block starts (sorted once per graph), and a leave's
-// test against the group's nested groups is a binary search over their merged spans: the cost is the group's own
-// code, not the method's for every group.
+// handlers are read, found by a binary search over the method's block starts (sorted once per graph), and its
+// children's ranges are skipped by a binary search over them: the cost is the group's own code, not the method's for
+// every group.
 internal sealed class NormalLeaveTargetFinder : INormalLeaveTargetFinder
 {
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ControlFlowGraph, BasicBlock[]> s_byStart =
         new();
-
-    public int[] Find(ControlFlowStructuringState state,
-        IEnumerable<CilExceptionRegion> regions,
-        IReadOnlyCollection<ExceptionGroupSource> excluded,
-        IReadOnlyCollection<ExceptionGroupSource> handlerExcluded)
-    {
-        var array = regions.ToArray();
-        var tryOffset = array[0].TryOffset;
-        var tryEnd = checked(tryOffset + array[0].TryLength);
-        (int Start, int End)[] ranges = [.. array
-            .Select(region => (
-                region.HandlerOffset,
-                checked(region.HandlerOffset + region.HandlerLength)))
-            .Prepend((tryOffset, tryEnd))];
-        var children = Merge(excluded);
-        var handlerChildren = Merge(handlerExcluded);
-        var blocks = s_byStart.GetValue(state.Graph, graph => [.. graph.Blocks.OrderBy(block => block.StartOffset)]);
-        var visited = new HashSet<int>();
-        var targets = new HashSet<int>();
-        foreach (var (start, end) in ranges)
-        {
-            for (var index = FirstAtOrAfter(blocks, start); index < blocks.Length && blocks[index].StartOffset < end; index++)
-            {
-                var block = blocks[index];
-                if (!state.Graph.ReachableBlocks.Contains(block.Index) || !visited.Add(block.Index)) continue;
-                foreach (var instruction in block.Instructions)
-                {
-                    if (instruction.Operation != CilOperation.Leave) continue;
-                    var target = ((CilOperand.BranchTarget)instruction.Operand).Offset;
-                    // A leave from a group inside a handler stays that group's own unless it
-                    // leaves the handler too, as a continue through a finally in a loop's catch
-                    // handler does: then this region continues there as well, so the nested
-                    // group's continuation routes through this one.
-                    if (Holds(handlerChildren, block.StartOffset))
-                    {
-                        if (!InAny(ranges, target)) targets.Add(target);
-                        continue;
-                    }
-                    // A child's leave stays inside this region only when its target
-                    // does; a backward leave to a loop header before the region
-                    // leaves it too.
-                    if (!(Holds(children, block.StartOffset) && target >= tryOffset && target < tryEnd)) targets.Add(target);
-                }
-            }
-        }
-        return [.. targets.Order()];
-    }
 
     // A leave that leaves a group leaves each child it lies in: out of the group's try, it is out of a child there, and
     // out of all the group's ranges, out of a child in a handler. So a child's targets hold every leave of its code that
@@ -85,8 +38,6 @@ internal sealed class NormalLeaveTargetFinder : INormalLeaveTargetFinder
                 region.HandlerOffset,
                 checked(region.HandlerOffset + region.HandlerLength)))
             .Prepend((tryOffset, tryEnd))];
-        var spans = Merge([.. children.Select(child => child.Group)]);
-        var handlerSpans = Merge([.. children.Where(child => child.InHandler).Select(child => child.Group)]);
         // The children's own ranges in order: their targets cover the blocks there.
         var covered = children
             .SelectMany(child => child.Group.Regions
@@ -110,16 +61,20 @@ internal sealed class NormalLeaveTargetFinder : INormalLeaveTargetFinder
                 }
                 index++;
                 if (!state.Graph.ReachableBlocks.Contains(block.Index)) continue;
+                // Each of the group's own leaves leaves the group: LeaveRewriter makes a leave that exits no block a
+                // branch, a leave never enters a handler, and the try reentry lowerer gives a catch's leave into its own
+                // try an entry point outside the try. A leave that stays would make a continuation inside the group.
                 foreach (var instruction in block.Instructions)
                 {
                     if (instruction.Operation != CilOperation.Leave) continue;
                     var target = ((CilOperand.BranchTarget)instruction.Operand).Offset;
-                    if (Holds(handlerSpans, block.StartOffset))
+                    if (InAny(ranges, target))
                     {
-                        if (!InAny(ranges, target)) targets.Add(target);
-                        continue;
+                        throw new InvalidOperationException(
+                            $"The leave at IL_{instruction.Offset:x4} stays in its exception group; a leave that exits " +
+                            "no block reaches structuring as a branch.");
                     }
-                    if (!(Holds(spans, block.StartOffset) && target >= tryOffset && target < tryEnd)) targets.Add(target);
+                    targets.Add(target);
                 }
             }
         }
@@ -154,38 +109,6 @@ internal sealed class NormalLeaveTargetFinder : INormalLeaveTargetFinder
             if (offset >= start && offset < end) return true;
         }
         return false;
-    }
-
-    // The groups' spans, each from its try to the end of its last handler, merged and in order.
-    private static (int Start, int End)[] Merge(IReadOnlyCollection<ExceptionGroupSource> groups)
-    {
-        var merged = new List<(int Start, int End)>();
-        foreach (var (start, end) in groups.Select(group => (group.TryOffset, group.Extent)).OrderBy(span => span.TryOffset))
-        {
-            if (merged.Count > 0 && start <= merged[^1].End)
-            {
-                merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, end));
-            }
-            else
-            {
-                merged.Add((start, end));
-            }
-        }
-        return [.. merged];
-    }
-
-    // Whether one of the merged spans holds the offset.
-    private static bool Holds((int Start, int End)[] spans, int offset)
-    {
-        var low = 0;
-        var high = spans.Length;
-        while (low < high)
-        {
-            var middle = low + (high - low) / 2;
-            if (spans[middle].Start <= offset) low = middle + 1;
-            else high = middle;
-        }
-        return low > 0 && offset < spans[low - 1].End;
     }
 
     private static int FirstAtOrAfter(BasicBlock[] blocks, int offset)

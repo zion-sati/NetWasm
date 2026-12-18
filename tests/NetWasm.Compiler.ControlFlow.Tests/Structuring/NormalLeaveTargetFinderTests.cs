@@ -17,8 +17,6 @@ public sealed class NormalLeaveTargetFinderTests
         var finder = new NormalLeaveTargetFinder();
 
         Assert.Equal([5], ((INormalLeaveTargetFinder)finder).Find(
-            state, body.ExceptionRegions, [], []));
-        Assert.Equal([5], ((INormalLeaveTargetFinder)finder).Find(
             state, body.ExceptionRegions, Array.Empty<NestedLeaveTargets>()));
     }
 
@@ -37,11 +35,8 @@ public sealed class NormalLeaveTargetFinderTests
     {
         var body = UnconditionalLoopStructuringTests.NestedLeaveToHeader();
         var state = new ControlFlowStructuringState(Validate(body));
-        var finder = new NormalLeaveTargetFinder();
         var inner = new ExceptionGroupSource(2, 4, [body.ExceptionRegions[0]]);
 
-        Assert.Equal([0, 10], ((INormalLeaveTargetFinder)finder).Find(
-            state, [body.ExceptionRegions[1]], [inner], []));
         Assert.Equal([0, 10], FromChildren(state, [body.ExceptionRegions[1]], inner, inHandler: false));
     }
 
@@ -50,13 +45,10 @@ public sealed class NormalLeaveTargetFinderTests
     {
         var body = BodyWithLeavesFromAFinallyInACatchHandler();
         var state = new ControlFlowStructuringState(Validate(body));
-        var finder = new NormalLeaveTargetFinder();
         var inner = new ExceptionGroupSource(3, 4, [body.ExceptionRegions[0]]);
 
         // The handler's own leave goes to 9; the inner try's leave to 8 stays in the handler,
         // and its leave to 11 leaves the handler as well, so the catch region continues there.
-        Assert.Equal([9, 11], ((INormalLeaveTargetFinder)finder).Find(
-            state, [body.ExceptionRegions[1]], [inner], [inner]));
         Assert.Equal([9, 11], FromChildren(state, [body.ExceptionRegions[1]], inner, inHandler: true));
     }
 
@@ -69,8 +61,6 @@ public sealed class NormalLeaveTargetFinderTests
         var state = new ControlFlowStructuringState(Validate(body));
         var inner = new ExceptionGroupSource(3, 4, [body.ExceptionRegions[0]]);
 
-        Assert.Equal([0, 10], ((INormalLeaveTargetFinder)new NormalLeaveTargetFinder()).Find(
-            state, [body.ExceptionRegions[1]], [inner], [inner]));
         Assert.Equal([0, 10], FromChildren(state, [body.ExceptionRegions[1]], inner, inHandler: true));
     }
 

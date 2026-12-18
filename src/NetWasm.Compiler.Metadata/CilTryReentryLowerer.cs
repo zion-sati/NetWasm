@@ -271,11 +271,13 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
         int offset,
         int target)
     {
-        if (nesting is null || !nesting.InnermostAt.TryGetValue(offset, out var from) ||
-            !nesting.InnermostAt.TryGetValue(target, out var to))
+        // A scan answers zones that overlap without nesting, or a target where no instruction starts. The nesting holds
+        // every instruction's offset, the leave's among them.
+        if (nesting is null || !nesting.InnermostAt.TryGetValue(target, out var to))
         {
-            return [.. ZonesAround(nesting, exceptionRegions, target).Where(zone => !source(zone))];
+            return [.. Zones(exceptionRegions, target).Where(zone => !source(zone))];
         }
+        var from = nesting.InnermostAt[offset];
         var entered = new List<Zone>();
         for (var range = to;
              range >= 0 && !(from >= 0 && nesting.Enter[range] <= nesting.Enter[from] && nesting.Exit[from] <= nesting.Exit[range]);
@@ -302,24 +304,6 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
             nesting.Ranges.TryGetValue((zone.Start, zone.End), out var range) &&
             nesting.Enter[range] <= nesting.Enter[innermost] && nesting.Exit[innermost] <= nesting.Exit[range] &&
             Array.IndexOf(nesting.RangeZones[range], zone) >= 0;
-    }
-
-    // The zones around the offset: those of its innermost range and that range's parents.
-    private static IEnumerable<Zone> ZonesAround(
-        ZoneNesting? nesting,
-        ImmutableArray<CilExceptionRegion> exceptionRegions,
-        int offset)
-    {
-        if (nesting is null || !nesting.InnermostAt.TryGetValue(offset, out var innermost))
-        {
-            return Zones(exceptionRegions, offset);
-        }
-        var zones = new List<Zone>();
-        for (var range = innermost; range >= 0; range = nesting.Parents[range])
-        {
-            zones.AddRange(nesting.RangeZones[range]);
-        }
-        return zones;
     }
 
     private static HashSet<Zone> Zones(ImmutableArray<CilExceptionRegion> exceptionRegions, int offset)

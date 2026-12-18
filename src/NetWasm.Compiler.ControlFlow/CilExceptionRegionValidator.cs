@@ -67,10 +67,17 @@ internal sealed class CilExceptionRegionValidator : ICilExceptionRegionValidator
             }
         }
 
-        var zones = CreateZones(body);
-        ValidateTransfers(
-            body,
-            ExceptionZones.Create(body, zones, nestedZones));
+        var zones = ExceptionZones.Create(body, CreateZones(body), nestedZones);
+        // No region starts inside a filter, as CoreCLR's JIT refuses a protected block within one: a filter is
+        // straight-line code to its endfilter, so a try there could only end by throwing.
+        foreach (var region in body.ExceptionRegions)
+        {
+            if (zones.InFilter(region.TryOffset) || zones.InFilter(region.HandlerOffset))
+            {
+                throw Invalid(body, region.TryOffset, "exception region appears within an exception filter");
+            }
+        }
+        ValidateTransfers(body, zones);
 
         void ValidateFilter(CilExceptionRegion region)
         {
@@ -457,7 +464,7 @@ internal sealed class CilExceptionRegionValidator : ICilExceptionRegionValidator
 
         public bool InCatch(int offset) => _tree?.InCatch(offset) ?? _sets.InCatch(offset);
 
-        // Every zone around the offset is a try (true when there is none).
+        // Every zone around the offset, which is inside one, is a try.
         public bool OnlyInTries(int offset) => _tree?.OnlyInTries(offset) ?? _sets.OnlyInTries(offset);
 
         // The same zones are around both offsets.
@@ -555,21 +562,17 @@ internal sealed class CilExceptionRegionValidator : ICilExceptionRegionValidator
             var parent = new int[zones.Length];
             var traits = new ZoneTraits[zones.Length];
             var nearest = new int[zones.Length];
-            // The open zones, each inside the one under it, so their ends never rise toward the top.
+            // The open zones, each inside the one under it, so their ends never rise toward the top. Validate put every
+            // zone's start and end at an instruction or the method's end, so each opens and closes at an instruction.
             var open = new Stack<int>();
             var next = 0;
             for (var index = 0; index < instructions.Length; index++)
             {
                 var offset = instructions[index].Offset;
-                while (open.TryPeek(out var top) && zones[top].End <= offset)
-                {
-                    if (zones[top].End != offset) return null;
-                    open.Pop();
-                }
-                while (next < order.Length && zones[order[next]].Start <= offset)
+                while (open.TryPeek(out var top) && zones[top].End == offset) open.Pop();
+                while (next < order.Length && zones[order[next]].Start == offset)
                 {
                     var zone = order[next++];
-                    if (zones[zone].Start != offset) return null;
                     var holder = open.TryPeek(out var top) ? top : None;
                     // A zone that starts inside another and ends past it overlaps it without nesting.
                     if (holder != None && zones[zone].End > zones[holder].End) return null;
@@ -593,8 +596,7 @@ internal sealed class CilExceptionRegionValidator : ICilExceptionRegionValidator
                 }
                 innermost[index] = open.TryPeek(out var inner) ? inner : None;
             }
-            // Every zone starts at an instruction (Validate checks its range), so none is left unopened.
-            return next == order.Length ? new(instructions, zones, innermost, parent, traits, nearest) : null;
+            return new(instructions, zones, innermost, parent, traits, nearest);
         }
 
         public bool InAny(int offset) => At(offset) != None;
@@ -605,8 +607,7 @@ internal sealed class CilExceptionRegionValidator : ICilExceptionRegionValidator
 
         public bool InCatch(int offset) => Has(At(offset), ZoneTraits.Catch);
 
-        public bool OnlyInTries(int offset) =>
-            At(offset) is var zone && (zone == None || Has(zone, ZoneTraits.OnlyTries));
+        public bool OnlyInTries(int offset) => Has(At(offset), ZoneTraits.OnlyTries);
 
         public bool Same(int left, int right) => At(left) == At(right);
 

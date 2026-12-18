@@ -77,6 +77,8 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
                     throw new InvalidOperationException("A structured loop break has no enclosing loop.");
                 case StructuredLoopContinue when scope.LoopDepth == 0:
                     throw new InvalidOperationException("A structured loop continuation has no enclosing loop.");
+                case StructuredLoopBreak or StructuredLoopContinue:
+                    break;
                 case StructuredDispatcherContinue continuation:
                     if (scope.DispatcherDepth == 0)
                         throw new InvalidOperationException("A dispatcher continuation has no enclosing dispatcher.");
@@ -118,9 +120,13 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
                                 "A structured switch has no enclosing labeled block for a target.");
                     }
                     break;
-                case StructuredLabelBranch branch when !scope.Labels.Contains(branch.Target):
-                    throw new InvalidOperationException(
-                        "A structured label branch has no enclosing labeled block or loop for its target.");
+                case StructuredLabelBranch branch:
+                    if (!scope.Labels.Contains(branch.Target))
+                        throw new InvalidOperationException(
+                            "A structured label branch has no enclosing labeled block or loop for its target.");
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown structured region {region.GetType().Name}.");
             }
         }
 

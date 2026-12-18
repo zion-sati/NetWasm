@@ -280,6 +280,68 @@ public sealed class CilExceptionRegionValidatorTests
         _ = CreateGraphBuilder().Build(fault);
     }
 
+    // CoreCLR's JIT refuses a protected block within a filter, which is straight-line code to its endfilter: a try there
+    // could end only by throwing, and a catch there only by throwing again.
+    [Fact]
+    public void ATryInsideAFilterIsRefused()
+    {
+        var body = Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.Nop),
+            I(1, CilOperation.Leave, new CilOperand.BranchTarget(10)),
+            I(2, CilOperation.Nop),
+            I(3, CilOperation.LoadNull),
+            I(4, CilOperation.Throw),
+            I(5, CilOperation.Throw),
+            I(6, CilOperation.LoadNull),
+            I(7, CilOperation.EndFilter),
+            I(8, CilOperation.Pop),
+            I(9, CilOperation.Leave, new CilOperand.BranchTarget(10)),
+            I(10, CilOperation.Return)) with
+        {
+            ExceptionRegions =
+            [
+                new CilExceptionRegion(CilExceptionRegionKind.Catch, 3, 2, 5, 1, Key(0x02000002), null),
+                new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 2, 8, 2, null, 2),
+            ],
+        };
+
+        AssertDiagnostic(
+            () => CreateExceptionRegionValidator().Validate(body, body.Instructions[^1].NextOffset),
+            "exception region appears within an exception filter");
+    }
+
+    [Fact]
+    public void AHandlerInsideAFilterIsRefused()
+    {
+        var body = Body(
+            CliValueKind.Void,
+            1,
+            [],
+            I(0, CilOperation.Leave, new CilOperand.BranchTarget(8)),
+            I(1, CilOperation.Leave, new CilOperand.BranchTarget(8)),
+            I(2, CilOperation.Nop),
+            I(3, CilOperation.Throw),
+            I(4, CilOperation.LoadNull),
+            I(5, CilOperation.EndFilter),
+            I(6, CilOperation.Pop),
+            I(7, CilOperation.Leave, new CilOperand.BranchTarget(8)),
+            I(8, CilOperation.Return)) with
+        {
+            ExceptionRegions =
+            [
+                new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 1, 3, 1, Key(0x02000002), null),
+                new CilExceptionRegion(CilExceptionRegionKind.Filter, 0, 2, 6, 2, null, 2),
+            ],
+        };
+
+        AssertDiagnostic(
+            () => CreateExceptionRegionValidator().Validate(body, body.Instructions[^1].NextOffset),
+            "exception region appears within an exception filter");
+    }
+
     [Fact]
     public void RejectsBranchesIntoFiltersAndUnknownExceptionKinds()
     {
