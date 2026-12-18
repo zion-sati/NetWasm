@@ -16,7 +16,10 @@ internal sealed class ComponentReallocateIntrinsicEmitter(
         {
             code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Local(index, CliValueKind.NativeInt)))));
         }
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.ComponentReallocate)))));
+        var importIndex = runtimeImports.Resolve(
+            RuntimeImportSymbol.ComponentReallocate,
+            request.Instruction.Context.RuntimeImportSelection);
+        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)importIndex)));
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned((uint)(request.Local(0, CliValueKind.NativeInt)))));
     }
 }
