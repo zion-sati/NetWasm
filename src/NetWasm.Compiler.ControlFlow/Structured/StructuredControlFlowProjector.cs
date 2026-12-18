@@ -41,50 +41,35 @@ internal sealed class StructuredControlFlowProjector : IStructuredControlFlowPro
             _ => throw new InvalidOperationException("Unknown legacy exception part."),
         };
 
-    // A loop, not a query: this recurses once per nesting level (a dispatcher nests one per exit), and the
-    // browser compiler runs on the engine's stack, which a query's extra frames per level run out of.
     private static StructuredSequence ProjectSequence(
         Draft.StructuredSequenceDraft sequence,
         Draft.StructuredMethodDraft method,
         ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition> definitions,
         ImmutableDictionary<Draft.StructuredExceptionGroupDraft, StructuredExceptionGroupId> groupIds,
-        Draft.StructuredExceptionGroupDraft? activeGroup)
-    {
-        var regions = ImmutableArray.CreateBuilder<StructuredRegion>(sequence.Regions.Length);
-        foreach (var region in sequence.Regions)
-        {
-            regions.Add(ProjectRegion(region, method, definitions, groupIds, activeGroup));
-        }
+        Draft.StructuredExceptionGroupDraft? activeGroup) =>
+        new SequenceProjection(method, definitions, groupIds, activeGroup).Rebuild(sequence);
 
-        return new(regions.MoveToImmutable());
-    }
-
-    private static StructuredRegion ProjectRegion(
-        Draft.StructuredRegionDraft region,
+    // A draft sequence's regions as structured regions, without recursion: an occurrence's role and continuation come
+    // from its definition and the active group. A conditional's or loop's condition is projected before its bodies, a
+    // post-test loop's after its body, and a dispatcher's blocks before its exits.
+    private sealed class SequenceProjection(
         Draft.StructuredMethodDraft method,
         ImmutableDictionary<StructuredBlockId, StructuredBlockDefinition> definitions,
         ImmutableDictionary<Draft.StructuredExceptionGroupDraft, StructuredExceptionGroupId> groupIds,
-        Draft.StructuredExceptionGroupDraft? activeGroup) => region switch
+        Draft.StructuredExceptionGroupDraft? activeGroup) :
+        Draft.StructuredSequenceDraftRebuilder<StructuredRegion, StructuredSequence, Projected>
+    {
+        protected override StructuredRegion RebuildLeaf(Draft.StructuredRegionDraft region) => region switch
         {
-            Draft.StructuredBlockDraft block => new StructuredCode(Occurrence(
-                block.Block,
-            block.IsOriginal,
-            method,
-            definitions,
-                activeGroup)),
+            Draft.StructuredBlockDraft block => new StructuredCode(Occurrence(block.Block, block.IsOriginal)),
             Draft.StructuredLoopBreakDraft => new StructuredLoopBreak(),
             Draft.StructuredLoopContinueDraft => new StructuredLoopContinue(),
-            Draft.StructuredDispatcherContinueDraft continuation => new StructuredDispatcherContinue(new(continuation.TargetBlock)),
-            Draft.StructuredLabeledBlockDraft block => new StructuredLabeledBlock(
-                new(block.NextBlock),
-                ProjectSequence(block.Body, method, definitions, groupIds, activeGroup)),
-            Draft.StructuredLabeledLoopDraft loop => new StructuredLabeledLoop(
-                new(loop.HeaderBlock),
-                ProjectSequence(loop.Body, method, definitions, groupIds, activeGroup)),
+            Draft.StructuredDispatcherContinueDraft continuation =>
+                new StructuredDispatcherContinue(new(continuation.TargetBlock)),
             Draft.StructuredLabelBranchDraft branch => new StructuredLabelBranch(new(branch.TargetBlock)),
             Draft.StructuredSwitchDraft table => new StructuredSwitch(
-                Occurrence(table.Head, table.IsOriginal, method, definitions, activeGroup),
-                [.. table.Chain.Select(block => Occurrence(block, table.IsOriginal, method, definitions, activeGroup))],
+                Occurrence(table.Head, table.IsOriginal),
+                [.. table.Chain.Select(block => Occurrence(block, table.IsOriginal))],
                 [.. table.Cases.Select(target => new StructuredBlockId(target))],
                 new(table.Default)),
             Draft.StructuredExceptionRegionDraft exception => new StructuredExceptionRegion(
@@ -95,27 +80,75 @@ internal sealed class StructuredControlFlowProjector : IStructuredControlFlowPro
                     .Select(index => new StructuredContinuationId(index))
                     .ToImmutableHashSet(),
             },
-            Draft.StructuredDispatcherDraft dispatcher => ProjectDispatcher(dispatcher, method, definitions, groupIds, activeGroup),
-            Draft.StructuredIfDraft conditional => new StructuredIf(
-                Occurrence(conditional.ConditionBlock, conditional.IsOriginal, method, definitions, activeGroup),
-                ProjectSequence(conditional.WhenTrue, method, definitions, groupIds, activeGroup),
-                ProjectSequence(conditional.WhenFalse, method, definitions, groupIds, activeGroup)),
-            Draft.StructuredLoopDraft loop => new StructuredLoop(
-                loop.ConditionBlock is { } condition
-                    ? Occurrence(condition, loop.IsOriginal, method, definitions, activeGroup)
-                    : null,
-                loop.ContinueWhenConditionTrue,
-                ProjectSequence(loop.Body, method, definitions, groupIds, activeGroup),
-                ProjectSequence(loop.ContinueBody, method, definitions, groupIds, activeGroup),
-                ProjectSequence(loop.ExitBody, method, definitions, groupIds, activeGroup)),
-            Draft.StructuredPostTestLoopDraft loop => new StructuredPostTestLoop(
-                ProjectSequence(loop.Body, method, definitions, groupIds, activeGroup),
-                Occurrence(loop.ConditionBlock, loop.IsOriginal, method, definitions, activeGroup),
-                loop.ContinueWhenConditionTrue,
-                ProjectSequence(loop.ContinueBody, method, definitions, groupIds, activeGroup),
-                ProjectSequence(loop.ExitBody, method, definitions, groupIds, activeGroup)),
             _ => throw new InvalidOperationException("Unknown legacy structured region."),
         };
+
+        protected override Projected Begin(Draft.StructuredRegionDraft region) => region switch
+        {
+            Draft.StructuredIfDraft conditional => new(Occurrence(conditional.ConditionBlock, conditional.IsOriginal), default),
+            Draft.StructuredLoopDraft loop => new(
+                loop.ConditionBlock is { } condition ? Occurrence(condition, loop.IsOriginal) : null,
+                default),
+            Draft.StructuredDispatcherDraft dispatcher => new(null, [.. dispatcher.Blocks.Select(block =>
+                new StructuredDispatcherBlock(
+                    Occurrence(block.Block, block.IsOriginal),
+                    block.WhenTrue is int whenTrue ? new(whenTrue) : null,
+                    block.WhenFalse is int whenFalse ? new(whenFalse) : null))]),
+            _ => default,
+        };
+
+        protected override Projected EnterBody(Draft.StructuredRegionDraft region, int index, Projected state) =>
+            region is Draft.StructuredPostTestLoopDraft loop && index == 1
+                ? new(Occurrence(loop.ConditionBlock, loop.IsOriginal), default)
+                : state;
+
+        protected override StructuredRegion RebuildRegion(
+            Draft.StructuredRegionDraft region,
+            StructuredSequence[] bodies,
+            Projected state) => region switch
+            {
+                Draft.StructuredLabeledBlockDraft block => new StructuredLabeledBlock(new(block.NextBlock), bodies[0])
+                {
+                    Origin = block.OriginBlock is int origin ? new(origin) : null,
+                },
+                Draft.StructuredLabeledLoopDraft loop => new StructuredLabeledLoop(new(loop.HeaderBlock), bodies[0])
+                {
+                    Origin = loop.OriginBlock is int origin ? new(origin) : null,
+                },
+                Draft.StructuredDispatcherDraft dispatcher => new StructuredDispatcher(
+                    dispatcher.EntryBlock is int entry ? new(entry) : null,
+                    state.Blocks,
+                    dispatcher.Exits.Select((exit, index) => new StructuredDispatcherExit(
+                        new(exit.TargetBlock),
+                        bodies[index])).ToImmutableArray()),
+                Draft.StructuredIfDraft => new StructuredIf(state.Condition!, bodies[0], bodies[1]),
+                Draft.StructuredLoopDraft loop => new StructuredLoop(
+                    state.Condition,
+                    loop.ContinueWhenConditionTrue,
+                    bodies[0],
+                    bodies[1],
+                    bodies[2]),
+                // Only a region with bodies is rebuilt here, and the last kind of those is a post-test loop.
+                _ => new StructuredPostTestLoop(
+                    bodies[0],
+                    state.Condition!,
+                    ((Draft.StructuredPostTestLoopDraft)region).ContinueWhenConditionTrue,
+                    bodies[1],
+                    bodies[2]),
+            };
+
+        protected override StructuredSequence CreateSequence(
+            ImmutableArray<StructuredRegion> regions,
+            Draft.StructuredSequenceDraft original) => new(regions);
+
+        private StructuredBlockOccurrence Occurrence(BasicBlock block, bool isOriginal) =>
+            StructuredControlFlowProjector.Occurrence(block, isOriginal, method, definitions, activeGroup);
+    }
+
+    // A conditional's or loop's condition, or a dispatcher's blocks, projected before the region's bodies are.
+    private readonly record struct Projected(
+        StructuredBlockOccurrence? Condition,
+        ImmutableArray<StructuredDispatcherBlock> Blocks);
 
     public StructuredDispatcher Project(
         Draft.StructuredDispatcherDraft dispatcher,

@@ -5,6 +5,7 @@ using System.Buffers;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+// This library keeps upstream's shared UnicodeDebug and UnicodeUtility in System.Text.Unicode.
 using System.Text.Unicode;
 
 namespace System.Text.Encodings.Web
@@ -34,13 +35,18 @@ namespace System.Text.Encodings.Web
             bool forbidHtmlSensitiveCharacters = true,
             ReadOnlySpan<char> extraCharactersToEscape = default)
         {
-            if (scalarEscaper is null)
-            {
-                throw new ArgumentNullException(nameof(scalarEscaper));
-            }
+            Debug.Assert(scalarEscaper != null);
 
             _scalarEscaper = scalarEscaper;
             _allowedBmpCodePoints = allowedCodePointsBmp;
+
+#if DEBUG
+            // Debug-only assertion to validate that we're no longer using the input
+            // argument once the field value has been assigned. All accesses to the bitmap
+            // should now go through our instance field. In debug mode, if any code violates
+            // this, it'll cause a null ref within this ctor.
+            allowedCodePointsBmp = ref Unsafe.NullRef<AllowedBmpCodePointsBitmap>();
+#endif
 
             // Forbid codepoints which aren't mapped to characters or which are otherwise always disallowed
             // (includes categories Cc, Cs, Co, Cn, Zs [except U+0020 SPACE], Zl, Zp).

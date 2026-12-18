@@ -3,8 +3,8 @@
 
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { readFile, writeFile } from "node:fs/promises";
-import { extname, relative, resolve } from "node:path";
+import { readdir, readFile, writeFile } from "node:fs/promises";
+import { extname, relative, resolve, sep } from "node:path";
 import { chromium, firefox, webkit } from "playwright";
 
 const [directory, kind, output, profile] = process.argv.slice(2);
@@ -26,18 +26,26 @@ const root = resolve(directory);
 // Code splitting: each lazily loaded piece requested of the server while one browser runs, in order. Counted here, not
 // from the page's requests, so that a worker's fetches count in every browser.
 let pieceRequests = [];
+// Every path the server sent while one browser runs, page and workers alike (#390: a page requested its type-symbols
+// file a second time after startup had already fetched it).
+let requests = [];
 const types = { ".html": "text/html", ".mjs": "text/javascript", ".js": "text/javascript",
   ".wasm": "application/wasm", ".json": "application/json", ".css": "text/css" };
 const server = createServer(async (request, response) => {
   try {
     let pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
+    requests.push(pathname);
     const piece = /\.([a-z0-9-]+)\.lazy\.wasm$/u.exec(pathname)?.[1];
     if (piece !== undefined) pieceRequests.push(piece);
-    // /tampered/ serves a copy of the deployment whose time zone sidecar is altered.
+    // /tampered/ serves a copy of the deployment whose time zone sidecar is altered, and /absent/ one that lists its
+    // type-symbols file but does not serve it (#390).
     const tampered = pathname.startsWith("/tampered/");
     if (tampered) pathname = pathname.slice("/tampered".length);
+    const absent = pathname.startsWith("/absent/");
+    if (absent) pathname = pathname.slice("/absent".length);
     const file = resolve(root, "." + (pathname === "/" ? "/index.html" : pathname));
     assert.ok(!relative(root, file).startsWith(".."));
+    if (absent && file.endsWith(".type-symbols")) throw new Error("not served");
     const bytes = await readFile(file);
     if (tampered && file.endsWith(".tz-info")) bytes[bytes.length - 1] ^= 0xff;
     const headers = { "content-type": types[extname(file)] ?? "application/octet-stream",
@@ -57,6 +65,29 @@ const server = createServer(async (request, response) => {
 server.keepAliveTimeout = 600_000;
 server.headersTimeout = 601_000;
 await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
+// Each deployment the published folder holds, by the served path of its manifest, with the served paths of the
+// artifacts it lists; each again under /tampered/ and /absent/, where the server serves the timezone fixture's altered
+// copy and its copy without the type-symbols file.
+const deployments = [];
+for (const file of await readdir(root, { recursive: true })) {
+  if (!file.endsWith("deployment.json")) continue;
+  const manifestPath = `/${file.split(sep).join("/")}`;
+  const directory = manifestPath.slice(0, manifestPath.lastIndexOf("/") + 1);
+  const manifest = JSON.parse(await readFile(resolve(root, file), "utf8"));
+  const artifacts = (manifest.artifacts ?? [])
+    .map(artifact => ({ ...artifact, path: `${directory}${artifact.relativePath}` }));
+  for (const prefix of ["", "/tampered", "/absent"]) {
+    deployments.push({ manifestPath: `${prefix}${manifestPath}`,
+      artifacts: artifacts.map(artifact => ({ ...artifact, path: `${prefix}${artifact.path}` })) });
+  }
+}
+const listedTypeSymbols = deployments
+  .filter(deployment => !["/tampered/", "/absent/"].some(prefix => deployment.manifestPath.startsWith(prefix)))
+  .flatMap(deployment => deployment.artifacts)
+  .filter(artifact => artifact.role === "type-symbols").map(artifact => artifact.path);
+// The files a fixture's own page script fetches (some hash the deployment manifest), each once beside the host's.
+const fixtureFetches = [...(await readFile(resolve(root, "app.mjs"), "utf8").catch(() => ""))
+  .matchAll(/fetch\("\.(\/[^"]+)"\)/gu)].map(match => match[1]);
 const results = [];
 try {
   const address = `http://127.0.0.1:${server.address().port}/`;
@@ -64,8 +95,9 @@ try {
     // Failed requests and worker output say which file a "Failed to load resource" error means and what a worker
     // reported when a page stops waiting for it.
     const entry = { browser: name, passed: false, pageErrors: [], consoleErrors: [], failedRequests: [], workerMessages: [],
-      pieceRequests: [] };
+      pieceRequests: [], requests: [] };
     pieceRequests = entry.pieceRequests;
+    requests = entry.requests;
     results.push(entry);
     const browser = await engine.launch({ headless: true, ...(insecure ? { proxy: { server: address } } : {}) });
     let page;
@@ -76,7 +108,10 @@ try {
       page.setDefaultTimeout(180_000);
       page.on("pageerror", error => entry.pageErrors.push(String(error)));
       page.on("console", message => {
-        if (message.type() === "error") entry.consoleErrors.push(message.text());
+        if (message.type() !== "error") return;
+        // The browser logs the 404 of the type-symbols file the /absent/ copy withholds on purpose.
+        if (/\/absent\/.+\.type-symbols$/u.test(message.location()?.url ?? "")) return;
+        entry.consoleErrors.push(message.text());
       });
       page.on("response", response => {
         if (response.status() >= 400) entry.failedRequests.push(`${response.status()} ${response.url()}`);
@@ -117,6 +152,36 @@ try {
       if (pieces !== undefined) {
         assert.deepEqual(entry.pieceRequests, entry.metrics?.split ? pieces : [],
           `${kind}/${name} requested the wrong pieces`);
+      }
+      // A startup reads each data file its deployment lists once (#390: the loader and the sidecar mount each read
+      // the type-symbols file). A fixture may start its program several times, and each startup begins by reading
+      // the deployment manifest, so the requests under a deployment are cut at each manifest read and no listed data
+      // file may appear twice between two of them. JavaScript modules are left out: each realm (the page, a worker)
+      // loads its own. The files a fixture's page script fetches itself are not the host's.
+      const hostRequests = [...entry.requests];
+      for (const path of fixtureFetches) {
+        const at = hostRequests.indexOf(path);
+        if (at >= 0) hostRequests.splice(at, 1);
+      }
+      for (const deployment of deployments) {
+        const listed = new Set(deployment.artifacts.map(artifact => artifact.path)
+          .filter(path => !path.endsWith(".mjs") && !path.endsWith(".js")));
+        let startup = new Set();
+        for (const path of hostRequests) {
+          if (path === deployment.manifestPath) startup = new Set();
+          else if (listed.has(path)) {
+            assert.ok(!startup.has(path), `${kind}/${name} read ${path} twice in one startup`);
+            startup.add(path);
+          }
+        }
+      }
+      const typeSymbolRequests = hostRequests.filter(path => path.endsWith(".type-symbols"));
+      // A deployment that lists no type-symbols file (NetWasmTypeNames=None) has none requested, and one that lists
+      // it has it read at startup.
+      if (listedTypeSymbols.length === 0) {
+        assert.deepEqual(typeSymbolRequests, [], `${kind}/${name} requested type-symbols its deployment does not list`);
+      } else {
+        assert.ok(typeSymbolRequests.length > 0, `${kind}/${name} never read the type-symbols file its deployment lists`);
       }
       assert.equal(entry.passed, true, `${kind}/${name} failed; inspect the local result`);
     } catch (error) {

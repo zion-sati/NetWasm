@@ -72,20 +72,22 @@ internal static class MethodEmissionContextFactory
         var numericTemporaryI4 = checked(interopHandle + 1);
         var numericTemporaryI8 = checked(numericTemporaryI4 + 1);
         var dispatcherProgramCounter = checked(numericTemporaryI8 + 1);
+        // One builder for every local added below: each ImmutableArray.Add copied all the locals before it, so a
+        // method with many exception groups or promoted locals took time quadratic in its local count.
         var localTypes = WasmLocalLayoutPlanner.CreateMethodLocals(
             header,
             exceptionGroups.Count,
-            valueLayout.SpilledScalarLocals);
-        var copyDestination = checked(parameterCount + localTypes.Length);
-        localTypes = localTypes.Add(CliValueKind.ManagedAddress);
-        var copySource = checked(parameterCount + localTypes.Length);
-        localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            valueLayout.SpilledScalarLocals).ToBuilder();
+        var copyDestination = checked(parameterCount + localTypes.Count);
+        localTypes.Add(CliValueKind.ManagedAddress);
+        var copySource = checked(parameterCount + localTypes.Count);
+        localTypes.Add(CliValueKind.ManagedAddress);
         var anchorLocals = ImmutableDictionary.CreateBuilder<int, int>();
         for (var index = 0; index < rootMap.AnchorPlan.Anchors.Length; index++)
         {
             if (filterEnvironment.AnchorOffsets.ContainsKey(index)) continue;
-            anchorLocals.Add(index, checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            anchorLocals.Add(index, checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.ManagedAddress);
         }
         var aggregateLocals = ImmutableDictionary.CreateBuilder<
             int,
@@ -93,18 +95,18 @@ internal static class MethodEmissionContextFactory
         foreach (var producer in valueLayout.TransientAggregatePromotions.Producers
                      .OrderBy(producer => producer.Key))
         {
-            var first = checked(parameterCount + localTypes.Length);
-            localTypes = localTypes.Add(producer.Value.StackKind);
-            var second = checked(parameterCount + localTypes.Length);
-            localTypes = localTypes.Add(producer.Value.StackKind);
+            var first = checked(parameterCount + localTypes.Count);
+            localTypes.Add(producer.Value.StackKind);
+            var second = checked(parameterCount + localTypes.Count);
+            localTypes.Add(producer.Value.StackKind);
             aggregateLocals.Add(producer.Key, new(first, second));
         }
         var scalarShadowLocals = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var local in valueLayout.AddressTakenScalarPromotions.PromotedLocals.Keys
                      .Order())
         {
-            scalarShadowLocals.Add(local, checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            scalarShadowLocals.Add(local, checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.ManagedAddress);
         }
         var aggregateStorageLocals = ImmutableDictionary.CreateBuilder<
             int,
@@ -116,8 +118,8 @@ internal static class MethodEmissionContextFactory
                 local.Value.StorageSlots.Length);
             foreach (var storage in local.Value.StorageSlots)
             {
-                storageLocals.Add(checked(parameterCount + localTypes.Length));
-                localTypes = localTypes.Add(storage.StackKind);
+                storageLocals.Add(checked(parameterCount + localTypes.Count));
+                localTypes.Add(storage.StackKind);
             }
             aggregateStorageLocals.Add(local.Key, storageLocals.MoveToImmutable());
         }
@@ -131,8 +133,8 @@ internal static class MethodEmissionContextFactory
                 parameter.Value.StorageSlots.Length);
             foreach (var storage in parameter.Value.StorageSlots)
             {
-                storageLocals.Add(checked(parameterCount + localTypes.Length));
-                localTypes = localTypes.Add(storage.StackKind);
+                storageLocals.Add(checked(parameterCount + localTypes.Count));
+                localTypes.Add(storage.StackKind);
             }
             managedByRefStorageLocals.Add(
                 parameter.Key,
@@ -149,8 +151,8 @@ internal static class MethodEmissionContextFactory
         {
             aggregateValueLocals.Add(
                 lane,
-                checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(aggregateValuePlan.Storages[lane.Storage].Lane(lane.ByteOffset).Kind);
+                checked(parameterCount + localTypes.Count));
+            localTypes.Add(aggregateValuePlan.Storages[lane.Storage].Lane(lane.ByteOffset).Kind);
         }
         var arrayPlan = arrayMetadata ?? ArrayMetadataCachingPlan.Empty;
         var arrayLocals = ImmutableDictionary.CreateBuilder<ArrayReferenceSlot, ArrayMetadataSnapshotLocals>();
@@ -162,50 +164,50 @@ internal static class MethodEmissionContextFactory
                 var dimensions = ImmutableArray.CreateBuilder<ArrayDimensionSnapshotLocals>(rank);
                 for (var dimension = 0; dimension < rank; dimension++)
                 {
-                    var lowerBound = checked(parameterCount + localTypes.Length);
-                    localTypes = localTypes.Add(CliValueKind.I4);
-                    dimensions.Add(new(lowerBound, checked(parameterCount + localTypes.Length)));
-                    localTypes = localTypes.Add(CliValueKind.I4);
+                    var lowerBound = checked(parameterCount + localTypes.Count);
+                    localTypes.Add(CliValueKind.I4);
+                    dimensions.Add(new(lowerBound, checked(parameterCount + localTypes.Count)));
+                    localTypes.Add(CliValueKind.I4);
                 }
-                rectangularLocals.Add(slot, new(dimensions.MoveToImmutable(), checked(parameterCount + localTypes.Length)));
-                localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+                rectangularLocals.Add(slot, new(dimensions.MoveToImmutable(), checked(parameterCount + localTypes.Count)));
+                localTypes.Add(CliValueKind.ManagedAddress);
                 continue;
             }
-            var length = checked(parameterCount + localTypes.Length);
-            localTypes = localTypes.Add(CliValueKind.I4);
-            var data = checked(parameterCount + localTypes.Length);
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            var length = checked(parameterCount + localTypes.Count);
+            localTypes.Add(CliValueKind.I4);
+            var data = checked(parameterCount + localTypes.Count);
+            localTypes.Add(CliValueKind.ManagedAddress);
             arrayLocals.Add(slot, new(length, data));
         }
         var runPlan = arrayLengthRuns ?? ArrayLengthRunPlan.Empty;
         var runLocals = ImmutableDictionary.CreateBuilder<ArrayReferenceSlot, int>();
         foreach (var slot in runPlan.Loads.Values.Distinct().OrderBy(slot => slot.IsArgument).ThenBy(slot => slot.Index))
         {
-            runLocals.Add(slot, checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.I4);
+            runLocals.Add(slot, checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.I4);
         }
         var exceptionCellFrames = ImmutableDictionary.CreateBuilder<StructuredExceptionGroupId, int>();
         var rootFrameSaves = ImmutableDictionary.CreateBuilder<StructuredExceptionGroupId, int>();
         foreach (var group in exceptionGroups)
         {
-            exceptionCellFrames.Add(group, checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
-            rootFrameSaves.Add(group, checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            exceptionCellFrames.Add(group, checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.ManagedAddress);
+            rootFrameSaves.Add(group, checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.ManagedAddress);
         }
         RegionMarkLocals? entryMarks = null;
         if (exceptionGroups.Count != 0)
         {
-            var first = checked(parameterCount + localTypes.Length);
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress).Add(CliValueKind.ManagedAddress).Add(CliValueKind.I4);
+            var first = checked(parameterCount + localTypes.Count);
+            localTypes.AddRange(CliValueKind.ManagedAddress, CliValueKind.ManagedAddress, CliValueKind.I4);
             entryMarks = new(first, first + 1, first + 2);
         }
         var regionMarks = ImmutableDictionary.CreateBuilder<StructuredExceptionGroupId, RegionMarkLocals>();
         foreach (var group in exceptionGroups)
         {
             if (markedGroups is null || !markedGroups.Contains(group)) continue;
-            var first = checked(parameterCount + localTypes.Length);
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress).Add(CliValueKind.ManagedAddress).Add(CliValueKind.I4);
+            var first = checked(parameterCount + localTypes.Count);
+            localTypes.AddRange(CliValueKind.ManagedAddress, CliValueKind.ManagedAddress, CliValueKind.I4);
             regionMarks.Add(group, new(first, first + 1, first + 2));
         }
         // Last, so a method that moves no returned fields keeps every other local's index.
@@ -213,22 +215,22 @@ internal static class MethodEmissionContextFactory
         foreach (var kind in structResultLocals.IsDefault ? [] : structResultLocals)
         {
             if (!structResults.TryGetValue(kind, out var ofKind)) structResults.Add(kind, ofKind = ImmutableArray.CreateBuilder<int>());
-            ofKind.Add(checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(kind);
+            ofKind.Add(checked(parameterCount + localTypes.Count));
+            localTypes.Add(kind);
         }
         // An address local per struct argument passed by its fields, holding its frame copy.
         var fieldArgumentLocals = ImmutableArray.CreateBuilder<int>(fieldArgumentAddresses);
         for (var index = 0; index < fieldArgumentAddresses; index++)
         {
-            fieldArgumentLocals.Add(checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(CliValueKind.ManagedAddress);
+            fieldArgumentLocals.Add(checked(parameterCount + localTypes.Count));
+            localTypes.Add(CliValueKind.ManagedAddress);
         }
         // The argument temporaries' lanes, in the order the emitter lists them.
         var argumentLaneLocals = ImmutableArray.CreateBuilder<int>();
         foreach (var kind in argumentLaneKinds.IsDefault ? [] : argumentLaneKinds)
         {
-            argumentLaneLocals.Add(checked(parameterCount + localTypes.Length));
-            localTypes = localTypes.Add(kind);
+            argumentLaneLocals.Add(checked(parameterCount + localTypes.Count));
+            localTypes.Add(kind);
         }
         var context = new MethodEmissionContext(
             rootMap,
@@ -286,6 +288,6 @@ internal static class MethodEmissionContextFactory
                 ? StructResultLocals.Empty
                 : new(structResults.ToImmutableDictionary(static pair => pair.Key, static pair => pair.Value.ToImmutable())),
         };
-        return new MethodEmissionLayout(context, localTypes);
+        return new MethodEmissionLayout(context, localTypes.ToImmutable());
     }
 }

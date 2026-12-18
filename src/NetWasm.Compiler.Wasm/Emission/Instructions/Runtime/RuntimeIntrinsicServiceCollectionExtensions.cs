@@ -211,7 +211,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         AddRegistration<StringLengthIntrinsicEmitter>(
             services, RuntimeIntrinsic.StringLength);
         AddRegistration<ArrayLengthIntrinsicEmitter>(
-            services, RuntimeIntrinsic.ArrayLength);
+            services, RuntimeIntrinsic.ArrayNativeLength);
         AddRegistration<ArrayRankIntrinsicEmitter>(
             services, RuntimeIntrinsic.ArrayRank);
         AddRegistration<ArrayGetLengthIntrinsicEmitter>(

@@ -13,6 +13,7 @@ using NetWasm.Compiler.Metadata;
 namespace NetWasm.Compiler.Analysis;
 
 internal sealed class MemberExecutionPlanner(
+    IMemberExecutionDemandClassifier demands,
     IRuntimeIntrinsicRegistry intrinsics,
     IDelegateTypeRecognizer delegateTypes,
     ITypeFinder typeFinder,
@@ -22,6 +23,8 @@ internal sealed class MemberExecutionPlanner(
     INullableTypeResolver nullableTypes,
     ITypeDefinitionResolver typeDefinitions) : IMemberExecutionPlanner
 {
+    private readonly IMemberExecutionDemandClassifier _demands = demands ??
+        throw new ArgumentNullException(nameof(demands));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
     private readonly IDelegateTypeRecognizer _delegateTypes = delegateTypes ??
@@ -48,16 +51,8 @@ internal sealed class MemberExecutionPlanner(
         ArgumentNullException.ThrowIfNull(methodDescriptors);
         ArgumentNullException.ThrowIfNull(fieldDescriptors);
         var demands = reachableMethods
-            .Select(method => (method.Definition.Key, Intrinsic: _intrinsics.TryGetIntrinsic(
-                    method.Definition.Key,
-                    out var intrinsic)
-                ? intrinsic
-                : (RuntimeIntrinsic?)null))
-            .Where(demand => demand.Intrinsic is
-                RuntimeIntrinsic.MemberExecuteMethod or
-                RuntimeIntrinsic.DelegateDynamicInvoke or
-                RuntimeIntrinsic.MemberReadField or
-                RuntimeIntrinsic.MemberWriteField)
+            .Select(method => (method.Definition.Key, Intrinsic: _demands.Classify(method)))
+            .Where(demand => demand.Intrinsic is not null)
             .ToArray();
         var demand = demands.Select(item => item.Intrinsic).ToHashSet();
         if (demand.Count == 0)

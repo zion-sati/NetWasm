@@ -355,10 +355,9 @@ public sealed class ExceptionGroupStructurerCoverageTests
 
     private sealed class NonNestedFlowClassifier : INestedFlowClassifier
     {
-        public bool Classify(
+        public IReadOnlySet<ExceptionGroupSource> Classify(
             ControlFlowStructuringState state,
-            ExceptionGroupSource source,
-            ExceptionGroupSource[] children) => false;
+            IReadOnlyList<NestedFlowGroup> groups) => new HashSet<ExceptionGroupSource>();
     }
 
     private sealed class EmptyBlockRangeStructurer : IBlockRangeStructurer
@@ -386,8 +385,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public int[] Find(
             ControlFlowStructuringState state,
             IEnumerable<CilExceptionRegion> regions,
-            IReadOnlyCollection<ExceptionGroupSource> excluded,
-            IReadOnlyCollection<ExceptionGroupSource> handlerExcluded) =>
+            IReadOnlyCollection<NestedLeaveTargets> children) =>
             targets.GetValueOrDefault(regions.First().TryOffset, []);
     }
 
@@ -397,8 +395,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         public int[] Find(
             ControlFlowStructuringState state,
             IEnumerable<CilExceptionRegion> regions,
-            IReadOnlyCollection<ExceptionGroupSource> excluded,
-            IReadOnlyCollection<ExceptionGroupSource> handlerExcluded) =>
+            IReadOnlyCollection<NestedLeaveTargets> children) =>
             regions.First().TryOffset == 0 ? targets : [];
     }
 }

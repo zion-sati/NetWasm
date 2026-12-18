@@ -107,9 +107,10 @@ internal static class MethodContributionFingerprint
         // The fields it writes, static and instance: whether any reachable code writes a field decides whether the
         // unwritten-field folds fold every load of it, in any method.
         var instructions = analysis.Body.Body.Instructions;
+        HashSet<int>? entered = null;
         for (var index = 0; index < instructions.Length; index++)
         {
-            if (Constants.FieldWrites.Writes(instructions, index))
+            if (Constants.FieldWrites.Writes(analysis.Body.Body, index, ref entered))
                 names.Add(CilOperands.FieldKey(instructions[index].Operand).ToString());
         }
         Set(19);

@@ -45,9 +45,11 @@ internal sealed class SerializedTypeNameResolver(
                 return CliTypeIdentity.GenericInstantiation(definition, arguments);
             }
 
-            var assembly = source.AssemblyIdentityAliases.Canonicalize(
-                type.AssemblyName is { } specified ? new(specified.Name) : source.Identity);
+            // A name can qualify a type with the assembly a library was built against, which forwards it: .NET's
+            // System.Runtime forwards System.TimeSpan to the core library ([Range(typeof(TimeSpan), ...)]).
             var fullName = TypeName.Unescape(type.FullName);
+            var assembly = source.AssemblyIdentityAliases.Canonicalize(
+                type.AssemblyName is { } specified ? new(specified.Name) : source.Identity, fullName);
             if (declarations.TryGetValue((assembly, fullName), out var key))
             {
                 return identities.GetTypeIdentity(key);

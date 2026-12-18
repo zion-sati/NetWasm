@@ -420,12 +420,22 @@ test("rejects invalid managed string locations without reading memory", () => {
   assert.equal(copyManagedString(memory, 17, 1, 8), "<message unavailable>");
 });
 
-// Without a usable type-symbols sidecar a crash report names the type by its ID, as the program does (issue 225).
+// NetWasmTypeNames=None deploys no type-symbols sidecar, and a missing one reads the same: the report names the type
+// by its ID, as the program does, and carries no error (issue 390). The host never fails for an absent sidecar.
+test("an absent type-symbols sidecar names the type by its ID without an error", async () => {
+  for (const artifacts of [null, {}]) {
+    const outcome = await reportArtifactOutcome(artifacts);
+    assert.equal(outcome.eventId, 1);
+    assert.equal(outcome.typeName, "type#7");
+    assert.equal(outcome.artifactError, undefined);
+    assert.equal(outcome.buildId, undefined);
+  }
+});
+
+// A sidecar that is present but unusable is a fault: the report still names the type by its ID and says why.
 test("reports each sidecar failure without losing the event", async () => {
   const valid = typeSymbols([typeSymbol(7, "Example.Error")]);
   const cases = [
-    null,
-    {},
     { typeSymbols: [1, 2] },
     { typeSymbols: valid.slice(0, 20) },
     { typeSymbols: typeSymbols([], { kind: 2 }) },

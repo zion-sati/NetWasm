@@ -1,8 +1,14 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: MIT
 
+#define _POSIX_C_SOURCE 200809L
 #include <assert.h>
+#include <signal.h>
 #include <stdbool.h>
+#include <stdio.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 /* Include the production implementation so owner state and exact root
  * enumeration are tested directly. Unused runtime entry points are discarded
@@ -66,6 +72,50 @@ static size_t root_slot_count(void)
     return count;
 }
 
+/* A frame entry the arena cannot satisfy fails fast with the runtime's trap: the entry runs in a child process, which
+ * must die by the trap's signal. A write through a null frame would die by SIGSEGV instead, and an entry that returns
+ * exits normally; both fail. The parent's arena is untouched. */
+static u32 trap_slots;
+static netwasm_address_t trap_bytes;
+
+static void enter_root_slots(void) { (void)root_frame_enter(trap_slots); }
+static void enter_value_bytes(void) { (void)value_frame_enter(trap_bytes); }
+static void enter_mapped_words(void) { (void)value_frame_enter_mapped(16, trap_slots, 1); }
+
+static bool traps(void (*entry)(void))
+{
+    fflush(NULL);
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        struct rlimit no_core = { 0, 0 };
+        setrlimit(RLIMIT_CORE, &no_core);
+        entry();
+        _exit(0);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    return WIFSIGNALED(status) && (WTERMSIG(status) == SIGILL || WTERMSIG(status) == SIGTRAP);
+}
+
+static bool root_entry_traps(u32 slots)
+{
+    trap_slots = slots;
+    return traps(enter_root_slots);
+}
+
+static bool value_entry_traps(netwasm_address_t bytes)
+{
+    trap_bytes = bytes;
+    return traps(enter_value_bytes);
+}
+
+static bool mapped_entry_traps(u32 reference_words)
+{
+    trap_slots = reference_words;
+    return traps(enter_mapped_words);
+}
+
 static void release_arena(FrameArena *arena)
 {
     FrameArenaChunk *chunk = arena->current;
@@ -81,7 +131,7 @@ static void release_arena(FrameArena *arena)
 static void root_frames(void)
 {
     fail_metadata = true;
-    assert(root_frame_enter(1) == 0 && root_slot_count() == 0 && root_frame_arena.current == NULL);
+    assert(root_entry_traps(1) && root_slot_count() == 0 && root_frame_arena.current == NULL);
     fail_metadata = false;
     netwasm_address_t frames[96];
     uintptr_t sum = 0;
@@ -101,7 +151,7 @@ static void root_frames(void)
     u32 depth = root_slot_count();
     fail_metadata = true;
     u32 beyond_available = (u32)((limit - cursor) / sizeof(netwasm_reference_t)) + 1;
-    assert(root_frame_enter(beyond_available) == 0);
+    assert(root_entry_traps(beyond_available));
     assert(root_frame_arena.current == current && root_frame_arena.cursor == cursor &&
         root_frame_arena.limit == limit && root_frame_arena.begin == begin && root_slot_count() == depth);
     fail_metadata = false;
@@ -122,7 +172,7 @@ static void root_frames(void)
     assert(empty != 0 && root_slot_count() == 0);
     verify_roots(0, 0);
     root_frame_leave(empty);
-    assert(root_frame_enter(UINT32_MAX) == 0 && root_slot_count() == 0);
+    assert(root_entry_traps(UINT32_MAX) && root_slot_count() == 0);
     release_arena(&root_frame_arena);
 }
 
@@ -147,7 +197,7 @@ static void root_chunk_transitions(void)
     uintptr_t cursor = root_frame_arena.cursor, begin = root_frame_arena.begin;
     uintptr_t limit = root_frame_arena.limit, saved_cursor = cached->saved_cursor;
     fail_metadata = true;
-    assert(root_frame_enter(65535) == 0);
+    assert(root_entry_traps(65535));
     assert(root_frame_arena.current == cached && root_frame_arena.cursor == cursor &&
         root_frame_arena.begin == begin && root_frame_arena.limit == limit && root_slot_count() == depth &&
         cached->saved_cursor == saved_cursor && cached->previous == first);
@@ -205,7 +255,7 @@ static void root_frame_capacity_boundary(void)
     netwasm_address_t empty = root_frame_enter(0);
     assert(empty != 0 && root_slot_count() == depth);
     fail_metadata = true;
-    assert(root_frame_enter(65) == 0 && root_slot_count() == depth &&
+    assert(root_entry_traps(65) && root_slot_count() == depth &&
         root_frame_arena.current == chunk && root_frame_arena.cursor == root_frame_arena.limit);
     fail_metadata = false;
     netwasm_address_t next = root_frame_enter(65);
@@ -226,7 +276,7 @@ static void root_frame_capacity_boundary(void)
 static void value_frames(void)
 {
     fail_metadata = true;
-    assert(value_frame_enter(1) == 0 && value_frame == NULL && value_frame_arena.current == NULL);
+    assert(value_entry_traps(1) && value_frame == NULL && value_frame_arena.current == NULL);
     fail_metadata = false;
     netwasm_address_t outer = value_frame_enter(32);
     /* A frame without references stays off the list a collection traces. */
@@ -248,7 +298,7 @@ static void value_frames(void)
     value_frame_leave(outer);
     assert(value_frame == NULL && value_frame_arena.current == first &&
         value_frame_arena.cursor == (uintptr_t)frame_arena_bytes(first));
-    assert(value_frame_enter(UINT32_MAX) == 0 && value_frame == NULL);
+    assert(value_entry_traps(UINT32_MAX) && value_frame == NULL);
     release_arena(&value_frame_arena);
 }
 
@@ -309,7 +359,7 @@ static void mapped_value_frames(void)
     value_frame_leave(plain);
     assert(value_frame == NULL && value_frame_arena.current == first &&
         value_frame_arena.cursor == (uintptr_t)frame_arena_bytes(first));
-    assert(value_frame_enter_mapped(16, UINT32_MAX, 1) == 0 && value_frame == NULL);
+    assert(mapped_entry_traps(UINT32_MAX) && value_frame == NULL);
     release_arena(&value_frame_arena);
 }
 

@@ -328,6 +328,8 @@ public sealed class StructuredMethodValidatorTests
         {
             Body = new([new New.StructuredExceptionRegion(new(9), null)]),
         }));
+        Assert.Equal("Unknown structured region UnknownRegion.", Assert.Throws<InvalidOperationException>(() =>
+            ValidateTargets(method with { Body = new([new UnknownRegion()]) })).Message);
         // A switch's every target is a label around it.
         Assert.Throws<InvalidOperationException>(() => ValidateTargets(method with
         {
@@ -423,6 +425,40 @@ public sealed class StructuredMethodValidatorTests
                 new([new New.StructuredIf(occurrence, New.StructuredSequence.Empty, branch)]))]),
         }));
         Assert.Contains("can reach its end", openIf.Message);
+    }
+
+    // A copy that splitting an irreducible cycle made is numbered past the method's blocks; a label that names one
+    // records the block it copies, which must be a block of the method, and the copy's number must not be one.
+    [Fact]
+    public void TargetContractValidatesCopiedBlockLabels()
+    {
+        var method = SimpleMethod();
+        var entry = method.EntryBlock;
+        var copy = new New.StructuredBlockId(method.Blocks.Keys.Max(block => block.Value) + 1);
+        var branch = new New.StructuredSequence([new New.StructuredLabelBranch(copy)]);
+
+        ValidateTargets(method with { Body = new([new New.StructuredLabeledBlock(copy, branch) { Origin = entry }]) });
+        ValidateTargets(method with { Body = new([new New.StructuredLabeledLoop(copy, branch) { Origin = entry }]) });
+        foreach (var label in new New.StructuredRegion[]
+                 {
+                     new New.StructuredLabeledBlock(copy, branch),
+                     new New.StructuredLabeledLoop(copy, branch),
+                     new New.StructuredLabeledBlock(copy, branch) { Origin = copy },
+                     new New.StructuredLabeledLoop(copy, branch) { Origin = copy },
+                 })
+        {
+            var unknown = Assert.Throws<InvalidOperationException>(() => ValidateTargets(method with { Body = new([label]) }));
+            Assert.Contains("unknown block", unknown.Message);
+        }
+        foreach (var label in new New.StructuredRegion[]
+                 {
+                     new New.StructuredLabeledBlock(entry, new([new New.StructuredLabelBranch(entry)])) { Origin = entry },
+                     new New.StructuredLabeledLoop(entry, new([new New.StructuredLabelBranch(entry)])) { Origin = entry },
+                 })
+        {
+            var collides = Assert.Throws<InvalidOperationException>(() => ValidateTargets(method with { Body = new([label]) }));
+            Assert.Contains("is the number of a block", collides.Message);
+        }
     }
 
     [Fact]
@@ -631,6 +667,41 @@ public sealed class StructuredMethodValidatorTests
         ValidateTargets(WithHandler(new([.. clause.HandlerBody.Regions[..^1], new New.StructuredLabeledLoop(label, new([end]))])));
         Assert.Throws<InvalidOperationException>(() => ValidateTargets(WithHandler(new(
             [.. clause.HandlerBody.Regions[..^1], new New.StructuredLabeledLoop(label, new([end, end]))]))));
+    }
+
+    // int x; try { } finally { if (x != 0) x = 1; } return x. A post-test loop or a labeled block whose body holds
+    // the endfinally does not end the handler with it.
+    [Fact]
+    public void TargetContractRequiresAnEndfinallyToEndALoopOrLabeledBlockInItsHandler()
+    {
+        var method = Structurize(Body(CliValueKind.I4, 1, [CliValueKind.I4],
+            I(0, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            I(1, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(5)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(4, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(5, CilOperation.EndFinally),
+            I(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(7, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 1, 1, 5, null, null)],
+        });
+        ValidateTargets(method);
+        var group = Assert.Single(method.ExceptionGroups.Values);
+        var clause = Assert.Single(group.Clauses);
+        var conditional = Assert.IsType<New.StructuredIf>(clause.HandlerBody.Regions[0]);
+        var end = clause.HandlerBody.Regions[^1];
+        var label = ((New.StructuredCode)end).Occurrence.Block;
+        New.StructuredMethod WithHandler(params New.StructuredRegion[] handler) => method with
+        {
+            ExceptionGroups = method.ExceptionGroups.SetItem(group.Id, group with { Clauses = [clause with { HandlerBody = new([.. handler]) }] }),
+        };
+
+        Assert.Equal("An endfinally does not end its handler.", Assert.Throws<InvalidOperationException>(() =>
+            ValidateTargets(WithHandler(new New.StructuredPostTestLoop(
+                new([end]), conditional.Condition, true, New.StructuredSequence.Empty, New.StructuredSequence.Empty)))).Message);
+        Assert.Equal("An endfinally does not end its handler.", Assert.Throws<InvalidOperationException>(() =>
+            ValidateTargets(WithHandler(conditional, new New.StructuredLabeledBlock(label, new([end]))))).Message);
     }
 
     [Fact]
@@ -1216,4 +1287,6 @@ public sealed class StructuredMethodValidatorTests
     {
         public void Validate(New.StructuredMethod method) => calls.Add("edges");
     }
+
+    private sealed record UnknownRegion : New.StructuredRegion;
 }

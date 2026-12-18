@@ -61,6 +61,11 @@ public enum DiagnosticCode
     // An error: code splitting for a build no JavaScript host runs (a plain core module, or a WIT world without the
     // JavaScript export boundary), which has no host to load the pieces.
     CodeSplittingWithoutJavaScriptHost = 1024,
+    // A warning: a reached UnsafeAccessor declares a shape whose result .NET leaves undefined (an
+    // UnsafeAccessorTypeAttribute byref receiver of a class, or an in receiver of a value type for a field), where
+    // desktop reads or writes the wrong memory or crashes, so it compiles to a body that throws
+    // PlatformNotSupportedException when called.
+    UndefinedUnsafeAccessor = 1025,
     GenericExpansion = 2001,
 }
 

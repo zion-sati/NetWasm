@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
@@ -37,8 +38,11 @@ internal sealed record ExceptionGroupSource(
     ImmutableArray<CilExceptionRegion> Regions)
 {
     public int TryEnd => checked(TryOffset + TryLength);
-    public int Extent => Regions.Max(region =>
-        checked(region.HandlerOffset + region.HandlerLength));
+
+    // Where the group's code ends: its try's end or its last handler's, whichever is later, as a handler may come before
+    // its try (ECMA-335 II.19).
+    public int Extent => Math.Max(TryEnd, Regions.Max(region =>
+        checked(region.HandlerOffset + region.HandlerLength)));
 }
 
 internal enum ExceptionScopeKind

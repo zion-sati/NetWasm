@@ -273,15 +273,35 @@ internal sealed class TerminalBranchValueFramePlanner(IArgumentSignatureTypeReso
         { Instruction.Operation: CilOperation.Return or CilOperation.Throw };
     }
 
-    // Whether every path through the arm returns or throws: its last region does.
-    private static bool Leaves(StructuredMethod method, StructuredRegion region) => region switch
+    // Whether every path through the arm returns or throws: its last region does. The regions every path must leave
+    // through wait in a heap stack, as deep as an else-if chain.
+    private static bool Leaves(StructuredMethod method, StructuredRegion arm)
     {
-        StructuredCode code => method.Blocks[code.Occurrence.Block].Exit is StructuredTerminalExit
-        { Instruction.Operation: CilOperation.Return or CilOperation.Throw },
-        StructuredSequence sequence => sequence.Regions.Length != 0 && Leaves(method, sequence.Regions[^1]),
-        StructuredIf branch => Leaves(method, branch.WhenTrue) && Leaves(method, branch.WhenFalse),
-        _ => false,
-    };
+        var pending = new Stack<StructuredRegion>();
+        pending.Push(arm);
+        while (pending.TryPop(out var region))
+        {
+            switch (region)
+            {
+                case StructuredCode code when method.Blocks[code.Occurrence.Block].Exit is StructuredTerminalExit
+                {
+                    Instruction.Operation: CilOperation.Return or CilOperation.Throw,
+                }:
+                    break;
+                case StructuredSequence { Regions.Length: not 0 } sequence:
+                    pending.Push(sequence.Regions[^1]);
+                    break;
+                case StructuredIf branch:
+                    pending.Push(branch.WhenFalse);
+                    pending.Push(branch.WhenTrue);
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        return true;
+    }
 
     // The IL offsets a block's instructions and exit carry, which safepoints are keyed by.
     private static IEnumerable<int> Offsets(StructuredBlockDefinition block)
@@ -314,8 +334,35 @@ internal sealed class TerminalBranchValueFramePlanner(IArgumentSignatureTypeReso
     private static bool Collect(StructuredRegion region, HashSet<StructuredBlockId> blocks) =>
         Collect(region, blocks, []);
 
+    // A region's blocks and labels are recorded before its children's, in reading order; the first region the plan does
+    // not take ends the walk. The regions whose children are still being walked wait in a heap stack.
     private static bool Collect(StructuredRegion region, HashSet<StructuredBlockId> blocks,
         HashSet<StructuredBlockId> labels)
+    {
+        var walking = new Stack<IEnumerator<StructuredRegion>>();
+        if (!Enter(region, blocks, labels, walking))
+        {
+            return false;
+        }
+
+        while (walking.TryPeek(out var children))
+        {
+            if (!children.MoveNext())
+            {
+                walking.Pop().Dispose();
+            }
+            else if (!Enter(children.Current, blocks, labels, walking))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Records the region's own blocks and labels, and queues its children; false for a region the plan does not take.
+    private static bool Enter(StructuredRegion region, HashSet<StructuredBlockId> blocks,
+        HashSet<StructuredBlockId> labels, Stack<IEnumerator<StructuredRegion>> walking)
     {
         IEnumerable<StructuredRegion> children;
         switch (region)
@@ -364,6 +411,7 @@ internal sealed class TerminalBranchValueFramePlanner(IArgumentSignatureTypeReso
             default:
                 return false;
         }
-        return children.All(child => Collect(child, blocks, labels));
+        walking.Push(children.GetEnumerator());
+        return true;
     }
 }

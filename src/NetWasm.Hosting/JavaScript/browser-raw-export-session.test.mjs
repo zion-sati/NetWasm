@@ -483,6 +483,27 @@ test("a program without a filesystem scope opens without mounting its symbols", 
   await session.close();
 });
 
+// Issue 390: the loader keeps the type names for crash reports and the mount hands the file to the program; both
+// read it through the open's shared reads, so the page requests it once.
+test("an open requests its type-symbols file once for the loader and the mount", async () => {
+  const requests = new Map();
+  const state = fixture({
+    mutateOptions(options) {
+      const fetch = options.platform.fetch;
+      options.platform.fetch = url => {
+        requests.set(url, (requests.get(url) ?? 0) + 1);
+        return fetch(url);
+      };
+    },
+    typeSymbolsBytes: encoder.encode("symbols"),
+  });
+  const session = await state.open({ startup: { buildFingerprint, manifestSha256: state.manifestSha256 } });
+  assert.equal(session.exports.add(20, 22), 42);
+  await session.close();
+  assert.equal(requests.get(new URL("worker.wasm.type-symbols", manifestUrl).href), 1);
+  assert.deepEqual([...requests.values()].filter(count => count !== 1), []);
+});
+
 test("rejects browser host filesystem paths", () => {
   const state = fixture({ configuration: {
     grants: {

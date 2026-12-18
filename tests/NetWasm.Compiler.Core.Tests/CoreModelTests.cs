@@ -448,6 +448,29 @@ public sealed class CoreModelTests
         Assert.True(new CilMethodBody(method, 0, [], default).Instructions.IsDefault);
     }
 
+    // Rewrites look instructions up by offset, so a body made or rewritten with two at one offset fails where it is
+    // made; offsets that are distinct but out of order are kept.
+    [Fact]
+    public void EachInstructionOfAMethodBodyHasItsOwnOffset()
+    {
+        var method = new MethodDefinitionModel(new EntityKey(Assembly, 0x06000009), TypeKey, "Run", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        CilInstruction[] ordered =
+        [
+            new(0, 1, CilOperation.Nop, new CilOperand.None()),
+            new(1, 2, CilOperation.Nop, new CilOperand.None()),
+            new(2, 3, CilOperation.Return, new CilOperand.None()),
+        ];
+        var body = new CilMethodBody(method, 0, [], [.. ordered]);
+        var moved = body with { Instructions = [ordered[1], ordered[0], ordered[2]] };
+
+        Assert.Equal([1, 0, 2], moved.Instructions.Select(instruction => instruction.Offset));
+        Assert.Contains("IL_0001", Assert.Throws<InvalidOperationException>(() =>
+            new CilMethodBody(method, 0, [], [ordered[0], ordered[1], ordered[2] with { Offset = 1 }])).Message,
+            StringComparison.Ordinal);
+        Assert.Throws<InvalidOperationException>(() => body with { Instructions = [ordered[1], ordered[0], ordered[1]] });
+    }
+
     [Fact]
     public void CilOperandBodyAndExceptionModelsPreserveDecodedMetadata()
     {

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Reflection;
 using System.Reflection.Metadata;
 using NetWasm.Compiler.Core.UnsafeAccessors;
 
@@ -59,6 +60,8 @@ internal sealed class UnsafeAccessorDeclarationReader(
         // Each UnsafeAccessorTypeAttribute names the type its position stands for; sequence number 0 is
         // the return value.
         var names = ImmutableArray.CreateBuilder<string?>();
+        var unreadable = ImmutableArray.CreateBuilder<UnsafeAccessorUnreadableTypeName>();
+        var inParameters = ImmutableArray.CreateBuilder<int>();
         foreach (var parameterHandle in method.GetParameters())
         {
             var parameter = metadata.GetParameter(parameterHandle);
@@ -66,24 +69,61 @@ internal sealed class UnsafeAccessorDeclarationReader(
             {
                 var attribute = metadata.GetCustomAttribute(handle);
                 if (AttributeName(metadata, attribute) != TranslationAttribute) continue;
-                if (TypeName(attribute) is not { } typeName) return declaration with { IsMalformed = true };
+                var (typeName, error) = TypeName(metadata.GetBlobReader(attribute.Value));
+                if (error is { } unreadableName)
+                {
+                    unreadable.Add(new(parameter.SequenceNumber, unreadableName));
+                    continue;
+                }
                 while (names.Count <= parameter.SequenceNumber) names.Add(null);
                 names[parameter.SequenceNumber] = typeName;
+                if (parameter.SequenceNumber > 0 && (parameter.Attributes & ParameterAttributes.In) != 0)
+                    inParameters.Add(parameter.SequenceNumber - 1);
             }
         }
-        return names.Count == 0 ? declaration : declaration with { TypeTranslations = new(names.ToImmutable()) };
+        inParameters.Sort();
+        unreadable.Sort((left, right) => left.Position.CompareTo(right.Position));
+        return names.Count == 0 && unreadable.Count == 0
+            ? declaration
+            : declaration with
+            {
+                TypeTranslations = new(names.ToImmutable())
+                {
+                    InParameters = inParameters.ToImmutable(),
+                    UnreadableNames = unreadable.ToImmutable(),
+                },
+            };
     }
 
-    private string? TypeName(CustomAttribute attribute)
+    // The attribute's name as the CLR reads it, whatever constructor the attribute names (caparser.h,
+    // CustomAttributeParser: ValidateProlog, then GetNonNullString): the prolog, then a packed length and that many
+    // UTF-8 bytes.
+    private static (string? Name, UnsafeAccessorTypeNameError? Error) TypeName(BlobReader blob)
     {
-        try
+        if (blob.RemainingBytes < 2 || blob.ReadUInt16() != 1 || blob.RemainingBytes == 0)
+            return (null, UnsafeAccessorTypeNameError.InvalidBlob);
+        var first = blob.ReadByte();
+        if (first == 0xFF) return (null, UnsafeAccessorTypeNameError.InvalidBlob);
+        int length;
+        if ((first & 0x80) == 0)
         {
-            return attribute.DecodeValue(valueTypes).FixedArguments is [{ Value: string name }] ? name : null;
+            length = first;
         }
-        catch (BadImageFormatException)
+        else if ((first & 0xC0) == 0x80 && blob.RemainingBytes >= 1)
         {
-            return null;
+            length = (first & 0x3F) << 8 | blob.ReadByte();
         }
+        else if ((first & 0xE0) == 0xC0 && blob.RemainingBytes >= 3)
+        {
+            length = (first & 0x1F) << 24 | blob.ReadByte() << 16 | blob.ReadByte() << 8 | blob.ReadByte();
+        }
+        else
+        {
+            return (null, UnsafeAccessorTypeNameError.Overflow);
+        }
+        return length > blob.RemainingBytes
+            ? (null, UnsafeAccessorTypeNameError.Overflow)
+            : (blob.ReadUTF8(length), null);
     }
 
     private string AttributeName(MetadataReader metadata, CustomAttribute attribute)

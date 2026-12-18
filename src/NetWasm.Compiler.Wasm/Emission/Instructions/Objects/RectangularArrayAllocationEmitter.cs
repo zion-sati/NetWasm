@@ -19,8 +19,15 @@ internal sealed class RectangularArrayAllocationEmitter(
     IValueLayoutProvider values,
     ICilTypeOperandResolver types,
     IRuntimeImportResolver runtimeImports,
-    IImplicitExceptionEmitter exceptions) : InstructionCommandProvider
+    IRectangularArrayFailureEmitter failures) : InstructionCommandProvider
 {
+    // By failure (IRectangularArrayFailureEmitter): out of memory, a negative length, then for a shape with lower bounds
+    // one whose last index passes int.MaxValue.
+    private static readonly ManagedExceptionKind[] Failures =
+        [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow];
+    private static readonly ManagedExceptionKind[] BoundedFailures =
+        [ManagedExceptionKind.OutOfMemory, ManagedExceptionKind.Overflow, ManagedExceptionKind.ArgumentOutOfRange];
+
     public override ImmutableArray<InstructionCommand> Commands =>
     [
         new(
@@ -48,25 +55,10 @@ internal sealed class RectangularArrayAllocationEmitter(
                 request.Context,
                 firstLengthSlot + (bounded ? dimension * 2 + 1 : dimension),
                 CliValueKind.I4);
-            Get(code, lengthLocal);
-            WriteI32(code, 0);
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32LessThanSigned));
-            ThrowIf(code, ManagedExceptionKind.Overflow, request.Context.ManagedThrowFunction);
-
             if (bounded)
             {
                 var lowerLocal = GetStackLocal(
                     request.Context, firstLengthSlot + dimension * 2, CliValueKind.I4);
-                Get(code, lowerLocal);
-                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Signed));
-                Get(code, lengthLocal);
-                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64ExtendI32Signed));
-                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64Add));
-                code.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.I64Constant, WasmInstructionOperand.Signed64((long)int.MaxValue + 1)));
-                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I64GreaterThanSigned));
-                ThrowIf(code, ManagedExceptionKind.ArgumentOutOfRange, request.Context.ManagedThrowFunction);
-
                 Get(code, request.Context.ValueFrame);
                 addresses.Emit(code, checked(scratchOffset + (arrayType.ArrayRank + dimension) * sizeof(int)));
                 addresses.Emit(code, AddressOperation.Add);
@@ -106,24 +98,26 @@ internal sealed class RectangularArrayAllocationEmitter(
         Set(code, arrayLocal);
         Get(code, arrayLocal);
         addresses.Emit(code, AddressOperation.EqualZero);
-        ThrowIf(code, ManagedExceptionKind.OutOfMemory, request.Context.ManagedThrowFunction);
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.If,
+            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
+        // The allocator checks the shape in CoreCLR's order and names the failure in the shape's first length.
+        failures.Emit(
+            code,
+            () =>
+            {
+                Get(code, request.Context.ValueFrame);
+                addresses.Emit(code, scratchOffset);
+                addresses.Emit(code, AddressOperation.Add);
+            },
+            bounded ? BoundedFailures : Failures,
+            request.Context.ManagedThrowFunction);
+        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
 
         request.Stack.RemoveRange(
             firstLengthSlot + 1,
             argumentCount - 1);
         request.Stack[firstLengthSlot] = CliValueKind.ManagedReference;
-    }
-
-    private void ThrowIf(
-        IWasmInstructionWriter code,
-        ManagedExceptionKind kind,
-        OptionalFunctionIndex throwFunction)
-    {
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        exceptions.Emit(code, kind, throwFunction);
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
     private int GetStackLocal(

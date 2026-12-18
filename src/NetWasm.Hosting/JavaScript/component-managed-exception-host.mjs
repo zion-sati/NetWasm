@@ -19,8 +19,7 @@ export function createComponentManagedExceptionHost({
     reportEnriched: managedExceptionReporting.reportEnriched ?? (() => {}),
     loadArtifacts: async () => {
       if (typeof diagnosticArtifacts === "function") return diagnosticArtifacts();
-      if (diagnosticArtifacts != null) return diagnosticArtifacts;
-      throw new Error("diagnostic exception artifacts were not deployed");
+      return diagnosticArtifacts ?? null;
     },
     stackTraceSymbols,
   });

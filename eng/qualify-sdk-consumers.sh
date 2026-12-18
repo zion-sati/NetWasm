@@ -1133,7 +1133,8 @@ fi
 mkdir -p "$test_log_root"
 mkdir -p "$test_root"
 cp "$app_root/global.json" "$test_root/global.json"
-# The released TUnit that NetWasm.App's suites pin.
+# The released TUnit that NetWasm.App's suites pin. The consumer leaves NetWasmTypeNames unset, as a user's test project
+# does, so the package's own props decide it: NetWasm.TUnit 0.14.2 to 0.17.0 set true, which builds with warning NWSDK118.
 tunit_version="$(python3 - "$source_root/tests/libraries/Directory.Build.props" <<'PY'
 import sys
 import xml.etree.ElementTree as ET
@@ -1144,10 +1145,10 @@ print(version)
 PY
 )"
 printf '<Project Sdk="NetWasm.Sdk/%s">\n' "$version" > "$test_root/RuntimeHostTests.csproj"
-# This consumer uses the released TUnit-NetWasm pinned in tests/libraries, which ships for netwasm0.1.
+# This consumer uses the released TUnit-NetWasm pinned in tests/libraries, which ships for net10.0-netwasm1.0: a netwasm0.1 project cannot restore it.
 cat >> "$test_root/RuntimeHostTests.csproj" <<EOF
   <PropertyGroup>
-    <TargetFramework>netwasm0.1</TargetFramework>
+    <TargetFramework>net10.0-netwasm</TargetFramework>
     <IsTestProject>true</IsTestProject>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>

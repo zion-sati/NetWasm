@@ -43,6 +43,18 @@ public sealed class CorpusApplicationCompilerTests
         Assert.Same(invocation, dependencies.ReadInvocation);
     }
 
+    [Fact]
+    public void EachCompileTheHostMakesGetsTheProcessLimit()
+    {
+        var dependencies = new Dependencies();
+        var compiler = new CorpusApplicationCompiler(TestEnvironment with { CompilerHostCompiles = 4 },
+            dependencies, dependencies, dependencies, dependencies, dependencies);
+
+        compiler.Compile(CreateCompilation(), CreateRequest(WasmTarget.Wasm32), TestContext.Current.CancellationToken);
+
+        Assert.Equal(TimeSpan.FromSeconds(28), Assert.IsType<CorpusCompilerInvocation>(dependencies.Invocation).Request.Timeout);
+    }
+
     [Theory]
     [InlineData("write", 1)]
     [InlineData("run", 2)]
@@ -79,10 +91,12 @@ public sealed class CorpusApplicationCompilerTests
         Assert.Empty(dependencies.Calls);
     }
 
+    private static readonly CompilerCorrectnessEnvironment TestEnvironment =
+        new("repository", "dotnet", "sdk", "roslyn", "corelib", "references", "node", "oracle", "11.0.0", "compiler.dll", TimeSpan.FromSeconds(7));
+
     private static ICorpusApplicationCompiler CreateCompiler(Dependencies dependencies) =>
         Assert.IsAssignableFrom<ICorpusApplicationCompiler>(new CorpusApplicationCompiler(
-            new("repository", "dotnet", "sdk", "roslyn", "corelib", "references", "node", "oracle", "11.0.0", "compiler.dll", TimeSpan.FromSeconds(7)),
-            dependencies, dependencies, dependencies, dependencies, dependencies));
+            TestEnvironment, dependencies, dependencies, dependencies, dependencies, dependencies));
 
     private static CorpusCompilation CreateCompilation()
     {

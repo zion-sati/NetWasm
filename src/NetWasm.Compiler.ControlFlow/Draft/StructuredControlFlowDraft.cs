@@ -69,14 +69,23 @@ internal sealed record StructuredLoopContinueDraft : StructuredRegionDraft;
 internal sealed record StructuredDispatcherContinueDraft(int TargetBlock) : StructuredRegionDraft;
 
 // A branch to NextBlock inside Body leaves the block, and NextBlock's code
-// follows it.
+// follows it. OriginBlock is set when NextBlock is a copy that splitting an
+// irreducible cycle made, numbered past the method's blocks: the block whose
+// code the copy runs.
 internal sealed record StructuredLabeledBlockDraft(int NextBlock, StructuredSequenceDraft Body)
-    : StructuredRegionDraft;
+    : StructuredRegionDraft
+{
+    public int? OriginBlock { get; init; }
+}
 
 // A branch to HeaderBlock inside Body starts Body again; Body begins with
-// HeaderBlock's code and never reaches its end.
+// HeaderBlock's code and never reaches its end. OriginBlock is set as a
+// labeled block's is, when HeaderBlock is a copy.
 internal sealed record StructuredLabeledLoopDraft(int HeaderBlock, StructuredSequenceDraft Body)
-    : StructuredRegionDraft;
+    : StructuredRegionDraft
+{
+    public int? OriginBlock { get; init; }
+}
 
 // A branch to the enclosing labeled block or loop that names TargetBlock.
 internal sealed record StructuredLabelBranchDraft(int TargetBlock) : StructuredRegionDraft;

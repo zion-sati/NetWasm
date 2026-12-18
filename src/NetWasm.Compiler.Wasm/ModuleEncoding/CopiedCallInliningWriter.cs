@@ -62,13 +62,15 @@ internal sealed class CopiedCallInliningWriter(
         var caller = new int[count]; // A function's one caller, None or Several.
         var referenced = new bool[count];
         Array.Fill(caller, None);
+        // The bodies' index operands, read on all cores and taken in function order below.
+        var scanned = OrderedParallel.Map(count, function => _scanner.Scan(functions[function].Body));
         for (var function = 0; function < count; function++)
         {
             first[function] = callees.Count;
             var body = functions[function].Body;
             var known = functions[function].CallSites;
             var made = 0;
-            foreach (var operand in _scanner.Scan(body))
+            foreach (var operand in scanned[function])
             {
                 if (operand.Space != WasmIndexSpace.Function) continue;
                 var callee = (long)operand.Index - functionImportCount;

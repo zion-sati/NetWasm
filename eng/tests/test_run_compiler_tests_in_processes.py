@@ -250,6 +250,46 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
             self.assertIn("The shard did not run 1 of the tests its filter selects", completed.stderr)
             self.assertIn("NetWasm.Compiler.Tests.GammaTests.Run", completed.stderr)
 
+    def test_merges_the_passing_shards_coverage_when_a_shard_writes_none(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            source = self.create_source(root)
+            dotnet = self.create_fake_dotnet(root)
+            results = root / "results"
+            coverage = root / "coverage.json"
+            coverage.write_text(
+                json.dumps(self.coverage_report(5, 3)),
+                encoding="utf-8",
+            )
+            environment = os.environ.copy()
+            environment["FAIL_CLASS"] = "BetaTests"
+
+            completed = subprocess.run(
+                [
+                    sys.executable,
+                    str(SCRIPT),
+                    "--source",
+                    str(source),
+                    "--results-directory",
+                    str(results),
+                    "--coverage-output",
+                    str(coverage),
+                    "--dotnet",
+                    str(dotnet),
+                    "--shard-count",
+                    "2",
+                ],
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+            self.assertEqual(1, completed.returncode, completed.stdout + completed.stderr)
+            self.assertIn("wrote no coverage report", completed.stderr)
+            merged = json.loads(coverage.read_text(encoding="utf-8"))
+            self.assertEqual(6, merged["Compiler.dll"]["Compiler.cs"]["Compiler"]["Run"]["Lines"]["10"])
+
     def test_collects_isolated_coverage_and_merges_it_with_existing_coverage(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -293,6 +333,7 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
             ]
             self.assertEqual(2, len(invocations))
             self.assertTrue(all(item["coverage"] for item in invocations))
+            self.assertTrue(all(item["shutdownTimeout"] == "60000" for item in invocations))
             self.assertEqual(2, len({item["outputPath"] for item in invocations}))
             self.assertTrue(
                 all(not Path(item["outputPath"]).exists() for item in invocations)
@@ -386,9 +427,18 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                         "NetWasm.Compiler.Tests.GammaTests.Run",
                         "NetWasm.Compiler.Tests.DeltaTests.Run",
                     ]
-                    # A filter of the form FullyQualifiedName~.Name. keeps the tests that contain it.
-                    selected = (arguments[arguments.index("--filter") + 1]
-                                if "--filter" in arguments else None)
+                    # The listing always excludes Category=Performance, as every shard's filter does; none of these
+                    # tests has it. A requested filter of the form FullyQualifiedName~.Name. comes before it, in
+                    # parentheses, and keeps the tests that contain the name.
+                    listing_filter = arguments[arguments.index("--filter") + 1]
+                    exclusion = "Category!=Performance"
+                    if listing_filter == exclusion:
+                        selected = None
+                    elif listing_filter.startswith("(") and listing_filter.endswith(")&" + exclusion):
+                        selected = listing_filter[1:-len(")&" + exclusion)]
+                    else:
+                        print("unexpected listing filter " + listing_filter)
+                        raise SystemExit(9)
                     Path("listing.json").write_text(json.dumps({
                         "filter": selected,
                         "oneProcess": "-p:NetWasmTestsInOneProcess=true" in arguments,
@@ -412,18 +462,22 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                 (results / "invocation.json").write_text(json.dumps({
                     "filter": selected,
                     "tmpdir": os.environ["TMPDIR"],
+                    "shutdownTimeout": os.environ.get("VSTEST_TESTHOST_SHUTDOWN_TIMEOUT"),
                     "receipts": os.environ["NETWASM_CORPUS_RECEIPTS"],
                     "buildConfiguration": os.environ[
                         "NETWASM_TEST_BUILD_CONFIGURATION"
                     ],
                     "repositoryRoot": os.environ["NETWASM_TEST_REPOSITORY_ROOT"],
                     "dependencyRoot": os.environ["NETWASM_DEPENDENCY_ROOT"],
-                    "coverage": "--collect" in arguments,
+                    "coverage": "-p:CollectCoverage=true" in arguments,
                     "runSettings": arguments[arguments.index("--") + 1:],
                     "oneProcess": "-p:NetWasmTestsInOneProcess=true" in arguments,
                     "outputPath": output_path,
                 }), encoding="utf-8")
-                if "--collect" in arguments:
+                # coverlet.msbuild writes no report for a run with a failed test.
+                failed_class = os.environ.get("FAIL_CLASS")
+                failing = bool(failed_class) and failed_class in selected
+                if "-p:CollectCoverage=true" in arguments and not failing:
                     if output_path is None or not Path(output_path).is_dir():
                         print("isolated output is missing")
                         raise SystemExit(8)
@@ -446,9 +500,11 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                             }
                         }
                     }
-                    session = results / "fake-session"
-                    session.mkdir()
-                    (session / "coverage.json").write_text(
+                    coverlet_output = next(
+                        value.split("=", 1)[1] for value in arguments if value.startswith("-p:CoverletOutput=")
+                    )
+                    Path(coverlet_output).parent.mkdir(parents=True, exist_ok=True)
+                    Path(coverlet_output).write_text(
                         json.dumps(report),
                         encoding="utf-8",
                     )
@@ -472,8 +528,7 @@ class ShardedCompilerTestRunnerTests(unittest.TestCase):
                     if name.split("(", 1)[0] in selected or "." + name.split(".")[-2] + "." in selected:
                         ElementTree.SubElement(found, f"{{{namespace}}}UnitTestResult", testName=name)
                 ElementTree.ElementTree(run).write(trx, encoding="utf-8", xml_declaration=True)
-                failed_class = os.environ.get("FAIL_CLASS")
-                if failed_class and failed_class in selected:
+                if failing:
                     print("simulated compiler-test failure")
                     raise SystemExit(7)
                 print("Passed!")

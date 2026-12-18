@@ -92,6 +92,36 @@ public sealed class UnitAnswerCodecEdgeTests
         Assert.All(decoded, layout => Assert.Equal(point, layout.Type));
     }
 
+    // A dispatch site reads back with the receiver flow audit's receivers, message and failure method, which an audit
+    // build's emission checks the receiver with, and an unaudited one reads back unaudited.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ADispatchSiteReadsBackWithItsAudit(bool audited)
+    {
+        var assembly = new AssemblyIdentity("Program");
+        var shape = CliTypeIdentity.Named(assembly, "Fixtures", "Shape", isValueType: false);
+        var signature = MethodSignatureModel.Create(CliValueKind.Void);
+        var definition = new MethodDefinitionModel(new(assembly, 0x06000009), new(assembly, 0x02000002), "Fail", true,
+            signature, 0);
+        MethodInstanceModel method = new(definition, shape, [], signature);
+        DispatchCallSiteModel site = new("Program::Run", 4, method, [new(shape, method)]) { PreciseTargets = true };
+        if (audited) site = site with { AuditedReceivers = [shape], AuditMessage = "outside", AuditFailure = method };
+
+        var bytes = UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite, "Program::Run@00000004",
+            new UnitLookup<DispatchCallSiteModel>(true, site))!;
+        var read = ((UnitLookup<DispatchCallSiteModel>)UnitAnswerCodec.Decode(UnitQueryKind.DispatchCallSite,
+            "Program::Run@00000004", bytes, new OneMethod(definition), new NoFields())).Value!;
+
+        Assert.Equal(site.AuditedReceivers.IsDefault, read.AuditedReceivers.IsDefault);
+        Assert.Equal(site.AuditedReceivers.IsDefault ? [] : site.AuditedReceivers,
+            read.AuditedReceivers.IsDefault ? [] : read.AuditedReceivers);
+        Assert.Equal(site.AuditMessage, read.AuditMessage);
+        Assert.Equal(site.AuditFailure?.CanonicalName, read.AuditFailure?.CanonicalName);
+        Assert.True(read.PreciseTargets);
+        Assert.Equal(method.CanonicalName, read.Targets.Single().Method.CanonicalName);
+    }
+
     private sealed class OneMethod(MethodDefinitionModel method) : IMethodRepository
     {
         public MethodDefinitionModel GetMethod(EntityKey key) => key == method.Key ? method : throw new NotSupportedException();

@@ -7,6 +7,8 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
+using Field = NetWasm.Compiler.Analysis.AddressTakenValues.StructField;
 
 namespace NetWasm.Compiler.Analysis.AddressTakenValues;
 
@@ -26,9 +28,9 @@ internal interface IStructLocalScalarReplacer
 // given (ImplicitCoercionRewriter fits only the stores the IL had to their
 // types), so it gains the conversion. A whole load whose dups a deconstruction's
 // field reads take reads the field locals instead. A whole store straight from
-// memory, as a foreach's element copy out of an array or a span is, loads only
-// the fields the local's reads need from the element's address, and no
-// temporary. A struct of declared size is split only when its whole value is
+// memory, as a foreach's element copy out of an array or a span is or a struct's
+// unbox.any reads it out of its box, loads only the fields the local's reads need
+// from the element's or the box's address, and no temporary. A struct of declared size is split only when its whole value is
 // never read again, which is the only way its padding could be seen. A struct
 // argument whose address is taken, as an inlined call on a span parameter
 // takes it, is split as a local the method copies it into on entry, where it
@@ -44,8 +46,9 @@ internal sealed class StructLocalScalarReplacer(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IControlFlowNaturalLoopAnalyzer loops,
-    ITypeDefinitionResolver typeDefinitions,
+    IStructSplitShapes shapes,
     IFieldRepository fields,
+    INullableTypeResolver nullableTypes,
     IVectorLaneFields lanes,
     IStructLocalJoinFinder joins,
     IStructJoinSplitConstraint joinSplits,
@@ -54,15 +57,13 @@ internal sealed class StructLocalScalarReplacer(
     IStackValueOriginAnalysis origins,
     bool enabled) : IStructLocalScalarReplacer
 {
-    // More fields than this are more locals than registers to keep them in.
-    internal const int MaximumFields = 8;
-
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IControlFlowNaturalLoopAnalyzer _loops = loops ?? throw new ArgumentNullException(nameof(loops));
-    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ??
-        throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly IStructSplitShapes _shapes = shapes ?? throw new ArgumentNullException(nameof(shapes));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ??
+        throw new ArgumentNullException(nameof(nullableTypes));
     private readonly IVectorLaneFields _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
     private readonly IStructLocalJoinFinder _joins = joins ?? throw new ArgumentNullException(nameof(joins));
     private readonly IStructJoinSplitConstraint _joinSplits = joinSplits ??
@@ -163,18 +164,34 @@ internal sealed class StructLocalScalarReplacer(
     }
 
     // Temporaries: the locals earlier rounds built whole values in, which are no candidates; nested: whether a split
-    // local has a struct field, whose local the next round may split.
+    // local has a struct field, whose local the next round may split. A first attempt that keeps a candidate with a
+    // struct field whole is followed by a second that plans without those candidates (see the end of the attempt). The
+    // second splices whatever it plans, also when it keeps another such candidate whole: a candidate that stays whole
+    // keeps its memory and loses its plans, so splicing around it is sound, and planning without it only lets the
+    // others read from that memory. So there are at most two attempts, each linear in the method.
     private CilMethodBody Split(CilMethodBody body, HashSet<int> temporaries, out HashSet<int> split, out bool nested)
+    {
+        var first = Split(body, temporaries, [], firstAttempt: true, out split, out nested, out var keptWhole);
+        return keptWhole.Count == 0
+            ? first
+            : Split(body, temporaries, keptWhole, firstAttempt: false, out split, out nested, out _);
+    }
+
+    // LeftOut: the struct locals with a struct field the first attempt planned but kept whole, which are no candidates
+    // either; keptWhole: the first attempt's such locals. A first attempt with any splits nothing and returns the body.
+    private CilMethodBody Split(CilMethodBody body, HashSet<int> temporaries, HashSet<int> leftOut, bool firstAttempt,
+        out HashSet<int> split, out bool nested, out HashSet<int> keptWhole)
     {
         split = [];
         nested = false;
+        keptWhole = [];
         var layouts = new Dictionary<int, ImmutableArray<Field>>();
         var sized = new HashSet<int>();
         foreach (var instruction in body.Instructions)
         {
             if (instruction is { Operation: CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } } &&
                 (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) && !temporaries.Contains(local) &&
-                Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields)
+                !leftOut.Contains(local) && Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields)
             {
                 layouts.Add(local, localFields);
                 if (declaredSize) sized.Add(local);
@@ -187,7 +204,8 @@ internal sealed class StructLocalScalarReplacer(
         {
             if (instruction is { Operation: CilOperation.StoreLocal or CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } &&
                 (uint)local < (uint)body.LocalSignatureTypes.Length && !layouts.ContainsKey(local) && !temporaries.Contains(local) &&
-                Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields && !declaredSize)
+                !leftOut.Contains(local) && Fields(body.LocalSignatureTypes[local], out var declaredSize) is { } localFields &&
+                !declaredSize)
             {
                 layouts.Add(local, localFields);
                 copyOnly.Add(local);
@@ -573,6 +591,24 @@ internal sealed class StructLocalScalarReplacer(
         _joinSplits.Apply(split, joinSources);
         if (split.Count != 0)
             KeepAmortizedTransfers(graph, instructions, plans, split, joinSources, callResultStores, body.LocalSignatureTypes);
+        // A candidate with a struct field that stays whole is memory to the others, so the second attempt plans without
+        // it: its plans would otherwise keep theirs from what its memory allows. An enumerator whose current value is a
+        // struct, as a Dictionary's KeyValuePair is, is one: its address escapes to its MoveNext, and `var kv =
+        // e.Current` then reads Current's fields from it, where a plan of Current as the enumerator's field kept kv
+        // whole, copied out of the enumerator and into kv's slot for every element. A copy's target has a plan of its
+        // own (CopyTarget), so each candidate a plan names is one a plan of its own names.
+        if (firstAttempt)
+        {
+            var splitLocals = split;
+            var planned = plans.Values.Select(static plan => plan.Local).ToHashSet();
+            keptWhole = [.. layouts.Keys.Where(local => !splitLocals.Contains(local) && planned.Contains(local) &&
+                layouts[local].Any(static field => field.Type.StackKind == CliValueKind.ValueType))];
+            if (keptWhole.Count != 0)
+            {
+                split = [];
+                return body;
+            }
+        }
         if (split.Count == 0) return body;
         nested = split.Any(local => layouts[local].Any(static field => field.Type.StackKind == CliValueKind.ValueType));
         return _depths.Fit(Splice(body, layouts, split, plans, callResultStores, temporaries));
@@ -619,7 +655,7 @@ internal sealed class StructLocalScalarReplacer(
         // to a method with a body, with nothing between that branches, calls or could collect: the call then takes it
         // from lanes. A local of declared size read whole never splits (rejected above), so the type has no declared
         // size here, and a struct field declares none.
-        if (Leaves(type) > 4) return false;
+        if (_shapes.Shape(type) is { DeclaredSize: false, Leaves: > 4 }) return false;
         var above = 0;
         // A body ends with a return, a throw or a branch, none of which keeps lanes, so the walk ends inside it.
         for (var next = index + 1; ; next++)
@@ -722,69 +758,17 @@ internal sealed class StructLocalScalarReplacer(
         };
     }
 
-    private ImmutableArray<Field>? Fields(CliTypeIdentity type, out bool declaredSize) => Fields(type, out declaredSize, out _);
-
-    // The instance fields of a sequential struct, when each is a primitive or a
-    // reference a local can hold or a struct that splits in its turn, and they
-    // hold few enough of those (its leaves), and whether the struct declares
-    // its size.
-    private ImmutableArray<Field>? Fields(CliTypeIdentity type, out bool declaredSize, out int leaves)
+    private ImmutableArray<Field>? Fields(CliTypeIdentity type, out bool declaredSize)
     {
-        declaredSize = false;
-        leaves = 0;
-        if (!type.IsValueType || type.Shape is not (CliTypeShape.Named or CliTypeShape.GenericInstantiation) ||
-            type.ContainsGenericParameters)
-        {
-            return null;
-        }
-        // A v128 value holds Vector4, Quaternion and Plane whole.
-        if (type.StackKind == CliValueKind.V128) return null;
-        var definition = _typeDefinitions.ResolveTypeIdentity(type);
-        declaredSize = definition.DeclaredSize != 0;
-        // Vector types lower to SIMD values.
-        if (definition.IsEnum || definition.LayoutKind == CliTypeLayoutKind.Explicit ||
-            definition.InlineArrayLength != 0 ||
-            definition.Namespace is "System.Runtime.Intrinsics" ||
-            definition.Namespace == "System.Numerics" && definition.Name.StartsWith("Vector", StringComparison.Ordinal) ||
-            definition.Namespace == "System" && definition.Name is "TypedReference" or "ArgIterator" or "RuntimeArgumentHandle")
-        {
-            return null;
-        }
-        var typeArguments = type.Shape == CliTypeShape.GenericInstantiation ? type.TypeArguments : [];
-        var result = ImmutableArray.CreateBuilder<Field>();
-        foreach (var key in definition.Fields)
-        {
-            var field = _fields.GetField(key);
-            if (field.IsStatic || field.IsLiteral) continue;
-            var fieldType = field.SignatureType.Substitute(typeArguments, []);
-            var fieldLeaves = Leaves(fieldType);
-            if (fieldLeaves == 0 || (leaves += fieldLeaves) > MaximumFields) return null;
-            result.Add(new(new(field, type, fieldType)));
-        }
-        return result.Count == 0 ? null : result.ToImmutable();
+        var shape = _shapes.Shape(type);
+        declaredSize = shape?.DeclaredSize ?? false;
+        return shape?.Fields;
     }
-
-    // The locals a field of the type splits into: one for a scalar, those of a
-    // struct field's own fields (an enumerator's span), and none for a field that
-    // keeps the struct whole. Only the outermost struct may declare its size,
-    // which a whole read of it checks.
-    private int Leaves(CliTypeIdentity type) =>
-        IsScalar(type) ? 1 :
-        type is { StackKind: CliValueKind.ValueType, Shape: not CliTypeShape.Modified } &&
-            Fields(type, out var declaredSize, out var leaves) is not null && !declaredSize ? leaves : 0;
 
     // The field of the struct type an ldfld, stfld or ldflda names.
     private Field? InnerField(CilInstruction instruction, CliTypeIdentity type) =>
         instruction.Operation is CilOperation.LoadField or CilOperation.StoreField or CilOperation.LoadFieldAddress &&
         Fields(type, out _) is { } fields ? FieldOf(fields, instruction.Operand) : null;
-
-    // A byref field, as a span's reference, becomes a byref local, which the
-    // root maps report as they report any other. A generic parameter's kind is
-    // unknown, and a modified field keeps its memory semantics.
-    private static bool IsScalar(CliTypeIdentity type) =>
-        type.StackKind is CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or
-            CliValueKind.NativeInt or CliValueKind.ManagedReference or CliValueKind.ManagedAddress or CliValueKind.V128 &&
-        type.Shape != CliTypeShape.Modified;
 
     private static Field? FieldOf(ImmutableArray<Field> fields, CilOperand operand)
     {
@@ -797,15 +781,18 @@ internal sealed class StructLocalScalarReplacer(
 
 
     // Whether the instruction reads a whole value of the type from memory, unprefixed: an ldobj or ldelem, which follows
-    // the address or array it reads, or an ldfld of a field of the type through an object or an address (not from a
-    // struct value, whose field has no address), as a resumed suspension restores an awaited value task from its frame.
-    private static bool IsMemorySource(
+    // the address or array it reads, an unbox.any, which reads the value out of its box (unbox T and ldobj T, not a
+    // Nullable<T>'s, whose box holds a T), or an ldfld of a field of the type through an object or an address (not from
+    // a struct value, whose field has no address), as a resumed suspension restores an awaited value task from its frame.
+    private bool IsMemorySource(
         ImmutableArray<CilInstruction> instructions,
         int index,
         CliTypeIdentity type,
         ImmutableArray<CliValueKind> entryStack) =>
         (instructions[index].Operation is CilOperation.LoadObject or CilOperation.LoadArrayElement &&
                 Operates(instructions[index], type) ||
+            instructions[index].Operation == CilOperation.UnboxAny && Operates(instructions[index], type) &&
+                _nullableTypes.Resolve(type) is null ||
             instructions[index] is { Operation: CilOperation.LoadField, Operand: CilOperand.FieldInstance { Value: var field } } &&
                 !field.Definition.IsStatic && field.FieldType.Equals(type) &&
                 entryStack.Length > 0 && IsAddressOrObject(entryStack[^1]) ||
@@ -821,7 +808,7 @@ internal sealed class StructLocalScalarReplacer(
     // the value path), so counting the consumers it does find cannot prove every copy reaches a planned access, unless
     // every consumer of the address on every path is known (accounted) and as many as its addresses.
     private static IEnumerable<int> AddressesLeavingBlocks(ControlFlowGraph graph, ImmutableArray<CilInstruction> instructions,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks, StackSlotProducers producers,
+        StackDictionary entryStacks, StackSlotProducers producers,
         Dictionary<int, int> addresses, Dictionary<int, FieldAddress> fieldAddresses, Func<int, bool> accounted)
     {
         var indices = new Dictionary<int, int>(instructions.Length);
@@ -898,10 +885,14 @@ internal sealed class StructLocalScalarReplacer(
 
     // What a store to the field does to its value beyond a store to a local of
     // the field's type: truncate it to the field's width. The typed stack holds
-    // a value of the field's own kind, or an address a native int field takes,
-    // which keeps the struct whole: null.
+    // a value of the field's own kind; a native int a by-reference field takes,
+    // as a span built over a pointer (ReadOnlySpan<T>(void*, int), which a UTF-8
+    // literal's span is) stores it, is an address of the same width (ECMA-335
+    // III.1.6) and stores as it is. An address a native int field takes keeps
+    // the struct whole: null.
     private static ImmutableArray<CilInstruction>? StoreConversion(CliTypeIdentity field, CliValueKind value)
     {
+        if (value == CliValueKind.NativeInt && field.StackKind == CliValueKind.ManagedAddress) return [];
         if (value != field.StackKind) return null;
         var narrowing = field.CanonicalName switch
         {
@@ -1028,10 +1019,12 @@ internal sealed class StructLocalScalarReplacer(
                     }
                 case SourceAddress:
                     // The element's address replaces its value: ldelema, the
-                    // field's ldflda, or the address ldobj would have read.
+                    // field's ldflda, the box's unbox, or the address ldobj
+                    // would have read.
                     replacement.Add(instruction.Operation switch
                     {
                         CilOperation.LoadArrayElement => instruction with { Operation = CilOperation.LoadArrayElementAddress },
+                        CilOperation.UnboxAny => instruction with { Operation = CilOperation.Unbox },
                         CilOperation.LoadField => instruction with { Operation = CilOperation.LoadFieldAddress },
                         CilOperation.LoadStaticField => instruction with { Operation = CilOperation.LoadStaticFieldAddress },
                         _ => instruction with { Operation = CilOperation.Nop, Operand = new CilOperand.None() },
@@ -1182,11 +1175,6 @@ internal sealed class StructLocalScalarReplacer(
         CliValueKind.V128 => [Synthetic(CilOperation.DefaultValue, new CilOperand.TypeIdentity(type))],
         _ => [Synthetic(CilOperation.LoadInt32, new CilOperand.ConstantI4(0))],
     };
-
-    private sealed record Field(FieldInstanceModel Instance)
-    {
-        public CliTypeIdentity Type => Instance.FieldType;
-    }
 
     private abstract record Plan(int Local);
 

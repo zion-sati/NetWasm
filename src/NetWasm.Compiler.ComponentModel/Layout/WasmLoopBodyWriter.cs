@@ -26,8 +26,8 @@ internal sealed class WasmLoopBodyWriter
     private readonly byte[] _module;
     private readonly WasmMergeSink _out;
     private readonly uint _firstNewLocal;
-    private readonly List<byte> _newLocals = [];
-    private readonly Dictionary<byte, List<uint>> _valueLocals = [];
+    private readonly List<WasmValueType> _newLocals = [];
+    private readonly Dictionary<WasmValueType, List<uint>> _valueLocals = [];
     private uint? _condition;
 
     private WasmLoopBodyWriter(byte[] module, int capacity, uint firstNewLocal)
@@ -87,9 +87,9 @@ internal sealed class WasmLoopBodyWriter
             Branch(exit.Label, []);
             return;
         }
-        var condition = _condition ??= NewLocal(I32);
+        var condition = _condition ??= NewLocal(new(I32));
         var values = new uint[exit.Carried.Length];
-        var used = new Dictionary<byte, int>();
+        var used = new Dictionary<WasmValueType, int>();
         for (var index = 0; index < values.Length; index++)
         {
             var type = exit.Carried[index];
@@ -123,14 +123,14 @@ internal sealed class WasmLoopBodyWriter
 
     // The local for the occurrence-th value of a type an exit carries; exits share them, as each uses its own only
     // between its br_if and its branch.
-    private uint ValueLocal(byte type, int occurrence)
+    private uint ValueLocal(WasmValueType type, int occurrence)
     {
         if (!_valueLocals.TryGetValue(type, out var locals)) _valueLocals[type] = locals = [];
         while (locals.Count <= occurrence) locals.Add(NewLocal(type));
         return locals[occurrence];
     }
 
-    private uint NewLocal(byte type)
+    private uint NewLocal(WasmValueType type)
     {
         _newLocals.Add(type);
         return checked(_firstNewLocal + (uint)_newLocals.Count - 1);
@@ -145,7 +145,7 @@ internal sealed class WasmLoopBodyWriter
     // The body's local declarations, then the new locals, one group for each run of one type.
     private void Locals(WasmMergeSink sink, int start, int instructions, uint groups)
     {
-        var runs = new List<(byte Type, uint Count)>();
+        var runs = new List<(WasmValueType Type, uint Count)>();
         foreach (var type in _newLocals)
         {
             if (runs.Count > 0 && runs[^1].Type == type) runs[^1] = (type, runs[^1].Count + 1);
@@ -158,7 +158,7 @@ internal sealed class WasmLoopBodyWriter
         foreach (var (type, count) in runs)
         {
             sink.Unsigned(count);
-            sink.Byte(type);
+            type.Write(sink);
         }
     }
 }

@@ -38,6 +38,29 @@ test("loads and mounts the manifested local sidecar relative to the manifest", a
   }
 });
 
+// Issue 390: a startup's loader and sidecar mount read the symbols files through its shared reads.
+test("mounts through the startup's shared reads when it gives them", async () => {
+  const root = await mkdtemp(join(tmpdir(), "netwasm-local-shared-"));
+  try {
+    await mkdir(join(root, "nested dir"));
+    await writeFile(join(root, "nested dir", "app.wasm.tz-info"), bytes);
+    const wrapped = [];
+    const sharedReads = { wrap(read) { wrapped.push(read); return read; } };
+    const mounted = [];
+    const materialize = createLocalSidecarMaterializer({
+      manifestPath: join(root, "app.netwasm.deployment.json"),
+      mountReadOnlyFile(request) { mounted.push(request.guestPath); return () => {}; },
+    });
+    const action = await materialize({ selection: selection(), sharedReads, signal: null });
+    await action.release();
+    assert.deepEqual(mounted, ["/netwasm-sidecars/app.wasm.tz-info"]);
+    assert.equal(wrapped.length, 1);
+    assert.equal(typeof wrapped[0], "function");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test("skips local filesystem access for a null selection and reports a missing selected sidecar", async () => {
   const manifestPath = join(tmpdir(), "missing", "app.netwasm.deployment.json");
   let mounts = 0;

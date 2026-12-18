@@ -43,7 +43,7 @@ internal static class UnitStoreFormat
     public const uint Magic = 0x5554574E; // "NWTU"
     // Raised whenever the queries units record change, so older units, validated against
     // other queries or numbering them otherwise, are not restored.
-    public const int Version = 27;
+    public const int Version = 28;
     public const uint SegmentKind = 1;
     public const uint ManifestKind = 2;
     public const int SegmentHeaderSize = 64;
@@ -639,6 +639,14 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     // The answers Prepare encoded for the units about to be added, by query and answer, each with the unit that asks it
     // first: the unit whose Add would encode it.
     private Dictionary<(UnitQueryKind Kind, string Key, UnitFingerprint Answer), (string Unit, byte[]? Bytes)>? _prepared;
+    // The interned keys and query ids Prepare found for each dependency list it was given, by list. A segment's interned
+    // keys and queries only grow, so what it held then it still holds, and Add looks up only the rest.
+    private Dictionary<ImmutableArray<UnitDependency>, (long[] Keys, int[] Ids)>? _preparedKeys;
+
+    // A prepared key the segment did not hold, a query it did not hold, and one it held with another answer.
+    private const long NotInterned = -1;
+    private const int NotHeld = -1;
+    private const int HeldWithAnotherAnswer = -2;
 
     internal int Count => _entries.Count;
 
@@ -804,15 +812,29 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
 
     // Each query's interned key and, when the segment holds the query, its id (else -1), found once for the unit's
     // checks, its pending answers and its record; false when a query this segment holds answered differently.
+    // A list Prepare was given starts from what it found, and looks up only the keys and queries the segment did not
+    // hold then.
     private bool TryKeys(ImmutableArray<UnitDependency> dependencies, out long[] keys, out int[] ids)
     {
-        keys = new long[dependencies.Length];
-        ids = new int[dependencies.Length];
+        var prepared = false;
+        if (dependencies.Length != 0 && _preparedKeys is not null && _preparedKeys.Remove(dependencies, out var found))
+        {
+            (keys, ids, prepared) = (found.Keys, found.Ids, true);
+        }
+        else
+        {
+            (keys, ids) = (new long[dependencies.Length], new int[dependencies.Length]);
+        }
         for (var index = 0; index < keys.Length; index++)
         {
+            if (prepared && ids[index] != NotHeld)
+            {
+                if (ids[index] == HeldWithAnotherAnswer) return false;
+                continue;
+            }
             var dependency = dependencies[index];
-            keys[index] = Intern(dependency.Key);
-            ids[index] = -1;
+            if (!prepared || keys[index] == NotInterned) keys[index] = Intern(dependency.Key);
+            ids[index] = NotHeld;
             if (_queryIds.TryGetValue((dependency.Kind, keys[index]), out var known))
             {
                 if (known.Answer != dependency.Answer) return false;
@@ -858,8 +880,9 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         return (count, bytes);
     }
 
-    // Encodes, on all cores, the answers that units about to be added in this order will need and the segment does not
-    // hold, so Add takes them rather than encoding them in turn. Each is encoded from the first unit that asks it, the
+    // Finds, on all cores, the keys and queries of the dependency lists of the units about to be added that the segment
+    // already holds, and encodes the answers those units will need and the segment does not hold, so Add takes them
+    // rather than looking each up and encoding it in turn. Each is encoded from the first unit that asks it, the
     // one whose Add would encode it: an answer's fingerprint names a type by its canonical name, while its encoding
     // also writes the type's stack kind, so another unit's equal answer could encode differently. A unit that is not
     // the first (the first was declined or not added) encodes its own, as before. Prepare only reads the segment.
@@ -867,15 +890,19 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
     {
         ArgumentNullException.ThrowIfNull(units);
         _prepared = null;
+        _preparedKeys = null;
+        var found = new (long[] Keys, int[] Ids)?[units.Count];
         var first = new ConcurrentDictionary<(UnitQueryKind Kind, string Key, UnitFingerprint Answer), (int Unit, int Dependency)>();
         NetWasm.Compiler.Core.OrderedParallel.For(units.Count, unit =>
         {
             var dependencies = units[unit].Dependencies;
-            if (dependencies.IsDefault) return;
+            if (dependencies.IsDefaultOrEmpty) return;
+            var (keys, ids) = Find(dependencies);
+            found[unit] = (keys, ids);
             for (var index = 0; index < dependencies.Length; index++)
             {
                 var dependency = dependencies[index];
-                if (dependency.Value is null or UnitEncodedValue || Holds(dependency.Kind, dependency.Key)) continue;
+                if (dependency.Value is null or UnitEncodedValue || ids[index] != NotHeld) continue;
                 first.AddOrUpdate((dependency.Kind, dependency.Key, dependency.Answer), static (_, asker) => asker,
                     static (_, known, asker) => asker.Unit < known.Unit ? asker : known, (Unit: unit, Dependency: index));
             }
@@ -890,11 +917,29 @@ internal sealed class UnitSegmentWriter(long sectionLimit = UnitSegmentWriter.Se
         _prepared = new(queries.Length);
         for (var index = 0; index < queries.Length; index++)
             _prepared.Add(queries[index].Key, (units[queries[index].Value.Unit].Identity, encoded[index]));
+        _preparedKeys = new(units.Count);
+        for (var unit = 0; unit < units.Count; unit++)
+        {
+            if (found[unit] is { } keys) _preparedKeys.TryAdd(units[unit].Dependencies, keys);
+        }
     }
 
-    // Whether the segment holds the query (with any answer); reads only.
-    private bool Holds(UnitQueryKind kind, string key) =>
-        _interned.TryGetValue(key, out var reference) && _queryIds.ContainsKey((kind, reference));
+    // Each dependency's interned key and query id as the segment holds them (NotInterned, NotHeld, or
+    // HeldWithAnotherAnswer); reads only.
+    private (long[] Keys, int[] Ids) Find(ImmutableArray<UnitDependency> dependencies)
+    {
+        var keys = new long[dependencies.Length];
+        var ids = new int[dependencies.Length];
+        for (var index = 0; index < keys.Length; index++)
+        {
+            var dependency = dependencies[index];
+            keys[index] = _interned.TryGetValue(dependency.Key, out var key) ? key : NotInterned;
+            ids[index] = keys[index] == NotInterned || !_queryIds.TryGetValue((dependency.Kind, key), out var known)
+                ? NotHeld
+                : known.Answer == dependency.Answer ? known.Id : HeldWithAnotherAnswer;
+        }
+        return (keys, ids);
+    }
 
     // The characters of the unit's strings the segment may not yet hold, as an upper bound.
     private static long StringChars(CompiledUnit unit)

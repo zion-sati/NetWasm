@@ -54,7 +54,7 @@ public sealed record StructuredMethod(
     StructuredSequence Body,
     ImmutableArray<StructuredExceptionGroupId> TopLevelExceptionGroups,
     ImmutableDictionary<StructuredExceptionGroupId, StructuredExceptionGroup> ExceptionGroups,
-    ImmutableDictionary<int, ImmutableArray<CliValueKind>> InstructionEntryStacks)
+    StackDictionary InstructionEntryStacks)
 {
     // Set when structuring was deferred because the method's compiled unit is expected to
     // be reused: the method then has its header and its exception groups (all top level,
@@ -89,7 +89,7 @@ public sealed record StructuredMethodOutline(
             new StructuredSequence([]),
             order.MoveToImmutable(),
             byId.ToImmutable(),
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty)
+            StackDictionary.Empty)
         {
             Outline = this,
         };
@@ -155,12 +155,21 @@ public sealed record StructuredLoopContinue : StructuredRegion;
 public sealed record StructuredDispatcherContinue(StructuredBlockId Target) : StructuredRegion;
 
 // A branch to Next inside Body leaves the block (a Wasm block), and Next's
-// code follows it.
-public sealed record StructuredLabeledBlock(StructuredBlockId Next, StructuredSequence Body) : StructuredRegion;
+// code follows it. Origin is set when Next is a copy that splitting an
+// irreducible cycle made, numbered past the method's blocks: the block whose
+// code the copy runs.
+public sealed record StructuredLabeledBlock(StructuredBlockId Next, StructuredSequence Body) : StructuredRegion
+{
+    public StructuredBlockId? Origin { get; init; }
+}
 
 // A branch to Header inside Body starts Body again (a Wasm loop); Body begins
-// with Header's code and never reaches its end.
-public sealed record StructuredLabeledLoop(StructuredBlockId Header, StructuredSequence Body) : StructuredRegion;
+// with Header's code and never reaches its end. Origin is set as a labeled
+// block's is, when Header is a copy.
+public sealed record StructuredLabeledLoop(StructuredBlockId Header, StructuredSequence Body) : StructuredRegion
+{
+    public StructuredBlockId? Origin { get; init; }
+}
 
 // A branch to the enclosing labeled block or loop that names Target.
 public sealed record StructuredLabelBranch(StructuredBlockId Target) : StructuredRegion;

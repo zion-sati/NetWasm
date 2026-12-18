@@ -34,8 +34,9 @@ namespace System.Reflection
             int count = RuntimeTypeTable.AssemblyCount();
             for (int index = 1; index <= count; index++)
             {
-                Assembly assembly = FromIndex(index)!;
-                if (string.Equals(assembly.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase))
+                // An assembly without a name (it reads assembly#<index>) is found by no name.
+                var assembly = (RuntimeAssembly)FromIndex(index)!;
+                if (assembly.IsNamed && string.Equals(assembly.GetName().Name, simpleName, StringComparison.OrdinalIgnoreCase))
                 {
                     return assembly;
                 }
@@ -57,7 +58,7 @@ namespace System.Reflection
         // Assembly.GetExecutingAssembly in a method of TDeclaring; the compiler calls this in its place.
         internal static Assembly Of<TDeclaring>() => typeof(TDeclaring).Assembly;
 
-        public override string? FullName => DisplayName ?? TypeSymbols.AssemblyNameUnavailable;
+        public override string? FullName => DisplayName ?? TypeSymbols.AssemblyIdName(_index);
 
         // One module per assembly, as NativeAOT has.
         public override Module ManifestModule => _module ??= new RuntimeModule(this);
@@ -164,7 +165,10 @@ namespace System.Reflection
         public override bool IsCollectible => false;
 
         public override AssemblyName GetName(bool copiedName) =>
-            DisplayName is { } name ? new AssemblyName(name) : base.GetName(copiedName);
+            DisplayName is { } name ? new AssemblyName(name) : new AssemblyName { Name = TypeSymbols.AssemblyIdName(_index) };
+
+        // Whether the module or the type-symbols sidecar names this assembly.
+        internal bool IsNamed => DisplayName is not null;
 
         // The display name (Name, Version=..., Culture=..., PublicKeyToken=...): the module's, which the compiler
         // writes when the program asks for assembly names, else the type-symbols sidecar's, in the entry just past
@@ -187,7 +191,7 @@ namespace System.Reflection
         public override string Name => Unknown;
 
         public override string ScopeName =>
-            assembly.GetName().Name is { } name && name != TypeSymbols.AssemblyNameUnavailable ? name + ".dll" : Unknown;
+            assembly is RuntimeAssembly { IsNamed: true } && assembly.GetName().Name is { } name ? name + ".dll" : Unknown;
 
         public override int MetadataToken =>
             throw new InvalidOperationException("There is no metadata token available for the given member.");

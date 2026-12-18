@@ -282,6 +282,44 @@ public sealed class UnitTargetViewEdgeTests
         Assert.Null(site);
     }
 
+    // A replayed guard calls its initializer's function in the last compile's module, the index its plans give, not
+    // one a unit kept; a guard the plans have no function for cannot be replayed, and one not found is not there.
+    [Fact]
+    public void AReplayedGuardCallsTheLastCompilesInitializerFunction()
+    {
+        StaticInitializerGuard recorded = new(2048, null, "Lazy::.cctor") { FunctionIndex = OptionalFunctionIndex.At(83) };
+        var found = Lookups.Of<string, StaticInitializerGuard>(new Dictionary<string, StaticInitializerGuard>
+        {
+            ["Lib:0x06000001"] = recorded,
+            ["Lib:0x06000002"] = recorded,
+        });
+        var guards = new ReplayStaticInitializerGuards(found, new([new("Lib:0x06000001", 94, 12, 2048)], 4096, 95));
+
+        Assert.True(guards.TryGetValue("Lib:0x06000001", out var guard));
+        Assert.Equal(recorded with { FunctionIndex = OptionalFunctionIndex.At(94) }, guard);
+        Assert.False(guards.TryGetValue("Lib:0x06000003", out var absent));
+        Assert.Null(absent);
+        Assert.Contains("no initializer function for the guard 'Lib:0x06000002'", Assert.Throws<UnitReplayMissException>(
+            () => guards.TryGetValue("Lib:0x06000002", out _)).Message, StringComparison.Ordinal);
+        Assert.Throws<UnitReplayMissException>(() => new ReplayStaticInitializerGuards(found, null)
+            .TryGetValue("Lib:0x06000001", out _));
+    }
+
+    // A guard's answer keeps where its state is and what it runs, not its function: that is the recording compile's.
+    [Fact]
+    public void AGuardsAnswerKeepsNoFunctionIndex()
+    {
+        StaticInitializerGuard guard = new(2048, null, "Lazy::.cctor") { FunctionIndex = OptionalFunctionIndex.At(83) };
+        var bytes = UnitAnswerCodec.Encode(UnitQueryKind.StaticInitializerGuard, "Lib:0x06000001",
+            new UnitLookup<StaticInitializerGuard>(true, guard))!;
+
+        var decoded = (UnitLookup<StaticInitializerGuard>)UnitAnswerCodec.Decode(UnitQueryKind.StaticInitializerGuard,
+            "Lib:0x06000001", bytes, new UnitModelEdgeTests.NoMethods(), new UnitModelEdgeTests.NoFields());
+
+        Assert.True(decoded.Found);
+        Assert.Equal(guard with { FunctionIndex = OptionalFunctionIndex.Missing }, decoded.Value);
+    }
+
     [Fact]
     public void AWholeReadAnswersAsItsQuery()
     {

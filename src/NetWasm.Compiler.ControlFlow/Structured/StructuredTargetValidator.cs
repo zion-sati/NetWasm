@@ -20,7 +20,7 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
             if (key != block.Id) throw new InvalidOperationException("A structured block key does not match its identity.");
             ValidateExit(block.Exit, method);
         }
-        Visit(method.Body, method, activeGroup: null, loopDepth: 0, dispatcherDepth: 0, [], labels: []);
+        new Validation(method).Walk(method.Body, new Scope(null, 0, 0, []));
     }
 
     private static void ValidateExit(StructuredBlockExit exit, StructuredMethod method)
@@ -47,33 +47,40 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
         }
     }
 
-    private static void Visit(
-        StructuredSequence sequence,
-        StructuredMethod method,
-        StructuredExceptionGroupId? activeGroup,
-        int loopDepth,
-        int dispatcherDepth,
-        HashSet<(
+    // What a region's code sees: the exception group whose code it is, how many loops and dispatchers enclose it, and
+    // the labels it may branch to.
+    private sealed record Scope(
+        StructuredExceptionGroupId? ActiveGroup,
+        int LoopDepth,
+        int DispatcherDepth,
+        ImmutableHashSet<StructuredBlockId> Labels);
+
+    // The checks over the method's structured code, walked without recursion: an exception group's code is scheduled
+    // where its region is, once per group and the form of the region that reaches it.
+    private sealed class Validation(StructuredMethod method) : StructuredSequenceWalker<Scope>
+    {
+        private readonly HashSet<(
             StructuredExceptionGroupId Group,
             StructuredContinuationId? FallthroughContinuation,
             string DispatcherContinuations,
             bool HasLoop,
-            bool HasDispatcher)> visitedGroups,
-        ImmutableHashSet<StructuredBlockId> labels)
-    {
-        foreach (var region in sequence.Regions)
+            bool HasDispatcher)> _visitedGroups = [];
+
+        protected override void VisitLeaf(StructuredRegion region, Scope scope)
         {
             switch (region)
             {
                 case StructuredCode code:
-                    ValidateOccurrence(code.Occurrence, method, activeGroup, allowConditional: false);
+                    ValidateOccurrence(code.Occurrence, method, scope.ActiveGroup, allowConditional: false);
                     break;
-                case StructuredLoopBreak when loopDepth == 0:
+                case StructuredLoopBreak when scope.LoopDepth == 0:
                     throw new InvalidOperationException("A structured loop break has no enclosing loop.");
-                case StructuredLoopContinue when loopDepth == 0:
+                case StructuredLoopContinue when scope.LoopDepth == 0:
                     throw new InvalidOperationException("A structured loop continuation has no enclosing loop.");
+                case StructuredLoopBreak or StructuredLoopContinue:
+                    break;
                 case StructuredDispatcherContinue continuation:
-                    if (dispatcherDepth == 0)
+                    if (scope.DispatcherDepth == 0)
                         throw new InvalidOperationException("A dispatcher continuation has no enclosing dispatcher.");
                     RequireBlock(continuation.Target, method);
                     break;
@@ -85,186 +92,180 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
                     {
                         ValidateContinuation(continuation, exception.Group, method);
                     }
-                    if (exception.DispatcherContinuations.Count != 0 && dispatcherDepth == 0)
+                    if (exception.DispatcherContinuations.Count != 0 && scope.DispatcherDepth == 0)
                     {
                         throw new InvalidOperationException(
                             "An exception continuation routes through a dispatcher " +
                             "without an enclosing dispatcher.");
                     }
-                    Visit(
+                    VisitGroup(
                         exception.Group,
                         exception.FallthroughContinuation,
                         exception.DispatcherContinuations,
-                        method,
-                        visitedGroups,
-                        loopDepth,
-                        dispatcherDepth);
+                        scope.LoopDepth,
+                        scope.DispatcherDepth);
                     break;
                 case StructuredSwitch table:
                     // The head ends in its first case's test; every other chain block is a case's test or a pop.
-                    ValidateOccurrence(table.Head, method, activeGroup, allowConditional: true);
+                    ValidateOccurrence(table.Head, method, scope.ActiveGroup, allowConditional: true);
                     RequireConditional(table.Head.Block, method);
                     foreach (var block in table.Chain)
                     {
-                        ValidateOccurrence(block, method, activeGroup, allowConditional: true);
+                        ValidateOccurrence(block, method, scope.ActiveGroup, allowConditional: true);
                     }
                     foreach (var target in table.Cases.Append(table.Default))
                     {
-                        if (!labels.Contains(target))
+                        if (!scope.Labels.Contains(target))
                             throw new InvalidOperationException(
                                 "A structured switch has no enclosing labeled block for a target.");
                     }
                     break;
+                case StructuredLabelBranch branch:
+                    if (!scope.Labels.Contains(branch.Target))
+                        throw new InvalidOperationException(
+                            "A structured label branch has no enclosing labeled block or loop for its target.");
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unknown structured region {region.GetType().Name}.");
+            }
+        }
+
+        protected override void Enter(StructuredRegion region, Scope scope)
+        {
+            switch (region)
+            {
                 case StructuredIf conditional:
-                    ValidateOccurrence(conditional.Condition, method, activeGroup, allowConditional: true);
+                    ValidateOccurrence(conditional.Condition, method, scope.ActiveGroup, allowConditional: true);
                     RequireConditional(conditional.Condition.Block, method);
-                    Visit(conditional.WhenTrue, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels);
-                    Visit(conditional.WhenFalse, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels);
                     break;
                 case StructuredLoop loop:
                     if (loop.Condition is { } condition)
                     {
-                        ValidateOccurrence(condition, method, activeGroup, allowConditional: true);
+                        ValidateOccurrence(condition, method, scope.ActiveGroup, allowConditional: true);
                         RequireConditional(condition.Block, method);
                     }
                     else if (!loop.ContinueBody.Regions.IsEmpty || !loop.ExitBody.Regions.IsEmpty)
                     {
                         throw new InvalidOperationException("An unconditional structured loop has a continuation or exit body.");
                     }
-                    Visit(loop.Body, method, activeGroup, loopDepth + 1, dispatcherDepth, visitedGroups, labels);
-                    Visit(loop.ContinueBody, method, activeGroup, loopDepth + 1, dispatcherDepth, visitedGroups, labels);
-                    Visit(loop.ExitBody, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels);
                     break;
                 case StructuredPostTestLoop loop:
-                    ValidateOccurrence(loop.Condition, method, activeGroup, allowConditional: true);
+                    ValidateOccurrence(loop.Condition, method, scope.ActiveGroup, allowConditional: true);
                     RequireConditional(loop.Condition.Block, method);
-                    Visit(loop.Body, method, activeGroup, loopDepth + 1, dispatcherDepth, visitedGroups, labels);
-                    Visit(loop.ContinueBody, method, activeGroup, loopDepth + 1, dispatcherDepth, visitedGroups, labels);
-                    Visit(loop.ExitBody, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels);
                     break;
                 case StructuredLabeledBlock block:
                     // Leaving the body's end reaches Next's code, which follows.
-                    RequireBlock(block.Next, method);
-                    Visit(block.Body, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels.Add(block.Next));
+                    RequireLabel(block.Next, block.Origin, method);
                     break;
                 case StructuredLabeledLoop loop:
-                    RequireBlock(loop.Header, method);
+                    RequireLabel(loop.Header, loop.Origin, method);
                     RequireTransferAtEnd(loop.Body, method);
-                    Visit(loop.Body, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels.Add(loop.Header));
                     break;
-                case StructuredLabelBranch branch when !labels.Contains(branch.Target):
-                    throw new InvalidOperationException(
-                        "A structured label branch has no enclosing labeled block or loop for its target.");
+                // A walk enters only a region with bodies, and the last kind of those is a dispatcher.
+                default:
+                    var dispatcher = (StructuredDispatcher)region;
+                    var blocks = dispatcher.Blocks.Select(block => block.Occurrence.Block).ToHashSet();
+                    var exits = dispatcher.Exits.Select(exit => exit.Target).ToHashSet();
+                    if (dispatcher.EntryBlock is { } entry && !blocks.Contains(entry))
+                        throw new InvalidOperationException("A dispatcher entry does not reference one of its blocks.");
+                    foreach (var block in dispatcher.Blocks)
+                    {
+                        ValidateOccurrence(block.Occurrence, method, scope.ActiveGroup, allowConditional: true);
+                        ValidateDispatcherTarget(block.WhenTrue, blocks, exits);
+                        ValidateDispatcherTarget(block.WhenFalse, blocks, exits);
+                    }
+                    break;
+            }
+        }
+
+        protected override Scope EnterBody(StructuredRegion region, int index, Scope scope)
+        {
+            switch (region)
+            {
+                // A loop's body and continue body are inside it; its exit body follows it.
+                case StructuredLoop or StructuredPostTestLoop when index < 2:
+                    return scope with { LoopDepth = scope.LoopDepth + 1 };
+                case StructuredLabeledBlock block:
+                    return scope with { Labels = scope.Labels.Add(block.Next) };
+                case StructuredLabeledLoop loop:
+                    return scope with { Labels = scope.Labels.Add(loop.Header) };
                 case StructuredDispatcher dispatcher:
-                    ValidateDispatcher(dispatcher, method, activeGroup, loopDepth, dispatcherDepth, visitedGroups, labels);
-                    break;
+                    // An exit's code is emitted with the code around the dispatcher and sees its labels. A group's
+                    // continuation dispatcher is built before the group is placed, so its exits branch to none
+                    // (checked from its group).
+                    RequireBlock(dispatcher.Exits[index].Target, method);
+                    return scope with { DispatcherDepth = scope.DispatcherDepth + 1 };
+                default:
+                    return scope;
             }
         }
-    }
 
-    private static void Visit(
-        StructuredExceptionGroupId groupId,
-        StructuredContinuationId? fallthroughContinuation,
-        IReadOnlySet<StructuredContinuationId> dispatcherContinuations,
-        StructuredMethod method,
-        HashSet<(
-            StructuredExceptionGroupId Group,
-            StructuredContinuationId? FallthroughContinuation,
-            string DispatcherContinuations,
-            bool HasLoop,
-            bool HasDispatcher)> visitedGroups,
-        int loopDepth,
-        int dispatcherDepth)
-    {
-        if (!visitedGroups.Add((
-                groupId,
-                fallthroughContinuation,
-                string.Join(',', dispatcherContinuations
-                    .Select(continuation => continuation.Value)
-                    .Order()),
-                loopDepth > 0,
-                dispatcherDepth > 0)))
+        private void VisitGroup(
+            StructuredExceptionGroupId groupId,
+            StructuredContinuationId? fallthroughContinuation,
+            IReadOnlySet<StructuredContinuationId> dispatcherContinuations,
+            int loopDepth,
+            int dispatcherDepth)
         {
-            return;
-        }
-        var group = method.ExceptionGroups[groupId];
-        foreach (var part in group.ProtectedParts)
-        {
-            switch (part)
+            if (!_visitedGroups.Add((
+                    groupId,
+                    fallthroughContinuation,
+                    string.Join(',', dispatcherContinuations
+                        .Select(continuation => continuation.Value)
+                        .Order()),
+                    loopDepth > 0,
+                    dispatcherDepth > 0)))
             {
-                case StructuredExceptionCode code:
-                    Visit(code.Body, method, groupId, 0, 0, visitedGroups, labels: []);
-                    break;
-                case StructuredNestedExceptionGroup nested:
-                    if (!method.ExceptionGroups.ContainsKey(nested.Group))
-                        throw new InvalidOperationException("A nested exception part references an unknown group.");
-                    Visit(nested.Group, null, new HashSet<StructuredContinuationId>(),
-                        method, visitedGroups, 0, 0);
-                    break;
+                return;
             }
-        }
-        foreach (var clause in group.Clauses)
-        {
-            if (clause.FilterBody is not null)
-                Visit(clause.FilterBody, method, groupId, 0, 0, visitedGroups, labels: []);
-            Visit(clause.HandlerBody, method, groupId, 0, 0, visitedGroups, labels: []);
-            if (clause.Kind is CilExceptionRegionKind.Finally or CilExceptionRegionKind.Fault)
-                RequireEndFinallyAtEnd(clause.HandlerBody, ends: true, method);
-        }
-        if (group.ContinuationDispatcher is null)
-        {
-            foreach (var continuation in group.NormalContinuations)
+
+            var group = method.ExceptionGroups[groupId];
+            var inside = new Scope(groupId, 0, 0, []);
+            foreach (var part in group.ProtectedParts)
             {
-                if (continuation.Id == fallthroughContinuation ||
-                    dispatcherContinuations.Contains(continuation.Id) ||
-                    RoutesThroughParent(group, continuation, method))
+                switch (part)
                 {
-                    continue;
+                    case StructuredExceptionCode code:
+                        Schedule(code.Body, inside);
+                        break;
+                    case StructuredNestedExceptionGroup nested:
+                        Schedule(() =>
+                        {
+                            if (!method.ExceptionGroups.ContainsKey(nested.Group))
+                                throw new InvalidOperationException("A nested exception part references an unknown group.");
+                            VisitGroup(nested.Group, null, new HashSet<StructuredContinuationId>(), 0, 0);
+                        });
+                        break;
                 }
-                Visit(continuation.Body, method, group.Parent, loopDepth, 0, visitedGroups, labels: []);
             }
-        }
-        if (group.ContinuationDispatcher is not null)
-            ValidateDispatcher(
-                group.ContinuationDispatcher,
-                method,
-                group.Parent,
-                loopDepth,
-                dispatcherDepth,
-                visitedGroups,
-                labels: []);
-    }
 
-    private static void ValidateDispatcher(
-        StructuredDispatcher dispatcher,
-        StructuredMethod method,
-        StructuredExceptionGroupId? activeGroup,
-        int loopDepth,
-        int dispatcherDepth,
-        HashSet<(
-            StructuredExceptionGroupId Group,
-            StructuredContinuationId? FallthroughContinuation,
-            string DispatcherContinuations,
-            bool HasLoop,
-            bool HasDispatcher)> visitedGroups,
-        ImmutableHashSet<StructuredBlockId> labels)
-    {
-        var blocks = dispatcher.Blocks.Select(block => block.Occurrence.Block).ToHashSet();
-        var exits = dispatcher.Exits.Select(exit => exit.Target).ToHashSet();
-        if (dispatcher.EntryBlock is { } entry && !blocks.Contains(entry))
-            throw new InvalidOperationException("A dispatcher entry does not reference one of its blocks.");
-        foreach (var block in dispatcher.Blocks)
-        {
-            ValidateOccurrence(block.Occurrence, method, activeGroup, allowConditional: true);
-            ValidateDispatcherTarget(block.WhenTrue, blocks, exits);
-            ValidateDispatcherTarget(block.WhenFalse, blocks, exits);
-        }
-        foreach (var exit in dispatcher.Exits)
-        {
-            RequireBlock(exit.Target, method);
-            // An exit's code is emitted with the code around the dispatcher and sees its labels. A group's continuation
-            // dispatcher is built before the group is placed, so its exits branch to none (checked from its group).
-            Visit(exit.Body, method, activeGroup, loopDepth, dispatcherDepth + 1, visitedGroups, labels);
+            foreach (var clause in group.Clauses)
+            {
+                if (clause.FilterBody is not null)
+                    Schedule(clause.FilterBody, inside);
+                Schedule(clause.HandlerBody, inside);
+                if (clause.Kind is CilExceptionRegionKind.Finally or CilExceptionRegionKind.Fault)
+                    Schedule(() => RequireEndFinallyAtEnd(clause.HandlerBody, method));
+            }
+
+            if (group.ContinuationDispatcher is null)
+            {
+                foreach (var continuation in group.NormalContinuations)
+                {
+                    if (continuation.Id == fallthroughContinuation ||
+                        dispatcherContinuations.Contains(continuation.Id) ||
+                        RoutesThroughParent(group, continuation, method))
+                    {
+                        continue;
+                    }
+                    Schedule(continuation.Body, new Scope(group.Parent, loopDepth, 0, []));
+                }
+            }
+
+            if (group.ContinuationDispatcher is not null)
+                Schedule(
+                    new StructuredSequence([group.ContinuationDispatcher]),
+                    new Scope(group.Parent, loopDepth, dispatcherDepth, []));
         }
     }
 
@@ -272,40 +273,47 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
     // endfinally ends its handler, where falling out of it reaches the handler's end: the last region of the handler,
     // or of an if arm, a loop's exit body or a labeled loop's body that ends it. Falling out of a loop's body or
     // continuation loops back, and out of a labeled block's body reaches the block after it. A dispatcher branches
-    // out of the handler on its own, and a nested exception region's parts are its own group's.
-    private static void RequireEndFinallyAtEnd(StructuredSequence sequence, bool ends, StructuredMethod method)
+    // out of the handler on its own, and a nested exception region's parts are its own group's. The nested sequences
+    // wait in a heap stack, each with whether falling out of it ends the handler.
+    private static void RequireEndFinallyAtEnd(StructuredSequence handler, StructuredMethod method)
     {
-        for (var index = 0; index < sequence.Regions.Length; index++)
+        var pending = new Stack<(StructuredSequence Sequence, bool Ends)>();
+        pending.Push((handler, true));
+        while (pending.TryPop(out var current))
         {
-            var last = ends && index == sequence.Regions.Length - 1;
-            switch (sequence.Regions[index])
+            var (sequence, ends) = current;
+            for (var index = 0; index < sequence.Regions.Length; index++)
             {
-                case StructuredCode code when !last &&
-                    method.Blocks[code.Occurrence.Block].Exit is StructuredTerminalExit
-                    {
-                        Instruction.Operation: CilOperation.EndFinally,
-                    }:
-                    throw new InvalidOperationException("An endfinally does not end its handler.");
-                case StructuredIf conditional:
-                    RequireEndFinallyAtEnd(conditional.WhenTrue, last, method);
-                    RequireEndFinallyAtEnd(conditional.WhenFalse, last, method);
-                    break;
-                case StructuredLoop loop:
-                    RequireEndFinallyAtEnd(loop.Body, ends: false, method);
-                    RequireEndFinallyAtEnd(loop.ContinueBody, ends: false, method);
-                    RequireEndFinallyAtEnd(loop.ExitBody, last, method);
-                    break;
-                case StructuredPostTestLoop loop:
-                    RequireEndFinallyAtEnd(loop.Body, ends: false, method);
-                    RequireEndFinallyAtEnd(loop.ContinueBody, ends: false, method);
-                    RequireEndFinallyAtEnd(loop.ExitBody, last, method);
-                    break;
-                case StructuredLabeledBlock block:
-                    RequireEndFinallyAtEnd(block.Body, ends: false, method);
-                    break;
-                case StructuredLabeledLoop loop:
-                    RequireEndFinallyAtEnd(loop.Body, last, method);
-                    break;
+                var last = ends && index == sequence.Regions.Length - 1;
+                switch (sequence.Regions[index])
+                {
+                    case StructuredCode code when !last &&
+                        method.Blocks[code.Occurrence.Block].Exit is StructuredTerminalExit
+                        {
+                            Instruction.Operation: CilOperation.EndFinally,
+                        }:
+                        throw new InvalidOperationException("An endfinally does not end its handler.");
+                    case StructuredIf conditional:
+                        pending.Push((conditional.WhenTrue, last));
+                        pending.Push((conditional.WhenFalse, last));
+                        break;
+                    case StructuredLoop loop:
+                        pending.Push((loop.Body, false));
+                        pending.Push((loop.ContinueBody, false));
+                        pending.Push((loop.ExitBody, last));
+                        break;
+                    case StructuredPostTestLoop loop:
+                        pending.Push((loop.Body, false));
+                        pending.Push((loop.ContinueBody, false));
+                        pending.Push((loop.ExitBody, last));
+                        break;
+                    case StructuredLabeledBlock block:
+                        pending.Push((block.Body, false));
+                        break;
+                    case StructuredLabeledLoop loop:
+                        pending.Push((loop.Body, last));
+                        break;
+                }
             }
         }
     }
@@ -318,28 +326,74 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
             throw new InvalidOperationException("A labeled structured body can reach its end.");
     }
 
-    private static bool EndsInTransfer(StructuredSequence sequence, StructuredMethod method) =>
-        !sequence.Regions.IsEmpty && sequence.Regions[^1] switch
-        {
-            StructuredLabelBranch or StructuredLoopBreak or StructuredLoopContinue or
-                StructuredDispatcherContinue or StructuredLabeledLoop or StructuredSwitch => true,
-            StructuredCode code => method.Blocks[code.Occurrence.Block].Exit is StructuredTerminalExit,
-            StructuredIf conditional =>
-                EndsInTransfer(conditional.WhenTrue, method) && EndsInTransfer(conditional.WhenFalse, method),
-            // A break would leave it at its end; labeled structure has none.
-            StructuredLoop { Condition: not null } loop =>
-                EndsInTransfer(loop.ExitBody, method) && !ContainsBreak(loop.Body) && !ContainsBreak(loop.ContinueBody),
-            _ => false,
-        };
-
-    private static bool ContainsBreak(StructuredSequence sequence) => sequence.Regions.Any(region => region switch
+    // Whether every path out of the sequence's end transfers: its last region transfers, or is an if both of whose
+    // arms end in a transfer, or a conditional loop whose exit body does and that no break leaves. The sequences
+    // that must all end in a transfer wait in a heap stack.
+    private static bool EndsInTransfer(StructuredSequence sequence, StructuredMethod method)
     {
-        StructuredLoopBreak => true,
-        StructuredIf conditional => ContainsBreak(conditional.WhenTrue) || ContainsBreak(conditional.WhenFalse),
-        StructuredLabeledBlock labeled => ContainsBreak(labeled.Body),
-        StructuredLabeledLoop labeled => ContainsBreak(labeled.Body),
-        _ => false,
-    });
+        var pending = new Stack<StructuredSequence>();
+        pending.Push(sequence);
+        while (pending.TryPop(out var current))
+        {
+            if (current.Regions.IsEmpty)
+            {
+                return false;
+            }
+
+            switch (current.Regions[^1])
+            {
+                case StructuredLabelBranch or StructuredLoopBreak or StructuredLoopContinue or
+                    StructuredDispatcherContinue or StructuredLabeledLoop or StructuredSwitch:
+                    break;
+                case StructuredCode code when method.Blocks[code.Occurrence.Block].Exit is StructuredTerminalExit:
+                    break;
+                case StructuredIf conditional:
+                    pending.Push(conditional.WhenTrue);
+                    pending.Push(conditional.WhenFalse);
+                    break;
+                // A break would leave it at its end; labeled structure has none.
+                case StructuredLoop { Condition: not null } loop
+                    when !ContainsBreak(loop.Body) && !ContainsBreak(loop.ContinueBody):
+                    pending.Push(loop.ExitBody);
+                    break;
+                default:
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Whether a break in the sequence leaves its loop: one in its code, its ifs' arms or its labeled bodies, but not
+    // in a nested loop, which it would leave instead. The sequences to search wait in a heap stack.
+    private static bool ContainsBreak(StructuredSequence sequence)
+    {
+        var pending = new Stack<StructuredSequence>();
+        pending.Push(sequence);
+        while (pending.TryPop(out var current))
+        {
+            foreach (var region in current.Regions)
+            {
+                switch (region)
+                {
+                    case StructuredLoopBreak:
+                        return true;
+                    case StructuredIf conditional:
+                        pending.Push(conditional.WhenTrue);
+                        pending.Push(conditional.WhenFalse);
+                        break;
+                    case StructuredLabeledBlock labeled:
+                        pending.Push(labeled.Body);
+                        break;
+                    case StructuredLabeledLoop labeled:
+                        pending.Push(labeled.Body);
+                        break;
+                }
+            }
+        }
+
+        return false;
+    }
 
     private static void ValidateDispatcherTarget(
         StructuredBlockId? target,
@@ -405,6 +459,20 @@ internal sealed class StructuredTargetValidator : IStructuredTargetValidator
     {
         if (RequireBlock(id, method).Exit is not StructuredConditionalExit)
             throw new InvalidOperationException("A structured condition references a non-conditional block.");
+    }
+
+    // A label names a block of the method, or a copy of one that splitting an irreducible cycle made, which is
+    // numbered apart from the method's blocks and names the block it copies.
+    private static void RequireLabel(StructuredBlockId label, StructuredBlockId? origin, StructuredMethod method)
+    {
+        if (origin is not { } copied)
+        {
+            RequireBlock(label, method);
+            return;
+        }
+        if (method.Blocks.ContainsKey(label))
+            throw new InvalidOperationException("A copied block's label is the number of a block of the method.");
+        RequireBlock(copied, method);
     }
 
     private static StructuredBlockDefinition RequireBlock(StructuredBlockId id, StructuredMethod method) =>

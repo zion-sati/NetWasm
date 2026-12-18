@@ -5,35 +5,33 @@ using NetWasm.Compiler.ControlFlow.Draft;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
-// Whether a structured sequence routes any of its transfers through a dispatcher's program counter.
+// Whether a structured sequence routes through a dispatcher anywhere in its nested code, searched without recursion.
 // An exception region is not searched: the reducible structurer takes no method or range that holds one.
 internal static class StructuredDispatcherDrafts
 {
-    // A loop, not a query: this recurses once per nesting level (a dispatcher nests one per exit), and the
-    // browser compiler runs on the engine's stack, which a query's extra frames per level run out of.
     public static bool Contains(StructuredSequenceDraft sequence)
     {
-        foreach (var region in sequence.Regions)
+        var search = new Search();
+        search.Visit(sequence);
+        return search.Found;
+    }
+
+    private sealed class Search : StructuredSequenceDraftVisitor
+    {
+        public bool Found { get; private set; }
+
+        // A dispatcher ends the search where it is; a sequence used as a region is searched like a body.
+        protected override bool Descends(StructuredRegionDraft region) =>
+            region is StructuredSequenceDraft ||
+            (region is not StructuredDispatcherDraft && StructuredDraftBodies.HasBodies(region));
+
+        protected override void VisitLeaf(StructuredRegionDraft region)
         {
-            var routes = region switch
+            if (region is StructuredDispatcherDraft)
             {
-                StructuredDispatcherDraft => true,
-                StructuredSequenceDraft nested => Contains(nested),
-                StructuredLabeledBlockDraft labeled => Contains(labeled.Body),
-                StructuredLabeledLoopDraft labeled => Contains(labeled.Body),
-                StructuredIfDraft conditional => Contains(conditional.WhenTrue) || Contains(conditional.WhenFalse),
-                StructuredLoopDraft loop =>
-                    Contains(loop.Body) || Contains(loop.ContinueBody) || Contains(loop.ExitBody),
-                StructuredPostTestLoopDraft loop =>
-                    Contains(loop.Body) || Contains(loop.ContinueBody) || Contains(loop.ExitBody),
-                _ => false,
-            };
-            if (routes)
-            {
-                return true;
+                Found = true;
+                Stop();
             }
         }
-
-        return false;
     }
 }

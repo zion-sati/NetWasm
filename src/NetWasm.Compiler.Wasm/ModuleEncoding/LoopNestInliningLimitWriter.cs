@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Units;
 
@@ -56,17 +57,26 @@ internal sealed class LoopNestInliningLimitWriter(
     internal HashSet<int> Keep(IReadOnlyList<WasmFunctionDefinition> functions, int functionImportCount)
     {
         var graph = _graphs.Read(functions, functionImportCount);
+        // Each body's own instructions and loops, and, where callees are inlined into it, the calls it makes only on
+        // the way to a throw, read on all cores.
+        var inlining = new bool[functions.Count];
+        foreach (var node in graph.CalleesFirst) inlining[node.Function] = !node.Inlined.IsEmpty;
+        var own = OrderedParallel.Map(functions.Count, function =>
+        {
+            var body = functions[function].Body;
+            return (Instructions: _instructions.Count(body), Loops: _loops.Count(body),
+                ThrowPath: inlining[function] ? _throwPaths.Callees(body) : null);
+        });
         // Each function's instructions and loops once the callees Binaryen inlines into it are in it, callees first.
         var size = new long[functions.Count];
         var nests = new long[functions.Count];
         var kept = new HashSet<int>();
         foreach (var node in graph.CalleesFirst)
         {
-            var body = functions[node.Function].Body;
-            var throwPath = node.Inlined.IsEmpty ? null : _throwPaths.Callees(body);
-            bool CountsLoops(int callee) => throwPath is null || !throwPath.Contains((uint)(callee + functionImportCount));
-            var total = _instructions.Count(body) + node.Inlined.Sum(callee => size[callee]);
-            var nested = _loops.Count(body) + node.Inlined.Where(CountsLoops).Sum(callee => nests[callee]);
+            var (instructions, loops, throwPath) = own[node.Function];
+            bool CountsLoops(int callee) => !throwPath!.Contains((uint)(callee + functionImportCount));
+            var total = instructions + node.Inlined.Sum(callee => size[callee]);
+            var nested = loops + node.Inlined.Where(CountsLoops).Sum(callee => nests[callee]);
             if (total > CombinedInstructionLimit)
             {
                 foreach (var callee in node.Inlined

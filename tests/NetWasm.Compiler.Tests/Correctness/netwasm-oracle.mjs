@@ -612,12 +612,27 @@ var allocateRectangularArray = (rank, dimensions, type, element, size, reference
   const lengths = [];
   let total = 1;
   let stride = 1;
-  for (let dimension = rank - 1; dimension >= 0; dimension--) {
+  // As the runtime and CoreCLR, first dimension to last: a negative length (1)
+  // and, with lower bounds, a last index past int.MaxValue (2) fail where they
+  // are met, as does an element count past 32 bits (0, out of memory); a
+  // length past Array.MaxLength is out of memory once every dimension passed.
+  // The failure goes into the first length.
+  let failure = -1;
+  let pastMaxLength = false;
+  for (let dimension = 0; dimension < rank && failure < 0; dimension++) {
     const length = view.getInt32(dimensionAddress + dimension * 4, true);
     lengths[dimension] = length;
-    if (length < 0 || length > 1073741823 ||
-        (length !== 0 && total > Math.floor(1073741823 / length))) return zeroAddress();
+    if (length < 0) { failure = 1; break; }
+    if (length > 0x7FFFFFC7) pastMaxLength = true;
+    if (bounded && length > 0 &&
+        view.getInt32(dimensionAddress + (rank + dimension) * 4, true) + length - 1 > 0x7FFFFFFF) { failure = 2; break; }
     total *= length;
+    if (total > 0xFFFFFFFF) failure = 0;
+  }
+  if (failure < 0 && pastMaxLength) failure = 0;
+  if (failure >= 0) {
+    view.setInt32(dimensionAddress, failure, true);
+    return zeroAddress();
   }
   // As in the runtime, every shape has room for its lower bounds, which stay
   // zero without bounds; compiled code reads them there.

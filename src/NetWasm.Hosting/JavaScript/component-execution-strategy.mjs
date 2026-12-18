@@ -13,6 +13,7 @@ const requestKeys = new Set([
   "instantiateCore",
   "managedExceptionReporting",
   "releaseActions",
+  "sharedReads",
   "signal",
 ]);
 const requiredRequestKeys = Object.freeze(["artifacts", "contractKey", "imports"]);
@@ -30,6 +31,7 @@ export function createComponentExecutionStrategy(loadArtifacts) {
       imports,
       instantiateCore,
       managedExceptionReporting = {},
+      sharedReads,
       signal = null,
       releaseActions = [],
     } = request;
@@ -46,10 +48,9 @@ export function createComponentExecutionStrategy(loadArtifacts) {
 
     let loaded;
     try {
-      loaded = await loadArtifacts(Object.freeze({
-        artifacts,
-        signal: prepared.signal,
-      }));
+      loaded = await loadArtifacts(Object.freeze(sharedReads === undefined
+        ? { artifacts, signal: prepared.signal }
+        : { artifacts, sharedReads, signal: prepared.signal }));
     } catch (error) {
       return prepared.closeCallerScope(prepared.signal?.aborted
         ? callerCancellation()

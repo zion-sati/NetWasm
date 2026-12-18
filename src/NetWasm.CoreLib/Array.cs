@@ -24,14 +24,15 @@ namespace System
     {
         internal const int IntrosortSizeThreshold = 16;
 
-        public int Length
+        // The element count, held unsigned in the array's header: a multidimensional array can take it past
+        // int.MaxValue. The compiler reads the header for get_NativeLength (the ArrayNativeLength intrinsic), so this
+        // body never runs. Length converts it checked and LongLength widens it, as upstream's do.
+        internal nuint NativeLength
         {
-            get => this is object[] values ? values.Length : 0;
+            get => this is object[] values ? (nuint)values.Length : 0;
         }
-        public long LongLength
-        {
-            get => Length;
-        }
+        public int Length => checked((int)NativeLength);
+        public long LongLength => (long)NativeLength;
         public int Rank
         {
             get => 1;
@@ -85,16 +86,16 @@ namespace System
         public static void Clear(Array array)
         {
             ArgumentNullException.ThrowIfNull(array);
-            InternalClear(array, 0, array.Length);
+            InternalClear(array, 0, (uint)array.NativeLength);
         }
 
         public static void Clear(Array array, int index, int length)
         {
             ArgumentNullException.ThrowIfNull(array);
             var offset = (long)index - array.GetLowerBound(0);
-            if (offset < 0 || offset > array.Length || length < 0 || length > array.Length - offset)
+            if (offset < 0 || length < 0 || (ulong)(offset + length) > array.NativeLength)
                 throw new IndexOutOfRangeException();
-            InternalClear(array, (int)offset, length);
+            InternalClear(array, (uint)offset, (uint)length);
         }
 
         // The first element is always at physical offset zero, including ARRAY instances whose
@@ -137,8 +138,8 @@ namespace System
             int length)
         {
             if (sourceArray is not null && destinationArray is not null && length >= 0 && sourceIndex >= 0 &&
-                destinationIndex >= 0 && (uint)(sourceIndex + length) <= (uint)sourceArray.Length &&
-                (uint)(destinationIndex + length) <= (uint)destinationArray.Length)
+                destinationIndex >= 0 && (uint)(sourceIndex + length) <= sourceArray.NativeLength &&
+                (uint)(destinationIndex + length) <= destinationArray.NativeLength)
             {
                 CopyValidated<NoElementConversion>(sourceArray, sourceIndex, destinationArray, destinationIndex, length);
                 return;
@@ -1300,12 +1301,15 @@ namespace System
         }
 
         // Row-major offset of indices whose count the caller has matched to Rank.
+        // Each index is checked against its own dimension, so the flattened offset stays below the element count, which
+        // the runtime holds unsigned in 32 bits. It can pass int.MaxValue (upstream's is an nint), so it is computed
+        // unsigned and handed over as the same 32 bits, which the runtime reads unsigned.
         private int FlattenedOffset(int[] indices)
         {
-            var offset = 0;
+            var offset = 0u;
             for (var dimension = 0; dimension < indices.Length; dimension++)
-                offset = checked(offset * GetLength(dimension) + CheckedOffset(indices[dimension], dimension));
-            return offset;
+                offset = offset * (uint)GetLength(dimension) + (uint)CheckedOffset(indices[dimension], dimension);
+            return unchecked((int)offset);
         }
 
         private int CheckedOffset(int index, int dimension)
@@ -1598,7 +1602,8 @@ namespace System
             return lengths.Length;
         }
 
-        // The lengths, then the lower bounds; whether any lower bound is not zero.
+        // The lengths, then the lower bounds; whether any lower bound is not zero. The allocator checks the lower bounds
+        // as CoreCLR's does, in dimension order with the element count.
         private static unsafe bool CopyShape(int[] lengths, int[]? lowerBounds, int* bounds)
         {
             var rank = lengths.Length;
@@ -1606,8 +1611,6 @@ namespace System
             for (var dimension = 0; dimension < rank; dimension++)
             {
                 var lowerBound = lowerBounds is null ? 0 : lowerBounds[dimension];
-                if ((long)lowerBound + lengths[dimension] > (long)int.MaxValue + 1)
-                    throw new ArgumentOutOfRangeException();
                 bounds[dimension] = lengths[dimension];
                 bounds[rank + dimension] = lowerBound;
                 bounded |= lowerBound != 0;
@@ -1671,7 +1674,9 @@ namespace System
 
         private sealed class ArrayEnumerator(Array array) : Collections.IEnumerator, ICloneable
         {
-            private int _index = -1;
+            // Upstream's enumerator counts in nint against NativeLength, so it walks every element of an array whose
+            // element count passes int.MaxValue; the runtime reads the index's 32 bits unsigned.
+            private nint _index = -1;
 
             public object Clone()
             {
@@ -1680,19 +1685,19 @@ namespace System
                 return clone;
             }
 
-            public object Current => _index >= 0 && _index < array.Length
-                ? InternalGetValue(array, _index)!
+            public object Current => (nuint)_index < array.NativeLength
+                ? InternalGetValue(array, unchecked((int)_index))!
                 : throw new InvalidOperationException();
 
             public bool MoveNext()
             {
                 var next = _index + 1;
-                if (next < array.Length)
+                if ((nuint)next < array.NativeLength)
                 {
                     _index = next;
                     return true;
                 }
-                _index = array.Length;
+                _index = (nint)array.NativeLength;
                 return false;
             }
 
@@ -1842,11 +1847,11 @@ namespace System
             {
                 ThrowArgumentOutOfRange("destinationIndex", SR.ArgumentOutOfRange_ArrayLB);
             }
-            if (sourceOffset + length > sourceArray.Length)
+            if ((ulong)(sourceOffset + length) > sourceArray.NativeLength)
             {
                 ThrowArgument(SR.Arg_LongerThanSrcArray, "sourceArray");
             }
-            if (destinationOffset + length > destinationArray.Length)
+            if ((ulong)(destinationOffset + length) > destinationArray.NativeLength)
             {
                 ThrowArgument(SR.Arg_LongerThanDestArray, "destinationArray");
             }
@@ -1869,7 +1874,7 @@ namespace System
         }
 
         [MethodImpl(MethodImplOptions.InternalCall)]
-        private static extern void InternalClear(Array array, int index, int length);
+        private static extern void InternalClear(Array array, uint index, uint length);
 
         // LastIndexOf<T>'s start and count, checked as upstream checks them.
         // NetWasm: upstream's Array.IndexOf<T> and LastIndexOf<T> search a T whose equality is its bits with SpanHelpers'

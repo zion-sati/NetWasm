@@ -130,6 +130,35 @@ public sealed class MetadataMethodBodyReaderTests
         Assert.Equal(0, fixture.InstanceDecodes);
     }
 
+    // An accessor whose shape .NET leaves undefined keeps its throwing body, marked with the accessor and why, for
+    // NW1025; any other failure's body is the builder's own.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AccessorsWithAnUndefinedShapeAreMarkedForTheirWarning(bool undefined)
+    {
+        using var probe = new Fixture(physical: false, annotated: true);
+        using var fixture = new Fixture(physical: false, annotated: true)
+        {
+            AccessorBinding = new UnsafeAccessorBinding.Failure(probe.Method)
+            {
+                Undefined = undefined ? "its receiver is undefined" : null,
+            },
+        };
+
+        var body = fixture.CreateReader().ReadMethodBody(fixture.Method);
+
+        if (undefined)
+        {
+            Assert.Equal(fixture.Body with { UndefinedAccessor = new("formatted accessor", "its receiver is undefined") },
+                body);
+        }
+        else
+        {
+            Assert.Same(fixture.Body, body);
+        }
+    }
+
     [Fact]
     public void BindingFailurePropagatesWithoutDecodingOrBuildingABody()
     {
@@ -253,7 +282,7 @@ public sealed class MetadataMethodBodyReaderTests
         IRuntimeAsyncBodyPlacement
     {
         private readonly ManagedAssembly _assembly;
-        private readonly UnsafeAccessorBinding _binding;
+        internal UnsafeAccessorBinding AccessorBinding { get; init; }
         internal MethodInstanceModel Method { get; }
         internal CilMethodBody Body { get; }
         internal int AssemblyReads, DecoderCreations, InstanceDecodes,
@@ -295,7 +324,7 @@ public sealed class MetadataMethodBodyReaderTests
             Method = new(definition, CliTypeIdentity.Named(_assembly.Identity, "", "Owner", false), [], signature);
             Body = new(definition, 1, [], []) { MethodInstance = Method };
             LoweredBody = new(definition, 2, [], []) { MethodInstance = Method };
-            _binding = new UnsafeAccessorBinding.Method(Method);
+            AccessorBinding = new UnsafeAccessorBinding.Method(Method);
         }
 
         internal IMethodBodyReader CreateReader() => Assert.IsAssignableFrom<IMethodBodyReader>(
@@ -344,12 +373,12 @@ public sealed class MetadataMethodBodyReaderTests
             Assert.Same(Method, method);
             Bindings++;
             if (BindingError is not null) throw BindingError;
-            return _binding;
+            return AccessorBinding;
         }
         public CilMethodBody Build(MethodInstanceModel method, UnsafeAccessorBinding binding)
         {
             Assert.Same(Method, method);
-            Assert.Same(_binding, binding);
+            Assert.Same(AccessorBinding, binding);
             BodyBuilds++;
             return Body;
         }

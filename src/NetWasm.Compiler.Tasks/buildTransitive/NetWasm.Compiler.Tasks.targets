@@ -107,10 +107,17 @@
   <PropertyGroup Condition="'$(NetWasmGuestFramework)' == 'true'">
     <NetWasmManagedStackTrace Condition="'$(NetWasmManagedStackTrace)' == '' AND '$(Configuration)' == 'Debug'">true</NetWasmManagedStackTrace>
     <NetWasmManagedStackTrace Condition="'$(NetWasmManagedStackTrace)' == ''">false</NetWasmManagedStackTrace>
-    <!-- Type names: the type-symbols sidecar names every type and the program reads names from it (#225). On in every
-         configuration: only a program that reads a name carries the loader. A project sets it to false to opt out;
-         its names then read type#<id> and looking a type up by name throws. -->
-    <NetWasmTypeNames Condition="'$(NetWasmTypeNames)' == ''">true</NetWasmTypeNames>
+    <!-- Type names (#225), in the type-symbols sidecar: Full names every type, and a program that reads a name loads
+         them (only such a program carries the loader); ExceptionTypeNamesOnly names only the exception types, for a
+         host's report of an unhandled exception, and the program's own names read type#<id>; None writes no sidecar,
+         so the host's reports read type#<id> too. Full in every configuration. An assembly's name does not depend on
+         it: a program that reads one carries its assemblies' names in its module. -->
+    <NetWasmTypeNames Condition="'$(NetWasmTypeNames)' == ''">Full</NetWasmTypeNames>
+    <!-- true and false, the values before 0.18.0, still read as Full and ExceptionTypeNamesOnly, with warning
+         NWSDK118: NetWasm.TUnit 0.14.2 to 0.17.0 set true for a test project that leaves the property unset. -->
+    <_NetWasmObsoleteTypeNames Condition="'$(NetWasmTypeNames)' == 'true' OR '$(NetWasmTypeNames)' == 'false'">$(NetWasmTypeNames)</_NetWasmObsoleteTypeNames>
+    <NetWasmTypeNames Condition="'$(NetWasmTypeNames)' == 'true'">Full</NetWasmTypeNames>
+    <NetWasmTypeNames Condition="'$(NetWasmTypeNames)' == 'false'">ExceptionTypeNamesOnly</NetWasmTypeNames>
     <!-- A method that names a member NetWasm lacks compiles to a body that throws MissingMethodException or
          MissingFieldException when called, with warning NW1016; true makes NW1016 an error. -->
     <NetWasmMissingApiAsError Condition="'$(NetWasmMissingApiAsError)' == ''">false</NetWasmMissingApiAsError>
@@ -194,8 +201,10 @@
     <NetWasmInteropManifestPath Condition="'$(NetWasmInteropManifestPath)' == ''">$(OutputPath)interop.json</NetWasmInteropManifestPath>
     <NetWasmCompilerMetadataPath Condition="'$(NetWasmCompilerMetadataPath)' == ''">$(NetWasmIntermediateOutputPath)$(AssemblyName).netwasm.compiler-metadata.json</NetWasmCompilerMetadataPath>
     <NetWasmNativeCallbackObjectPath Condition="'$(NetWasmNativeCallbackObjectPath)' == ''">$(OutputPath)$(AssemblyName).callbacks.o</NetWasmNativeCallbackObjectPath>
-    <NetWasmMethodSymbolsPath Condition="'$(NetWasmMethodSymbolsPath)' == '' AND '$(NetWasmManagedStackTrace)' == 'true'">$(OutputPath)$(AssemblyName).wasm.method-symbols</NetWasmMethodSymbolsPath>
-    <NetWasmTypeSymbolsPath Condition="'$(NetWasmTypeSymbolsPath)' == ''">$(OutputPath)$(AssemblyName).wasm.type-symbols</NetWasmTypeSymbolsPath>
+    <_NetWasmDefaultTypeSymbolsPath>$(OutputPath)$(AssemblyName).wasm.type-symbols</_NetWasmDefaultTypeSymbolsPath>
+    <_NetWasmDefaultMethodSymbolsPath>$(OutputPath)$(AssemblyName).wasm.method-symbols</_NetWasmDefaultMethodSymbolsPath>
+    <NetWasmMethodSymbolsPath Condition="'$(NetWasmMethodSymbolsPath)' == '' AND '$(NetWasmManagedStackTrace)' == 'true'">$(_NetWasmDefaultMethodSymbolsPath)</NetWasmMethodSymbolsPath>
+    <NetWasmTypeSymbolsPath Condition="'$(NetWasmTypeSymbolsPath)' == '' AND '$(NetWasmTypeNames)' != 'None'">$(_NetWasmDefaultTypeSymbolsPath)</NetWasmTypeSymbolsPath>
     <NetWasmArtifactManifestPath Condition="'$(NetWasmArtifactManifestPath)' == ''">$(NetWasmIntermediateOutputPath)$(AssemblyName).netwasm.artifact-manifest.json</NetWasmArtifactManifestPath>
     <NetWasmOutputPath Condition="'$(NetWasmOutputPath)' == ''">$(TargetDir)$(AssemblyName).wasm</NetWasmOutputPath>
     <NetWasmRawAdapterPath Condition="'$(NetWasmRawAdapterPath)' == ''">$(TargetDir)$(AssemblyName).netwasm.raw-adapter.mjs</NetWasmRawAdapterPath>
@@ -243,7 +252,7 @@
       <WasmTarget>$(NetWasmTarget)</WasmTarget>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </NetWasmArtifact>
-    <NetWasmArtifact Include="$(NetWasmTypeSymbolsPath)">
+    <NetWasmArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
       <Kind>TypeSymbols</Kind>
       <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
       <WasmTarget>$(NetWasmTarget)</WasmTarget>
@@ -256,6 +265,29 @@
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </NetWasmArtifactManifest>
   </ItemGroup>
+
+  <Target Name="NetWasmValidateTypeNames"
+          BeforeTargets="NetWasmWriteCompilationIdentity;NetWasmCompileCoreModule"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true'">
+    <Error Code="NWSDK116"
+           Condition="!$([System.String]::Equals('$(NetWasmTypeNames)', 'Full')) AND !$([System.String]::Equals('$(NetWasmTypeNames)', 'ExceptionTypeNamesOnly')) AND !$([System.String]::Equals('$(NetWasmTypeNames)', 'None'))"
+           Text="NetWasmTypeNames is '$(NetWasmTypeNames)'; it must be exactly Full, ExceptionTypeNamesOnly or None." />
+    <Warning Code="NWSDK118"
+             Condition="'$(_NetWasmObsoleteTypeNames)' != ''"
+             Text="NetWasmTypeNames '$(_NetWasmObsoleteTypeNames)' is obsolete and reads as $(NetWasmTypeNames); set NetWasmTypeNames to Full, ExceptionTypeNamesOnly or None." />
+    <Error Code="NWSDK117"
+           Condition="$([System.String]::Equals('$(NetWasmTypeNames)', 'None')) AND '$(NetWasmTypeSymbolsPath)' != ''"
+           Text="NetWasmTypeNames None writes no type-symbols sidecar, but NetWasmTypeSymbolsPath names one: remove NetWasmTypeSymbolsPath or choose Full or ExceptionTypeNamesOnly." />
+  </Target>
+
+  <!-- A sidecar this build does not write: an earlier build's copy is deleted, so nothing deploys or mounts it. -->
+  <Target Name="NetWasmRemoveUnwrittenSidecars"
+          BeforeTargets="NetWasmCompileCoreModule"
+          DependsOnTargets="NetWasmValidateTypeNames"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(DesignTimeBuild)' != 'true'">
+    <Delete Files="$(_NetWasmDefaultTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' == ''" />
+    <Delete Files="$(_NetWasmDefaultMethodSymbolsPath)" Condition="'$(NetWasmMethodSymbolsPath)' == ''" />
+  </Target>
 
   <Target Name="NetWasmReadPreviousCompileOutputs"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(_NetWasmBuildsModule)' == 'true' AND Exists('$(NetWasmArtifactManifestPath)')">
@@ -380,7 +412,9 @@
       <_NetWasmPortablePdbCandidate Include="@(ReferenceCopyLocalPaths->'%(RootDir)%(Directory)%(Filename).pdb')" />
       <_NetWasmPortablePdbCandidate Include="$([System.IO.Path]::ChangeExtension('$(NetWasmRuntimeCoreLibPath)', '.pdb'))"
                                     Condition="'$(NetWasmRuntimeCoreLibPath)' != ''" />
-      <_NetWasmPortablePdbInput Include="@(_NetWasmPortablePdbCandidate)"
+      <!-- A referenced project's PDB is a candidate twice, beside its .dll and as a copy-local file of its own; the
+           identity lists each PDB once. -->
+      <_NetWasmPortablePdbInput Include="@(_NetWasmPortablePdbCandidate->Distinct())"
                                 Condition="Exists('%(Identity)')" />
       <!-- nwc's own files: the executable and every assembly beside it, which a framework-dependent nwc (built from
            source) runs; a rebuild in place may rewrite only the compiler's libraries. Another nwc, or one rebuilt in
@@ -494,7 +528,7 @@
                         WasmToolsModulePath="$(NetWasmWasmToolsModulePath)"
                         NativeWasmToolsPath="$(NetWasmNativeWasmToolsPath)"
                         EmitStackTrace="$(NetWasmManagedStackTrace)"
-                        EmitTypeNames="$(NetWasmTypeNames)"
+                        TypeNames="$(NetWasmTypeNames)"
                         GarbageCollector="$(NetWasmGarbageCollector)"
                         StructuredDiagnostics="$(NetWasmStructuredDiagnostics)"
                         CompiledUnits="$(NetWasmCompiledUnits)"
@@ -818,7 +852,7 @@
   <Target Name="NetWasmCleanCompilerArtifacts"
           BeforeTargets="CoreClean"
           Condition="'$(NetWasmGuestFramework)' == 'true'">
-    <Delete Files="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmNativeCallbackObjectPath);$(NetWasmTypeSymbolsPath);$(NetWasmMethodSymbolsPath);$(NetWasmArtifactManifestPath);$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmRawAdapterPath);$(NetWasmRawBindingManifestPath);$(NetWasmPackagingIdentityPath)" />
+    <Delete Files="$(NetWasmCoreModuleOutputPath);$(NetWasmRuntimeLayoutPath);$(NetWasmInteropManifestPath);$(NetWasmCompilerMetadataPath);$(NetWasmNativeCallbackObjectPath);$(NetWasmTypeSymbolsPath);$(NetWasmMethodSymbolsPath);$(_NetWasmDefaultTypeSymbolsPath);$(_NetWasmDefaultMethodSymbolsPath);$(NetWasmArtifactManifestPath);$(NetWasmOutputPath);$(NetWasmComponentManifestPath);$(NetWasmRawAdapterPath);$(NetWasmRawBindingManifestPath);$(NetWasmPackagingIdentityPath)" />
     <PropertyGroup Condition="'$(NetWasmOutputPath)' != ''">
       <_NetWasmCleanLazyPieceStem>$([System.IO.Path]::GetFileNameWithoutExtension('$(NetWasmOutputPath)'))</_NetWasmCleanLazyPieceStem>
       <_NetWasmCleanLazyPiecePattern>^$([System.Text.RegularExpressions.Regex]::Escape('$(_NetWasmCleanLazyPieceStem)'))\.[a-z0-9][a-z0-9-]{0,63}\.lazy\.wasm$</_NetWasmCleanLazyPiecePattern>

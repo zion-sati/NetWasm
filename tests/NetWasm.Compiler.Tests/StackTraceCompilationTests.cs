@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 using Xunit;
@@ -461,6 +462,50 @@ public sealed class StackTraceCompilationTests
         });
 
         Assert.Equal(0, result);
+    }
+
+    // Levels differ here as desktop's Debug and Release builds do (optimization.md, "When levels behave differently"):
+    // O0 inlines only AggressiveInlining methods, O3 also a small callee, and an inlined method runs in its caller's
+    // frame, so a trace it captures leaves it out. The result's bits: Here has a frame, HereInlined has a frame.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O0, 1, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O3, 0, WasmTarget.Wasm32)]
+    [InlineData(FinalWasmOptimization.O0, 1, WasmTarget.Wasm64)]
+    [InlineData(FinalWasmOptimization.O3, 0, WasmTarget.Wasm64)]
+    public void AnInlinedMethodHasNoFrameOfItsOwn(FinalWasmOptimization optimization, int frames, WasmTarget target)
+    {
+        using var assets = TestAssets.Create();
+        ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
+        const string source = """
+            using System.Diagnostics;
+            using System.Runtime.CompilerServices;
+
+            public static class EntryPoint
+            {
+                public static int Run(int input)
+                {
+                    var trace = Outer();
+                    return (trace.Contains("EntryPoint::Here\n") || trace.EndsWith("EntryPoint::Here") ? 1 : 0) |
+                        (trace.Contains("EntryPoint::HereInlined") ? 2 : 0);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static string Outer() => Here() + HereInlined();
+
+                private static string Here() => new StackTrace().ToString();
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private static string HereInlined() => new StackTrace().ToString();
+            }
+            """;
+
+        var result = executor.Execute(new CompilationScenario("InlinedFrames", source, "EntryPoint", true, target, 0, [])
+        {
+            EmitStackTrace = true,
+            Optimization = optimization,
+        });
+
+        Assert.Equal(frames, result);
     }
 
     [Theory]

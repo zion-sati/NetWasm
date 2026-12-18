@@ -23,7 +23,7 @@ public sealed class DispatcherEliminationTests
         var found = validated.Graph.GetBlockAtOffset(27).Index;
 
         var regions = DraftDescendants(Assert.IsType<StructuredSequenceDraft>(
-            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2)).Structure(validated))).ToArray();
+            new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(validated))).ToArray();
 
         Assert.DoesNotContain(regions, region => region is StructuredDispatcherDraft);
         Assert.Equal(2, regions.OfType<StructuredLoopDraft>().Count(loop => loop.ConditionBlock is not null));
@@ -107,17 +107,124 @@ public sealed class DispatcherEliminationTests
         Assert.False(StructuredDispatcherDrafts.Contains(new StructuredSequenceDraft([Wrap(empty)])));
     }
 
-    // Two edges enter the cycle between the blocks at 2 and 6, so neither
-    // dominates the other and only a dispatcher can route it.
-    [Fact]
-    public void KeepsTheDispatcherForIrreducibleControlFlow()
+    // Two edges enter the cycle between the blocks at 2 and 6, so neither dominates the other. Copying the blocks at 2
+    // and 5 (four instructions) for the edge into the block at 2 leaves the block at 6 the cycle's only entry: labels
+    // place it, the copies run before the loop, and the originals own their blocks.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SplitsASmallIrreducibleCycle(bool deadBlock)
     {
-        var body = IrreducibleCycleBody();
+        var body = IrreducibleCycleBody(0, deadBlock);
+        var validated = Validate(body);
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2)).Structure(Validate(body)));
+        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+            .Structure(validated);
+
+        Assert.NotNull(draft);
+        var regions = DraftDescendants(draft).ToArray();
+        Assert.DoesNotContain(regions, region => region is StructuredDispatcherDraft);
+        var placed = regions.Select(region => region switch
+        {
+            StructuredBlockDraft block => block.Block.StartOffset,
+            StructuredIfDraft conditional => conditional.ConditionBlock.StartOffset,
+            StructuredLoopDraft loop => loop.ConditionBlock!.StartOffset,
+            _ => -1,
+        }).Where(offset => offset >= 0).Order().ToArray();
+        Assert.Equal([0, 2, 2, 5, 5, 6, 11], placed);
+        var method = StructureWith(body, DispatcherEliminationPolicy.Reducible);
+        Assert.DoesNotContain(Descendants(method.Body), region => region is StructuredDispatcher);
+        var occurrences = Occurrences(method.Body).ToArray();
+        var owners = occurrences.Where(occurrence => occurrence.Role == StructuredBlockRole.Owner).ToArray();
+        Assert.Equal(method.Blocks.Keys.Select(block => block.Value).Order(), owners.Select(occurrence => occurrence.Block.Value).Order());
+        Assert.Equal([2, 5], occurrences
+            .Where(occurrence => occurrence.Role == StructuredBlockRole.ExecutingReplica)
+            .Select(occurrence => method.Blocks[occurrence.Block].StartOffset)
+            .Order());
+    }
+
+    // The same cycle with more code on each side than the splitter may copy keeps the dispatcher.
+    [Fact]
+    public void KeepsTheDispatcherForAnIrreducibleCycleTooLargeToSplit()
+    {
+        var body = IrreducibleCycleBody(IrreducibleCycleSplitter.MaxCopiedInstructions);
+
+        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(Validate(body)));
         Assert.Contains(
             Descendants(StructureWith(body, DispatcherEliminationPolicy.Reducible).Body),
             region => region is StructuredDispatcher);
+    }
+
+    // Two branches enter the cycle at its increment (offset 12), which is cheaper to copy than the test, so the test
+    // stays its header and the increment's copy is reached from both branches: it is placed under a label of its own,
+    // numbered past the method's blocks, and the label names the increment as its origin.
+    [Fact]
+    public void LabelsACopyEnteredByTwoBranches()
+    {
+        var body = CopyEnteredByTwoBranchesBody();
+        var validated = Validate(body);
+        var increment = validated.Graph.Blocks.Single(block => block.StartOffset == 12).Index;
+
+        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+            .Structure(validated);
+
+        Assert.NotNull(draft);
+        var regions = DraftDescendants(draft).ToArray();
+        Assert.DoesNotContain(regions, region => region is StructuredDispatcherDraft);
+        var copyLabel = Assert.Single(regions.OfType<StructuredLabeledBlockDraft>(), labeled => labeled.OriginBlock is not null);
+        Assert.Equal(increment, copyLabel.OriginBlock);
+        Assert.True(copyLabel.NextBlock >= validated.Graph.Blocks.Length);
+        Assert.All(regions.OfType<StructuredLabeledBlockDraft>().Where(labeled => labeled.OriginBlock is null),
+            labeled => Assert.True(labeled.NextBlock < validated.Graph.Blocks.Length));
+        var method = StructureWith(body, DispatcherEliminationPolicy.Reducible);
+        Assert.DoesNotContain(Descendants(method.Body), region => region is StructuredDispatcher);
+        var labeledCopy = Assert.Single(Descendants(method.Body).OfType<StructuredLabeledBlock>(), labeled => labeled.Origin is not null);
+        Assert.Equal(BlockAt(method, 12), labeledCopy.Origin);
+        Assert.False(method.Blocks.ContainsKey(labeledCopy.Next));
+    }
+
+    // A branch enters the cycle at an inner loop (offset 26), which is cheaper to copy than the outer test, so the test
+    // stays the header and the inner loop is copied whole. The copied loop's header branches to two blocks inside it,
+    // so it is no pre-test loop: it is placed as a labeled loop, numbered past the method's blocks, and the label names
+    // the inner loop's header as its origin.
+    [Fact]
+    public void LabelsACopiedLoop()
+    {
+        var body = CopiedLoopBody();
+        var validated = Validate(body);
+        var inner = validated.Graph.Blocks.Single(block => block.StartOffset == 26).Index;
+
+        var draft = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
+            .Structure(validated);
+
+        Assert.NotNull(draft);
+        var regions = DraftDescendants(draft).ToArray();
+        Assert.DoesNotContain(regions, region => region is StructuredDispatcherDraft);
+        var copiedLoop = Assert.Single(regions.OfType<StructuredLabeledLoopDraft>(), loop => loop.OriginBlock is not null);
+        Assert.Equal(inner, copiedLoop.OriginBlock);
+        Assert.True(copiedLoop.HeaderBlock >= validated.Graph.Blocks.Length);
+        Assert.Contains(regions.OfType<StructuredLabeledLoopDraft>(), loop => loop.OriginBlock is null && loop.HeaderBlock == inner);
+        var method = StructureWith(body, DispatcherEliminationPolicy.Reducible);
+        Assert.DoesNotContain(Descendants(method.Body), region => region is StructuredDispatcher);
+        var labeledCopy = Assert.Single(Descendants(method.Body).OfType<StructuredLabeledLoop>(), loop => loop.Origin is not null);
+        Assert.Equal(BlockAt(method, 26), labeledCopy.Origin);
+        Assert.False(method.Blocks.ContainsKey(labeledCopy.Header));
+    }
+
+    // An irreducible cycle inside a protected block is split the same way: the protected block's code needs no dispatcher.
+    [Fact]
+    public void SplitsAnIrreducibleCycleInAProtectedBlock()
+    {
+        var body = IrreducibleCycleInAProtectedBlockBody();
+        var method = StructureWith(body, DispatcherEliminationPolicy.Reducible);
+
+        Assert.DoesNotContain(AllSequences(method).SelectMany(Descendants), region => region is StructuredDispatcher);
+        var owners = AllSequences(method).SelectMany(Occurrences)
+            .Where(occurrence => occurrence.Role == StructuredBlockRole.Owner)
+            .GroupBy(occurrence => occurrence.Block)
+            .ToDictionary(group => group.Key, group => group.Count());
+        Assert.Equal(method.Blocks.Count, owners.Count);
+        Assert.All(owners.Values, count => Assert.Equal(1, count));
     }
 
     // Labels cannot express the transfers of an exception region, so a method
@@ -135,7 +242,7 @@ public sealed class DispatcherEliminationTests
             ExceptionRegions = [new(CilExceptionRegionKind.Finally, 0, 2, 2, 2, null, null)],
         };
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2)).Structure(Validate(body)));
+        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter()).Structure(Validate(body)));
     }
 
     // A protected block whose loop a resumption edge enters at its head and jumps into the middle of, as a lowered
@@ -174,7 +281,7 @@ public sealed class DispatcherEliminationTests
             .Where(block => block.StartOffset is >= 6 and < 26)
             .Select(block => block.Index)
             .ToImmutableHashSet<int>();
-        var structurer = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2));
+        var structurer = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter());
 
         Assert.NotNull(structurer.Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(6).Index, protectedBlocks)));
         Assert.Null(structurer.Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(24).Index, protectedBlocks)));
@@ -205,19 +312,73 @@ public sealed class DispatcherEliminationTests
             .Select(block => block.Index)
             .ToImmutableHashSet<int>();
 
-        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2))
+        Assert.Null(new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
             .Structure(validated, new StructuringRange(validated.Graph.GetBlockAtOffset(2).Index, handler)));
     }
 
     [Fact]
-    public void RejectsAMissingConditionalBranchClassifierOrChainPolicy()
+    public void RejectsAMissingConditionalBranchClassifierChainPolicyOrCycleSplitter()
     {
         Assert.Equal("conditionalBranches",
             Assert.Throws<ArgumentNullException>(() =>
-                new ReducibleControlFlowStructurer(null!, new ElseIfChainPolicy(2))).ParamName);
+                new ReducibleControlFlowStructurer(null!, new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())).ParamName);
         Assert.Equal("elseIfChains",
             Assert.Throws<ArgumentNullException>(() =>
-                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), null!)).ParamName);
+                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), null!, new IrreducibleCycleSplitter())).ParamName);
+        Assert.Equal("cycleSplitter",
+            Assert.Throws<ArgumentNullException>(() =>
+                new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), null!)).ParamName);
+    }
+
+    // if (x != 0) x++; return x; the join follows both the condition and the increment, so it is labeled, and the arm
+    // that goes straight to it is a branch to its label.
+    [Fact]
+    public void BranchesToALabeledJoinFromTheArmThatSkipsTheCode()
+    {
+        var validated = Validate(Body(
+            CliValueKind.I4,
+            2,
+            [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(6)),
+            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(4, CilOperation.Add),
+            I(5, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(6, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(7, CilOperation.Return)));
+        var join = validated.Graph.GetBlockAtOffset(6).Index;
+
+        var draft = Structurer().Structure(validated);
+
+        Assert.NotNull(draft);
+        var conditional = Assert.Single(DraftDescendants(draft).OfType<StructuredIfDraft>());
+        Assert.Contains(new[] { conditional.WhenTrue, conditional.WhenFalse }, arm =>
+            arm.Regions.SequenceEqual([new StructuredLabelBranchDraft(join)]));
+        Assert.Contains(new[] { conditional.WhenTrue, conditional.WhenFalse }, arm =>
+            arm.Regions is [StructuredBlockDraft { Block.StartOffset: 2 }, StructuredLabelBranchDraft { TargetBlock: var target }] &&
+            target == join);
+    }
+
+    // A while loop as C# compilers lay it out: the condition after the body, entered by a branch, and branching back
+    // into the body when it holds. The condition is a pre-test loop's whose body is its first successor. A block no
+    // path reaches may branch to the condition too; it is no latch of the loop.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PlacesABottomLaidWhileLoopAsAPreTestLoop(bool deadBranchToTheCondition)
+    {
+        var validated = Validate(WhileLoopBody(deadBranchToTheCondition));
+
+        var draft = Structurer().Structure(validated);
+
+        Assert.NotNull(draft);
+        var loop = Assert.Single(DraftDescendants(draft).OfType<StructuredLoopDraft>());
+        Assert.Equal(5, loop.ConditionBlock?.StartOffset);
+        Assert.True(loop.ContinueWhenConditionTrue);
+        Assert.Collection(loop.Body.Regions,
+            region => Assert.Equal(1, Assert.IsType<StructuredBlockDraft>(region).Block.StartOffset),
+            region => Assert.IsType<StructuredLoopContinueDraft>(region));
     }
 
     [Fact]
@@ -418,24 +579,172 @@ public sealed class DispatcherEliminationTests
             .. group.Clauses.Where(clause => clause.FilterBody is not null).Select(clause => clause.FilterBody!),
             .. group.NormalContinuations.Select(continuation => continuation.Body)])];
 
-    private static CilMethodBody IrreducibleCycleBody() =>
+    // if (n == 0) goto test; increment: n++; test: if (n > 10) return 0; goto increment; with padding nops at the start
+    // of the test and of the increment, and optionally a dead block after the return.
+    private static CilMethodBody IrreducibleCycleBody(int padding = 0, bool deadBlock = false)
+    {
+        var instructions = new List<CilInstruction>();
+        var test = 2;
+        var increment = test + padding + 4;
+        var exit = increment + padding + 5;
+        void Add(CilOperation operation, CilOperand? operand = null) => instructions.Add(I(instructions.Count, operation, operand));
+        Add(CilOperation.LoadArgument, new CilOperand.Index(0));
+        Add(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(increment));
+        for (var index = 0; index < padding; index++)
+        {
+            Add(CilOperation.Nop);
+        }
+        Add(CilOperation.LoadArgument, new CilOperand.Index(0));
+        Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(10));
+        Add(CilOperation.BranchIfGreaterThanSigned, new CilOperand.BranchTarget(exit));
+        Add(CilOperation.Branch, new CilOperand.BranchTarget(increment));
+        for (var index = 0; index < padding; index++)
+        {
+            Add(CilOperation.Nop);
+        }
+        Add(CilOperation.LoadArgument, new CilOperand.Index(0));
+        Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(1));
+        Add(CilOperation.Add);
+        Add(CilOperation.StoreArgument, new CilOperand.Index(0));
+        Add(CilOperation.Branch, new CilOperand.BranchTarget(test));
+        Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(0));
+        Add(CilOperation.Return);
+        if (deadBlock)
+        {
+            Add(CilOperation.LoadInt32, new CilOperand.ConstantI4(1));
+            Add(CilOperation.Return);
+        }
+        return Body(CliValueKind.I4, 2, [], [.. instructions]);
+    }
+
+    // if (x == 1) goto Increment; if (x == 2) goto Increment; Test: if (x > 10) return 0; Increment: x++; goto Test;
+    // with three nops in the test, so the increment is the cheaper block to copy.
+    private static CilMethodBody CopyEnteredByTwoBranchesBody() =>
         Body(
             CliValueKind.I4,
             2,
             [],
             I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(1, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
-            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(3, CilOperation.LoadInt32, new CilOperand.ConstantI4(10)),
-            I(4, CilOperation.BranchIfGreaterThanSigned, new CilOperand.BranchTarget(11)),
-            I(5, CilOperation.Branch, new CilOperand.BranchTarget(6)),
+            I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(2, CilOperation.BranchIfEqual, new CilOperand.BranchTarget(12)),
+            I(3, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(5, CilOperation.BranchIfEqual, new CilOperand.BranchTarget(12)),
             I(6, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(7, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
-            I(8, CilOperation.Add),
-            I(9, CilOperation.StoreArgument, new CilOperand.Index(0)),
-            I(10, CilOperation.Branch, new CilOperand.BranchTarget(2)),
-            I(11, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            I(12, CilOperation.Return));
+            I(7, CilOperation.Nop),
+            I(8, CilOperation.Nop),
+            I(9, CilOperation.Nop),
+            I(10, CilOperation.LoadInt32, new CilOperand.ConstantI4(10)),
+            I(11, CilOperation.BranchIfGreaterThanSigned, new CilOperand.BranchTarget(17)),
+            I(12, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(13, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(14, CilOperation.Add),
+            I(15, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(16, CilOperation.Branch, new CilOperand.BranchTarget(6)),
+            I(17, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(18, CilOperation.Return));
+
+    // if (x == 1) goto Inner; Test: if (x > 100) return 0; Inner: if (x < 2) { } else { } x++;
+    // if ((x & 3) != 0) goto Inner; goto Test; with twenty nops in the test, so the inner loop is the cheaper part
+    // of the cycle to copy.
+    private static CilMethodBody CopiedLoopBody() =>
+        Body(
+            CliValueKind.I4,
+            2,
+            [],
+            I(0, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(2, CilOperation.BranchIfEqual, new CilOperand.BranchTarget(26)),
+            I(3, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(4, CilOperation.Nop),
+            I(5, CilOperation.Nop),
+            I(6, CilOperation.Nop),
+            I(7, CilOperation.Nop),
+            I(8, CilOperation.Nop),
+            I(9, CilOperation.Nop),
+            I(10, CilOperation.Nop),
+            I(11, CilOperation.Nop),
+            I(12, CilOperation.Nop),
+            I(13, CilOperation.Nop),
+            I(14, CilOperation.Nop),
+            I(15, CilOperation.Nop),
+            I(16, CilOperation.Nop),
+            I(17, CilOperation.Nop),
+            I(18, CilOperation.Nop),
+            I(19, CilOperation.Nop),
+            I(20, CilOperation.Nop),
+            I(21, CilOperation.Nop),
+            I(22, CilOperation.Nop),
+            I(23, CilOperation.Nop),
+            I(24, CilOperation.LoadInt32, new CilOperand.ConstantI4(100)),
+            I(25, CilOperation.BranchIfGreaterThanSigned, new CilOperand.BranchTarget(41)),
+            I(26, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(27, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+            I(28, CilOperation.BranchIfLessThanSigned, new CilOperand.BranchTarget(31)),
+            I(29, CilOperation.Nop),
+            I(30, CilOperation.Branch, new CilOperand.BranchTarget(32)),
+            I(31, CilOperation.Nop),
+            I(32, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(33, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(34, CilOperation.Add),
+            I(35, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(36, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(37, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+            I(38, CilOperation.BitwiseAnd),
+            I(39, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(26)),
+            I(40, CilOperation.Branch, new CilOperand.BranchTarget(3)),
+            I(41, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(42, CilOperation.Return));
+
+    // goto Test; Body: x++; Test: if (x < 10) goto Body; return x; and, after the return, a block no path reaches that
+    // branches to the test.
+    private static CilMethodBody WhileLoopBody(bool deadBranchToTheCondition)
+    {
+        CilInstruction[] instructions =
+        [
+            I(0, CilOperation.Branch, new CilOperand.BranchTarget(5)),
+            I(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(2, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(3, CilOperation.Add),
+            I(4, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(5, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(10)),
+            I(7, CilOperation.BranchIfLessThanSigned, new CilOperand.BranchTarget(1)),
+            I(8, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(9, CilOperation.Return),
+        ];
+        CilInstruction[] dead = deadBranchToTheCondition ? [I(10, CilOperation.Branch, new CilOperand.BranchTarget(5))] : [];
+        return Body(CliValueKind.I4, 2, [], [.. instructions, .. dead]);
+    }
+
+    private static ReducibleControlFlowStructurer Structurer() =>
+        new(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter());
+
+    // try { the cycle of IrreducibleCycleBody, leaving instead of returning } finally { } return 0;
+    private static CilMethodBody IrreducibleCycleInAProtectedBlockBody() =>
+        Body(
+            CliValueKind.I4,
+            2,
+            [],
+            I(0, CilOperation.Nop),
+            I(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(2, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(7)),
+            I(3, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(4, CilOperation.LoadInt32, new CilOperand.ConstantI4(10)),
+            I(5, CilOperation.BranchIfGreaterThanSigned, new CilOperand.BranchTarget(12)),
+            I(6, CilOperation.Branch, new CilOperand.BranchTarget(7)),
+            I(7, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(8, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(9, CilOperation.Add),
+            I(10, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(11, CilOperation.Branch, new CilOperand.BranchTarget(3)),
+            I(12, CilOperation.Leave, new CilOperand.BranchTarget(14)),
+            I(13, CilOperation.EndFinally),
+            I(14, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(15, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 1, 12, 13, 1, null, null)],
+        };
 
     private static IEnumerable<StructuredRegionDraft> DraftDescendants(StructuredSequenceDraft sequence)
     {

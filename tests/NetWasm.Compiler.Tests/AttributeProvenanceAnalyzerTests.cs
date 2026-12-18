@@ -360,6 +360,37 @@ public sealed class AttributeProvenanceAnalyzerTests
         Assert.Equal(default, Assert.Single(facts[12]));
     }
 
+    // A leave back to a loop's head out of a protected block runs the finally too, so the head sees the finally's write
+    // as unknown; a store to an argument produces nothing.
+    [Fact]
+    public void ABackwardLeaveVisitsTheFinallyAndInvalidatesItsWritesAtTheHead()
+    {
+        var body = Body(
+            I(0, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(First)),
+            I(1, CilOperation.MaterializeType),
+            I(2, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(3, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(4, CilOperation.Pop),
+            I(5, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(6, CilOperation.StoreArgument, new CilOperand.Index(0)),
+            I(7, CilOperation.Leave, new CilOperand.BranchTarget(3)),
+            I(8, CilOperation.LoadTypeToken, new CilOperand.TypeIdentity(Second)),
+            I(9, CilOperation.MaterializeType),
+            I(10, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(11, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            I(12, CilOperation.Pop),
+            I(13, CilOperation.EndFinally)) with
+        {
+            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 5, 3, 8, 6, null, null)],
+        };
+
+        var facts = Analyze(body);
+
+        Assert.Equal(new(AttributeValueKind.Type, Second), Assert.Single(facts[12]));
+        Assert.Equal(default, Assert.Single(facts[4]));
+        Assert.Empty(facts[7]);
+    }
+
     [Theory]
     [InlineData(-1)]
     [InlineData(0)]
@@ -504,6 +535,64 @@ public sealed class AttributeProvenanceAnalyzerTests
 
         Assert.Equal(default, Assert.Single(facts[12]));
         Assert.Equal(fault ? new(AttributeValueKind.Type, First) : default, Assert.Single(facts[14]));
+    }
+
+    // With the Type-value classifier, the address of a location typed Type is a Type address by its static type: an
+    // argument's, a constructed static or instance field's, a by-reference argument's and an array element's. Elements
+    // and indirect loads of Type are Types the analysis cannot name; an indirect call's result is unknown.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AddressesOfTypeLocationsAreProvedOnlyWithTheClassifier(bool classified)
+    {
+        var staticField = new FieldInstanceModel(
+            new(new(Assembly, 8), new(Assembly, 1), "Current", CliValueKind.ManagedReference, true), First, TypeType);
+        var instanceField = new FieldInstanceModel(
+            new(new(Assembly, 9), new(Assembly, 1), "Held", CliValueKind.ManagedReference, false), First, TypeType);
+        var caller = TypedMethod(10, isStatic: true, Reference,
+            TypeType, CliTypeIdentity.ManagedByReference(TypeType), CliTypeIdentity.FromStackKind(CliValueKind.NativeInt));
+        var body = new CilMethodBody(caller.Definition, 5, [], [
+            I(0, CilOperation.LoadArgumentAddress, new CilOperand.Index(0)),
+            I(1, CilOperation.LoadObject, new CilOperand.TypeIdentity(TypeType)),
+            I(2, CilOperation.Pop),
+            I(3, CilOperation.LoadStaticFieldAddress, new CilOperand.FieldInstance(staticField)),
+            I(4, CilOperation.Pop),
+            I(5, CilOperation.LoadNull),
+            I(6, CilOperation.LoadFieldAddress, new CilOperand.FieldInstance(instanceField)),
+            I(7, CilOperation.Pop),
+            I(8, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            I(9, CilOperation.Pop),
+            I(10, CilOperation.LoadNull),
+            I(11, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(12, CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(TypeType)),
+            I(13, CilOperation.Pop),
+            I(14, CilOperation.LoadNull),
+            I(15, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            I(16, CilOperation.LoadArrayElementAddress, new CilOperand.TypeIdentity(TypeType)),
+            I(17, CilOperation.Pop),
+            I(18, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            I(19, CilOperation.LoadArgument, new CilOperand.Index(2)),
+            I(20, CilOperation.CallIndirect, new CilOperand.CallSite(new MethodSignatureModel(TypeType, [TypeType]))),
+            I(21, CilOperation.Pop),
+            I(22, CilOperation.LoadArgument, new CilOperand.Index(2)),
+            I(23, CilOperation.CallIndirect, new CilOperand.CallSite(MethodSignatureModel.Create(CliValueKind.Void))),
+            I(24, CilOperation.LoadNull),
+            I(25, CilOperation.Return)])
+        { MethodInstance = caller };
+
+        var facts = Analyze(body, typeValues: classified);
+
+        var address = classified ? new AttributeValueProof(AttributeValueKind.RuntimeTypeAddress) : default;
+        var runtime = classified ? new AttributeValueProof(AttributeValueKind.RuntimeType) : default;
+        Assert.Equal(address, Assert.Single(facts[1]));
+        Assert.Equal(runtime, Assert.Single(facts[2]));
+        Assert.Equal(address, Assert.Single(facts[4]));
+        Assert.Equal(address, Assert.Single(facts[7]));
+        Assert.Equal(address, Assert.Single(facts[9]));
+        Assert.Equal(runtime, Assert.Single(facts[13]));
+        Assert.Equal(address, Assert.Single(facts[17]));
+        Assert.Equal(default, Assert.Single(facts[21]));
+        Assert.Empty(facts[24]);
     }
 
     [Fact]

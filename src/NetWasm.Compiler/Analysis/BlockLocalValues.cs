@@ -22,8 +22,17 @@ internal sealed class BlockLocalValues<T>
 
     // The locals the analysis follows are those `follows` accepts; the rest have no slot and are never read.
     internal BlockLocalValues(ImmutableArray<BasicBlock> blocks, int locals, Func<int, bool> follows)
+        : this(blocks, locals, follows, LocalAccess)
+    {
+    }
+
+    // The variables `access` names, numbered below `locals`: a flow that follows arguments as well numbers them after
+    // the method's locals.
+    internal BlockLocalValues(ImmutableArray<BasicBlock> blocks, int locals, Func<int, bool> follows,
+        Func<CilInstruction, (int Variable, bool Stores)?> access)
     {
         ArgumentNullException.ThrowIfNull(follows);
+        ArgumentNullException.ThrowIfNull(access);
         _slots = new int[locals];
         _withinBlock = new T[locals];
         var crossing = new bool[locals];
@@ -33,9 +42,9 @@ internal sealed class BlockLocalValues<T>
             written.Clear();
             foreach (var instruction in block.Instructions)
             {
-                if (instruction is not { Operand: CilOperand.Index local } || (uint)local.Value >= (uint)locals) continue;
-                if (instruction.Operation == CilOperation.StoreLocal) written.Add(local.Value);
-                else if (instruction.Operation == CilOperation.LoadLocal && !written.Contains(local.Value)) crossing[local.Value] = true;
+                if (access(instruction) is not { } variable || (uint)variable.Variable >= (uint)locals) continue;
+                if (variable.Stores) written.Add(variable.Variable);
+                else if (!written.Contains(variable.Variable)) crossing[variable.Variable] = true;
             }
         }
         for (var local = 0; local < locals; local++)
@@ -43,6 +52,14 @@ internal sealed class BlockLocalValues<T>
             _slots[local] = crossing[local] && follows(local) ? Crossing++ : -1;
         }
     }
+
+    // A local's load or store.
+    internal static (int Variable, bool Stores)? LocalAccess(CilInstruction instruction) => instruction switch
+    {
+        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index local } => (local.Value, true),
+        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index local } => (local.Value, false),
+        _ => null,
+    };
 
     // The locals the state from block to block holds, and so the length of its array.
     internal int Crossing { get; }

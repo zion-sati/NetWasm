@@ -820,6 +820,32 @@ test("releases each handle once when an export of more than four Wasm values fai
   assert.deepEqual(events, [["acquire", 1], ["acquire", 2], ["release", 1], ["release", 2]]);
 });
 
+// A string in the last of a direct export's four slots is released like the others, however the call ends.
+test("releases a string in a direct export's fourth Wasm value", () => {
+  for (const run of [() => 1, () => { throw new Error("managed failure"); }]) {
+    const { table, events } = recordingHandles();
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters: ["i32", "i32", "i32", "string"] }),
+      handles: table,
+      instance: { exports: { run, exception_get_active: () => 0 } },
+    }));
+    try { invoke(1, 2, 3, "d"); } catch { /* the failure is checked by the release that follows */ }
+    assert.deepEqual(events, [["acquire", 1], ["release", 1]]);
+    assert.equal(table.count, 0);
+  }
+});
+
+// A void export called through the general path, as one of more than four Wasm values is, returns undefined.
+test("returns undefined from a void export of more than four Wasm values", () => {
+  let received;
+  const invoke = createManagedInteropExport(request({
+    descriptor: descriptor({ parameters: ["i32", "i32", "i32", "i32", "i32"], result: "void" }),
+    instance: { exports: { run(...values) { received = values; return 9; } } },
+  }));
+  assert.equal(invoke(1, 2, 3, 4, 5), undefined);
+  assert.deepEqual(received, [1, 2, 3, 4, 5]);
+});
+
 // Everything a call keeps is its own: an export entered again while it runs neither sees nor releases the outer
 // call's handles.
 test("keeps the handles of an export re-entered during its call apart", () => {

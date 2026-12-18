@@ -12,7 +12,7 @@ namespace NetWasm.Compiler.ComponentModel.Layout;
 internal readonly record struct WasmBodyInstruction(int Offset, int Next, byte Opcode);
 
 // A br_if that leaves a loop: its label and the value types it carries to its target.
-internal sealed record WasmLoopExit(uint Label, byte[] Carried);
+internal sealed record WasmLoopExit(uint Label, WasmValueType[] Carried);
 
 // What WasmLoopBodyWriter changes in one body, by the module offset of the instruction each change is at: the exits
 // it writes as if arms, the copied back-edge tests it writes before an else or end, and the instructions from an
@@ -223,14 +223,14 @@ internal sealed class WasmLoopBodyPlanner
         }
     }
 
-    // The parameters and results a block type gives its block: none, one value type, or a function type's. The body's
-    // walk has already rejected typed references, so a one-byte block type is a value type.
-    private (byte[] Parameters, byte[] Results) BlockType(ref int at)
+    // The parameters and results a block type gives its block: none, one value type (a typed reference among them), or
+    // a function type's.
+    private (WasmValueType[] Parameters, WasmValueType[] Results) BlockType(ref int at)
     {
         var first = WasmMergeRead.Byte(_module, ref at);
         if (first == EmptyBlockType) return ([], []);
-        if (first is >= 0x40 and <= 0x7F) return ([], [first]);
         at--;
+        if (first is >= 0x40 and <= 0x7F) return ([], [WasmValueType.Read(_module, ref at)]);
         var index = WasmMergeRead.Unsigned(_module, ref at);
         if (index >= (uint)_types.Count)
             throw WasmMergeRead.Invalid($"a block type names type {index}, which the module does not define");
@@ -243,13 +243,13 @@ internal sealed class WasmLoopBodyPlanner
     private static bool FallsThrough(byte opcode) => opcode is not (Unreachable or Br or BrTable or Return or Throw
         or Rethrow or ThrowRef or ReturnCall or ReturnCallIndirect or ReturnCallRef);
 
-    private sealed class Frame(byte kind, byte[] branch, bool empty, int innermostLoop, int opener)
+    private sealed class Frame(byte kind, WasmValueType[] branch, bool empty, int innermostLoop, int opener)
     {
         public byte Kind { get; } = kind;
         // The index of the instruction that opens the block; -1 for the function's own block.
         public int Opener { get; } = opener;
         // What a branch to the block carries: a loop's parameters, any other block's results.
-        public byte[] Branch { get; } = branch;
+        public WasmValueType[] Branch { get; } = branch;
         public bool Empty { get; } = empty;
         // The depth of the innermost loop that is this block or encloses it; -1 outside every loop.
         public int InnermostLoop { get; } = innermostLoop;

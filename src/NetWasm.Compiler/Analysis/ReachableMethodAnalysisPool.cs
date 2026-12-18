@@ -28,6 +28,8 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
         new(ReferenceEqualityComparer.Instance);
     // Set when a slot completes or a worker stops, for a closure waiting on either.
     private readonly ManualResetEventSlim _progress = new(false);
+    // How many times a worker that ran out of work spins for more before it leaves (LargeStackThreads spins as long).
+    private const int SpinLimit = 50;
     private int _activeWorkers;
     private int _closed;
     private int _finishedAhead;
@@ -157,6 +159,12 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
                     Run(slot, analyzer);
                 }
             }
+            // The closure submits one method at a time as it discovers them: a worker that left at once would be woken
+            // again for the next (a sleeping pool thread's wake cost the closure more than the submission itself).
+            if (AwaitsMoreWork())
+            {
+                continue;
+            }
             lock (_idleGate)
                 _idleAnalyzers.Push(analyzer);
             Interlocked.Decrement(ref _activeWorkers);
@@ -168,6 +176,19 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
                 return;
             }
         }
+    }
+
+    // Whether more work came while the worker spun briefly, about as long as the thread pool's workers spin before
+    // they sleep, without giving up its processor.
+    private bool AwaitsMoreWork()
+    {
+        var spinner = default(SpinWait);
+        for (var spin = 0; spin < SpinLimit && Volatile.Read(ref _closed) == 0; spin++)
+        {
+            if (!_queue.IsEmpty) return true;
+            spinner.SpinOnce(sleep1Threshold: -1);
+        }
+        return false;
     }
 
     private void Run(ReachableMethodAnalysisSlot slot, IReachableMethodAnalyzer analyzer)

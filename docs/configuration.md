@@ -51,7 +51,7 @@ says so; anything not listed behaves as in any other .NET project.
 
 | Setting | Default | Values and meaning |
 | --- | --- | --- |
-| `NetWasmTypeNames` | `true` | Type names come from a sidecar file that a program loads only if it reads a name. `false` leaves them out: names read `type#<id>`, and looking a type up by name throws. |
+| `NetWasmTypeNames` | `Full` | Type names come from a sidecar file that a program loads only if it reads a name. `ExceptionTypeNamesOnly` keeps only the exception types' names, for crash reports, and `None` writes no file: names read `type#<id>`, and looking a type up by name throws. |
 | `NetWasmManagedStackTrace` | `true` in Debug, `false` otherwise | Managed stack traces with method names, and source lines where the build has them. |
 | `NetWasmStructuredDiagnostics` | `true` in Debug, `false` otherwise | Rich failure reports from the host: the exception's type, message and stack trace as structured data. See [diagnostics](diagnostics.md#managed-exceptions-and-diagnostic-profiles). |
 | `NetWasmMissingApiAsError` | `false` | A call to a member NetWasm lacks compiles to code that throws `MissingMethodException` or `MissingFieldException`, with warning `NW1016`. `true` makes `NW1016` an error. |

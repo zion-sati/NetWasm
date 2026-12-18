@@ -227,11 +227,14 @@ not moving heap compaction. NetWasmGC trades a few kilobytes for faster
 allocation and collection, and **NetWasmGen** adds generations to it. Every
 tracing collector follows compiler-published roots and reference layouts,
 without conservative scanning.
+Compact keeps downloads and memory smallest, which suits browser apps and small
+tools; for server-side workloads, such as services and batch jobs that keep a
+large heap alive, choose NetWasmGC or NetWasmGen.
 
 | Collector | Best fit | Raw component | Brotli 11 |
 | --- | --- | ---: | ---: |
 | **Compact (default)** | Small applications and low-churn UI | **27,015 B** | **11,760 B** |
-| NetWasmGC | Higher allocation throughput | 29,261 B | 12,821 B |
+| NetWasmGC | Higher allocation throughput; server-side workloads | 29,261 B | 12,821 B |
 | **NetWasmGen** | A large live heap with short-lived garbage on top: **up to 3 times NetWasmGC's speed** | 32,451 B | 14,168 B |
 | Bump | Bounded, one-shot jobs | 20,470 B | 8,971 B |
 
@@ -368,11 +371,11 @@ contract, and production diagnostics with broader host qualification.
 
 | Version | What's new |
 | --- | --- |
+| [0.18.0](docs/releases/0.18.0.md) | .NET's `System.Formats.Tar`, `System.Net.ServerSentEvents` and `System.Threading.Tasks.Dataflow`; ADO.NET's current provider model; every `System.Text.Encodings.Web` encoder; faster `double.ToString`, iterators and encoders; less compiler memory on large programs. |
+| [0.17.1](docs/releases/0.17.1.md) | Security release: .NET 11.0.1's servicing fixes (CVE-2026-136570, CVE-2026-128145) and the .NET SDK 11.0.101. |
 | [0.17.0](docs/releases/0.17.0.md) | Code splitting: a page fetches parts of a program the first time they run; sorts and calls specialized for the arguments they are given; time zones as desktop .NET on Linux; JavaScript interop that compiles without a JavaScript host; almost 4 GiB of memory for `wasm32`; faster and smaller programs. |
 | [0.16.1](docs/releases/0.16.1.md) | Large applications compile faster; a library's JavaScript modules reach every program that references it; .NET 11's `System.Text.Json` and primitive types; smaller programs. |
 | [0.16.0](docs/releases/0.16.0.md) | Runtime async in WebAssembly, faster than desktop .NET on async workloads; debugging by C# line; calls that dispatch only to the types that reach them; large applications compile in less memory. |
-| [0.15.2](docs/releases/0.15.2.md) | HTTP service handlers that finish under the JavaScript host. |
-| [0.15.1](docs/releases/0.15.1.md) | Loops in exception handlers, `Math` as .NET computes it, and a JavaScript host that releases what calls held. |
 
 [Full changelog](docs/changelog.md)
 

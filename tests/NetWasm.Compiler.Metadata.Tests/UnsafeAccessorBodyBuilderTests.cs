@@ -96,6 +96,103 @@ public sealed class UnsafeAccessorBodyBuilderTests
             });
     }
 
+    // A failure whose exception takes arguments loads each constant before constructing it.
+    [Fact]
+    public void BindingFailureLoadsItsConstructorsConstantArguments()
+    {
+        var accessor = Method("Bad", true, 2);
+        var exception = Method(".ctor", false, 2);
+        var body = Builder().Build(accessor, new UnsafeAccessorBinding.Failure(exception)
+        {
+            Arguments = [new CilOperand.UserString("message"), new CilOperand.ConstantI4(-7)],
+        });
+
+        AssertBody(body, accessor, 2);
+        Assert.Equal([CilOperation.LoadString, CilOperation.LoadInt32, CilOperation.NewObject, CilOperation.Throw],
+            body.Instructions.Select(instruction => instruction.Operation));
+        Assert.Equal("message", Assert.IsType<CilOperand.UserString>(body.Instructions[0].Operand).Value);
+        Assert.Equal(-7, Assert.IsType<CilOperand.ConstantI4>(body.Instructions[1].Operand).Value);
+    }
+
+    [Fact]
+    public void BindingFailureArgumentsAreStringsOrInt32s()
+    {
+        var failure = new UnsafeAccessorBinding.Failure(Method(".ctor", false, 1))
+        {
+            Arguments = [new CilOperand.ConstantI8(1)],
+        };
+        Assert.Throws<ArgumentException>(() => Builder().Build(Method("Bad", true, 1), failure));
+    }
+
+    // A single-dimensional array takes its length; a multidimensional one its lengths, or lower bounds and lengths.
+    [Theory]
+    [InlineData("sz", 1, CilOperation.NewArray)]
+    [InlineData("md", 2, CilOperation.NewRectangularArray)]
+    [InlineData("md", 4, CilOperation.NewBoundedRectangularArray)]
+    public void ArrayConstructorsAllocateTheArrayFromTheirArguments(string shape, int arguments, CilOperation allocation)
+    {
+        var integer = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var array = shape == "sz" ? CliTypeIdentity.SzArray(integer) : CliTypeIdentity.Array(integer, 2);
+        var accessor = Method(".ctor", true, arguments);
+        var body = Builder().Build(accessor, new UnsafeAccessorBinding.ArrayConstructor(array, arguments));
+
+        AssertBody(body, accessor, arguments);
+        Assert.Equal([.. Enumerable.Repeat(CilOperation.LoadArgument, arguments), allocation, CilOperation.Return],
+            body.Instructions.Select(instruction => instruction.Operation));
+        Assert.Equal(Enumerable.Range(0, arguments),
+            body.Instructions.Take(arguments).Select(instruction => Assert.IsType<CilOperand.Index>(instruction.Operand).Value));
+        Assert.Equal(shape == "sz" ? integer : array,
+            Assert.IsType<CilOperand.TypeIdentity>(body.Instructions[arguments].Operand).Value);
+    }
+
+    // Each further length allocates every element of the level above, in a loop that runs as many times as that
+    // level's length, so a zero length reads none of the lengths below it.
+    [Fact]
+    public void JaggedArrayConstructorsAllocateEachLevelsElementsInALoop()
+    {
+        var integer = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var inner = CliTypeIdentity.Array(integer, 2);
+        var middle = CliTypeIdentity.SzArray(inner);
+        var outer = CliTypeIdentity.SzArray(middle);
+        var accessor = Method(".ctor", true, 4);
+        var body = Builder().Build(accessor, new UnsafeAccessorBinding.ArrayConstructor(outer, 4));
+
+        Assert.Equal(6, body.MaxStack);
+        Assert.Equal([outer, integer, middle, integer], body.LocalSignatureTypes);
+        Assert.Equal([CliValueKind.ManagedReference, CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.I4],
+            body.Locals);
+        var operations = body.Instructions.Select(instruction => instruction.Operation).ToArray();
+        Assert.Equal(
+        [
+            CilOperation.LoadArgument, CilOperation.NewArray, CilOperation.StoreLocal, CilOperation.LoadInt32,
+            CilOperation.StoreLocal, CilOperation.Branch,
+            CilOperation.LoadLocal, CilOperation.LoadLocal,
+            CilOperation.LoadArgument, CilOperation.NewArray, CilOperation.StoreLocal, CilOperation.LoadInt32,
+            CilOperation.StoreLocal, CilOperation.Branch,
+            CilOperation.LoadLocal, CilOperation.LoadLocal,
+            CilOperation.LoadArgument, CilOperation.LoadArgument, CilOperation.NewRectangularArray,
+            CilOperation.StoreArrayElementReference,
+            CilOperation.LoadLocal, CilOperation.LoadInt32, CilOperation.Add, CilOperation.StoreLocal,
+            CilOperation.LoadLocal, CilOperation.LoadArgument, CilOperation.BranchIfLessThanSigned,
+            CilOperation.LoadLocal,
+            CilOperation.StoreArrayElementReference,
+            CilOperation.LoadLocal, CilOperation.LoadInt32, CilOperation.Add, CilOperation.StoreLocal,
+            CilOperation.LoadLocal, CilOperation.LoadArgument, CilOperation.BranchIfLessThanSigned,
+            CilOperation.LoadLocal, CilOperation.Return,
+        ], operations);
+        int Target(int index) => Assert.IsType<CilOperand.BranchTarget>(body.Instructions[index].Operand).Offset;
+        int Argument(int index) => Assert.IsType<CilOperand.Index>(body.Instructions[index].Operand).Value;
+        // Each branch to its condition, and each condition back to its loop, against its own level's length.
+        Assert.Equal(33, Target(5));
+        Assert.Equal(24, Target(13));
+        Assert.Equal(14, Target(26));
+        Assert.Equal(6, Target(35));
+        Assert.Equal([0, 1, 2, 3, 1, 0], [Argument(0), Argument(8), Argument(16), Argument(17), Argument(25), Argument(34)]);
+        Assert.Equal(middle, Assert.IsType<CilOperand.TypeIdentity>(body.Instructions[1].Operand).Value);
+        Assert.Equal(inner, Assert.IsType<CilOperand.TypeIdentity>(body.Instructions[9].Operand).Value);
+        Assert.Equal(inner, Assert.IsType<CilOperand.TypeIdentity>(body.Instructions[18].Operand).Value);
+    }
+
     // An UnsafeAccessorTypeAttribute argument is declared object, so it is cast to the type the target takes.
     [Theory]
     [InlineData("constructor")]
@@ -133,6 +230,86 @@ public sealed class UnsafeAccessorBodyBuilderTests
         };
         Assert.Equal(expected, Assert.IsType<CilOperand.TypeIdentity>(cast.Operand).Value);
         Assert.Single(body.Instructions, instruction => instruction.Operation == CilOperation.CastClass);
+    }
+
+    // Desktop's accessor reads a translated byref's object into a local of the named type (casting a class, unboxing a
+    // value type), passes the local's address and, after the target returns, stores the local back through the
+    // caller's byref unless the parameter is marked In; a pointer passes unchecked (unsafeaccessors.cpp, EmitTypeCheck).
+    [Theory]
+    [InlineData("method")]
+    [InlineData("constructor")]
+    [InlineData("value-receiver")]
+    public void TranslatedByRefsPassACheckedLocalAndStoreItBackUnlessIn(string shape)
+    {
+        var assembly = new AssemblyIdentity("Test");
+        var owner = CliTypeIdentity.Named(assembly, "Test", "Owner", false);
+        var value = CliTypeIdentity.Named(assembly, "Test", "Value", true);
+        var objectType = CliTypeIdentity.FromStackKind(CliValueKind.ManagedReference);
+        var byRefObject = CliTypeIdentity.ManagedByReference(objectType);
+        var voidPointer = CliTypeIdentity.UnmanagedPointer(CliTypeIdentity.FromStackKind(CliValueKind.Void));
+        var receiver = shape == "value-receiver";
+        var targetSignature = receiver
+            ? new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.I4), [])
+            : new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.I4),
+                [CliTypeIdentity.ManagedByReference(owner), CliTypeIdentity.ManagedByReference(value), CliTypeIdentity.UnmanagedPointer(owner)]);
+        var target = new MethodInstanceModel(new MethodDefinitionModel(new(assembly, 0x06000002), new(assembly, 0x02000001),
+            shape == "constructor" ? ".ctor" : "Target", false, targetSignature, 0), receiver ? value : owner, [], targetSignature);
+        var accessorSignature = receiver
+            ? new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.I4), [byRefObject])
+            : shape == "constructor"
+                ? new MethodSignatureModel(objectType, [byRefObject, byRefObject, voidPointer])
+                : new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.I4), [objectType, byRefObject, byRefObject, voidPointer]);
+        var accessorDefinition = new MethodDefinitionModel(new(assembly, 0x06000001), new(assembly, 0x02000002), "Access",
+            true, accessorSignature, 0)
+        {
+            UnsafeAccessor = new(1, null, false, false, receiver
+                ? new([null, "Test.Value&"]) { InParameters = [0] }
+                : shape == "constructor"
+                    ? new([null, "Test.Owner&", "Test.Value&", "Test.Owner*"]) { InParameters = [1] }
+                    : new([null, null, "Test.Owner&", "Test.Value&", "Test.Owner*"]) { InParameters = [2] }),
+        };
+        var accessor = new MethodInstanceModel(accessorDefinition, owner, [], accessorSignature);
+        UnsafeAccessorBinding binding = shape == "constructor"
+            ? new UnsafeAccessorBinding.Constructor(target)
+            : new UnsafeAccessorBinding.Method(target);
+
+        var body = Builder().Build(accessor, binding);
+
+        var first = shape == "constructor" ? 0 : receiver ? 0 : 1;
+        var expected = new List<(CilOperation, object?)>();
+        if (!receiver && shape != "constructor") expected.Add((CilOperation.LoadArgument, 0));
+        void Checked(int argument, int local, CliTypeIdentity type) => expected.AddRange(
+        [
+            (CilOperation.LoadArgument, argument), (CilOperation.LoadObject, objectType),
+            (type.IsValueType ? CilOperation.UnboxAny : CilOperation.CastClass, type),
+            (CilOperation.StoreLocal, local), (CilOperation.LoadLocalAddress, local),
+        ]);
+        if (receiver)
+        {
+            Checked(0, 0, value);
+            expected.Add((CilOperation.CallVirtual, target));
+        }
+        else
+        {
+            Checked(first, 0, owner);
+            Checked(first + 1, 1, value);
+            expected.Add((CilOperation.LoadArgument, first + 2));
+            expected.Add((shape == "constructor" ? CilOperation.NewObject : CilOperation.CallVirtual, target));
+            expected.AddRange([(CilOperation.LoadArgument, first), (CilOperation.LoadLocal, 0), (CilOperation.StoreObject, objectType)]);
+        }
+        expected.Add((CilOperation.Return, null));
+        Assert.Equal(expected, body.Instructions.Select(instruction => (instruction.Operation, Operand(instruction.Operand))));
+        Assert.Equal(receiver ? [value] : new[] { owner, value }, body.LocalSignatureTypes);
+        Assert.Equal(receiver ? [CliValueKind.ValueType] : new[] { CliValueKind.ManagedReference, CliValueKind.ValueType }, body.Locals);
+        Assert.Equal(receiver ? 1 : shape == "constructor" ? 3 : 4, body.MaxStack);
+
+        static object? Operand(CilOperand operand) => operand switch
+        {
+            CilOperand.Index index => index.Value,
+            CilOperand.TypeIdentity type => type.Value,
+            CilOperand.MethodInstance method => method.Value,
+            _ => null,
+        };
     }
 
     [Fact]

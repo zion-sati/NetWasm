@@ -97,81 +97,38 @@ internal sealed class BoxedReceiverCallRewriter(
 
     // The box becomes a store to a new local and that local's address, the cast
     // goes, and the call gains the constrained prefix the receiver now needs.
+    // Every other instruction stays as it is, with all it carries: a lowered
+    // runtime-async method's suspension return stays one.
     private static CilMethodBody Splice(CilMethodBody body, List<Site> sites)
     {
         var localTypes = body.LocalSignatureTypes.ToBuilder();
-        var boxes = new Dictionary<int, (CliTypeIdentity Type, int Local)>();
-        var casts = new HashSet<int>();
-        var calls = new Dictionary<int, CliTypeIdentity>();
+        List<CilInstruction>[] replacements =
+            [.. body.Instructions.Select(static instruction => new List<CilInstruction> { instruction })];
         foreach (var site in sites)
         {
-            boxes.Add(site.Box, (site.Type, localTypes.Count));
+            var copy = new CilOperand.Index(localTypes.Count);
             localTypes.Add(site.Type);
+            replacements[site.Box] =
+            [
+                new CilInstruction(0, 1, CilOperation.StoreLocal, copy),
+                new CilInstruction(0, 1, CilOperation.LoadLocalAddress, copy),
+            ];
             if (site.Cast is { } cast)
             {
-                casts.Add(cast);
+                replacements[cast] = [new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.None())];
             }
-            calls.Add(site.Call, site.Type);
+            replacements[site.Call] =
+            [
+                new CilInstruction(0, 1, CilOperation.Constrained, new CilOperand.TypeIdentity(site.Type)),
+                body.Instructions[site.Call],
+            ];
         }
 
-        var starts = new Dictionary<int, int>();
-        var count = 0;
-        for (var index = 0; index < body.Instructions.Length; index++)
+        return RenumberedInstructions.Splice(body, replacements) with
         {
-            starts.Add(body.Instructions[index].Offset, count);
-            count += boxes.ContainsKey(index) || calls.ContainsKey(index) ? 2 : 1;
-        }
-        starts.Add(body.Instructions[^1].NextOffset, count);
-
-        var rewritten = ImmutableArray.CreateBuilder<CilInstruction>(count);
-        for (var index = 0; index < body.Instructions.Length; index++)
-        {
-            var instruction = body.Instructions[index];
-            if (boxes.TryGetValue(index, out var box))
-            {
-                Add(CilOperation.StoreLocal, new CilOperand.Index(box.Local), instruction.SourceOffset);
-                Add(CilOperation.LoadLocalAddress, new CilOperand.Index(box.Local), instruction.SourceOffset);
-            }
-            else if (casts.Contains(index))
-            {
-                Add(CilOperation.Nop, new CilOperand.None(), instruction.SourceOffset);
-            }
-            else
-            {
-                if (calls.TryGetValue(index, out var receiver))
-                {
-                    Add(CilOperation.Constrained, new CilOperand.TypeIdentity(receiver), instruction.SourceOffset);
-                }
-                Keep(instruction);
-            }
-        }
-
-        return body with
-        {
-            Instructions = rewritten.MoveToImmutable(),
             LocalSignatureTypes = localTypes.ToImmutable(),
             Locals = [.. localTypes.Select(type => type.StackKind)],
-            ExceptionRegions = [.. body.ExceptionRegions.Select(region => RenumberedInstructions.Region(region, starts))],
         };
-
-        void Add(CilOperation operation, CilOperand operand, int sourceOffset)
-        {
-            rewritten.Add(new CilInstruction(rewritten.Count, rewritten.Count + 1, operation, operand)
-            {
-                OriginalOffset = sourceOffset,
-            });
-        }
-
-        // An instruction the rewrite keeps keeps what it carries: its line, its call site, and whether it is a
-        // lowered runtime-async method's suspension return, which may leave a protected block (CilInstruction.Suspends).
-        void Keep(CilInstruction instruction) =>
-            rewritten.Add(instruction with
-            {
-                Offset = rewritten.Count,
-                NextOffset = rewritten.Count + 1,
-                OriginalOffset = instruction.SourceOffset,
-                Operand = RenumberedInstructions.Operand(instruction.Operand, starts),
-            });
     }
 
     private sealed record Site(int Box, int? Cast, int Call, CliTypeIdentity Type);

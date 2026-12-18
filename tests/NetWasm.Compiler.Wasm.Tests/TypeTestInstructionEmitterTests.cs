@@ -121,6 +121,27 @@ public sealed class TypeTestInstructionEmitterTests
         Assert.True(ContainsManagedThrow(GetCodeBytes(request)));
     }
 
+    // An isinst no allocated type passes clears the value outright: nothing to read, nothing to throw.
+    [Fact]
+    public void PlannedIsInstanceWithNoMatchingTypesClearsTheValue()
+    {
+        var caller = CreateCaller();
+        var request = WithSite(
+            CreateRequest(CilOperation.IsInstance),
+            caller,
+            []);
+
+        AsTypeTest(CreateEmitter()).Test(
+            request,
+            GetCodeWriter(request),
+            returnNullOnFailure: true);
+
+        var code = GetCodeBytes(request);
+        Assert.DoesNotContain(WasmOpcodes.I32Load, code);
+        Assert.Contains(WasmOpcodes.LocalSet, code);
+        Assert.False(ContainsManagedThrow(code));
+    }
+
     [Fact]
     public void PlannedSiteReturnsNullForOneMatchingType()
     {
@@ -155,6 +176,35 @@ public sealed class TypeTestInstructionEmitterTests
 
         Assert.Contains(WasmOpcodes.I32Or, GetCodeBytes(request));
         Assert.True(ContainsManagedThrow(GetCodeBytes(request)));
+    }
+
+    // isinst whose test calls nothing reads the type id from null as from an object, so it has no branch on null:
+    // its one if is the failure's. castclass keeps the branch, as null passes it without a throw.
+    [Fact]
+    public void PlannedIsInstanceHasNoBranch()
+    {
+        var request = WithSite(CreateRequest(CilOperation.IsInstance), CreateCaller(), [ValueType()]);
+        var code = (RecordingInstructionWriter)GetCodeWriter(request);
+
+        AsTypeTest(CreateEmitter()).Test(request, GetCodeWriter(request), returnNullOnFailure: true);
+
+        var opcodes = code.ToInstructions().Select(instruction => instruction.Opcode).ToArray();
+        Assert.DoesNotContain(WasmOpcodes.If, opcodes);
+        Assert.Equal([WasmOpcodes.LocalGet, WasmOpcodes.I32Load, WasmOpcodes.LocalSet], opcodes[..3]);
+        Assert.Equal([WasmOpcodes.Select, WasmOpcodes.LocalSet], opcodes[^2..]);
+        Assert.False(ContainsManagedThrow(code.ToInstructions()));
+    }
+
+    [Fact]
+    public void PlannedCastClassKeepsItsBranchOnNull()
+    {
+        var request = WithSite(CreateRequest(CilOperation.CastClass), CreateCaller(), [ValueType()]);
+        var code = (RecordingInstructionWriter)GetCodeWriter(request);
+
+        AsTypeTest(CreateEmitter()).Test(request, GetCodeWriter(request), returnNullOnFailure: false);
+
+        Assert.Equal(2, code.ToInstructions().Count(instruction => instruction.Opcode == WasmOpcodes.If));
+        Assert.True(ContainsManagedThrow(code.ToInstructions()));
     }
 
     // Types with consecutive ids are tested together, by one range check.

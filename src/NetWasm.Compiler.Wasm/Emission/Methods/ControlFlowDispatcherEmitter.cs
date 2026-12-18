@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Encoding;
@@ -19,12 +20,11 @@ internal sealed class ControlFlowDispatcherEmitter(
     private readonly IDispatcherBranchTablePlanner _branchTables = branchTables ??
         throw new ArgumentNullException(nameof(branchTables));
 
-    public void Emit(
+    public IEnumerable<DispatcherExitBody> Emit(
         IWasmInstructionWriter code,
         ControlFlowDispatcherEmissionRequest request,
         Action<StructuredDispatcherBlock> emitBlock,
-        Action<StructuredDispatcherBlock> emitCondition,
-        Action<StructuredSequence, int> emitSequence)
+        Action<StructuredDispatcherBlock> emitCondition)
     {
         ArgumentNullException.ThrowIfNull(code);
         ArgumentNullException.ThrowIfNull(request);
@@ -32,9 +32,16 @@ internal sealed class ControlFlowDispatcherEmitter(
         ArgumentNullException.ThrowIfNull(request.Dispatcher);
         ArgumentNullException.ThrowIfNull(emitBlock);
         ArgumentNullException.ThrowIfNull(emitCondition);
-        ArgumentNullException.ThrowIfNull(emitSequence);
         ArgumentOutOfRangeException.ThrowIfNegative(request.ProgramCounterLocal);
+        return EmitDispatcher(code, request, emitBlock, emitCondition);
+    }
 
+    private IEnumerable<DispatcherExitBody> EmitDispatcher(
+        IWasmInstructionWriter code,
+        ControlFlowDispatcherEmissionRequest request,
+        Action<StructuredDispatcherBlock> emitBlock,
+        Action<StructuredDispatcherBlock> emitCondition)
+    {
         var dispatcher = request.Dispatcher;
         if (dispatcher.EntryBlock is { } entryBlock)
         {
@@ -44,32 +51,20 @@ internal sealed class ControlFlowDispatcherEmitter(
                 entryBlock.Value);
         }
 
-        if (_branchTables.Plan(dispatcher) is { } branchTable)
+        var exits = _branchTables.Plan(dispatcher) is { } branchTable
+            ? EmitBranchTable(code, request, branchTable, emitBlock, emitCondition)
+            : EmitLinear(code, request, emitBlock, emitCondition);
+        foreach (var exit in exits)
         {
-            EmitBranchTable(
-                code,
-                request,
-                branchTable,
-                emitBlock,
-                emitCondition,
-                emitSequence);
-            return;
+            yield return exit;
         }
-
-        EmitLinear(
-            code,
-            request,
-            emitBlock,
-            emitCondition,
-            emitSequence);
     }
 
-    private static void EmitLinear(
+    private static IEnumerable<DispatcherExitBody> EmitLinear(
         IWasmInstructionWriter code,
         ControlFlowDispatcherEmissionRequest request,
         Action<StructuredDispatcherBlock> emitBlock,
-        Action<StructuredDispatcherBlock> emitCondition,
-        Action<StructuredSequence, int> emitSequence)
+        Action<StructuredDispatcherBlock> emitCondition)
     {
         var dispatcher = request.Dispatcher;
         // An exit whose body may set the counter to one of the dispatcher's blocks goes on to one shared test of
@@ -108,14 +103,14 @@ internal sealed class ControlFlowDispatcherEmitter(
             }
             else if (recheck)
             {
-                emitSequence(exit.Body, checked((int)(1 + shift)));
+                yield return new(exit.Body, checked((int)(1 + shift)));
                 code.Write(WasmInstruction.WithOperand(
                     WasmOpcodes.Branch,
                     WasmInstructionOperand.Unsigned(1)));
             }
             else
             {
-                emitSequence(exit.Body, 1);
+                yield return new(exit.Body, 1);
                 EmitRedispatchIfBlock(code, request, 1);
                 code.Write(WasmInstruction.WithOperand(
                     WasmOpcodes.Branch,
@@ -189,13 +184,12 @@ internal sealed class ControlFlowDispatcherEmitter(
 
     }
 
-    private static void EmitBranchTable(
+    private static IEnumerable<DispatcherExitBody> EmitBranchTable(
         IWasmInstructionWriter code,
         ControlFlowDispatcherEmissionRequest request,
         DispatcherBranchTablePlan plan,
         Action<StructuredDispatcherBlock> emitBlock,
-        Action<StructuredDispatcherBlock> emitCondition,
-        Action<StructuredSequence, int> emitSequence)
+        Action<StructuredDispatcherBlock> emitCondition)
     {
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.Block,
@@ -228,7 +222,7 @@ internal sealed class ControlFlowDispatcherEmitter(
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
             var loopDepth = checked((uint)(index + 1));
             var dispatcherExitDepth = checked(loopDepth + 1);
-            EmitBranchTableCase(
+            foreach (var exit in EmitBranchTableCase(
                 code,
                 request,
                 plan.Cases[index],
@@ -236,8 +230,10 @@ internal sealed class ControlFlowDispatcherEmitter(
                 dispatcherExitDepth,
                 sharedRedispatch,
                 emitBlock,
-                emitCondition,
-                emitSequence);
+                emitCondition))
+            {
+                yield return exit;
+            }
         }
 
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
@@ -287,7 +283,7 @@ internal sealed class ControlFlowDispatcherEmitter(
         }
     }
 
-    private static void EmitBranchTableCase(
+    private static IEnumerable<DispatcherExitBody> EmitBranchTableCase(
         IWasmInstructionWriter code,
         ControlFlowDispatcherEmissionRequest request,
         DispatcherCasePlan item,
@@ -295,28 +291,27 @@ internal sealed class ControlFlowDispatcherEmitter(
         uint dispatcherExitDepth,
         bool sharedRedispatch,
         Action<StructuredDispatcherBlock> emitBlock,
-        Action<StructuredDispatcherBlock> emitCondition,
-        Action<StructuredSequence, int> emitSequence)
+        Action<StructuredDispatcherBlock> emitCondition)
     {
         if (item.Exit is { } exit)
         {
             if (!exit.Body.Regions.IsEmpty)
             {
-                emitSequence(exit.Body, checked((int)loopDepth));
+                yield return new(exit.Body, checked((int)loopDepth));
                 if (sharedRedispatch)
                 {
                     // To the end of the block just inside the loop, where the shared test follows.
                     code.Write(WasmInstruction.WithOperand(
                         WasmOpcodes.Branch,
                         WasmInstructionOperand.Unsigned(loopDepth - 1)));
-                    return;
+                    yield break;
                 }
                 EmitRedispatchIfBlock(code, request, loopDepth);
             }
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Branch,
                 WasmInstructionOperand.Unsigned(dispatcherExitDepth)));
-            return;
+            yield break;
         }
 
         var block = item.Block!;
@@ -340,7 +335,7 @@ internal sealed class ControlFlowDispatcherEmitter(
                 checked(loopDepth + 1),
                 1);
             code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-            return;
+            yield break;
         }
 
         emitBlock(block);
@@ -352,7 +347,7 @@ internal sealed class ControlFlowDispatcherEmitter(
                 request.ProgramCounterLocal,
                 loopDepth,
                 0);
-            return;
+            yield break;
         }
         if (((StructuredTerminalExit)request.Method
                  .Blocks[block.Occurrence.Block].Exit)
@@ -361,7 +356,7 @@ internal sealed class ControlFlowDispatcherEmitter(
             code.Write(WasmInstruction.WithOperand(
                 WasmOpcodes.Branch,
                 WasmInstructionOperand.Unsigned(dispatcherExitDepth)));
-            return;
+            yield break;
         }
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.Unreachable));
     }

@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /* The runtime's platform functions for a plain core module, which has no WASI: no environment,
- * standard output and error that discard what is written, an exit that traps, a fixed hash
- * seed, and no clocks or entropy for native code. Linked whole ahead of the runtime archive,
- * these definitions replace the WASI ones (runtime_environment_reader.c,
+ * standard output and error that discard what is written, an exit that traps, a hash seed the
+ * host supplies, and no clocks or entropy for native code. Linked whole ahead of the runtime
+ * archive, these definitions replace the WASI ones (runtime_environment_reader.c,
  * runtime_standard_output.c, runtime_process_exit.c, runtime_random_seed.c and
  * runtime_clock_reader.c), so the module imports nothing from WASI. */
 #include <errno.h>
@@ -17,6 +17,7 @@
 #include "runtime_environment_reader.h"
 #include "runtime_process_exit.h"
 #include "runtime_standard_output.h"
+#include "wasi_import_attributes.h"
 
 #define NETWASM_SSIZE_MAX (SIZE_MAX >> 1)
 
@@ -112,10 +113,15 @@ _Noreturn void runtime_exit_process(int status)
 }
 
 #if !defined(NETWASM_NO_RANDOM_SEED)
+/* Random bits from the host, which a plain core module imports in place of wasi:random: each
+ * seed of randomized hashing (strings, HashCode, the randomized comparers) and of an unseeded
+ * Random is one call. A program that never seeds a hash leaves it, and the import, out. */
+NETWASM_WASI_IMPORT("netwasm:runtime/random@1", "get-random-u64")
+uint64_t runtime_get_host_random_u64(void);
+
 uint64_t random_seed(void)
 {
-    /* Without WASI there is no entropy to seed with; hashing stays deterministic. */
-    return UINT64_C(0x9E3779B97F4A7C15);
+    return runtime_get_host_random_u64();
 }
 #endif
 

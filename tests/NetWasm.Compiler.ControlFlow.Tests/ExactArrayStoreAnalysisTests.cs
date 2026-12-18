@@ -51,6 +51,14 @@ public sealed class ExactArrayStoreAnalysisTests
             (CilOperation.StoreArrayElement, Type(String), 3), Return(0)], [], [3] },
         { "a duplicated array", [Constant(1, 0), (CilOperation.NewArray, Type(String), 1), (CilOperation.Duplicate, None, 1),
             Constant(0, 2), Null(3), Store(4), (CilOperation.Pop, None, 1), Return(0)], [], [5] },
+        // An array initializer stores through a copy of the array each time; the store leaves the array under it exact.
+        { "an initializer of two elements", [Constant(2, 0), (CilOperation.NewArray, Type(Object), 1), (CilOperation.Duplicate, None, 1),
+            Constant(0, 2), Null(3), Store(4), (CilOperation.Duplicate, None, 1), Constant(1, 2), Null(3), Store(4),
+            (CilOperation.Pop, None, 1), Return(0)], [], [5, 9] },
+        // The recorded heights decide: a store recorded as leaving four values is read as an instruction whose effect is
+        // not known, so the copy of the array under the top stays exact.
+        { "a store the heights disagree with", [Constant(2, 0), (CilOperation.NewArray, Type(Object), 1), (CilOperation.Duplicate, None, 1),
+            Constant(0, 2), Null(3), Store(4), Store(4), Return(1)], [], [5, 6] },
         // The array lies under the index when control branches, as when the stored value takes a branch to compute.
         { "an exact array on both arms", [Constant(1, 0), (CilOperation.NewArray, Type(String), 1), Constant(0, 1),
             (CilOperation.LoadArgument, new CilOperand.Index(0), 2), Branch(CilOperation.BranchIfTrue, 7, 3), Null(2),

@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using System.Reflection;
 using NetWasm.Compiler.Core;
 
@@ -61,6 +62,57 @@ internal sealed class UnsafeAccessorConstraintValidator(
             return true;
         }
     }
+
+    // MakeGenericType's check of one argument (RuntimeTypeHandle.SatisfiesConstraints, typedesc.cpp's
+    // SatisfiesConstraints): a byref-like argument needs a parameter that allows one; a reference type meets no
+    // struct constraint and needs a public parameterless constructor for new(); a value type meets no class or
+    // Nullable struct constraint; and the argument converts to each constraint type.
+    public bool Validate(UnsafeAccessorGenericConstraints accessor, UnsafeAccessorGenericParameterConstraints required,
+        CliTypeIdentity argument)
+    {
+        ArgumentNullException.ThrowIfNull(accessor);
+        ArgumentNullException.ThrowIfNull(required);
+        ArgumentNullException.ThrowIfNull(argument);
+        var allowsByRefLike = (required.Attributes & GenericParameterAttributes.AllowByRefLike) != 0;
+        if (IsVariable(argument))
+        {
+            if (!TryGetParameter(accessor, argument, out var parameter) ||
+                (parameter.Attributes & GenericParameterAttributes.AllowByRefLike) != 0 && !allowsByRefLike)
+                return false;
+            foreach (var special in SpecialConstraints)
+            {
+                if ((required.Attributes & special) != 0 && !SatisfiesSpecial(accessor, argument, special, true, []))
+                    return false;
+            }
+            var known = new HashSet<CliTypeIdentity>();
+            Gather(accessor, argument, known);
+            return required.Types.All(constraint => Same(constraint, objectType) || SatisfiesGeneral(accessor, known, constraint));
+        }
+
+        var definition = argument.Shape is CliTypeShape.Named or CliTypeShape.GenericInstantiation or CliTypeShape.Primitive
+            ? definitions.ResolveTypeIdentity(argument)
+            : null;
+        if (argument.IsValueType)
+        {
+            if (definition is { IsByRefLike: true } && !allowsByRefLike ||
+                (required.Attributes & GenericParameterAttributes.ReferenceTypeConstraint) != 0 ||
+                (required.Attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0 &&
+                definition is not null && IsNullable(definition))
+                return false;
+        }
+        else if ((required.Attributes & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0 ||
+            (required.Attributes & GenericParameterAttributes.DefaultConstructorConstraint) != 0 &&
+            (definition is null || definition.IsAbstract || definition.IsInterface || !HasPublicParameterlessConstructor(definition)))
+        {
+            return false;
+        }
+        return required.Types.All(constraint =>
+            Same(constraint, objectType) || assignability.IsAssignable(argument, constraint, accessor));
+    }
+
+    private bool HasPublicParameterlessConstructor(TypeDefinitionModel definition) =>
+        definition.Methods.Select(methods.GetMethod).Any(method =>
+            !method.IsStatic && method.Name == ".ctor" && method.Signature.ParameterTypes.IsEmpty && method.IsPublic);
 
     private static readonly GenericParameterAttributes[] SpecialConstraints =
     [

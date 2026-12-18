@@ -48,6 +48,25 @@ public sealed class WasmLoopBranchLayoutTests
             Get(0), Const(1), Op(I32Sub), Set(0), Op(Br, 0, End, Unreachable, End)), Single(result));
     }
 
+    // A build that merges similar functions passes typed references: an exit carrying one passes it through a local of
+    // its type, written with its heap type, a type index of two bytes or an abstract one below zero.
+    [Theory]
+    [InlineData(new byte[] { 0xC0, 0x00 })]
+    [InlineData(new byte[] { FuncRef })]
+    public void AnExitCarryingATypedReferencePassesItThroughALocalOfItsType(byte[] heapType)
+    {
+        byte[] reference = [0x63, .. heapType];
+        var result = LayOut(new(0, [0x01, 0x01, .. reference], Code(
+            Op(Block), reference, Op(Loop, Empty), Get(1), Get(0), Op(BrIf, 1, Drop),
+            Get(0), Const(1), Op(I32Sub), Set(0), Op(Br, 0, End, Unreachable, End, Drop))));
+
+        Assert.Equal(new WasmLoopBranchLayoutCounts(ValueExits: 1), result.Counts);
+        Assert.Equal(Body([0x03, 0x01, .. reference, 0x01, I32, 0x01, .. reference],
+            Op(Block), reference, Op(Loop, Empty), Get(1), Get(0),
+            Set(2), Tee(3), Get(2), Op(If, Empty), Get(3), Op(Br, 2, End), Op(Drop),
+            Get(0), Const(1), Op(I32Sub), Set(0), Op(Br, 0, End, Unreachable, End, Drop)), Single(result));
+    }
+
     // A block typed by a function type carries each of its results through a local of its type, in order.
     [Fact]
     public void AnExitCarryingSeveralValuesPassesEachThroughALocalOfItsType()
@@ -556,20 +575,25 @@ public sealed class WasmLoopBranchLayoutTests
     // A body the planner cannot read as nested blocks stops the layout loudly, naming what is wrong.
     [Theory]
     [InlineData(0, "a block type names type 9")]
-    [InlineData(1, "typed references")]
+    [InlineData(1, "a heap type over 33 bits")]
     [InlineData(2, "delegate ends the function")]
     [InlineData(3, "after its end")]
     [InlineData(4, "ends inside a block")]
     [InlineData(5, "function 0 names type 9")]
     [InlineData(6, "ends inside a block")]
+    [InlineData(7, "a heap type out of range")]
+    [InlineData(8, "a heap type out of range")]
     public void MalformedBodiesAreInvalid(int shape, string message)
     {
         var code = shape switch
         {
             // A block type names a type the module does not define.
             0 => Code(Op(Block, 9, End)),
-            // A block type is a typed reference.
-            1 => Code(Op(Block, 0x63, FuncRef, End)),
+            // A typed reference's heap type is longer than its 33 bits allow.
+            1 => Code(Op(Block, 0x63, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00, End)),
+            // A typed reference's heap type is past any type index, or below any abstract heap type.
+            7 => Code(Op(Block, 0x63, 0x80, 0x80, 0x80, 0x80, 0x10, End)),
+            8 => Code(Op(Block, 0x63, 0x80, 0x80, 0x80, 0x80, 0x70, End)),
             // A delegate ends the function's own block.
             2 => Code(Op(DelegateOp, 0)),
             // An instruction follows the function's end.

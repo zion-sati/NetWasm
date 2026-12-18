@@ -222,7 +222,7 @@ internal sealed class LoopStoreForwarder(
         ];
 
         private readonly ImmutableArray<CilInstruction> _instructions;
-        private readonly ImmutableDictionary<int, ImmutableArray<CliValueKind>> _stacks;
+        private readonly StackDictionary _stacks;
         private readonly StackSlotProducers _producers;
         private readonly Dictionary<EntityKey, RuntimeIntrinsic> _intrinsics = [];
         private readonly HashSet<Value> _exposed = [];
@@ -230,7 +230,7 @@ internal sealed class LoopStoreForwarder(
 
         public MethodFacts(
             CilMethodBody body,
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>> stacks,
+            StackDictionary stacks,
             StackSlotProducers producers,
             IRuntimeIntrinsicRegistry intrinsics)
         {

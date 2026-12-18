@@ -19,12 +19,23 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // its old body did not make as often (a new callee, call site, field access or type test). A later optimization's change
 // to a method is taken when no earlier one changed that method and it makes no such reference; otherwise it waits for a
 // round that sees the rebuilt program. A large program needs fewer rebuilds this way.
+// The optimizations come in stages, run in turn once the growing reductions have changed nothing; the optimizations of
+// one stage run side by side. Each reads the round's program, which nothing changes during the round, its own state and
+// services the method analysis workers already share (the metadata resolvers, the type classifier, the analysis memo),
+// and the facts it records are a locked set of answers; an optimization that publishes what another one's analysis
+// reads (the few-call-site inlining's choices, which the constant argument reduction's analyzer inlines) is a stage
+// before it. Their changes are merged in their order, so the round takes what running them in turn takes. A growing
+// reduction's change ends the round before any optimization runs, as before: an optimization's recorded fact or renamed
+// call must come from the program the round would have run it on.
 internal sealed class ReachableProgramReductionChain(
     IEnumerable<IReachableProgramReducer> growing,
-    IEnumerable<IReachableProgramReducer> optimizations) : IReachableProgramReducer
+    IEnumerable<IEnumerable<IReachableProgramReducer>> optimizations) : IReachableProgramReducer
 {
     private readonly ImmutableArray<IReachableProgramReducer> _growing = Required(growing, nameof(growing));
-    private readonly ImmutableArray<IReachableProgramReducer> _optimizations = Required(optimizations, nameof(optimizations));
+    private readonly ImmutableArray<ImmutableArray<IReachableProgramReducer>> _stages = optimizations is null
+        ? throw new ArgumentNullException(nameof(optimizations))
+        : [.. optimizations.Select(stage =>
+            Required(stage ?? throw new ArgumentException("A stage is required.", nameof(optimizations)), nameof(optimizations)))];
 
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
@@ -35,7 +46,8 @@ internal sealed class ReachableProgramReductionChain(
             var changes = reducer.Reduce(program, roots);
             if (!changes.IsEmpty) return changes;
         }
-        var proposals = _optimizations.Select(reducer => reducer.Reduce(program, roots))
+        var proposals = _stages
+            .SelectMany(stage => OrderedParallel.MapEach(stage.Length, index => stage[index].Reduce(program, roots)))
             .Where(static changes => !changes.IsEmpty).ToArray();
         if (proposals.Length == 0) return ImmutableDictionary<string, CilMethodBody>.Empty;
         if (proposals.Length == 1) return proposals[0];

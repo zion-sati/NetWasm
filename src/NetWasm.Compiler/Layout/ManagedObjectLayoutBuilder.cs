@@ -40,8 +40,8 @@ internal sealed class ManagedObjectLayoutBuilder : IManagedObjectLayoutBuilder
     private readonly IMetadataIdentityBaseTypeResolver _identityBaseTypes;
     private readonly WasmTargetLayout _target;
     private readonly ManagedTypeLayoutBuildState _state;
-    private readonly Dictionary<EntityKey, FieldLayout> _fields;
-    private readonly Dictionary<string, FieldLayout> _constructedFields;
+    private readonly AddedLayouts<EntityKey, FieldLayout> _fields;
+    private readonly AddedLayouts<string, FieldLayout> _constructedFields;
     private readonly IValueLayoutResolver _valueLayouts;
     private readonly IExplicitValueLayoutResolver _explicitLayouts;
 

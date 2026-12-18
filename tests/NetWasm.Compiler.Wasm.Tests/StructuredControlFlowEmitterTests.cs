@@ -112,6 +112,35 @@ public sealed class StructuredControlFlowEmitterTests
         Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
             new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
             new ControlFlowDispatcherEmitter(new DispatcherBranchTablePlanner()), new RecordingSnapshots(), null!));
+        Assert.Equal("dispatchers", Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
+            new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
+            null!, new RecordingSnapshots(), new RecordingLazyRootFrames())).ParamName);
+        Assert.Equal("arraySnapshots", Assert.Throws<ArgumentNullException>(() => new StructuredControlFlowEmitter(
+            new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
+            new ControlFlowDispatcherEmitter(new DispatcherBranchTablePlanner()), null!, new RecordingLazyRootFrames())).ParamName);
+    }
+
+    // An exception group's emission yields its bodies and the groups nested in it; work that is neither fails.
+    [Fact]
+    public void AnExceptionGroupThatYieldsNeitherABodyNorAGroupFails()
+    {
+        var program = new FakeProgram();
+        var method = EmitterTestSupport.Structure(
+            program,
+            program.GetMethod(EmitterTestSupport.EntryKey),
+            EmitterTestSupport.I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            EmitterTestSupport.I(1, CilOperation.Return));
+        var region = new StructuredExceptionRegion(new(0), null);
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => CreateEmitter().Emit(
+            new EmitterTestSupport.RecordingInstructionWriter(),
+            method,
+            new StructuredSequence([region]),
+            CreateContext(),
+            (_, _, _, _) => new ConditionValue(0, CliValueKind.I4),
+            (_, _, _, _, _, _) => [default(ExceptionRegionWork)]));
+
+        Assert.Equal("An exception group yielded neither a body nor a nested group.", thrown.Message);
     }
 
     [Theory]
@@ -399,6 +428,207 @@ public sealed class StructuredControlFlowEmitterTests
                 .. bottom.Select(instruction => instruction.Opcode), WasmOpcodes.BranchIf, WasmOpcodes.End, WasmOpcodes.End,
                 WasmOpcodes.End],
             opcodes);
+    }
+
+    // A continue of a rotated loop tests the loop's condition itself and branches straight back to the loop, or past
+    // it to the exit body, so no block joins the continues with the body's end: a continue in an if's arm and one in a
+    // labeled block each carry their own copy of the bottom test, at their own depth. The continue that ends the body
+    // branches to the test, which follows it anyway.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RotatedLoopContinueTestsTheConditionItself(bool continueWhenTrue)
+    {
+        var emitted = new List<(int Block, bool Owner)>();
+        var code = new RecordingInstructionWriter();
+        var loop = new StructuredLoop(
+            Block(0),
+            continueWhenTrue,
+            new StructuredSequence([
+                new StructuredIf(Block(1), new StructuredSequence([new StructuredLoopContinue()]), StructuredSequence.Empty),
+                new StructuredLabeledBlock(new StructuredBlockId(3),
+                    new StructuredSequence([new StructuredCode(Block(2)), new StructuredLoopContinue()])),
+                new StructuredCode(Block(3)),
+                new StructuredLoopContinue(),
+            ]),
+            StructuredSequence.Empty,
+            new StructuredSequence([new StructuredCode(Block(4))]));
+
+        CreateEmitter().Emit(
+            code,
+            new StructuredSequence([loop]),
+            CreateContext() with { LoopRotation = LoopRotationPolicy.Guarded },
+            (block, _, owner) =>
+            {
+                emitted.Add((block.Block.Value, owner));
+                return new ConditionValue(0, CliValueKind.I4);
+            },
+            (_, _, _, _, _, _) => { });
+
+        // The guard, then each continue's copy of the condition, then the bottom's.
+        Assert.Equal([(0, true), (1, true), (0, false), (2, true), (0, false), (3, true), (0, false), (4, true)], emitted);
+        var opcodes = code.ToInstructions().Where(instruction => instruction.Opcode is not WasmOpcodes.LocalGet).ToArray();
+        WasmInstruction[] test = continueWhenTrue ? [] : [WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero)];
+        WasmInstruction[] Continue(uint depth) =>
+        [
+            .. test,
+            WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned(depth + 1)),
+            WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(depth + 2)),
+        ];
+        // In the if's arm and in the labeled block the continue block is one out; the last continue leaves it.
+        Assert.Equal(Continue(1), opcodes.SkipWhile(instruction => instruction.Opcode != WasmOpcodes.If).Skip(1)
+            .Take(Continue(1).Length));
+        Assert.Equal(
+            [
+                WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(3)),
+                WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(3)),
+                WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(0)),
+            ],
+            opcodes.Where(instruction => instruction.Opcode == WasmOpcodes.Branch));
+    }
+
+    // A continue keeps branching to the bottom of its loop when something must run before the test (the loop's
+    // continue body) and when the loop is not rotated. A nested rotated loop's continue tests the nested loop's
+    // condition, and a continue in the nested loop's exit body, which continues the outer loop, tests the outer one's.
+    [Theory]
+    [InlineData("continue-body")]
+    [InlineData("not-rotated")]
+    [InlineData("nested")]
+    public void ContinueTestsOnlyItsOwnRotatedLoopsCondition(string shape)
+    {
+        var emitted = new List<int>();
+        var code = new RecordingInstructionWriter();
+        var inner = new StructuredLoop(Block(5), true,
+            new StructuredSequence([
+                new StructuredIf(Block(6), new StructuredSequence([new StructuredLoopContinue()]), StructuredSequence.Empty),
+                new StructuredCode(Block(7)),
+            ]),
+            StructuredSequence.Empty, new StructuredSequence([new StructuredLoopContinue()]));
+        var loop = new StructuredLoop(
+            Block(0),
+            true,
+            new StructuredSequence([shape == "nested" ? inner : new StructuredCode(Block(1)),
+                new StructuredIf(Block(2), new StructuredSequence([new StructuredLoopContinue()]), StructuredSequence.Empty),
+                new StructuredCode(Block(8))]),
+            shape == "continue-body" ? new StructuredSequence([new StructuredCode(Block(3))]) : StructuredSequence.Empty,
+            StructuredSequence.Empty);
+
+        CreateEmitter().Emit(
+            code,
+            new StructuredSequence([loop]),
+            CreateContext() with
+            {
+                LoopRotation = shape == "not-rotated" ? LoopRotationPolicy.Disabled : LoopRotationPolicy.Guarded,
+            },
+            (block, _, _) =>
+            {
+                emitted.Add(block.Block.Value);
+                return new ConditionValue(0, CliValueKind.I4);
+            },
+            (_, _, _, _, _, _) => { });
+
+        var branches = code.ToInstructions().Where(instruction => instruction.Opcode == WasmOpcodes.Branch).ToArray();
+        switch (shape)
+        {
+            case "continue-body":
+                // The continue in the if's arm leaves to the continue body's block, which runs before the one test.
+                Assert.Equal([WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(1))],
+                    branches);
+                Assert.Equal([0, 1, 2, 8, 3, 0], emitted);
+                break;
+            case "not-rotated":
+                Assert.Equal(1, emitted.Count(block => block == 0));
+                Assert.DoesNotContain(branches, instruction =>
+                    instruction == WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(3)));
+                break;
+            default:
+                // The inner loop's continue tests the inner condition (5); the exit body's and the if's test the
+                // outer one (0).
+                Assert.Equal([0, 5, 6, 5, 7, 5, 0, 2, 0, 8, 0], emitted);
+                Assert.Equal(3, branches.Length);
+                break;
+        }
+    }
+
+    // A continue that ends a rotated loop's body, directly or as the last thing in an if arm that ends it (through
+    // nested ifs), keeps branching to the bottom test; one followed by more of the body runs the test itself.
+    [Theory]
+    [InlineData("last", false)]
+    [InlineData("arm", false)]
+    [InlineData("else-arm", false)]
+    [InlineData("nested-arm", false)]
+    [InlineData("arm-then-code", true)]
+    [InlineData("nested-arm-then-code", true)]
+    public void ContinueThatEndsTheBodyBranchesToTheTest(string shape, bool runsTheTest)
+    {
+        var emitted = new List<int>();
+        var code = new RecordingInstructionWriter();
+        StructuredSequence Continue() => new([new StructuredLoopContinue()]);
+        StructuredSequence body = shape switch
+        {
+            "last" => new([new StructuredCode(Block(1)), new StructuredLoopContinue()]),
+            "arm" => new([new StructuredIf(Block(1), Continue(), new([new StructuredCode(Block(2))]))]),
+            "else-arm" => new([new StructuredIf(Block(1), new([new StructuredCode(Block(2))]), Continue())]),
+            "nested-arm" => new([new StructuredIf(Block(1), new([new StructuredIf(Block(2), Continue(),
+                StructuredSequence.Empty)]), StructuredSequence.Empty)]),
+            "arm-then-code" => new([new StructuredIf(Block(1), Continue(), StructuredSequence.Empty),
+                new StructuredCode(Block(2))]),
+            _ => new([new StructuredIf(Block(1), new([new StructuredIf(Block(2), Continue(), StructuredSequence.Empty),
+                new StructuredCode(Block(3))]), StructuredSequence.Empty)]),
+        };
+
+        CreateEmitter().Emit(
+            code,
+            new StructuredSequence([new StructuredLoop(Block(0), true, body, StructuredSequence.Empty, StructuredSequence.Empty)]),
+            CreateContext() with { LoopRotation = LoopRotationPolicy.Guarded },
+            (block, _, _) =>
+            {
+                emitted.Add(block.Block.Value);
+                return new ConditionValue(0, CliValueKind.I4);
+            },
+            (_, _, _, _, _, _) => { });
+
+        // The guard and the bottom test, and a third copy when the continue runs it.
+        Assert.Equal(runsTheTest ? 3 : 2, emitted.Count(block => block == 0));
+        Assert.Equal(runsTheTest ? 1 : 0, code.ToInstructions().Count(instruction => instruction.Opcode == WasmOpcodes.BranchIf &&
+            instruction.Operand.UnsignedValue > 1));
+    }
+
+    // A loop the lazy frame plan names still enters the frame before it begins when it sits in a rotated loop's body
+    // and holds one of that loop's continues, which runs the bottom test from inside it.
+    [Fact]
+    public void RotatedLoopContinueKeepsANamedInnerLoopsFrameEntry()
+    {
+        var frames = new RecordingLazyRootFrames();
+        IStructuredControlFlowEmitter emitter = new StructuredControlFlowEmitter(
+            new StructuredConditionValueEmitter(new RecordingLayoutProvider()),
+            new ControlFlowDispatcherEmitter(new DispatcherBranchTablePlanner()), new RecordingSnapshots(), frames);
+        var named = new StructuredLabeledLoop(new StructuredBlockId(1), new StructuredSequence([
+            new StructuredCode(Block(1)),
+            new StructuredIf(Block(2), new StructuredSequence([new StructuredLoopContinue()]),
+                new StructuredSequence([new StructuredLabelBranch(new StructuredBlockId(1))])),
+        ]));
+        var loop = new StructuredLoop(Block(0), true, new StructuredSequence([named]), StructuredSequence.Empty,
+            StructuredSequence.Empty);
+        var context = CreateContext() with
+        {
+            LoopRotation = LoopRotationPolicy.Guarded,
+            LazyRootFrame = new LazyRootFramePlan([], [])
+            {
+                EntryLoops = ImmutableHashSet.Create<StructuredRegion>(ReferenceEqualityComparer.Instance, named),
+            },
+        };
+        var code = new RecordingInstructionWriter();
+
+        emitter.Emit(code, new StructuredSequence([loop]), context,
+            (_, _, _) => new ConditionValue(0, CliValueKind.I4), (_, _, _, _, _, _) => { });
+
+        Assert.Equal([LazyRootFrameStep.Ensure], frames.Steps);
+        // The continue is two levels inside the continue block (the labeled loop, then the if): back to the rotated
+        // loop at 3, past it at 4.
+        var instructions = code.ToInstructions();
+        Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.BranchIf, WasmInstructionOperand.Unsigned(3)), instructions);
+        Assert.Contains(WasmInstruction.WithOperand(WasmOpcodes.Branch, WasmInstructionOperand.Unsigned(4)), instructions);
     }
 
     [Theory]
@@ -1262,7 +1492,7 @@ public sealed class StructuredControlFlowEmitterTests
             new WasmBinarySnapshotReader(outputBuffer).Read());
     }
 
-    private static IStructuredControlFlowEmitter CreateEmitter() =>
+    internal static IStructuredControlFlowEmitter CreateEmitter() =>
         CreateEmitter(new ControlFlowDispatcherEmitter(
             new DispatcherBranchTablePlanner()));
 
@@ -1308,7 +1538,7 @@ public sealed class StructuredControlFlowEmitterTests
         StructuredBlockRole role = StructuredBlockRole.Owner) =>
         new(new StructuredBlockId(index), role);
 
-    private static MethodEmissionContext CreateContext(
+    internal static MethodEmissionContext CreateContext(
         StructuredExceptionGroup? activeGroup = null)
     {
         var roots = new MethodRootMap(
@@ -1384,13 +1614,14 @@ public sealed class StructuredControlFlowEmitterTests
     private sealed class FixedDepthDispatcherEmitter(int depth) :
         IControlFlowDispatcherEmitter
     {
-        public void Emit(
+        public IEnumerable<DispatcherExitBody> Emit(
             IWasmInstructionWriter code,
             ControlFlowDispatcherEmissionRequest request,
             Action<StructuredDispatcherBlock> emitBlock,
-            Action<StructuredDispatcherBlock> emitCondition,
-            Action<StructuredSequence, int> emitSequence) =>
-            emitSequence(Assert.Single(request.Dispatcher.Exits).Body, depth);
+            Action<StructuredDispatcherBlock> emitCondition)
+        {
+            yield return new(Assert.Single(request.Dispatcher.Exits).Body, depth);
+        }
     }
 }
 

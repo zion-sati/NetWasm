@@ -7,9 +7,9 @@ function check(condition, label) {
   if (!condition) throw new Error(label);
 }
 
-async function zone(runner, TZ) {
+async function zone(runner, TZ, stderr) {
   const lines = [];
-  const outcome = await runner({ environment: { TZ }, stdout: line => lines.push(line) });
+  const outcome = await runner({ environment: { TZ }, stdout: line => lines.push(line), ...(stderr ? { stderr } : {}) });
   return { outcome, output: lines.join("\n") };
 }
 
@@ -41,6 +41,19 @@ try {
     check(tampered.outcome.primaryFailure !== null && tampered.output === "",
       `Tampered sidecar was accepted under ${timeZone}: ${JSON.stringify(tampered.outcome)}`);
   }
+
+  // The same deployment again, served without the type-symbols file its manifest lists (#390): the program runs as
+  // it does with the file, and the page requests the missing file once. A Debug build says on stderr what it skipped
+  // and a Release build says nothing.
+  document.body.dataset.testCase = "absent";
+  const bare = await import("./absent/browser/BrowserTimeZone.mjs");
+  const notices = [];
+  const absent = await zone(bare.run, "Australia/Melbourne", line => notices.push(line));
+  check(absent.outcome.exitCode === 0 && absent.output === "Australia/Melbourne 2026-01-15 11:00",
+    `Without its type-symbols file: ${JSON.stringify(absent)}`);
+  check(notices.length <= 1 && notices.every(line =>
+    /^NetWasm: skipped \/netwasm-sidecars\/\S+\.type-symbols \(.+\); type names read as type#<id>\.$/u.test(line)),
+  `Without its type-symbols file, stderr: ${JSON.stringify(notices)}`);
 
   result.textContent = "passed";
   document.body.dataset.state = "passed";

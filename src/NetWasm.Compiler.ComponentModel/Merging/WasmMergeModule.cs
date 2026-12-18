@@ -51,6 +51,9 @@ internal sealed class WasmMergeModule
     public List<WasmMergeRange> Bodies { get; } = [];
     public List<int> Data { get; } = [];
     public bool HasDataCount { get; private set; }
+    // Whether a type, import, table, global or element segment uses a typed reference, which a merge or a split
+    // would have to renumber; a function body's are found as it is copied (WasmExpressionRemapper).
+    public bool UsesTypedReferences { get; private set; }
     // Function-level inline hints (binaryen.inline) the input's selection keeps, which the merged
     // module carries over.
     public List<(uint Function, WasmMergeRange Hint)> InlineHints { get; } = [];
@@ -143,7 +146,7 @@ internal sealed class WasmMergeModule
                 for (var vectors = 0; vectors < 2; vectors++)
                 {
                     for (var count = WasmMergeRead.Unsigned(bytes, ref at); count > 0; count--)
-                        WasmMergeRead.ValueType(bytes, ref at);
+                        ValueType(bytes, ref at);
                 }
                 Types.Add(new(start, at - start));
                 break;
@@ -162,7 +165,7 @@ internal sealed class WasmMergeModule
                 Memories.Add(new(start, at - start));
                 break;
             case 6:
-                WasmMergeRead.ValueType(bytes, ref at);
+                ValueType(bytes, ref at);
                 WasmMergeRead.Byte(bytes, ref at);
                 var type = new WasmMergeRange(start, at - start);
                 Globals.Add((type, at));
@@ -213,7 +216,7 @@ internal sealed class WasmMergeModule
                 WasmMergeRead.Limits(bytes, ref at);
                 break;
             case 3:
-                WasmMergeRead.ValueType(bytes, ref at);
+                ValueType(bytes, ref at);
                 WasmMergeRead.Byte(bytes, ref at);
                 break;
             default:
@@ -224,6 +227,9 @@ internal sealed class WasmMergeModule
         ImportsOfKind[kind].Add(Imports.Count);
         Imports.Add(new(module, name, kind, type, new(start, at - start)));
     }
+
+    private void ValueType(ReadOnlySpan<byte> bytes, ref int at) =>
+        UsesTypedReferences |= WasmMergeRead.ValueType(bytes, ref at);
 
     private byte Kind(ReadOnlySpan<byte> bytes, ref int at)
     {
@@ -236,7 +242,7 @@ internal sealed class WasmMergeModule
         if (WasmMergeRead.Byte(bytes, ref at) == 0x40)
             throw WasmMergeRead.Invalid($"'{Name}' declares a table with an initializer, which the merger does not copy");
         at--;
-        WasmMergeRead.ValueType(bytes, ref at);
+        ValueType(bytes, ref at);
         WasmMergeRead.Limits(bytes, ref at);
     }
 
@@ -251,7 +257,7 @@ internal sealed class WasmMergeModule
             if ((flags & 2) != 0) WasmMergeRead.Unsigned(bytes, ref at);
             at = WasmExpressionRemapper.Constant(bytes, at, WasmMergeIndices.None, null);
         }
-        if ((flags & 3) != 0) WasmMergeRead.ValueType(bytes, ref at);
+        if ((flags & 3) != 0) ValueType(bytes, ref at);
         for (var count = WasmMergeRead.Unsigned(bytes, ref at); count > 0; count--)
         {
             if ((flags & 4) != 0) at = WasmExpressionRemapper.Constant(bytes, at, WasmMergeIndices.None, null);

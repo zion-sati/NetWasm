@@ -42,6 +42,21 @@ public sealed class WasmCommutativeOperandOrderTests
         Assert.Equal(Body(Get(4), Get(2), Get(5), Op(I32Mul), Tee(5), Op(I32Add)), Single(result));
     }
 
+    // A build that merges similar functions passes typed references, in locals and block types, which the order reads
+    // past: the operations around them still take their order.
+    [Fact]
+    public void TypedReferencesInLocalsAndBlockTypesAreReadPast()
+    {
+        byte[] reference = [0x64, 0xC0, 0x00];
+        byte[] locals = [0x02, 0x06, I32, 0x01, .. reference];
+        var result = new WasmCommutativeOperandOrder().Order(Module(Types, [new(0, locals, Code(
+            Op(Block), reference, Get(7), Op(End, Drop), Get(5), Get(4), Op(I32Or)))]));
+
+        Assert.Equal(1, result.Swapped);
+        Assert.Equal([.. locals, .. Code(Op(Block), reference, Get(7), Op(End, Drop), Get(4), Get(5), Op(I32Or)), End],
+            Single(result));
+    }
+
     // A get of a higher local moves after a tee of a lower one, and two gets take their locals' order.
     [Theory]
     [InlineData(0)]

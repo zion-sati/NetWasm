@@ -54,13 +54,16 @@ MAX_ARCHIVE_MEMBERS = 20_000
 MAX_PACKAGE_EXPANDED_BYTES = 256_000_000
 MAX_CLOSURE_EXPANDED_BYTES = 1_000_000_000
 MAX_PATCH_INPUT_BYTES = 16_000_000
-PATCH_SCHEMA_VERSION = 1
+PATCH_SCHEMA_VERSION = 2
 PATCH_PROVENANCE_NAME = "patch-provenance.json"
-BINDGEN_PATCH_TARGET = (
-    "node_modules/@bytecodealliance/jco-transpile/vendor/"
-    "js-component-bindgen-component.core.wasm"
+# The patched bindgen module, the bindings generated beside it and jco-transpile's compiled API are built together:
+# the module's results and the code that reads them change together, so all three are replaced or none.
+BINDGEN_PATCH_TARGETS = (
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.core.wasm",
+    "node_modules/@bytecodealliance/jco-transpile/vendor/js-component-bindgen-component.js",
+    "node_modules/@bytecodealliance/jco-transpile/dist/transpile.js",
 )
-PATCHED_JCO_VERSION = "1.41.0+netwasm.6"
+PATCHED_JCO_VERSION = "1.41.0+netwasm.7"
 UPSTREAM_JCO_VERSION = "1.41.0"
 ACCEPTED_INVOCATION = [
     "transpile",
@@ -815,40 +818,50 @@ def _apply_bindgen_patch(
         if not isinstance(value, str) or not value.strip():
             raise ClosureStagingError(f"jco patch manifest has no upstream {field}")
 
-    target_relative = _normalize_patch_path(manifest.get("targetPath"), "jco patch target")
-    if target_relative.as_posix() != BINDGEN_PATCH_TARGET:
-        raise ClosureStagingError("jco patch manifest has the wrong target path")
-    target = canonical_stage.joinpath(*target_relative.parts)
-    original = _read_regular_bounded(target, MAX_PATCH_INPUT_BYTES, "jco patch target")
-    original_sha256 = _validate_sha256(
-        manifest.get("originalSha256"),
-        "jco patch original",
-    )
-    if hashlib.sha256(original).hexdigest() != original_sha256:
-        raise ClosureStagingError("jco patch target digest does not match the pinned original")
+    replacements = manifest.get("replacements")
+    source_patch = manifest.get("sourcePatch")
+    if not isinstance(replacements, list) or not isinstance(source_patch, dict):
+        raise ClosureStagingError("jco patch manifest has invalid patch inputs")
+    if len(replacements) != len(BINDGEN_PATCH_TARGETS):
+        raise ClosureStagingError("jco patch manifest must replace exactly the pinned bindgen files")
 
     manifest_root = patch_manifest_path.parent
-    replacement = manifest.get("replacement")
-    source_patch = manifest.get("sourcePatch")
-    if not isinstance(replacement, dict) or not isinstance(source_patch, dict):
-        raise ClosureStagingError("jco patch manifest has invalid patch inputs")
+    writes: list[tuple[Path, bytes]] = []
+    for expected_target, replacement in zip(BINDGEN_PATCH_TARGETS, replacements):
+        if not isinstance(replacement, dict):
+            raise ClosureStagingError("jco patch manifest has invalid patch inputs")
+        target_relative = _normalize_patch_path(replacement.get("targetPath"), "jco patch target")
+        if target_relative.as_posix() != expected_target:
+            raise ClosureStagingError("jco patch manifest has the wrong target path")
+        target = canonical_stage.joinpath(*target_relative.parts)
+        original = _read_regular_bounded(target, MAX_PATCH_INPUT_BYTES, "jco patch target")
+        original_sha256 = _validate_sha256(
+            replacement.get("originalSha256"),
+            "jco patch original",
+        )
+        if hashlib.sha256(original).hexdigest() != original_sha256:
+            raise ClosureStagingError(
+                f"jco patch target {expected_target} does not match the pinned original"
+            )
 
-    replacement_relative = _normalize_patch_path(
-        replacement.get("path"),
-        "jco patch replacement",
-    )
-    replacement_path = manifest_root.joinpath(*replacement_relative.parts)
-    replacement_bytes = _read_regular_bounded(
-        replacement_path,
-        MAX_PATCH_INPUT_BYTES,
-        "jco patch replacement",
-    )
-    replacement_sha256 = _validate_sha256(
-        replacement.get("sha256"),
-        "jco patch replacement",
-    )
-    if hashlib.sha256(replacement_bytes).hexdigest() != replacement_sha256:
-        raise ClosureStagingError("jco patch replacement digest does not match")
+        replacement_relative = _normalize_patch_path(
+            replacement.get("path"),
+            "jco patch replacement",
+        )
+        replacement_bytes = _read_regular_bounded(
+            manifest_root.joinpath(*replacement_relative.parts),
+            MAX_PATCH_INPUT_BYTES,
+            "jco patch replacement",
+        )
+        replacement_sha256 = _validate_sha256(
+            replacement.get("sha256"),
+            "jco patch replacement",
+        )
+        if hashlib.sha256(replacement_bytes).hexdigest() != replacement_sha256:
+            raise ClosureStagingError(
+                f"jco patch replacement for {expected_target} does not match its digest"
+            )
+        writes.append((target, replacement_bytes))
 
     source_patch_relative = _normalize_patch_path(
         source_patch.get("path"),
@@ -882,7 +895,8 @@ def _apply_bindgen_patch(
     if hashlib.sha256(license_bytes).hexdigest() != license_sha256:
         raise ClosureStagingError("jco patch license digest does not match")
 
-    target.write_bytes(replacement_bytes)
+    for target, replacement_bytes in writes:
+        target.write_bytes(replacement_bytes)
     (canonical_stage / PATCH_PROVENANCE_NAME).write_bytes(manifest_bytes)
     return manifest_bytes, effective_version
 

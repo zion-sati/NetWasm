@@ -19,6 +19,7 @@ public sealed class RootMapAnalyzer(
     ICalleeArgumentRootingClassifier calleeArguments,
     IRootSlotAllocator rootSlots,
     IYoungObjectStoreFinder youngObjectStores,
+    INullStackValueFinder nullStackValues,
     IAllocationTemporaryCallClassifier? allocationCalls = null) :
     IRootMapAnalyzer
 {
@@ -39,6 +40,8 @@ public sealed class RootMapAnalyzer(
     private readonly IAllocationTemporaryCallClassifier? _allocationCalls = allocationCalls;
     private readonly IYoungObjectStoreFinder _youngObjectStores =
         youngObjectStores ?? throw new ArgumentNullException(nameof(youngObjectStores));
+    private readonly INullStackValueFinder _nullStackValues =
+        nullStackValues ?? throw new ArgumentNullException(nameof(nullStackValues));
 
     public MethodRootMap Analyze(RootMapAnalysisRequest request)
     {
@@ -106,6 +109,8 @@ public sealed class RootMapAnalyzer(
         var storage = selected.Count == 0
             ? StackStorageAnalysis.Empty
             : _stackStorage.Analyze(method);
+        // A null an ldnull pushed is no root: the collector never needs to see it.
+        var nulls = _nullStackValues.Find(method, selected.Select(static point => point.Instruction.Offset).ToHashSet());
         var pending = new List<(CilInstruction Instruction, ImmutableHashSet<RootSource> Roots,
             ImmutableHashSet<RootSource>? Kept)>();
         var demands = ImmutableDictionary.CreateBuilder<int, ImmutableHashSet<StackStorageAnchor>>();
@@ -125,7 +130,7 @@ public sealed class RootMapAnalyzer(
                         new(StackStorageLocationKind.Local, localIndex), demanded);
                 }
             }
-            AddStackRoots(roots, entryStack, calleeRooted);
+            AddStackRoots(roots, entryStack, calleeRooted, nulls.GetValueOrDefault(instruction.Offset, []));
             if (storage.Entries.TryGetValue(instruction.Offset, out var stackTypes))
             {
                 AddEmbeddedStackRoots(method, instruction, entryStack, stackTypes, calleeRooted, roots);
@@ -479,13 +484,14 @@ public sealed class RootMapAnalyzer(
     private static void AddStackRoots(
         ImmutableHashSet<RootSource>.Builder roots,
         ImmutableArray<CliValueKind> stack,
-        int calleeRooted)
+        int calleeRooted,
+        ImmutableHashSet<int> nulls)
     {
         for (var index = 0; index < stack.Length; index++)
         {
             // The callee roots the object references it takes; addresses keep
             // their roots for the storage they point into.
-            if (stack[index] == CliValueKind.ManagedReference && index < stack.Length - calleeRooted)
+            if (stack[index] == CliValueKind.ManagedReference && index < stack.Length - calleeRooted && !nulls.Contains(index))
             {
                 roots.Add(new RootSource(RootSourceKind.EvaluationStack, index));
             }

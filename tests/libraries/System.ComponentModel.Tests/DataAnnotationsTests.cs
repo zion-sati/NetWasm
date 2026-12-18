@@ -12,9 +12,10 @@ using TUnit.Core;
 namespace NetWasm.ComponentModel.Tests;
 
 // System.ComponentModel.DataAnnotations: each attribute validates a value itself, with upstream's messages, and
-// Validator validates a value against the attributes it is given, on NetWasm as on desktop .NET 11. Validating an
-// object or a property finds their attributes by reflection, which NetWasm does not support: it throws
-// PlatformNotSupportedException there, and works on desktop.
+// Validator validates a value against the attributes it is given, an object's properties against theirs and one
+// property against its own, on NetWasm as on desktop .NET 11. Desktop finds a type's properties and their attributes
+// through TypeDescriptor; on NetWasm the compiler builds them into the program for the types it validates
+// (ValidatedPropertyTable), with the same properties, attributes, order and messages.
 public sealed class DataAnnotationsTests
 {
     private static IEnumerable<(ValidationAttribute Attribute, object? Value, bool Valid)> Cases()
@@ -80,22 +81,180 @@ public sealed class DataAnnotationsTests
         await Assert.That(exception.Message).IsEqualTo("The Name field is required.");
     }
 
+    private static string Described(IEnumerable<ValidationResult> results) =>
+        string.Join("|", results.Select(result => result.ErrorMessage + " [" + string.Join(",", result.MemberNames) + "]"));
+
     [Test]
-    public async Task ValidatingAnObjectFindsItsAttributesByReflection()
+    public async Task ValidatingAnObjectChecksEachPropertysAttributes()
     {
         var order = new Order { Quantity = 0 };
-        var context = new ValidationContext(order);
         var results = new List<ValidationResult>();
-#if DESKTOP_ORACLE
-        await Assert.That(Validator.TryValidateObject(order, context, results, validateAllProperties: true)).IsFalse();
+
+        await Assert.That(Validator.TryValidateObject(order, new ValidationContext(order), results, validateAllProperties: true)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo(
+            "The Customer field is required. [Customer]|The field Quantity must be between 1 and 100. [Quantity]");
+
+        // Without validateAllProperties only [Required] is checked.
+        results.Clear();
+        await Assert.That(Validator.TryValidateObject(order, new ValidationContext(order), results)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("The Customer field is required. [Customer]");
+
+        var valid = new Order { Customer = "c", Quantity = 5 };
+        results.Clear();
+        await Assert.That(Validator.TryValidateObject(valid, new ValidationContext(valid), results, true)).IsTrue();
+        await Assert.That(results.Count).IsEqualTo(0);
+
+        var exception = Assert.Throws<ValidationException>(() => Validator.ValidateObject(order, new ValidationContext(order), true));
+        await Assert.That(exception.Message).IsEqualTo("The Customer field is required.");
+        await Assert.That(exception.ValidationAttribute is RequiredAttribute).IsTrue();
+
+        results.Clear();
+        await Assert.That(await Validator.TryValidateObjectAsync(order, new ValidationContext(order), results, true)).IsFalse();
         await Assert.That(results.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task APropertyIsValidatedAgainstItsOwnAttributes()
+    {
+        var order = new Order();
+        var results = new List<ValidationResult>();
+
+        await Assert.That(Validator.TryValidateProperty(500, new ValidationContext(order) { MemberName = "Quantity" }, results)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("The field Quantity must be between 1 and 100. [Quantity]");
+        await Assert.That(Validator.TryValidateProperty(5, new ValidationContext(order) { MemberName = "Quantity" }, results)).IsTrue();
+
+        var exception = Assert.Throws<ValidationException>(() =>
+            Validator.ValidateProperty(null, new ValidationContext(order) { MemberName = "Customer" }));
+        await Assert.That(exception.Message).IsEqualTo("The Customer field is required.");
+
+        var unknown = Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty(1, new ValidationContext(order) { MemberName = "Nope" }, results));
+        await Assert.That(unknown.ParamName).IsEqualTo("propertyName");
+        var wrongType = Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty("five", new ValidationContext(order) { MemberName = "Quantity" }, results));
+        await Assert.That(wrongType.ParamName).IsEqualTo("value");
+#if DESKTOP_ORACLE
+        await Assert.That(unknown.Message).IsEqualTo(
+            "The type 'Order' does not contain a public property named 'Nope'. (Parameter 'propertyName')");
+        await Assert.That(wrongType.Message).IsEqualTo(
+            "The value for property 'Quantity' must be of type 'System.Int32'. (Parameter 'value')");
 #else
-        var exception = Assert.Throws<PlatformNotSupportedException>(() =>
-            Validator.TryValidateObject(order, context, results, validateAllProperties: true));
-        await Assert.That(exception.Message).Contains("Validator.TryValidateValue");
-        Assert.Throws<PlatformNotSupportedException>(() => Validator.ValidateProperty(0, new ValidationContext(order) { MemberName = "Quantity" }));
-        await Assert.That(async () => await Validator.TryValidateObjectAsync(order, context, results)).Throws<PlatformNotSupportedException>();
+        // A NetWasm app uses system resource keys by default, so a formatted message is its format and arguments.
+        await Assert.That(unknown.Message).Contains("'{0}' does not contain a public property named '{1}'., Order, Nope");
+        await Assert.That(wrongType.Message).Contains("must be of type '{1}'., Quantity, System.Int32");
 #endif
+    }
+
+    [Test]
+    public async Task APropertyWithoutAttributesIsCheckedByNameAndType()
+    {
+        var account = new Account { Name = "a" };
+        var results = new List<ValidationResult>();
+
+        await Assert.That(Validator.TryValidateProperty("x", new ValidationContext(account) { MemberName = "Note" }, results)).IsTrue();
+        await Assert.That(Validator.TryValidateProperty(3, new ValidationContext(account) { MemberName = "Visits" }, results)).IsTrue();
+        await Assert.That(results.Count).IsEqualTo(0);
+        var wrongType = Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty(5, new ValidationContext(account) { MemberName = "Note" }, results));
+        await Assert.That(wrongType.ParamName).IsEqualTo("value");
+        var unknown = Assert.Throws<ArgumentException>(() =>
+            Validator.ValidateProperty("x", new ValidationContext(account) { MemberName = "Missing" }));
+        await Assert.That(unknown.ParamName).IsEqualTo("propertyName");
+#if DESKTOP_ORACLE
+        await Assert.That(wrongType.Message).IsEqualTo(
+            "The value for property 'Note' must be of type 'System.String'. (Parameter 'value')");
+#else
+        await Assert.That(wrongType.Message).Contains("must be of type '{1}'., Note, System.String");
+#endif
+
+        // The object's own validation reads only the property that carries an attribute.
+        account.Name = null;
+        await Assert.That(Validator.TryValidateObject(account, new ValidationContext(account), results, true)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("The Name field is required. [Name]");
+        await Assert.That(new ValidationContext(account) { MemberName = "Note" }.DisplayName).IsEqualTo("Note");
+    }
+
+    [Test]
+    public async Task ADisplayAttributeAloneNamesItsMember()
+    {
+        var person = new Labeled();
+        var results = new List<ValidationResult>();
+
+        await Assert.That(new ValidationContext(person) { MemberName = "Name" }.DisplayName).IsEqualTo("Full name");
+        await Assert.That(new ValidationContext(person) { MemberName = "Age" }.DisplayName).IsEqualTo("Age");
+        await Assert.That(Validator.TryValidateObject(person, new ValidationContext(person), results, true)).IsTrue();
+        await Assert.That(Validator.TryValidateProperty(4, new ValidationContext(person) { MemberName = "Age" }, results)).IsTrue();
+        Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty("x", new ValidationContext(person) { MemberName = "Age" }, results));
+    }
+
+    [Test]
+    public async Task ATypeWithoutValidationAttributesHasNothingToCheck()
+    {
+        var plain = new Unchecked { Count = -1 };
+        var results = new List<ValidationResult>();
+
+        await Assert.That(Validator.TryValidateObject(plain, new ValidationContext(plain), results, true)).IsTrue();
+        await Assert.That(Validator.TryValidateProperty(-1, new ValidationContext(plain) { MemberName = "Count" }, results)).IsTrue();
+#if DESKTOP_ORACLE
+        Assert.Throws<ArgumentException>(() =>
+            Validator.TryValidateProperty(1, new ValidationContext(plain) { MemberName = "Nope" }, results));
+#else
+        // NetWasm builds no entry for a type without validation attributes, so it cannot tell an unknown member.
+        await Assert.That(Validator.TryValidateProperty(1, new ValidationContext(plain) { MemberName = "Nope" }, results)).IsTrue();
+#endif
+        await Assert.That(results.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task DisplayNamesInheritanceAndValueTypesFollowTheirDeclarations()
+    {
+        var shipment = new Shipment { Weight = 0, Code = "AB" };
+        var results = new List<ValidationResult>();
+
+        await Assert.That(Validator.TryValidateObject(shipment, new ValidationContext(shipment), results, true)).IsFalse();
+        // An override keeps its base's attributes ([Required] passes, as 0 is a value), and a [Display] name is used.
+        await Assert.That(Described(results)).IsEqualTo(
+            "The field Shipping weight must be between 1 and 50. [Weight]|" +
+            "The field Code must be a string with a maximum length of 1. [Code]");
+        await Assert.That(new ValidationContext(shipment) { MemberName = "Weight" }.DisplayName).IsEqualTo("Shipping weight");
+        await Assert.That(new ValidationContext(shipment) { MemberName = "Code" }.DisplayName).IsEqualTo("Code");
+
+        object point = new Point { X = 11 };
+        results.Clear();
+        await Assert.That(Validator.TryValidateObject(point, new ValidationContext(point), results, true)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("The field X must be between 0 and 10. [X]");
+
+        var span = new Window { Length = TimeSpan.FromDays(2) };
+        results.Clear();
+        await Assert.That(Validator.TryValidateObject(span, new ValidationContext(span), results, true)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("The field Length must be between 00:00:00 and 1.00:00:00. [Length]");
+    }
+
+    [Test]
+    public async Task AGetterThatThrowsAndAnObjectThatValidatesItself()
+    {
+        var thrower = new Thrower();
+        var exception = Assert.Throws<System.Reflection.TargetInvocationException>(() =>
+            Validator.TryValidateObject(thrower, new ValidationContext(thrower), new List<ValidationResult>(), true));
+#if DESKTOP_ORACLE
+        await Assert.That(exception.Message).IsEqualTo(
+            "Property accessor 'Value' on object 'NetWasm.ComponentModel.Tests.DataAnnotationsTests+Thrower' threw the following exception:'getter'");
+#else
+        await Assert.That(exception.Message).IsEqualTo(
+            "Property accessor '{0}' on object '{1}' threw the following exception:'{2}', Value, NetWasm.ComponentModel.Tests.DataAnnotationsTests+Thrower, getter");
+#endif
+        await Assert.That(exception.InnerException is InvalidOperationException).IsTrue();
+
+        var self = new SelfChecked { Count = 3 };
+        var results = new List<ValidationResult>();
+        await Assert.That(Validator.TryValidateObject(self, new ValidationContext(self), results, true)).IsFalse();
+        await Assert.That(Described(results)).IsEqualTo("three is not allowed [Count]");
+        self.Count = 9;
+        results.Clear();
+        await Assert.That(Validator.TryValidateObject(self, new ValidationContext(self), results, true)).IsFalse();
+        // A property's attribute fails first, and the object's own check then does not run.
+        await Assert.That(Described(results)).IsEqualTo("The field Count must be between 1 and 5. [Count]");
     }
 
     private sealed class Order
@@ -105,5 +264,73 @@ public sealed class DataAnnotationsTests
 
         [Range(1, 100)]
         public int Quantity { get; set; }
+    }
+
+    private sealed class Unchecked
+    {
+        public int Count { get; set; }
+    }
+
+    private sealed class Account
+    {
+        public string Note { get; set; } = "";
+
+        [Required]
+        public string? Name { get; set; }
+
+        public int Visits { get; set; }
+    }
+
+    private sealed class Labeled
+    {
+        [Display(Name = "Full name")]
+        public string? Name { get; set; }
+
+        public int Age { get; set; }
+    }
+
+    private class Package
+    {
+        [Required]
+        [Display(Name = "Shipping weight")]
+        public virtual int? Weight { get; set; }
+    }
+
+    private sealed class Shipment : Package
+    {
+        [Range(1, 50)]
+        public override int? Weight { get; set; }
+
+        [StringLength(1)]
+        public string? Code { get; set; }
+    }
+
+    private struct Point
+    {
+        [Range(0, 10)]
+        public int X { get; set; }
+    }
+
+    private sealed class Window
+    {
+        [Range(typeof(TimeSpan), "00:00:00", "1.00:00:00")]
+        public TimeSpan Length { get; set; }
+    }
+
+    private sealed class Thrower
+    {
+        [Required]
+        public string Value => throw new InvalidOperationException("getter");
+    }
+
+    private sealed class SelfChecked : IValidatableObject
+    {
+        [Range(1, 5)]
+        public int Count { get; set; }
+
+        public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+        {
+            if (Count == 3) yield return new ValidationResult("three is not allowed", ["Count"]);
+        }
     }
 }

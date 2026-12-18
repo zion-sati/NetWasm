@@ -15,8 +15,7 @@ internal sealed class StructuredControlFlowValidatorDraft : IStructuredControlFl
 
         var occurrences = new Dictionary<int, int>();
         var owners = new Dictionary<int, int>();
-        var visitedGroups = new HashSet<StructuredExceptionGroupDraft>(ReferenceEqualityComparer.Instance);
-        Visit(method.Body, occurrences, owners, visitedGroups);
+        new Census(occurrences, owners).Visit(method.Body);
 
         var reachable = method.ValidatedGraph.Graph.ReachableBlocks;
         var missing = reachable.Where(block => !occurrences.ContainsKey(block)).Order().ToArray();
@@ -34,13 +33,13 @@ internal sealed class StructuredControlFlowValidatorDraft : IStructuredControlFl
         }
     }
 
-    private static void Visit(
-        StructuredSequenceDraft sequence,
-        Dictionary<int, int> occurrences,
-        Dictionary<int, int> owners,
-        HashSet<StructuredExceptionGroupDraft> visitedGroups)
+    // Counts each block's occurrences and owning occurrences, without recursion, visiting each exception group once.
+    private sealed class Census(Dictionary<int, int> occurrences, Dictionary<int, int> owners) :
+        StructuredSequenceDraftVisitor
     {
-        foreach (var region in sequence.Regions)
+        private readonly HashSet<StructuredExceptionGroupDraft> _visitedGroups = new(ReferenceEqualityComparer.Instance);
+
+        protected override void VisitLeaf(StructuredRegionDraft region)
         {
             switch (region)
             {
@@ -54,99 +53,80 @@ internal sealed class StructuredControlFlowValidatorDraft : IStructuredControlFl
                         Record(block.Index, table.IsOriginal, occurrences, owners);
                     }
                     break;
+                case StructuredExceptionRegionDraft exception:
+                    VisitGroup(exception.Group);
+                    break;
+            }
+        }
+
+        protected override void Enter(StructuredRegionDraft region)
+        {
+            switch (region)
+            {
                 case StructuredIfDraft conditional:
                     Record(conditional.ConditionBlock.Index, conditional.IsOriginal, occurrences, owners);
-                    Visit(conditional.WhenTrue, occurrences, owners, visitedGroups);
-                    Visit(conditional.WhenFalse, occurrences, owners, visitedGroups);
                     break;
-                case StructuredLoopDraft loop:
-                    if (loop.ConditionBlock is { } condition)
-                    {
-                        Record(condition.Index, loop.IsOriginal, occurrences, owners);
-                    }
-                    Visit(loop.Body, occurrences, owners, visitedGroups);
-                    Visit(loop.ContinueBody, occurrences, owners, visitedGroups);
-                    Visit(loop.ExitBody, occurrences, owners, visitedGroups);
-                    break;
-                case StructuredPostTestLoopDraft loop:
-                    Visit(loop.Body, occurrences, owners, visitedGroups);
-                    Record(loop.ConditionBlock.Index, loop.IsOriginal, occurrences, owners);
-                    Visit(loop.ContinueBody, occurrences, owners, visitedGroups);
-                    Visit(loop.ExitBody, occurrences, owners, visitedGroups);
-                    break;
-                case StructuredLabeledBlockDraft block:
-                    Visit(block.Body, occurrences, owners, visitedGroups);
-                    break;
-                case StructuredLabeledLoopDraft loop:
-                    Visit(loop.Body, occurrences, owners, visitedGroups);
+                case StructuredLoopDraft { ConditionBlock: { } condition } loop:
+                    Record(condition.Index, loop.IsOriginal, occurrences, owners);
                     break;
                 case StructuredDispatcherDraft dispatcher:
                     foreach (var block in dispatcher.Blocks)
                     {
                         Record(block.Block.Index, block.IsOriginal, occurrences, owners);
                     }
-                    foreach (var exit in dispatcher.Exits)
-                    {
-                        Visit(exit.Body, occurrences, owners, visitedGroups);
-                    }
-                    break;
-                case StructuredExceptionRegionDraft exception:
-                    Visit(exception.Group, occurrences, owners, visitedGroups);
                     break;
             }
         }
-    }
 
-    private static void Visit(
-        StructuredExceptionGroupDraft group,
-        Dictionary<int, int> occurrences,
-        Dictionary<int, int> owners,
-        HashSet<StructuredExceptionGroupDraft> visitedGroups)
-    {
-        if (!visitedGroups.Add(group))
+        protected override void EnterBody(StructuredRegionDraft region, int index)
         {
-            return;
-        }
-
-        foreach (var part in group.ProtectedParts)
-        {
-            Visit(part, occurrences, owners, visitedGroups);
-        }
-        foreach (var clause in group.Clauses)
-        {
-            if (clause.FilterBody is not null)
+            if (region is StructuredPostTestLoopDraft loop && index == 1)
             {
-                Visit(clause.FilterBody, occurrences, owners, visitedGroups);
+                Record(loop.ConditionBlock.Index, loop.IsOriginal, occurrences, owners);
             }
-            Visit(clause.HandlerBody, occurrences, owners, visitedGroups);
         }
-        foreach (var continuation in group.NormalContinuations)
-        {
-            Visit(continuation.Body, occurrences, owners, visitedGroups);
-        }
-        if (group.ContinuationDispatcher is not null)
-        {
-            Visit(new StructuredSequenceDraft([group.ContinuationDispatcher]), occurrences, owners, visitedGroups);
-        }
-    }
 
-    private static void Visit(
-        StructuredExceptionPartDraft part,
-        Dictionary<int, int> occurrences,
-        Dictionary<int, int> owners,
-        HashSet<StructuredExceptionGroupDraft> visitedGroups)
-    {
-        switch (part)
+        private void VisitGroup(StructuredExceptionGroupDraft group)
         {
-            case StructuredExceptionCodeDraft code:
-                Visit(code.Body, occurrences, owners, visitedGroups);
-                break;
-            case StructuredNestedExceptionGroupDraft nested:
-                Visit(nested.Group, occurrences, owners, visitedGroups);
-                break;
-            default:
-                throw new InvalidOperationException(
-                    $"Unsupported structured exception part '{part.GetType().Name}'.");
+            if (!_visitedGroups.Add(group))
+            {
+                return;
+            }
+
+            foreach (var part in group.ProtectedParts)
+            {
+                switch (part)
+                {
+                    case StructuredExceptionCodeDraft code:
+                        Schedule(code.Body);
+                        break;
+                    case StructuredNestedExceptionGroupDraft nested:
+                        Schedule(() => VisitGroup(nested.Group));
+                        break;
+                    default:
+                        throw new InvalidOperationException(
+                            $"Unsupported structured exception part '{part.GetType().Name}'.");
+                }
+            }
+
+            foreach (var clause in group.Clauses)
+            {
+                if (clause.FilterBody is not null)
+                {
+                    Schedule(clause.FilterBody);
+                }
+                Schedule(clause.HandlerBody);
+            }
+
+            foreach (var continuation in group.NormalContinuations)
+            {
+                Schedule(continuation.Body);
+            }
+
+            if (group.ContinuationDispatcher is not null)
+            {
+                Schedule(new StructuredSequenceDraft([group.ContinuationDispatcher]));
+            }
         }
     }
 

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using Microsoft.Extensions.Logging;
@@ -40,13 +41,19 @@ internal sealed class StructuredControlFlowEmitter(
     private readonly ILazyRootFrameEmitter _lazyRootFrames =
         lazyRootFrames ?? throw new ArgumentNullException(nameof(lazyRootFrames));
 
+    private readonly IControlFlowDispatcherEmitter _dispatchers =
+        dispatchers ?? throw new ArgumentNullException(nameof(dispatchers));
+
+    private readonly IArrayMetadataSnapshotEmitter _arraySnapshots =
+        arraySnapshots ?? throw new ArgumentNullException(nameof(arraySnapshots));
+
     public void Emit(
         IWasmInstructionWriter code,
         StructuredMethod method,
         StructuredSequence sequence,
         MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
+        Func<StructuredBlockOccurrence, bool, bool, MethodEmissionContext, ConditionValue> emitBlock,
+        Func<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?, IEnumerable<ExceptionRegionWork>>
             emitExceptionRegion,
         int? loopBreakDepth = null,
         int? loopContinueDepth = null,
@@ -61,81 +68,281 @@ internal sealed class StructuredControlFlowEmitter(
         ArgumentNullException.ThrowIfNull(emitExceptionRegion);
         // Labeled branches stay inside labeled regions, conditionals and
         // loops, so every other construct starts without labels.
-        Emit(
-            code,
-            method,
+        new SequenceEmission(this, code, method, emitBlock, emitExceptionRegion).Run(
             sequence,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth,
-            loopContinueDepth,
-            exceptionLeaveDepth,
-            dispatcherContinueDepth,
-            ImmutableDictionary<StructuredBlockId, int>.Empty);
+            new EmissionScope(
+                loopBreakDepth,
+                loopContinueDepth,
+                exceptionLeaveDepth,
+                dispatcherContinueDepth,
+                Level: 0,
+                ImmutableDictionary<StructuredBlockId, int>.Empty,
+                context));
     }
 
-    private void Emit(
+    // Where a sequence's code sits: the relative depths of the enclosing loop's break and continue, the protected
+    // region's leave and the dispatcher's continue, and the labels in scope. A label holds the level of its Wasm block,
+    // counted from the sequence emission's start, so entering a block costs no work per label: a branch's depth is the
+    // current level less the label's. Context is the method's emission state the code runs in: a protected region's
+    // bodies run in their group's. RotatedTest is the bottom test of the rotated loop the continue depth names, when
+    // that loop's continues run it themselves (RotatedLoopTest). EndsLoopBody marks a sequence that ends that loop's
+    // body (the body, or an arm of an if that ends it) and, for a region, the last region of such a sequence.
+    private readonly record struct EmissionScope(
+        int? LoopBreak,
+        int? LoopContinue,
+        int? ExceptionLeave,
+        int? DispatcherContinue,
+        int Level,
+        ImmutableDictionary<StructuredBlockId, int> Labels,
+        MethodEmissionContext Context,
+        RotatedLoopTest? RotatedTest = null,
+        bool EndsLoopBody = false)
+    {
+        // Inside so many more Wasm blocks, an if or a loop's own blocks: every target is that much farther.
+        public EmissionScope Inside(int levels) => new(
+            LoopBreak + levels,
+            LoopContinue + levels,
+            ExceptionLeave + levels,
+            DispatcherContinue + levels,
+            Level + levels,
+            Labels,
+            Context,
+            RotatedTest);
+
+        // Inside a labeled block or loop, whose own branches go to its label.
+        public EmissionScope InsideLabeled(StructuredBlockId label) =>
+            Inside(1) with { Labels = Labels.SetItem(label, Level + 1) };
+
+        // A loop's body or continuation: the loop's own blocks define its break and continue, and the loop its test.
+        public EmissionScope InsideLoop(int levels, int loopBreak, int loopContinue) => new(
+            loopBreak,
+            loopContinue,
+            ExceptionLeave + levels,
+            DispatcherContinue + levels,
+            Level + levels,
+            Labels,
+            Context);
+
+        // An exit's body inside a dispatcher, whose loop is so many blocks out.
+        public EmissionScope InsideDispatcher(int dispatcherLoopDepth) => new(
+            LoopBreak + dispatcherLoopDepth + 2,
+            LoopContinue + dispatcherLoopDepth + 2,
+            ExceptionLeave + dispatcherLoopDepth + 2,
+            dispatcherLoopDepth,
+            Level + dispatcherLoopDepth + 2,
+            Labels,
+            Context,
+            RotatedTest);
+
+        // A body an exception group yields starts as a sequence emission of its own would: no labels and no dispatcher
+        // in scope, with the group's targets and context.
+        public static EmissionScope ExceptionBody(ExceptionRegionWork body) => new(
+            body.LoopBreakDepth,
+            body.LoopContinueDepth,
+            body.ExceptionLeaveDepth,
+            null,
+            0,
+            ImmutableDictionary<StructuredBlockId, int>.Empty,
+            body.Context);
+
+        public uint LabelDepth(StructuredBlockId target, string outsideMessage) =>
+            Labels.TryGetValue(target, out var level)
+                ? (uint)(Level - level)
+                : throw new InvalidOperationException(outsideMessage);
+    }
+
+    private enum EmissionStepKind
+    {
+        // A sequence starts: its regions, each followed by its protected region's leave test.
+        Sequence,
+        Region,
+        LeaveTest,
+        // A container's code after one of its bodies: an else, the ends of its blocks, its loop's back edge.
+        Then,
+    }
+
+    private readonly record struct EmissionStep(
+        EmissionStepKind Kind,
+        EmissionScope Scope,
+        StructuredSequence? Sequence = null,
+        StructuredRegion? Region = null,
+        Action? Then = null);
+
+    // One emission of a sequence, without recursion: structured code nests as deep as a method's dispatchers and
+    // labeled blocks (a switch through a table nests a labeled block per target), and the browser compiler runs on the
+    // engine's stack. A container writes its opening code, then schedules its bodies and the code after each on a heap
+    // stack, last first, so they run in the order the code reads; a body's regions go on top of what follows it.
+    // A dispatcher and an exception group yield their bodies (and a group its nested groups), each scheduled on the same
+    // stack ahead of the rest of their code.
+    private sealed class SequenceEmission(
+        StructuredControlFlowEmitter emitter,
         IWasmInstructionWriter code,
         StructuredMethod method,
-        StructuredSequence sequence,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
-            emitExceptionRegion,
-        int? loopBreakDepth,
-        int? loopContinueDepth,
-        int? exceptionLeaveDepth,
-        int? dispatcherContinueDepth,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
+        Func<StructuredBlockOccurrence, bool, bool, MethodEmissionContext, ConditionValue> emitBlock,
+        Func<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?, IEnumerable<ExceptionRegionWork>>
+            emitExceptionRegion)
     {
+        private readonly Stack<EmissionStep> _steps = new();
 
-        LogSequence(
-            _diagnosticLogger,
-            sequence.Regions.Length,
-            sequence.Regions.IsEmpty
-                ? "empty"
-                : sequence.Regions[0].GetType().Name,
-            loopBreakDepth ?? -1,
-            loopContinueDepth ?? -1,
-            dispatcherContinueDepth ?? -1,
-            null);
-
-        foreach (var region in sequence.Regions)
+        // Emits the sequence and everything scheduled inside it, leaving what was scheduled before.
+        internal void Run(StructuredSequence sequence, EmissionScope scope)
         {
+            var floor = _steps.Count;
+            Schedule(sequence, scope);
+            while (_steps.Count > floor)
+            {
+                var step = _steps.Pop();
+                switch (step.Kind)
+                {
+                    case EmissionStepKind.Sequence:
+                        Begin(step.Sequence!, step.Scope);
+                        break;
+                    case EmissionStepKind.Region:
+                        Emit(step.Region!, step.Scope);
+                        break;
+                    case EmissionStepKind.LeaveTest:
+                        EmitLeaveTest(step.Scope);
+                        break;
+                    default:
+                        step.Then!();
+                        break;
+                }
+            }
+        }
+
+        private void Schedule(StructuredSequence sequence, EmissionScope scope) =>
+            _steps.Push(new EmissionStep(EmissionStepKind.Sequence, scope, Sequence: sequence));
+
+        // Writes the dispatcher's code up to its next exit body, which goes on the step stack ahead of the rest of the
+        // dispatcher's code: a body's own dispatchers nest on the heap, not on the engine's stack.
+        private void ContinueDispatcher(IEnumerator<DispatcherExitBody> dispatcher, EmissionScope scope)
+        {
+            if (!dispatcher.MoveNext())
+            {
+                dispatcher.Dispose();
+                return;
+            }
+
+            var exit = dispatcher.Current;
+            Then(() => ContinueDispatcher(dispatcher, scope));
+            Schedule(exit.Body, scope.InsideDispatcher(exit.LabelDepth));
+        }
+
+        // Writes the exception group's code up to its next body or nested group, which goes on the step stack ahead of
+        // the rest of the group's code. A nested group starts from the stack too, so trys nest on the heap.
+        private void ContinueExceptionGroup(IEnumerator<ExceptionRegionWork> group)
+        {
+            if (!group.MoveNext())
+            {
+                group.Dispose();
+                return;
+            }
+
+            var work = group.Current;
+            Then(() => ContinueExceptionGroup(group));
+            if (work.Body is { } body)
+            {
+                Schedule(body, EmissionScope.ExceptionBody(work));
+                return;
+            }
+
+            var nested = work.Group ?? throw new InvalidOperationException(
+                "An exception group yielded neither a body nor a nested group.");
+            Then(() => ContinueExceptionGroup(emitExceptionRegion(
+                nested,
+                work.Context,
+                null,
+                null,
+                null,
+                work.ExceptionLeaveDepth).GetEnumerator()));
+        }
+
+        private void Then(Action then) =>
+            _steps.Push(new EmissionStep(EmissionStepKind.Then, default, Then: then));
+
+        private void Begin(StructuredSequence sequence, EmissionScope scope)
+        {
+            LogSequence(
+                emitter._diagnosticLogger,
+                sequence.Regions.Length,
+                sequence.Regions.IsEmpty
+                    ? "empty"
+                    : sequence.Regions[0].GetType().Name,
+                scope.LoopBreak ?? -1,
+                scope.LoopContinue ?? -1,
+                scope.DispatcherContinue ?? -1,
+                null);
+            var last = sequence.Regions.Length - 1;
+            for (var index = last; index >= 0; index--)
+            {
+                _steps.Push(new EmissionStep(EmissionStepKind.LeaveTest, scope));
+                _steps.Push(new EmissionStep(
+                    EmissionStepKind.Region,
+                    scope with { EndsLoopBody = scope.EndsLoopBody && index == last },
+                    Region: sequence.Regions[index]));
+            }
+        }
+
+        // After each region inside a protected region, a continuation it chose leaves for the region's end.
+        private void EmitLeaveTest(EmissionScope scope)
+        {
+            var context = scope.Context;
+            if (scope.ExceptionLeave is int leaveDepth &&
+                context.ActiveExceptionGroup is { } activeGroup)
+            {
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.LocalGet,
+                    WasmInstructionOperand.Unsigned((uint)context.ExceptionContinuationLocals[activeGroup.Id])));
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.BranchIf,
+                    WasmInstructionOperand.Unsigned((uint)leaveDepth)));
+            }
+        }
+
+        private void Emit(StructuredRegion region, EmissionScope scope)
+        {
+            var context = scope.Context;
             switch (region)
             {
                 case StructuredCode block:
                     emitBlock(
                         block.Occurrence,
                         false,
-                        block.Occurrence.Role == StructuredBlockRole.Owner);
+                        block.Occurrence.Role == StructuredBlockRole.Owner, context);
                     break;
                 case StructuredLoopBreak:
-                    if (loopBreakDepth is null)
+                    if (scope.LoopBreak is null)
                     {
-                        LogInvalidMarker(_diagnosticLogger, nameof(StructuredLoopBreak), null);
+                        LogInvalidMarker(emitter._diagnosticLogger, nameof(StructuredLoopBreak), null);
                     }
                     code.Write(WasmInstruction.WithOperand(
                         WasmOpcodes.Branch,
-                        WasmInstructionOperand.Unsigned((uint)(loopBreakDepth ?? throw new InvalidOperationException(
+                        WasmInstructionOperand.Unsigned((uint)(scope.LoopBreak ?? throw new InvalidOperationException(
                             "structured loop break was emitted outside a loop")))));
                     break;
                 case StructuredLoopContinue:
-                    if (loopContinueDepth is null)
+                    if (scope.LoopContinue is null)
                     {
-                        LogInvalidMarker(_diagnosticLogger, nameof(StructuredLoopContinue), null);
+                        LogInvalidMarker(emitter._diagnosticLogger, nameof(StructuredLoopContinue), null);
                     }
-                    code.Write(WasmInstruction.WithOperand(
-                        WasmOpcodes.Branch,
-                        WasmInstructionOperand.Unsigned((uint)(loopContinueDepth ?? throw new InvalidOperationException(
-                            "structured loop continue was emitted outside a loop")))));
+                    var continueDepth = scope.LoopContinue ?? throw new InvalidOperationException(
+                        "structured loop continue was emitted outside a loop");
+                    if (scope.RotatedTest is { } test && !scope.EndsLoopBody)
+                    {
+                        EmitRotatedLoopContinue(test, continueDepth, context);
+                    }
+                    else
+                    {
+                        code.Write(WasmInstruction.WithOperand(
+                            WasmOpcodes.Branch,
+                            WasmInstructionOperand.Unsigned((uint)continueDepth)));
+                    }
                     break;
                 case StructuredDispatcherContinue dispatcherContinue:
-                    if (dispatcherContinueDepth is null)
+                    if (scope.DispatcherContinue is null)
                     {
                         LogInvalidMarker(
-                            _diagnosticLogger,
+                            emitter._diagnosticLogger,
                             nameof(StructuredDispatcherContinue),
                             null);
                     }
@@ -147,43 +354,38 @@ internal sealed class StructuredControlFlowEmitter(
                         WasmInstructionOperand.Unsigned((uint)context.DispatcherProgramCounter)));
                     code.Write(WasmInstruction.WithOperand(
                         WasmOpcodes.Branch,
-                        WasmInstructionOperand.Unsigned((uint)(dispatcherContinueDepth ??
+                        WasmInstructionOperand.Unsigned((uint)(scope.DispatcherContinue ??
                             throw new InvalidOperationException(
                                 "structured dispatcher continuation was emitted outside a dispatcher")))));
                     break;
                 case StructuredLabeledBlock labeled:
-                    EmitLabeled(code, WasmOpcodes.Block, labeled.Next, labeled.Body, method, context, emitBlock,
-                        emitExceptionRegion, loopBreakDepth, loopContinueDepth, exceptionLeaveDepth,
-                        dispatcherContinueDepth, labelDepths);
+                    BeginLabeled(WasmOpcodes.Block, labeled.Next, labeled.Body, scope);
                     break;
                 case StructuredLabeledLoop labeled:
-                    EnterBeforeLoop(code, labeled, context);
-                    EmitLabeled(code, WasmOpcodes.Loop, labeled.Header, labeled.Body, method, context, emitBlock,
-                        emitExceptionRegion, loopBreakDepth, loopContinueDepth, exceptionLeaveDepth,
-                        dispatcherContinueDepth, labelDepths);
+                    emitter.EnterBeforeLoop(code, labeled, context);
+                    BeginLabeled(WasmOpcodes.Loop, labeled.Header, labeled.Body, scope);
                     break;
                 case StructuredSwitch table:
-                    EmitSwitch(code, table, method, context, emitBlock, labelDepths);
+                    EmitSwitch(table, scope);
                     break;
                 case StructuredLabelBranch branch:
                     code.Write(WasmInstruction.WithOperand(
                         WasmOpcodes.Branch,
-                        WasmInstructionOperand.Unsigned((uint)(labelDepths.TryGetValue(branch.Target, out var depth)
-                            ? depth
-                            : throw new InvalidOperationException(
-                                "structured label branch was emitted outside its labeled region")))));
+                        WasmInstructionOperand.Unsigned(scope.LabelDepth(
+                            branch.Target,
+                            "structured label branch was emitted outside its labeled region"))));
                     break;
                 case StructuredExceptionRegion exception:
-                    emitExceptionRegion(
+                    ContinueExceptionGroup(emitExceptionRegion(
                         exception,
                         context,
-                        loopBreakDepth,
-                        loopContinueDepth,
-                        dispatcherContinueDepth,
-                        exceptionLeaveDepth);
+                        scope.LoopBreak,
+                        scope.LoopContinue,
+                        scope.DispatcherContinue,
+                        scope.ExceptionLeave).GetEnumerator());
                     break;
                 case StructuredDispatcher dispatcher:
-                    dispatchers.Emit(
+                    ContinueDispatcher(emitter._dispatchers.Emit(
                         code,
                         new ControlFlowDispatcherEmissionRequest(
                             method,
@@ -192,208 +394,264 @@ internal sealed class StructuredControlFlowEmitter(
                         block => emitBlock(
                             block.Occurrence,
                             false,
-                            block.Occurrence.Role == StructuredBlockRole.Owner),
-                        block => EmitConditionValue(
+                            block.Occurrence.Role == StructuredBlockRole.Owner, context),
+                        block => emitter.EmitConditionValue(
                             code,
                             context,
                             emitBlock(
                                 block.Occurrence,
                                 true,
-                                block.Occurrence.Role == StructuredBlockRole.Owner)),
-                        (body, dispatcherLoopDepth) => Emit(
-                            code,
-                            method,
-                            body,
-                            context,
-                            emitBlock,
-                            emitExceptionRegion,
-                            loopBreakDepth: loopBreakDepth is int dispatcherBreakDepth
-                                ? dispatcherBreakDepth + dispatcherLoopDepth + 2
-                                : null,
-                            loopContinueDepth:
-                                loopContinueDepth is int dispatcherContinueLoopDepth
-                                    ? dispatcherContinueLoopDepth + dispatcherLoopDepth + 2
-                                    : null,
-                            exceptionLeaveDepth:
-                                exceptionLeaveDepth is int dispatcherLeaveDepth
-                                    ? dispatcherLeaveDepth + dispatcherLoopDepth + 2
-                                    : null,
-                            dispatcherContinueDepth: dispatcherLoopDepth,
-                            Nested(labelDepths, dispatcherLoopDepth + 2)));
+                                block.Occurrence.Role == StructuredBlockRole.Owner, context))).GetEnumerator(), scope);
                     break;
                 case StructuredIf conditional:
-                    EmitConditional(
-                        code,
-                        conditional,
-                        method,
-                        context,
-                        emitBlock,
-                        emitExceptionRegion,
-                        loopBreakDepth,
-                        loopContinueDepth,
-                        exceptionLeaveDepth,
-                        dispatcherContinueDepth,
-                        labelDepths);
+                    BeginConditional(conditional, scope);
                     break;
                 case StructuredLoop { Condition: { } rotatedCondition } loop
                     when Rotates(context.LoopRotation, method, rotatedCondition.Block):
-                    EnterBeforeLoop(code, loop, context);
-                    arraySnapshots.Emit(code, context, rotatedCondition.Block);
-                    EmitRotatedLoop(
-                        code,
-                        loop,
-                        rotatedCondition,
-                        method,
-                        context,
-                        emitBlock,
-                        emitExceptionRegion,
-                        loopBreakDepth,
-                        loopContinueDepth,
-                        exceptionLeaveDepth,
-                        dispatcherContinueDepth,
-                        labelDepths);
+                    emitter.EnterBeforeLoop(code, loop, context);
+                    emitter._arraySnapshots.Emit(code, context, rotatedCondition.Block);
+                    BeginRotatedLoop(loop, rotatedCondition, scope);
                     break;
                 case StructuredLoop loop:
-                    EnterBeforeLoop(code, loop, context);
+                    emitter.EnterBeforeLoop(code, loop, context);
                     if (loop.Condition is { } loopCondition)
                     {
-                        arraySnapshots.Emit(code, context, loopCondition.Block);
+                        emitter._arraySnapshots.Emit(code, context, loopCondition.Block);
                     }
-                    EmitLoop(
-                        code,
-                        loop,
-                        method,
-                        context,
-                        emitBlock,
-                        emitExceptionRegion,
-                        loopBreakDepth,
-                        loopContinueDepth,
-                        exceptionLeaveDepth,
-                        dispatcherContinueDepth,
-                        labelDepths);
+                    BeginLoop(loop, scope);
                     break;
                 case StructuredPostTestLoop loop:
-                    EnterBeforeLoop(code, loop, context);
-                    arraySnapshots.Emit(code, context, loop.Condition.Block);
-                    EmitPostTestLoop(
-                        code,
-                        loop,
-                        method,
-                        context,
-                        emitBlock,
-                        emitExceptionRegion,
-                        loopBreakDepth,
-                        loopContinueDepth,
-                        exceptionLeaveDepth,
-                        dispatcherContinueDepth,
-                        labelDepths);
+                    emitter.EnterBeforeLoop(code, loop, context);
+                    emitter._arraySnapshots.Emit(code, context, loop.Condition.Block);
+                    BeginPostTestLoop(loop, scope);
                     break;
                 default:
                     throw new InvalidOperationException(
                         $"Unknown structured region {region.GetType().Name}.");
             }
-            if (exceptionLeaveDepth is int leaveDepth &&
-                context.ActiveExceptionGroup is { } activeGroup)
+        }
+
+        // A Wasm block or loop whose label is the named block's. A labeled region's code may leave it any way an if's
+        // may: a flat else-if chain's arm that breaks out of a loop inside a dispatcher reaches the dispatcher's next
+        // block, and a leave its protected region's continuation.
+        private void BeginLabeled(byte opcode, StructuredBlockId label, StructuredSequence body, EmissionScope scope)
+        {
+            Write(opcode);
+            Then(() => End());
+            Schedule(body, scope.InsideLabeled(label));
+        }
+
+        private void BeginConditional(StructuredIf conditional, EmissionScope scope)
+        {
+            var context = scope.Context;
+            emitter.EmitConditionValue(
+                code,
+                context,
+                emitBlock(
+                    conditional.Condition,
+                    true,
+                    conditional.Condition.Role == StructuredBlockRole.Owner, context));
+            Write(WasmOpcodes.If);
+            Then(() => End());
+            // An if that ends a rotated loop's body ends it in each arm.
+            var arms = scope.Inside(1) with { EndsLoopBody = scope.EndsLoopBody };
+            if (!conditional.WhenFalse.Regions.IsEmpty)
             {
-                code.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.LocalGet,
-                    WasmInstructionOperand.Unsigned((uint)context.ExceptionContinuationLocals[activeGroup.Id])));
-                code.Write(WasmInstruction.WithOperand(
-                    WasmOpcodes.BranchIf,
-                    WasmInstructionOperand.Unsigned((uint)leaveDepth)));
+                Schedule(conditional.WhenFalse, arms);
+                Then(() => code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else)));
+            }
+            Schedule(conditional.WhenTrue, arms);
+        }
+
+        // The head's code ends in its first case's test, whose result goes unused: the value it compared, the stack
+        // slot under the test's copy, indexes the table, whose entries are the depths of the targets' labeled blocks.
+        // The chain's other blocks are the cases the table replaces: they follow it, where nothing reaches them, so
+        // emission still accounts for every original block once, and wasm-opt drops them. Each leaves the operand
+        // stack as it was.
+        private void EmitSwitch(StructuredSwitch table, EmissionScope scope)
+        {
+            var context = scope.Context;
+            emitBlock(table.Head, true, table.Head.Role == StructuredBlockRole.Owner, context);
+            var test = (StructuredConditionalExit)method.Blocks[table.Head.Block].Exit;
+            emitter.EmitConditionValue(code, context, new ConditionValue(test.Condition.StackSlot - 1, CliValueKind.I4));
+            const string Outside = "A structured switch target was emitted outside its labeled region.";
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.BranchTable,
+                WasmInstructionOperand.BranchTable(
+                    [.. table.Cases.Select(target => scope.LabelDepth(target, Outside))],
+                    scope.LabelDepth(table.Default, Outside))));
+            foreach (var block in table.Chain)
+            {
+                emitBlock(block, true, block.Role == StructuredBlockRole.Owner, context);
             }
         }
-    }
 
-    private void EmitConditional(
-        IWasmInstructionWriter code,
-        StructuredIf conditional,
-        StructuredMethod method,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
-            emitExceptionRegion,
-        int? loopBreakDepth,
-        int? loopContinueDepth,
-        int? exceptionLeaveDepth,
-        int? dispatcherContinueDepth,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
-    {
-        EmitConditionValue(
-            code,
-            context,
-            emitBlock(
-                conditional.Condition,
-                true,
-                conditional.Condition.Role == StructuredBlockRole.Owner));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Emit(
-            code,
-            method,
-            conditional.WhenTrue,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth is int trueDepth ? trueDepth + 1 : null,
-            loopContinueDepth is int trueContinueDepth
-                ? trueContinueDepth + 1
-                : null,
-            exceptionLeaveDepth is int trueLeaveDepth ? trueLeaveDepth + 1 : null,
-            dispatcherContinueDepth is int trueDispatcherDepth
-                ? trueDispatcherDepth + 1
-                : null,
-            Nested(labelDepths));
-        if (!conditional.WhenFalse.Regions.IsEmpty)
+        // block, block, loop: the condition leaves for the second block, then the body in a fourth block, which a
+        // continue leaves for the continuation; the continuation branches back to the loop, and the exit's code follows
+        // the second block. An unconditional loop runs its body until a break, return or exception-region continuation
+        // leaves it.
+        private void BeginLoop(StructuredLoop loop, EmissionScope scope)
         {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.Else));
-            Emit(
+            var context = scope.Context;
+            Write(WasmOpcodes.Block);
+            Write(WasmOpcodes.Block);
+            Write(WasmOpcodes.Loop);
+            if (loop.Condition is { } condition)
+            {
+                emitter.EmitConditionValue(
+                    code,
+                    context,
+                    emitBlock(
+                        condition,
+                        true,
+                        condition.Role == StructuredBlockRole.Owner, context));
+                if (loop.ContinueWhenConditionTrue)
+                {
+                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
+                }
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.BranchIf,
+                    WasmInstructionOperand.Unsigned(1)));
+            }
+            Write(WasmOpcodes.Block);
+            Then(() => End());
+            Schedule(loop.ExitBody, scope.Inside(1));
+            Then(() =>
+            {
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.Branch,
+                    WasmInstructionOperand.Unsigned(0)));
+                End();
+                End();
+            });
+            Schedule(loop.ContinueBody, scope.InsideLoop(3, loopBreak: 2, loopContinue: 0));
+            Then(() => End());
+            Schedule(loop.Body, scope.InsideLoop(4, loopBreak: 3, loopContinue: 0));
+        }
+
+        // The condition guards entry and repeats at the bottom, so each iteration falls through its body and takes
+        // only the back edge.
+        private void BeginRotatedLoop(StructuredLoop loop, StructuredBlockOccurrence condition, EmissionScope scope)
+        {
+            var context = scope.Context;
+            Write(WasmOpcodes.Block);
+            Write(WasmOpcodes.Block);
+            emitter.EmitConditionValue(
                 code,
-                method,
-                conditional.WhenFalse,
                 context,
-                emitBlock,
-                emitExceptionRegion,
-                loopBreakDepth is int falseDepth ? falseDepth + 1 : null,
-                loopContinueDepth is int falseContinueDepth
-                    ? falseContinueDepth + 1
+                emitBlock(
+                    condition,
+                    true,
+                    condition.Role == StructuredBlockRole.Owner, context));
+            if (loop.ContinueWhenConditionTrue)
+            {
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
+            }
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.BranchIf,
+                WasmInstructionOperand.Unsigned(0)));
+            Write(WasmOpcodes.Loop);
+            Write(WasmOpcodes.Block);
+            Then(() => End());
+            Schedule(loop.ExitBody, scope.Inside(1));
+            Then(() =>
+            {
+                End();
+                emitter.EmitConditionValue(code, context, emitBlock(condition, true, false, context));
+                if (!loop.ContinueWhenConditionTrue)
+                {
+                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
+                }
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.BranchIf,
+                    WasmInstructionOperand.Unsigned(0)));
+                End();
+                End();
+            });
+            // A continue in the continuation still reaches the condition.
+            Schedule(loop.ContinueBody, scope.InsideLoop(4, loopBreak: 3, loopContinue: 0));
+            Then(() =>
+            {
+                End();
+                Write(WasmOpcodes.Block);
+            });
+            // With nothing to run between a continue and the bottom test, each continue that does not end the body runs
+            // the test itself.
+            Schedule(loop.Body, scope.InsideLoop(4, loopBreak: 3, loopContinue: 0) with
+            {
+                RotatedTest = loop.ContinueBody.Regions.IsEmpty
+                    ? new RotatedLoopTest(condition, loop.ContinueWhenConditionTrue)
                     : null,
-                exceptionLeaveDepth is int falseLeaveDepth ? falseLeaveDepth + 1 : null,
-                dispatcherContinueDepth is int falseDispatcherDepth
-                    ? falseDispatcherDepth + 1
-                    : null,
-                Nested(labelDepths));
+                EndsLoopBody = true,
+            });
         }
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
+
+        // A continue of a rotated loop (RotatedLoopTest): the loop's condition, then a branch back to the loop when it
+        // holds and past the loop to its exit body when it fails. The loop is the block around the continue's block, and
+        // the exit body follows the block around the loop.
+        private void EmitRotatedLoopContinue(RotatedLoopTest test, int continueDepth, MethodEmissionContext context)
+        {
+            emitter.EmitConditionValue(code, context, emitBlock(test.Condition, true, false, context));
+            if (!test.ContinueWhenConditionTrue)
+            {
+                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
+            }
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.BranchIf,
+                WasmInstructionOperand.Unsigned((uint)(continueDepth + 1))));
+            code.Write(WasmInstruction.WithOperand(
+                WasmOpcodes.Branch,
+                WasmInstructionOperand.Unsigned((uint)(continueDepth + 2))));
+        }
+
+        private void BeginPostTestLoop(StructuredPostTestLoop loop, EmissionScope scope)
+        {
+            var context = scope.Context;
+            Write(WasmOpcodes.Block);
+            Write(WasmOpcodes.Block);
+            Write(WasmOpcodes.Loop);
+            Write(WasmOpcodes.Block);
+            Then(() => End());
+            Schedule(loop.ExitBody, scope.Inside(1));
+            Then(() =>
+            {
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.Branch,
+                    WasmInstructionOperand.Unsigned(1)));
+                End();
+                End();
+                End();
+            });
+            Schedule(loop.ContinueBody, scope.InsideLoop(4, loopBreak: 3, loopContinue: 1));
+            Then(() =>
+            {
+                End();
+                emitter.EmitConditionValue(
+                    code,
+                    context,
+                    emitBlock(
+                        loop.Condition,
+                        true,
+                        loop.Condition.Role == StructuredBlockRole.Owner, context));
+                if (!loop.ContinueWhenConditionTrue)
+                {
+                    code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
+                }
+                Write(WasmOpcodes.If);
+            });
+            // Post-test structuring maps continue markers to the loop header, not to the condition following this
+            // body block.
+            Schedule(loop.Body, scope.InsideLoop(4, loopBreak: 3, loopContinue: 1));
+        }
+
+        // A block, loop or if without results.
+        private void Write(byte opcode) => code.Write(WasmInstruction.WithOperand(
+            opcode,
+            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
+
+        private void End() => code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
 
-    // The head's code ends in its first case's test, whose result goes unused: the value it compared, the stack slot
-    // under the test's copy, indexes the table, whose entries are the depths of the targets' labeled blocks. The
-    // chain's other blocks are the cases the table replaces: they follow it, where nothing reaches them, so emission
-    // still accounts for every original block once, and wasm-opt drops them. Each leaves the operand stack as it was.
-    private void EmitSwitch(
-        IWasmInstructionWriter code,
-        StructuredSwitch table,
-        StructuredMethod method,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
-    {
-        emitBlock(table.Head, true, table.Head.Role == StructuredBlockRole.Owner);
-        var test = (StructuredConditionalExit)method.Blocks[table.Head.Block].Exit;
-        EmitConditionValue(code, context, new ConditionValue(test.Condition.StackSlot - 1, CliValueKind.I4));
-        uint Depth(StructuredBlockId target) => (uint)(labelDepths.TryGetValue(target, out var depth)
-            ? depth
-            : throw new InvalidOperationException("A structured switch target was emitted outside its labeled region."));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.BranchTable,
-            WasmInstructionOperand.BranchTable([.. table.Cases.Select(Depth)], Depth(table.Default))));
-        foreach (var block in table.Chain)
-        {
-            emitBlock(block, true, block.Role == StructuredBlockRole.Owner);
-        }
-    }
 
     // CallFree leaves a loop alone when its condition calls: the bottom copy
     // would be the callee's second call site.
@@ -406,370 +664,6 @@ internal sealed class StructuredControlFlowEmitter(
                     CilOperation.CallIndirect or CilOperation.NewObject),
             _ => false,
         };
-
-    // A Wasm block or loop whose label is the named block's. Labeled blocks come
-    // from the reducible structurer, which takes no method with exception
-    // regions and leaves no dispatcher, so neither encloses one.
-    private void EmitLabeled(
-        IWasmInstructionWriter code,
-        byte opcode,
-        StructuredBlockId label,
-        StructuredSequence body,
-        StructuredMethod method,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
-            emitExceptionRegion,
-        int? loopBreakDepth,
-        int? loopContinueDepth,
-        int? exceptionLeaveDepth,
-        int? dispatcherContinueDepth,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
-    {
-        code.Write(WasmInstruction.WithOperand(
-            opcode,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        // A labeled region's code may leave it any way an if's may: a flat else-if chain's arm that breaks out of a loop
-        // inside a dispatcher reaches the dispatcher's next block, and a leave its protected region's continuation.
-        Emit(
-            code,
-            method,
-            body,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth + 1,
-            loopContinueDepth + 1,
-            exceptionLeaveDepth + 1,
-            dispatcherContinueDepth + 1,
-            Nested(labelDepths).SetItem(label, 0));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
-    private static ImmutableDictionary<StructuredBlockId, int> Nested(
-        ImmutableDictionary<StructuredBlockId, int> labelDepths,
-        int levels = 1) =>
-        labelDepths.IsEmpty
-            ? labelDepths
-            : labelDepths.ToImmutableDictionary(label => label.Key, label => label.Value + levels);
-
-    private void EmitLoop(
-        IWasmInstructionWriter code,
-        StructuredLoop loop,
-        StructuredMethod method,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
-            emitExceptionRegion,
-        int? outerLoopBreakDepth,
-        int? outerLoopContinueDepth,
-        int? exceptionLeaveDepth,
-        int? dispatcherContinueDepth,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
-    {
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Loop,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        // An unconditional loop runs its body until a break, return or
-        // exception-region continuation leaves it.
-        if (loop.Condition is { } condition)
-        {
-            EmitConditionValue(
-                code,
-                context,
-                emitBlock(
-                    condition,
-                    true,
-                    condition.Role == StructuredBlockRole.Owner));
-            if (loop.ContinueWhenConditionTrue)
-            {
-                code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-            }
-            code.Write(WasmInstruction.WithOperand(
-                WasmOpcodes.BranchIf,
-                WasmInstructionOperand.Unsigned(1)));
-        }
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Emit(
-            code,
-            method,
-            loop.Body,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            3,
-            0,
-            exceptionLeaveDepth is int leaveDepth ? leaveDepth + 4 : null,
-            dispatcherContinueDepth is int bodyDispatcherDepth
-                ? bodyDispatcherDepth + 4
-                : null,
-            Nested(labelDepths, 4));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        Emit(
-            code,
-            method,
-            loop.ContinueBody,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            2,
-            0,
-            exceptionLeaveDepth is int continueLeaveDepth
-                ? continueLeaveDepth + 3
-                : null,
-            dispatcherContinueDepth is int continueDispatcherDepth
-                ? continueDispatcherDepth + 3
-                : null,
-            Nested(labelDepths, 3));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Branch,
-            WasmInstructionOperand.Unsigned(0)));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        Emit(
-            code,
-            method,
-            loop.ExitBody,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth: outerLoopBreakDepth is int exitBreakDepth
-                ? exitBreakDepth + 1
-                : null,
-            loopContinueDepth: outerLoopContinueDepth is int exitContinueDepth
-                ? exitContinueDepth + 1
-                : null,
-            exceptionLeaveDepth: exceptionLeaveDepth is int exitLeaveDepth
-                ? exitLeaveDepth + 1
-                : null,
-            dispatcherContinueDepth: dispatcherContinueDepth is int exitDispatcherDepth
-                ? exitDispatcherDepth + 1
-                : null,
-            labelDepths: Nested(labelDepths, 1));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
-    private void EmitRotatedLoop(
-        IWasmInstructionWriter code,
-        StructuredLoop loop,
-        StructuredBlockOccurrence condition,
-        StructuredMethod method,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
-            emitExceptionRegion,
-        int? outerLoopBreakDepth,
-        int? outerLoopContinueDepth,
-        int? exceptionLeaveDepth,
-        int? dispatcherContinueDepth,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
-    {
-        // The condition guards entry and repeats at the bottom, so each
-        // iteration falls through its body and takes only the back edge.
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        EmitConditionValue(
-            code,
-            context,
-            emitBlock(
-                condition,
-                true,
-                condition.Role == StructuredBlockRole.Owner));
-        if (loop.ContinueWhenConditionTrue)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-        }
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.BranchIf,
-            WasmInstructionOperand.Unsigned(0)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Loop,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Emit(
-            code,
-            method,
-            loop.Body,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            3,
-            0,
-            exceptionLeaveDepth is int leaveDepth ? leaveDepth + 4 : null,
-            dispatcherContinueDepth is int bodyDispatcherDepth
-                ? bodyDispatcherDepth + 4
-                : null,
-            Nested(labelDepths, 4));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        // A continue in the continuation still reaches the condition.
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Emit(
-            code,
-            method,
-            loop.ContinueBody,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            3,
-            0,
-            exceptionLeaveDepth is int continueLeaveDepth
-                ? continueLeaveDepth + 4
-                : null,
-            dispatcherContinueDepth is int continueDispatcherDepth
-                ? continueDispatcherDepth + 4
-                : null,
-            Nested(labelDepths, 4));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        EmitConditionValue(code, context, emitBlock(condition, true, false));
-        if (!loop.ContinueWhenConditionTrue)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-        }
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.BranchIf,
-            WasmInstructionOperand.Unsigned(0)));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        Emit(
-            code,
-            method,
-            loop.ExitBody,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth: outerLoopBreakDepth is int exitBreakDepth
-                ? exitBreakDepth + 1
-                : null,
-            loopContinueDepth: outerLoopContinueDepth is int exitContinueDepth
-                ? exitContinueDepth + 1
-                : null,
-            exceptionLeaveDepth: exceptionLeaveDepth is int exitLeaveDepth
-                ? exitLeaveDepth + 1
-                : null,
-            dispatcherContinueDepth: dispatcherContinueDepth is int exitDispatcherDepth
-                ? exitDispatcherDepth + 1
-                : null,
-            labelDepths: Nested(labelDepths, 1));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
-
-    private void EmitPostTestLoop(
-        IWasmInstructionWriter code,
-        StructuredPostTestLoop loop,
-        StructuredMethod method,
-        MethodEmissionContext context,
-        Func<StructuredBlockOccurrence, bool, bool, ConditionValue> emitBlock,
-        Action<StructuredExceptionRegion, MethodEmissionContext, int?, int?, int?, int?>
-            emitExceptionRegion,
-        int? outerLoopBreakDepth,
-        int? outerLoopContinueDepth,
-        int? exceptionLeaveDepth,
-        int? dispatcherContinueDepth,
-        ImmutableDictionary<StructuredBlockId, int> labelDepths)
-    {
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Loop,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Block,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Emit(
-            code,
-            method,
-            loop.Body,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            3,
-            // Post-test structuring maps continue markers to the loop header,
-            // not to the condition following this body block.
-            1,
-            exceptionLeaveDepth is int bodyLeaveDepth ? bodyLeaveDepth + 4 : null,
-            dispatcherContinueDepth is int bodyDispatcherDepth
-                ? bodyDispatcherDepth + 4
-                : null,
-            Nested(labelDepths, 4));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        EmitConditionValue(
-            code,
-            context,
-            emitBlock(
-                loop.Condition,
-                true,
-                loop.Condition.Role == StructuredBlockRole.Owner));
-        if (!loop.ContinueWhenConditionTrue)
-        {
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.I32EqualZero));
-        }
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.If,
-            WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-        Emit(
-            code,
-            method,
-            loop.ContinueBody,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth: 3,
-            loopContinueDepth: 1,
-            exceptionLeaveDepth: exceptionLeaveDepth is int continueLeaveDepth
-                ? continueLeaveDepth + 4
-                : null,
-            dispatcherContinueDepth: dispatcherContinueDepth is int continueDispatcherDepth
-                ? continueDispatcherDepth + 4
-                : null,
-            labelDepths: Nested(labelDepths, 4));
-        code.Write(WasmInstruction.WithOperand(
-            WasmOpcodes.Branch,
-            WasmInstructionOperand.Unsigned(1)));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        Emit(
-            code,
-            method,
-            loop.ExitBody,
-            context,
-            emitBlock,
-            emitExceptionRegion,
-            loopBreakDepth: outerLoopBreakDepth is int exitBreakDepth
-                ? exitBreakDepth + 1
-                : null,
-            loopContinueDepth: outerLoopContinueDepth is int exitContinueDepth
-                ? exitContinueDepth + 1
-                : null,
-            exceptionLeaveDepth: exceptionLeaveDepth is int exitLeaveDepth
-                ? exitLeaveDepth + 1
-                : null,
-            dispatcherContinueDepth: dispatcherContinueDepth is int exitDispatcherDepth
-                ? exitDispatcherDepth + 1
-                : null,
-            labelDepths: Nested(labelDepths, 1));
-        code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-    }
 
     private void EmitConditionValue(
         IWasmInstructionWriter code,

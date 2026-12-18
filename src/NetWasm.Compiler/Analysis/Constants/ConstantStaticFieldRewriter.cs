@@ -92,8 +92,8 @@ internal sealed class ConstantStaticFieldRewriter(
     // and whether that is all it does. No constructor stores nothing.
     private Initialization Initializer(TypeDefinitionModel owner)
     {
-        var constructor = owner.Methods.Select(methods.GetMethod).SingleOrDefault(method => method.Name == ".cctor");
-        if (constructor is null) return new([], [], Complete: true);
+        if (owner.FindStaticConstructor(methods) is not { } constructorKey) return new([], [], Complete: true);
+        var constructor = methods.GetMethod(constructorKey);
         // A constructor that cannot be decoded stores nothing this rewrite can know of.
         if (!methodBodies.TryReadMethodBody(constructor, out var body)) return new([], [], Complete: false);
         var operations = body.Instructions.Where(instruction => instruction.Operation != CilOperation.Nop).ToArray();

@@ -15,7 +15,8 @@ using static CompilerTestSupport;
 // A store into an array whose static element type is its actual one, a parameter or static field of string[] or of a
 // sealed class's array, skips the covariant store check at every level that eliminates it, while a store into an array of
 // an open class or of object keeps it and throws ArrayTypeMismatchException as desktop .NET does when the array holds a
-// more derived element type. A program whose every reference store is exact reaches no ArrayTypeMismatchException.
+// more derived element type. A program whose every reference store is exact, an object[] initializer's every element
+// included, reaches no ArrayTypeMismatchException.
 public sealed class ExactArrayStoreCompilationTests
 {
     private const string Source = """
@@ -95,12 +96,16 @@ public sealed class ExactArrayStoreCompilationTests
             [MethodImpl(MethodImplOptions.NoInlining)]
             private static void StoreName(string[] names, int index, string value) => names[index] = value;
 
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static int Sum(object[] parts) => ((string)parts[1]).Length + ((Leaf)parts[0]).Value;
+
             public static int Run(int input)
             {
                 var leaves = new Leaf[2];
                 leaves[input & 1] = new Leaf(input);
                 StoreName(s_names, input & 3, "abc");
-                return s_names[input & 3].Length + leaves[input & 1].Value;
+                // An initializer stores every element into the array newarr made, through a copy of it.
+                return Sum(new object[] { leaves[input & 1], s_names[input & 3], input });
             }
         }
         """;

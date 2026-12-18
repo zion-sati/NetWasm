@@ -207,6 +207,7 @@ public sealed class ByRefLoopVersionerTests
     [InlineData("a nest three deep", true, 3)]
     [InlineData("an inner bound set before the nest", true, 2)]
     [InlineData("a counted-down inner loop", true, 2)]
+    [InlineData("an inner loop stepping by two", true, 2)]
     [InlineData("a loop before the nest", true, 3)]
     [InlineData("an inner loop without reads", true, 1)]
     [InlineData("an inner bound the outer writes", true, 1)]
@@ -303,7 +304,8 @@ public sealed class ByRefLoopVersionerTests
             if (shape == "an inner loop without reads") code.Local(CilOperation.LoadLocal, 1).Op(CilOperation.LoadInt32, 3).Op(CilOperation.Multiply).Local(CilOperation.StoreLocal, 1);
             else Xor(code, 2);
             if (shape == "a nest three deep") Counted(code, 4, "innermost");
-            code.Local(CilOperation.LoadLocal, 2).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 2)
+            code.Local(CilOperation.LoadLocal, 2).Op(CilOperation.LoadInt32, shape == "an inner loop stepping by two" ? 2 : 1)
+                .Op(CilOperation.Add).Local(CilOperation.StoreLocal, 2)
                 .Label("inner condition").Local(CilOperation.LoadLocal, 2)
                 .Local(shape is "an inner bound the outer writes" or "an inner bound set before the nest" ? CilOperation.LoadLocal : CilOperation.LoadArgument,
                     shape is "an inner bound the outer writes" or "an inner bound set before the nest" ? 3 : 1)

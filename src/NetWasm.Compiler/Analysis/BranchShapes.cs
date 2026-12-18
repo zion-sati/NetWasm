@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.ControlFlow;
 
 namespace NetWasm.Compiler.Analysis;
 
@@ -94,7 +95,7 @@ internal static class BranchShapes
     // values above what it found, consuming none of those. The kind of the last value it computed, or null.
     internal static CliValueKind? PureValue(
         CilMethodBody body,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int start,
         int end,
         int pushed)
@@ -118,7 +119,7 @@ internal static class BranchShapes
 
     internal static bool IsPureValue(
         CilMethodBody body,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int start,
         int end,
         int pushed) => PureValue(body, entryStacks, start, end, pushed) is not null;

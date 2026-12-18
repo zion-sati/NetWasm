@@ -250,7 +250,7 @@ public sealed class SimpleValueTypeAccessorCanonicalizerTests
             {
                 operations = [
                     new CilInstruction(0, 1, CilOperation.Nop, new CilOperand.None()),
-                    .. operations,
+                    .. operations.Select(operation => operation with { Offset = operation.Offset + 1, NextOffset = operation.NextOffset + 1 }),
                     new CilInstruction(operations.Length + 1, operations.Length + 2,
                         CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
                 ];

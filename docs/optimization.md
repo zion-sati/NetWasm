@@ -105,11 +105,27 @@ Other values:
 `Auto` follows the level, `Preserve` always honors it, `IgnoreAggressive` never
 does.
 
+## When levels behave differently
+
+A correct program computes the same result at every level, with two kinds of
+exception. Where desktop .NET's own Debug and Release builds behave
+differently, `O0` behaves as a Debug build does and `O1` and above as an
+optimized Release build does. And code that an API documents as undefined may
+give different results at different levels. Each case is listed here with the
+tests that hold it in place; anything else that differs between levels is a
+bug.
+
+| Case | `O0` | `O1` and above | Desktop .NET | Tests |
+| --- | --- | --- | --- | --- |
+| Frames of inlined methods. An inlined method runs in its caller's frame, so a stack trace leaves it out, and the depth at which the stack runs out changes. | Only `AggressiveInlining` methods are inlined | The optimizer also inlines other methods | Debug inlines only `AggressiveInlining` methods; Release inlines others too | `StackTraceCompilationTests.AnInlinedMethodHasNoFrameOfItsOwn` |
+| [Unsafe code outside its documented contract](spec-deviations.md#unsafe-code-outside-its-documented-contract) | Undefined | Undefined, and may differ from `O0` | Undefined, by the API's documentation | `AliasingMatrixTests`, `FieldFlowSoundnessCorpusTests` |
+
 ## Checking a result
 
-An optimization is never meant to change what a correct program computes. If a program
-behaves differently at one level than at `O0`, disabling optimizations one at
-a time finds the one involved; please
+An optimization is never meant to change what a correct program computes. If a
+program behaves differently at one level than at `O0` in a way the table above
+does not list, disabling optimizations one at a time finds the one involved;
+please
 [report it](https://github.com/zion-sati/NetWasm/issues) with the property
 that changes the result.
 

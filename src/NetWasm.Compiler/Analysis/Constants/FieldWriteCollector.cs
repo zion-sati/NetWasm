@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
@@ -25,9 +26,10 @@ internal sealed class FieldWriteCollector(IFieldRepository fields) : IFieldWrite
         foreach (var body in program.Methods.Values.Concat(program.ConstructedMethods.Values))
         {
             var instructions = body.Body.Instructions;
+            HashSet<int>? entered = null;
             for (var index = 0; index < instructions.Length; index++)
             {
-                if (FieldWrites.Writes(instructions, index))
+                if (FieldWrites.Writes(body.Body, index, ref entered))
                 {
                     written.Add(_fields.GetField(CilOperands.FieldKey(instructions[index].Operand)).Key);
                 }

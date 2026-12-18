@@ -49,7 +49,7 @@ The publish directory is a static site:
 | `index.html` and your other content | Your page, from the project's content items |
 | `browser/<AssemblyName>.mjs` and `.d.mts` | The module your page imports (`open()` or `run()`), and its TypeScript declarations |
 | `browser/<AssemblyName>.wasm` | The program |
-| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
+| `browser/<AssemblyName>.wasm.type-symbols`, `.wasm.method-symbols` | Type names (none with `NetWasmTypeNames=None`) and stack-trace names, when the program uses them ([program sidecars](diagnostics.md#program-sidecars)) |
 | `browser/<AssemblyName>.<piece>.lazy.wasm` | Each piece of a [split](code-splitting.md) program, fetched the first time its code runs |
 | `browser/deployment.json`, `interop.json`, `runtime-layout.json` | The deployment manifest and what it describes |
 | `browser/netwasm.*.mjs`, `browser/<AssemblyName>.raw-adapter.mjs` | NetWasm's JavaScript host, split into chunks, and the program's adapter to it |
@@ -115,8 +115,8 @@ choices trade size for speed or features:
 | Choice | Effect |
 | --- | --- |
 | `NetWasmOptimization` | `Oz`, the Release default, is the smallest; `O3` is faster and larger. See [optimization](optimization.md). |
-| `NetWasmGarbageCollector` | `Compact`, the default, is the smallest; `NetWasm` and `NetWasmGen` are faster and larger. See [garbage collectors](runtime-garbage-collection.md). |
-| `NetWasmTypeNames=false` | Leaves out the type-names sidecar, and the code that loads it, from a program that reads type names; names then read `type#<id>`. |
+| `NetWasmGarbageCollector` | `Compact`, the default, is the smallest; `NetWasm` and `NetWasmGen` are faster and larger, and the better choice for server-side workloads. See [garbage collectors](runtime-garbage-collection.md). |
+| `NetWasmTypeNames` | `ExceptionTypeNamesOnly` keeps only the exception types' names, for crash reports, and leaves out the code that loads names from a program that reads them; names then read `type#<id>`. `None` writes no type-symbols file at all, so the page requests none. |
 | `NetWasmManagedStackTrace` | Off in Release: no stack-trace instrumentation and no method-symbols sidecar. |
 | `UseSystemResourceKeys` | True by default: libraries report resource keys instead of carrying their full messages. |
 | Time zone data | Only shipped when you add it; see [time zones](timezone-assets.md). |

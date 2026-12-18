@@ -159,7 +159,7 @@ public sealed class OrderedComparisonArmStructuringTests
         il.Emit(CilOperation.StoreLocal, new CilOperand.Index(0));
         il.Emit(CilOperation.Branch, "join");
         Join(il);
-        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2))
+        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
             .Structure(Validate(il.Body()))!;
 
         var conditional = DraftIf(reducible, il.Offset("c0"));
@@ -187,7 +187,7 @@ public sealed class OrderedComparisonArmStructuringTests
         il.Label("taken");
         il.Emit(CilOperation.LoadInt32, 5);
         il.Emit(CilOperation.Return);
-        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2))
+        var reducible = new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
             .Structure(Validate(il.Body()))!;
 
         var conditional = DraftIf(reducible, il.Offset("c0"));
@@ -276,7 +276,7 @@ public sealed class OrderedComparisonArmStructuringTests
         new ValidatedStructuredMethodBuilderFactory().Create(BranchPrefixDuplicationPolicy.Speed).Build(Validate(body));
 
     private static StructuredSequenceDraft Reducible(Il il) =>
-        new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2))
+        new ReducibleControlFlowStructurer(new CilConditionalBranchClassifier(), new ElseIfChainPolicy(2), new IrreducibleCycleSplitter())
             .Structure(Validate(il.Body()))!;
 
     private static StructuredIf If(StructuredMethod method, int offset) => Descendants(method.Body).OfType<StructuredIf>()

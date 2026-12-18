@@ -30,6 +30,7 @@ internal static class PipelineServiceCollectionExtensions
         services.AddSingleton<IJavaScriptHostRequirementReporter, JavaScriptHostRequirementReporter>();
         services.AddSingleton<IUnplannedAttributeQueryReporter, UnplannedAttributeQueryReporter>();
         services.AddSingleton<IGenericRecursionReporter, GenericRecursionReporter>();
+        services.AddSingleton<IUndefinedUnsafeAccessorReporter, UndefinedUnsafeAccessorReporter>();
         services.AddSingleton<IMissingMemberBodyReaderFactory, MissingMemberBodyReaderFactory>();
         services.AddSingleton<INativeImportBinderFactory, NativeImportBinderFactory>();
         services.AddSingleton<INativeVariadicCallPlannerFactory, NativeVariadicCallPlannerFactory>();

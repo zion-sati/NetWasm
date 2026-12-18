@@ -780,11 +780,11 @@ public sealed class ExceptionRegionSequenceStepExecutorBranchTests
     }
 
 
-    private sealed class RecordingContinuationDispatcherBuilder : IContinuationDispatcherBuilder
+    private sealed class RecordingContinuationDispatcherBuilder : SynchronousContinuationDispatcherBuilder
     {
         public List<Call> Calls { get; } = [];
 
-        public StructuredDispatcherDraft Build(
+        public override StructuredDispatcherDraft Build(
             IStructuredControlFlowBuilder structuredControlFlow,
             ControlFlowStructuringState state,
             IEnumerable<int> targets,

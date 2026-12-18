@@ -9,7 +9,7 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Constants;
 
 // A method whose every reachable ret returns the same null or int32: the value before each ret (past nops no branch
-// enters) is ldnull, ldc.i4 or a local load constant value flow knows on every path. A ret control reaches by a branch
+// enters) is ldnull, ldc.i4 or a local or argument load constant value flow knows on every path. A ret control reaches by a branch
 // takes its value from wherever the branch came from, so it decides nothing; a ret control does not reach never runs,
 // and neither do the branches in such code, which a fold leaves behind and which enter nothing (ControlTargets.Reached).
 // Only a body that is what runs counts (BodiesThatRun).
@@ -47,7 +47,7 @@ internal sealed class ConstantReturnFinder(
             {
                 { Operation: CilOperation.LoadNull } => KnownConstant.Null,
                 { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 constant } => KnownConstant.Int32(constant.Value),
-                { Operation: CilOperation.LoadLocal, Offset: var load } =>
+                { Operation: CilOperation.LoadLocal or CilOperation.LoadArgument, Offset: var load } =>
                     (facts ??= _flow.Solve(_graphs.Build(body))).TryGetValue(load, out var known) ? known : null,
                 _ => null,
             };

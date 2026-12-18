@@ -78,6 +78,10 @@ change.
 
 ## Scope and review
 
+The [review standards](docs/review-standards.md) set out the conventions the
+code follows and what a reviewer checks a change against. Read them before
+changing the compiler.
+
 - Keep public behavior, generated output, and tests in the same reviewable
   change where practical.
 - Do not add a dependency or host capability without documenting the resulting

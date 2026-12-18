@@ -56,6 +56,12 @@
     <NetWasmPublishTarget Condition="'$(NetWasmPublishTarget)' == '' AND '$(NetWasmPublishMode)' != ''">$(NetWasmPublishMode)</NetWasmPublishTarget>
     <NetWasmPublishTarget Condition="'$(NetWasmPublishTarget)' == ''">portable</NetWasmPublishTarget>
     <NetWasmPublishTargetNormalized>$([System.String]::Copy('$(NetWasmPublishTarget)').ToLowerInvariant())</NetWasmPublishTargetNormalized>
+    <!-- dotnet run, dotnet test and a local publish run the program in Node.js, through the Node.js host: jco's
+         JavaScript for the component, the launcher and its execution files. A component host such as Wasmtime runs
+         <assembly>.wasm itself and needs none of it. A test project's build is what its test run executes, and a browser
+         application's run serves the site its build wrote, so those prepare the host when they build. Any other
+         application prepares it under obj when it is run or published, and its build writes only the module. -->
+    <_NetWasmPrepareHostOnBuild Condition="'$(IsTestProject)' == 'true' OR '$(IsTestingPlatformApplication)' == 'true' OR '$(NetWasmPublishTargetNormalized)' != 'portable'">true</_NetWasmPrepareHostOnBuild>
 
     <NetWasmComponentManifestPath Condition="'$(NetWasmComponentManifestPath)' == '' AND '$(NetWasmIntermediateOutputPath)' != ''">$([System.IO.Path]::Combine('$(NetWasmIntermediateOutputPath)', '$(AssemblyName).netwasm.component-manifest.json'))</NetWasmComponentManifestPath>
     <NetWasmComponentizeDependsOn Condition="'$(NetWasmComponentizeDependsOn)' == ''"></NetWasmComponentizeDependsOn>
@@ -63,6 +69,7 @@
     <NetWasmExecutionContract Condition="'$(NetWasmExecutionContract)' == '' AND '$(_NetWasmWorkerKind)' == '' AND '$(_NetWasmComponentLibrary)' != 'true'">wasi-command@0.3.2</NetWasmExecutionContract>
     <NetWasmDeploymentKind Condition="'$(NetWasmRawWasm)' == 'true'">raw</NetWasmDeploymentKind>
     <NetWasmDeploymentKind Condition="'$(NetWasmDeploymentKind)' == ''">component</NetWasmDeploymentKind>
+    <NetWasmDeploymentRoot Condition="'$(NetWasmDeploymentRoot)' == '' AND '$(_NetWasmPrepareHostOnBuild)' != 'true' AND '$(IntermediateOutputPath)' != ''">$([System.IO.Path]::GetFullPath($([System.IO.Path]::Combine('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', '$(AssemblyName).netwasm'))))</NetWasmDeploymentRoot>
     <NetWasmDeploymentRoot Condition="'$(NetWasmDeploymentRoot)' == '' AND '$(TargetDir)' != ''">$([System.IO.Path]::Combine('$(TargetDir)', '$(AssemblyName).netwasm'))</NetWasmDeploymentRoot>
     <NetWasmDeploymentManifestPath Condition="'$(NetWasmDeploymentManifestPath)' == '' AND '$(NetWasmDeploymentRoot)' != ''">$([System.IO.Path]::Combine('$(NetWasmDeploymentRoot)', 'deployment.json'))</NetWasmDeploymentManifestPath>
     <NetWasmExecutionDescriptorPath Condition="'$(NetWasmExecutionDescriptorPath)' == '' AND '$(TargetDir)' != ''">$([System.IO.Path]::Combine('$(TargetDir)', '$(AssemblyName).netwasm.execution.json'))</NetWasmExecutionDescriptorPath>
@@ -914,10 +921,29 @@
     </NetWasmReadLazyPiecesTask>
   </Target>
 
-  <Target Name="NetWasmSdkPrepareLocalDeployment"
+  <!-- A test project or a browser application prepares the Node.js host as it builds. A no-build call prepares the
+       deployment where it asks for it, and componentizes inside that preparation: the hook stands aside there, as asking
+       for the preparation again from inside it is a circular dependency (MSB4006). -->
+  <Target Name="_NetWasmPrepareHostInBuild"
           AfterTargets="NetWasmSdkComponentize"
+          DependsOnTargets="NetWasmSdkPrepareLocalDeployment"
+          Condition="'$(_NetWasmPrepareHostOnBuild)' == 'true' AND '$(NoBuild)' != 'true'" />
+
+  <!-- Any other application prepares it when dotnet run asks for ComputeRunArguments, in a call of its own after the
+       build, or after none with no-build. That call has run neither the build nor its reference resolution, which the
+       compiler artifacts' check compares against; it resolves the references as a no-build publish does: as a build
+       (BuildOnlySettings, without which reference resolution finds no dependencies, satellites or related files) that
+       does not build referenced projects. -->
+  <Target Name="_NetWasmPrepareHostForRun"
+          BeforeTargets="ComputeRunArguments"
+          DependsOnTargets="BuildOnlySettings;_PreventProjectReferencesFromBuilding;ResolveReferences;NetWasmSdkPrepareLocalDeployment"
+          Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(OutputType)' == 'Exe' AND '$(_NetWasmBuildsModule)' == 'true' AND '$(_NetWasmComponentLibrary)' != 'true' AND '$(_NetWasmPrepareHostOnBuild)' != 'true' AND '$(DesignTimeBuild)' != 'true'" />
+
+  <!-- The build environment comes first: the runtime pack's materialization, which runs before the no-build check,
+       needs the linker it resolves, and a run's call has not resolved it yet. -->
+  <Target Name="NetWasmSdkPrepareLocalDeployment"
           BeforeTargets="Run"
-          DependsOnTargets="NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkComponentize;_NetWasmResolveLazyPieces;NetWasmValidateCompilerArtifacts;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
+          DependsOnTargets="NetWasmSdkResolveBuildEnvironment;NetWasmSdkValidateFinalArtifactForNoBuild;NetWasmSdkComponentize;_NetWasmResolveLazyPieces;NetWasmValidateCompilerArtifacts;NetWasmSdkResolveExecutionArguments;NetWasmSdkPrepareTimeZoneSidecar;_NetWasmPrepareRawAdapterArtifact;_NetWasmValidateJavaScriptItems"
           Condition="'$(NetWasmGuestFramework)' == 'true' AND '$(OutputType)' == 'Exe' AND '$(DesignTimeBuild)' != 'true'">
     <NetWasmReadCompilerBuildMetadataTask MetadataPath="$(NetWasmCompilerMetadataPath)">
       <Output TaskParameter="Target" PropertyName="_NetWasmCompilerMetadataTarget" />
@@ -958,6 +984,15 @@
                                     World="$(NetWasmWorld)">
       <Output TaskParameter="Exports" ItemName="_NetWasmDeploymentExport" />
     </NetWasmProjectWitFunctionsTask>
+
+    <!-- A raw module's imports come from the binding manifest its build wrote: the bindings target runs only when the
+         module is built, and a no-build call (publish or run with no build) prepares the deployment without it. -->
+    <NetWasmReadRawBindingManifestTask Condition="'$(NetWasmRawWasm)' == 'true'"
+                                       ManifestPath="$(NetWasmRawBindingManifestPath)"
+                                       Target="$(NetWasmTarget)">
+      <Output TaskParameter="RequiredImports" ItemName="_NetWasmDeploymentRequiredImport" />
+      <Output TaskParameter="RequiredImportModules" ItemName="_NetWasmDeploymentRequiredImportModule" />
+    </NetWasmReadRawBindingManifestTask>
 
     <NetWasmBundleJavaScriptTask NodePath="$(NetWasmNodePath)"
                                 CommandPath="$(NetWasmHostingBundleCommandPath)"
@@ -1001,7 +1036,7 @@
         <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmDeploymentArtifact>
-      <_NetWasmDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
@@ -1014,9 +1049,6 @@
         <MediaType>application/vnd.netwasm.method-symbols;version=1</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmDeploymentArtifact>
-      <_NetWasmDeploymentRequiredImport Include="@(_NetWasmRequiredImport)" Condition="'$(NetWasmRawWasm)' == 'true'" />
-      <_NetWasmDeploymentRequiredImportModule Include="@(_NetWasmRequiredImportModule)"
-                                              Condition="'$(NetWasmRawWasm)' == 'true'" />
     </ItemGroup>
 
     <!-- A deployment that imports wasi:http or wasi:sockets carries the Node.js implementation the launcher gives
@@ -1119,6 +1151,9 @@
     <Error Code="NWSDK014"
            Condition="'$(NetWasmRawWasm)' != 'true' AND ('$(NetWasmComponentManifestPath)' == '' OR !Exists('$(NetWasmComponentManifestPath)'))"
            Text="No-build NetWasm execution requires the component manifest from the matching componentization." />
+    <Error Code="NWSDK115"
+           Condition="'$(NetWasmRawWasm)' == 'true' AND ('$(NetWasmRawBindingManifestPath)' == '' OR !Exists('$(NetWasmRawBindingManifestPath)'))"
+           Text="No-build NetWasm execution of a raw module requires the raw binding manifest from the matching build." />
     <Error Code="NWSDK047"
            Condition="'$(_NetWasmWorkerKind)' == 'jsexport' AND (!Exists('$(NetWasmRawAdapterPath)') OR !Exists('$(NetWasmRawBindingManifestPath)') OR !Exists('$(NetWasmInteropManifestPath)') OR !Exists('$(NetWasmRuntimeLayoutPath)'))"
            Text="No-build JSExport worker publish requires matching raw adapter, raw binding manifest, interop manifest, and runtime layout artifacts." />
@@ -1207,7 +1242,7 @@
         <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmBrowserDeploymentArtifact>
-      <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmBrowserDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
@@ -1478,7 +1513,7 @@
         <MediaType>application/json</MediaType>
         <SchemaVersion>1</SchemaVersion>
       </_NetWasmWorkerDeploymentArtifact>
-      <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>
@@ -1678,7 +1713,7 @@
         <Role>worker-javascript</Role>
         <MediaType>text/javascript</MediaType>
       </_NetWasmWitWorkerDeploymentArtifact>
-      <_NetWasmWitWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)">
+      <_NetWasmWitWorkerDeploymentArtifact Include="$(NetWasmTypeSymbolsPath)" Condition="'$(NetWasmTypeSymbolsPath)' != ''">
         <RelativePath>$(AssemblyName).wasm.type-symbols</RelativePath>
         <Role>type-symbols</Role>
         <MediaType>application/vnd.netwasm.type-symbols;version=1</MediaType>

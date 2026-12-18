@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
@@ -166,7 +167,8 @@ internal sealed class CompilationPipelineExecutor(
         // Set as the success report goes to the metrics observer, whose exception is then the caller's own, not the
         // compilation's.
         var succeeded = false;
-        var typeDependencyPaths = ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
+        IReadOnlyDictionary<string, ImmutableStack<CompilerDependencyStep>> typeDependencyPaths =
+            ImmutableDictionary<string, ImmutableStack<CompilerDependencyStep>>.Empty;
         var assemblySources = ImmutableArray<CompilationAssemblySource>.Empty;
         metrics?.Stages.Start(CompilerMetricStage.Initialization);
         try

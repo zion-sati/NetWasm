@@ -221,6 +221,44 @@ public sealed class CilTryReentryLowererTests
         Assert.Equal(CilOperation.Nop, lowered.Instructions[1].Operation);
     }
 
+    // Twice the nesting with about twice the allocation. Each handler leaves to the next instruction of the try around
+    // it, so the leave enters no zone; finding that walked every zone around the target, d at depth d, before it found
+    // none entered, and the regions were scanned for each leave that entered one.
+    [Fact]
+    public void DoublingTheNestingDepthAboutDoublesTheLowerersWork()
+    {
+        Allocated(16);
+        var shorter = Allocated(1_000);
+        var longer = Allocated(2_000);
+
+        Assert.InRange((double)longer / shorter, 1.5, 2.5);
+    }
+
+    // Tries nested depth deep, each with a catch inside the try around it that leaves to that try's next instruction.
+    private static long Allocated(int depth)
+    {
+        var end = 4 * depth;
+        var instructions = ImmutableArray.CreateBuilder<CilInstruction>();
+        var regions = ImmutableArray.CreateBuilder<CilExceptionRegion>();
+        for (var offset = 0; offset < depth; offset++) instructions.Add(I(offset, CilOperation.Nop));
+        instructions.Add(I(depth, CilOperation.Leave, end));
+        var tryEnd = depth + 1;
+        for (var level = depth - 1; level >= 0; level--)
+        {
+            var handler = tryEnd;
+            regions.Add(Catch(level, tryEnd - level, handler, 2));
+            instructions.Add(I(handler, CilOperation.Pop));
+            instructions.Add(I(handler + 1, CilOperation.Leave, level > 0 ? handler + 2 : end));
+            if (level > 0) instructions.Add(I(handler + 2, CilOperation.Leave, end));
+            tryEnd = handler + 3;
+        }
+        instructions.Add(I(end, CilOperation.Return));
+        Assert.Equal(end + 1, instructions.Count);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Lower(instructions.ToImmutable(), regions.ToImmutable());
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
     private static LoweredTryReentryBody Lower(
         ImmutableArray<CilInstruction> instructions,
         ImmutableArray<CilExceptionRegion> regions,

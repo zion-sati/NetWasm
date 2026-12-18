@@ -10,7 +10,7 @@ The size-first Release profile normally leaves those optional features out.
 | --- | --- | --- | --- |
 | `NetWasmStructuredDiagnostics` | `true` | `false` | Structured managed failure reporting for the selected execution contract |
 | `NetWasmManagedStackTrace` | `true` | `false` | Managed stack instrumentation and the frame names in `<program>.wasm.method-symbols`; also backs `System.Diagnostics.StackTrace` and `StackFrame` |
-| `NetWasmTypeNames` | `true` | `true` | Every type's and assembly's names in `<program>.wasm.type-symbols`, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. Without them a name reads `type#<id>`, an assembly name `<Assembly name unavailable>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException` |
+| `NetWasmTypeNames` | `Full` | `Full` | Which type names `<program>.wasm.type-symbols` holds. `Full`: every type's, which a program that reads a name loads; a program that reads none carries neither the names nor their loader. `ExceptionTypeNamesOnly`: only the exception types', for the host's crash reports. `None`: no file. Without the names a type reads `type#<id>`, and looking a type up by name (`Type.GetType(string)`, `Assembly.GetType(string)`, `GetNestedType(string)`, `GetInterface(string)`) throws `PlatformNotSupportedException`. An assembly's name does not depend on it: a program that reads one carries its assemblies' names |
 | `NetWasmDebugInfo` | `true` | `false` | Debug information in the output: each managed method's name, and with `NetWasmManagedStackTrace` DWARF lines that map the code to its C# source lines, which debuggers and Wasmtime's trap backtraces read; see [debugging with Wasmtime and LLDB](#debugging-with-wasmtime-and-lldb) |
 
 The switches are independent. Enable the desired features explicitly, for
@@ -30,8 +30,11 @@ text or stack frames from a deployment whose selected profile omits them.
 
 Supported interop boundaries can still expose a managed type ID, the type's
 name from `<program>.wasm.type-symbols` and the stored message when available.
-Every build writes the names of its exception types to that file, so a host's
-crash report names the type even when the program itself reads `type#<id>`. Turning diagnostics off is not a
+Unless built with `NetWasmTypeNames=None`, every build writes the names of its
+exception types to that file, so a host's crash report names the type even when
+the program itself reads `type#<id>`. A host reads the file once at startup.
+When the deployment has none, or it cannot be read, the report names the type
+`type#<id>` and the host carries on. Turning diagnostics off is not a
 security guarantee that application messages are erased. JavaScript managed
 error payloads preserve the stored nullable message, not a synthesized result
 of the managed `Exception.Message` getter. Null and an explicitly empty string
@@ -52,7 +55,7 @@ program:
 
 | File | Holds | Written |
 | --- | --- | --- |
-| `<program>.wasm.type-symbols` | Type names by runtime type ID | Every build: the exception types; every type when the program reads type names (`NetWasmTypeNames`, on by default) |
+| `<program>.wasm.type-symbols` | Type names by runtime type ID | Unless `NetWasmTypeNames=None`: the exception types; with `Full`, the default, every type when the program reads type names |
 | `<program>.wasm.method-symbols` | Stack frame names by method ID, with file and line in Debug | With `NetWasmManagedStackTrace` |
 | `<program>.wasm.tz-info` | Time zone data | When local time is reachable; see [timezone assets](timezone-assets.md) |
 
@@ -66,7 +69,7 @@ the program:
 wasmtime run --dir bin/Debug/net10.0-netwasm::/netwasm-sidecars bin/Debug/net10.0-netwasm/App.wasm
 ```
 
-A program that reads type names (built with `NetWasmTypeNames`, the default), or
+A program that reads type names (built with `NetWasmTypeNames=Full`, the default), or
 built with `NetWasmManagedStackTrace`, reads its symbols files at startup. A component without a process entry reads them
 when its code first needs a name, in a call to one of its exports, and the Component Model never lets a
 synchronous WIT function wait, so a component that exports one (rather than an
@@ -158,6 +161,7 @@ reported by `NW1010`, see the [support status and roadmap](support-status.md).
 | `NW1022` `CodeSplitting` | Warning, while splitting | With [code splitting](code-splitting.md) on, a `LazyModule.LoadAsync` call, or a call to a method marked `[LazyLoadForwarder]`, that the build cannot split: its body is not a lambda written at the call or the call also stores it in a field, its piece name is not a constant valid name, the piece would be empty, or the piece's analysis failed. Also a marked method whose attribute names a parameter it does not have, or whose body parameter does not come right after its piece parameter. The call runs its body from the main module, so the program behaves the same without the size saving. |
 | `NW1023` `JavaScriptInteropWithoutHost` | Warning, after reachability, in a program no JavaScript host runs; an error with `NetWasmJavaScriptInteropAsError` | A program built as a WASI component reaches JavaScript interop: a `[JSImport]` of its own, one that .NET's JavaScript generator wrote for a library, or a `JSHost` or `JSObject` member. Each compiles to code that throws `PlatformNotSupportedException` when called, as .NET's JavaScript interop does off the browser, and the warning names each such method once, the same at every optimization level. Build with `NetWasmRawWasm=true` to run the program in a JavaScript host, or leave the call unreached. Set `<NetWasmJavaScriptInteropAsError>true</NetWasmJavaScriptInteropAsError>` to fail the build instead, naming every one. |
 | `NW1024` `CodeSplittingWithoutJavaScriptHost` | Error, before compiling | `-codesplitting+` for a plain core module or a WIT world without the JavaScript export boundary, which no host would load pieces for: a project with `NetWasmCodeSplitting` that is not JavaScript-hosted (`NetWasmRawWasm` is not true). |
+| `NW1025` `UndefinedUnsafeAccessor` | Warning, after reachability | A reached `[UnsafeAccessor]` declares a shape whose result .NET leaves undefined: a `ref`, `in` or `ref readonly` receiver whose `[UnsafeAccessorType]` names a class, for a method or a field, or an `in` receiver whose `[UnsafeAccessorType]` names a value type, for a field; or a method's return value whose `[UnsafeAccessorType]` names a type parameter (`"!0"`, `"!!0"`) that the accessor's instantiation makes a value type. Desktop .NET throws nothing there: the target gets the address of the accessor's own local as its object, so it reads and writes the wrong memory or the process crashes, the field reference points into a copy the next call overwrites, and the returned value's bits are taken for an object reference. NetWasm compiles the accessor to a body that throws `PlatformNotSupportedException` when called. An accessor nothing calls costs nothing. Pass a class receiver by value (`[UnsafeAccessorType("Name")] object`), reach a value type's field through a `ref` receiver of the value type itself, or declare a return value of a type parameter as that type parameter (`T`) instead of naming it. |
 | `NWA2001` `GenericExpansion` | Identifier formatting only; no current production emitter | The enum reserves this identifier but no current source path emits it. Preserve and report the exact value if observed. |
 
 When available, method and IL offset are part of the diagnostic. The CLI also

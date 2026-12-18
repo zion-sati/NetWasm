@@ -305,8 +305,7 @@ export function prepareParsedNetWasmInterop({
 
   async function loadDiagnosticArtifacts() {
     if (typeof diagnosticArtifacts === "function") return diagnosticArtifacts();
-    if (diagnosticArtifacts != null) return diagnosticArtifacts;
-    throw new Error("diagnostic exception artifacts were not deployed");
+    return diagnosticArtifacts ?? null;
   }
 
   // The resolved import, reporting each call to the import observer first.

@@ -34,6 +34,8 @@ public sealed class CompileCliOptionsTests
         Assert.Null(options.RuntimeLayout);
         Assert.Null(options.CallbackObject);
         Assert.Null(options.ManagedMethodInlining);
+        // Without -typenames the sidecar holds the exception types' names: crash reports name them by design.
+        Assert.Equal(TypeNameScope.ExceptionTypeNamesOnly, options.TypeNames);
     }
 
     [Fact]
@@ -48,7 +50,7 @@ public sealed class CompileCliOptionsTests
             "-export:add=Example.Math::Add", "-export:sub=Example.Math::Sub", "-platform:wasm64",
             "-optimize:O3", "-pathmap:/src=/_/", "-source:Entry.cs", "-source:Math.cs",
             "-interopmanifest:interop.json", "-runtimelayout:layout.json", "-compilermetadata:metadata.json",
-            "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames+",
+            "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
             "-gc:NetWasmGen", "-callbackobject:callbacks.o", "-wit:contract.wit", "-world:example:test/test",
             "-importmodule:host_ui", "-importmodule:host_gl", "-diagnostictrace:trace.json",
             "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
@@ -110,7 +112,7 @@ public sealed class CompileCliOptionsTests
         Assert.Equal("metadata.json", options.CompilerMetadata);
         Assert.Equal("app.wasm.type-symbols", options.TypeSymbols);
         Assert.Equal("app.wasm.method-symbols", options.MethodSymbols);
-        Assert.True(options.TypeNames);
+        Assert.Equal(TypeNameScope.Full, options.TypeNames);
         Assert.Same(RuntimeCollector.NetWasmGen, options.Collector);
         Assert.Equal("callbacks.o", options.CallbackObject);
         Assert.Equal("contract.wit", options.Wit);
@@ -198,6 +200,15 @@ public sealed class CompileCliOptionsTests
     public void ReadsEveryOptimizationLevel(string level, FinalWasmOptimization expected) =>
         Assert.Equal(expected, Parse("App.dll", "-out:app.wasm", $"-optimize:{level}").Optimization);
 
+    // The SDK passes NetWasmTypeNames by name. Exception names are a product decision of their own, so
+    // ExceptionTypeNamesOnly keeps them for the host's crash reports; only None writes no sidecar.
+    [Theory]
+    [InlineData("Full", TypeNameScope.Full)]
+    [InlineData("ExceptionTypeNamesOnly", TypeNameScope.ExceptionTypeNamesOnly)]
+    [InlineData("None", TypeNameScope.None)]
+    public void ReadsEveryTypeNameScope(string scope, TypeNameScope expected) =>
+        Assert.Equal(expected, Parse("App.dll", "-out:app.wasm", $"-typenames:{scope}").TypeNames);
+
     [Theory]
     [InlineData("-jsexportboundary", true)]
     [InlineData("-jsexportboundary+", true)]
@@ -249,6 +260,10 @@ public sealed class CompileCliOptionsTests
     [InlineData("-optimize must be 'None', 'O0', 'O1', 'O2', 'O3', 'Os' or 'Oz'",
         "App.dll", "-out:a.wasm", "-optimize:O4")]
     [InlineData("-gc must be 'Compact', 'NetWasm', 'NetWasmGen' or 'Bump'", "App.dll", "-out:a.wasm", "-gc:Boehm")]
+    [InlineData("-typenames must be 'Full', 'ExceptionTypeNamesOnly' or 'None'", "App.dll", "-out:a.wasm", "-typenames:full")]
+    [InlineData("-typenames must be 'Full', 'ExceptionTypeNamesOnly' or 'None'", "App.dll", "-out:a.wasm", "-typenames:true")]
+    [InlineData("option '-typenames+' requires a value", "App.dll", "-out:a.wasm", "-typenames+")]
+    [InlineData("option '-typenames' requires a value", "App.dll", "-out:a.wasm", "-typenames")]
     [InlineData("-gc must be 'Compact', 'NetWasm', 'NetWasmGen' or 'Bump'", "App.dll", "-out:a.wasm", "-gc:netwasmgen")]
     [InlineData("-diagnosticloglevel must be 'Trace', 'Debug', 'Information', 'Warning', 'Error' or 'Critical'",
         "App.dll", "-out:a.wasm", "-diagnosticloglevel:Verbose")]

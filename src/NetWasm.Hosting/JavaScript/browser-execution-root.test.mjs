@@ -145,6 +145,54 @@ test("executes a verified URL-backed raw deployment", async () => {
   }
 });
 
+// Issue 390: on this path the sidecar mount reads the symbols files before the loader does; both read them through
+// the execution's shared reads, so each is requested once.
+test("requests each symbols file once per execution, for a component or a raw deployment", async () => {
+  const typeSymbols = encoder.encode("type symbols");
+  const methodSymbols = encoder.encode("method symbols");
+  const symbols = [
+    { ...artifact("app.wasm.type-symbols", "type-symbols", "application/vnd.netwasm.type-symbols;version=1",
+      typeSymbols), schemaVersion: 1 },
+    { ...artifact("app.wasm.method-symbols", "method-symbols",
+      "application/vnd.netwasm.method-symbols;version=1", methodSymbols), schemaVersion: 1 },
+  ];
+  const kinds = [
+    ["browser", 41, [
+      artifact("app.wasm", "application", "application/wasm", application),
+      artifact("app.wasm.adapter.mjs", "component-adapter", "text/javascript", adapter),
+      artifact("app-component.js", "component-javascript", "text/javascript", generated),
+      artifact("app-component.core.wasm", "component-core-module", "application/wasm", application),
+    ], [["app.wasm.adapter.mjs", adapter], ["app-component.js", generated], ["app-component.core.wasm", application]],
+    [createBrowserNetWasmExecution, createBrowserComponentNetWasmExecution]],
+    ["raw", 37, [
+      artifact("app.wasm", "application", "application/wasm", rawApplication),
+      artifact("app.raw-adapter.mjs", "raw-adapter", "text/javascript", rawAdapter),
+      artifact("app.runtime-layout.json", "runtime-layout", "application/json", runtimeLayout),
+      artifact("app.interop.json", "interop-manifest", "application/json", interopManifest),
+    ], [["app.wasm", rawApplication], ["app.raw-adapter.mjs", rawAdapter],
+      ["app.runtime-layout.json", runtimeLayout], ["app.interop.json", interopManifest]],
+    [createBrowserNetWasmExecution, createBrowserRawNetWasmExecution]],
+  ];
+  for (const [kind, exitCode, artifacts, files, executions] of kinds) {
+    const manifestBytes = encoder.encode(JSON.stringify(deployment(kind, [...artifacts, ...symbols])));
+    const fixture = browserPlatform(manifestBytes, new Map([
+      ...files, ["app.wasm.type-symbols", typeSymbols], ["app.wasm.method-symbols", methodSymbols],
+    ]));
+    for (const createExecution of executions) {
+      fixture.fetches.length = 0;
+      const executeNetWasm = createExecution({ manifestUrl, platform: fixture.platform });
+      const outcome = await executeNetWasm({
+        request: executionRequest(sha256(manifestBytes)), signal: null, stderr: sink, stdin: null, stdout: sink,
+      });
+      assert.deepEqual([outcome.completionKind, outcome.exitCode], ["normal", exitCode], kind);
+      for (const name of ["app.wasm.type-symbols", "app.wasm.method-symbols"]) {
+        assert.equal(fixture.fetches.filter(url => url === `https://example.test/deploy/${name}`).length, 1, name);
+      }
+      assert.equal(new Set(fixture.fetches).size, fixture.fetches.length, kind);
+    }
+  }
+});
+
 test("rejects host paths at the browser boundary before fetching", async () => {
   const artifacts = [artifact("app.wasm", "application", "application/wasm", application)];
   const manifestBytes = encoder.encode(JSON.stringify(deployment("browser", artifacts)));

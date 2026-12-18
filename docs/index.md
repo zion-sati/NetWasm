@@ -98,6 +98,8 @@ repository.
   upstream-notice exceptions.
 - [Documentation maintenance](maintenance.md): same-change update rules and
   the parity/navigation verifier.
+- [Review standards](review-standards.md): the conventions the code follows
+  and what a reviewer checks a change against.
 
 ## Concepts and reference
 

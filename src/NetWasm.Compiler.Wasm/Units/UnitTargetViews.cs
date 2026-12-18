@@ -68,9 +68,16 @@ internal static class UnitTargetViews
     }
 
     // The target as a compile that replays the last one's answers sees it: its plans as kept,
-    // and each map answered from the units' answers.
-    public static InstructionModuleTarget Replay(InstructionModuleTarget plans, UnitAnswers answers) =>
-        View(plans, new ReplayTargetMaps(answers));
+    // and each map answered from the units' answers, a guard's function index from the plans.
+    public static InstructionModuleTarget Replay(InstructionModuleTarget plans, UnitAnswers answers)
+    {
+        var view = View(plans, new ReplayTargetMaps(answers));
+        return view with
+        {
+            StaticInitializerGuards = new ReplayStaticInitializerGuards(view.StaticInitializerGuards,
+                plans.ModuleData.StaticInitializerFunctions),
+        };
+    }
 
     // Every map of the target a method's emission looks entries up in, with the query that
     // records or replays each lookup.

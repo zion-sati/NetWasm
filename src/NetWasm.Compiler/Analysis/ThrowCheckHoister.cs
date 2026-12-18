@@ -52,7 +52,7 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
         CilMethodBody body,
         Dictionary<int, int> indices,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int branchIndex)
     {
         var instructions = body.Instructions;
@@ -175,7 +175,7 @@ internal sealed class ThrowCheckHoister(IControlFlowGraphBuilder graphs, ITypedS
 
     // The condition under which a branch skips, when only its operands are on the stack.
     private static BranchShapes.BranchCondition? Skip(
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         CilInstruction branch) =>
         entryStacks.TryGetValue(branch.Offset, out var entry) &&
         BranchShapes.Condition(branch.Operation, entry) is { } condition && entry.Length == condition.Operands

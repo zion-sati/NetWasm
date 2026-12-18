@@ -4,6 +4,7 @@
 import { loadComponentArtifacts } from "./component-artifact-loader.mjs";
 import { createBrowserArtifactTransport } from "./browser-artifact-transport.mjs";
 import { createBrowserVerifiedModuleImporter } from "./browser-verified-module-importer.mjs";
+import { shareSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const platformKeys = [
   "compileCoreModule",
@@ -14,7 +15,7 @@ const platformKeys = [
   "revokeModuleUrl",
 ];
 const factoryKeys = Object.freeze(["manifestUrl", "platform"]);
-const requestKeys = new Set(["artifacts", "signal"]);
+const requestKeys = new Set(["artifacts", "sharedReads", "signal"]);
 const requiredRequestKeys = Object.freeze(["artifacts"]);
 
 export function createBrowserComponentLoader(options) {
@@ -40,12 +41,12 @@ export function createBrowserComponentLoader(options) {
 
   return Object.freeze(function loadBrowserComponent(request = {}) {
     assertRequest(request);
-    const { artifacts, signal = null } = request;
+    const { artifacts, sharedReads, signal = null } = request;
     return loadComponentArtifacts({
       deploymentKind: "browser",
       artifacts,
       signal,
-      readArtifact: transport.readArtifact,
+      readArtifact: shareSidecarReads(sharedReads, transport.readArtifact),
       hashBytes: transport.hashBytes,
       importModule: importVerifiedModule,
       compileCoreModule,

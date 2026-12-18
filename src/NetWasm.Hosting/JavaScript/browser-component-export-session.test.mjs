@@ -75,6 +75,7 @@ function fixture({
   requiredImportModules = [],
   requiredImports = [],
   timeZoneBytes = null,
+  typeSymbolsBytes = null,
 } = {}) {
   const artifacts = [
     artifact("worker.wasm", "application", "application/wasm", application),
@@ -85,6 +86,10 @@ function fixture({
   if (timeZoneBytes !== null) {
     artifacts.push(artifact(
       "worker.wasm.tz-info", "timezone-data", "application/octet-stream", timeZoneBytes, 1));
+  }
+  if (typeSymbolsBytes !== null) {
+    artifacts.push(artifact("worker.wasm.type-symbols", "type-symbols",
+      "application/vnd.netwasm.type-symbols;version=1", typeSymbolsBytes, 1));
   }
   const manifest = {
     schemaVersion: 1,
@@ -113,7 +118,8 @@ function fixture({
       value.relativePath === "worker.adapter.mjs" ? adapterBytes
         : value.relativePath === "worker.js" ? generatedSource
           : value.relativePath === "worker.core.wasm" ? coreModule
-            : value.relativePath === "worker.wasm.tz-info" ? timeZoneBytes : application,
+            : value.relativePath === "worker.wasm.tz-info" ? timeZoneBytes
+              : value.relativePath === "worker.wasm.type-symbols" ? typeSymbolsBytes : application,
     ]),
   ]);
   const modules = new Map();
@@ -195,6 +201,26 @@ test("opens an independent persistent WIT browser worker session", async () => {
   assert.equal(await first.failure, null);
   assert.equal(state.filesystemDisposals(), 2);
   assert.throws(() => first.exports.rootValue(1), /closed/);
+});
+
+// Issue 390: the loader keeps the type names for crash reports and the mount hands the file to the program; both
+// read it through the open's shared reads, so the page requests it once.
+test("an open requests its type-symbols file once for the loader and the mount", async () => {
+  const requests = new Map();
+  const state = fixture({
+    mutateOptions(options) {
+      const fetch = options.platform.fetch;
+      options.platform.fetch = url => {
+        requests.set(url, (requests.get(url) ?? 0) + 1);
+        return fetch(url);
+      };
+    },
+    typeSymbolsBytes: encoder.encode("symbols"),
+  });
+  const session = await state.open({ startup: { buildFingerprint, manifestSha256: state.manifestSha256 } });
+  await session.close();
+  assert.equal(requests.get(new URL("worker.wasm.type-symbols", manifestUrl).href), 1);
+  assert.deepEqual([...requests.values()].filter(count => count !== 1), []);
 });
 
 test("pins the WIT worker deployment identity and releases startup scopes", async () => {

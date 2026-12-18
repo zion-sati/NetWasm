@@ -197,6 +197,53 @@ public sealed class ReplayedExpansionsTests
         Assert.Empty(ReplayedExpansions.Expand(null, [Bound], static (_, _) => true));
     }
 
+    // A first build's expansion is kept: the next build (a replay, or a first build again after a restart) updates it by
+    // what left and arrived rather than expand its slot use again.
+    [Fact]
+    public void AFirstBuildsExpansionIsKeptForTheNextBuild()
+    {
+        var calls = new List<CliTypeIdentity>();
+        var expansions = new ReplayedExpansions(verifies: false);
+        IReadOnlyList<FlowBound> bounds = [Bound];
+
+        expansions.BeginBuild();
+        var first = expansions.Expanded(Slot, bounds, Targets(ArraySeq, Outside), Within(calls));
+        calls.Clear();
+        expansions.BeginBuild();
+        var again = expansions.Expanded(Slot, [Bound], Targets(Outside, ArraySeq), Within(calls));
+        expansions.BeginBuild();
+        var restarted = expansions.Expanded(Slot, [Bound], Targets(ArraySeq, Outside, ListSeq), Within(calls));
+        var replayed = expansions.Admitted("Caller@20", Slot, bounds, restarted, Targets(ArraySeq, Outside, ListSeq), Within(calls));
+
+        Assert.True(first.SetEquals([ArraySeq]));
+        Assert.Same(first, again);
+        Assert.True(restarted.SetEquals([ArraySeq, ListSeq]));
+        Assert.Same(restarted, replayed);
+        Assert.Equal([ListSeq], calls);
+    }
+
+    // A replay's first join where what reached the site is the expansion, or the expansion before its last update, reads
+    // nothing that reached it: the join is the expansion, or the expansion with what the update took out. Verification
+    // checks each against a join made from what reached the site.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AReplaysJoinOverTheFirstBuildsExpansionFollowsItsUpdate(bool verifies)
+    {
+        var expansions = new ReplayedExpansions(verifies);
+        IReadOnlyList<FlowBound> bounds = [Bound];
+
+        expansions.BeginBuild();
+        var first = expansions.Expanded(Slot, bounds, Targets(ArraySeq, ListSeq, Outside), Within([]));
+        expansions.BeginBuild();
+        var same = expansions.Admitted("Caller@20", Slot, bounds, first, Targets(ArraySeq, ListSeq, Outside), Within([]));
+        expansions.BeginBuild();
+        var updated = expansions.Admitted("Other@4", Slot, bounds, first, Targets(ArraySeq, Sequence), Within([]));
+
+        Assert.Same(first, same);
+        Assert.True(updated.SetEquals([ArraySeq, ListSeq, Sequence]));
+    }
+
     [Fact]
     public void RejectsMissingArguments()
     {
@@ -206,6 +253,8 @@ public sealed class ReplayedExpansionsTests
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted("s", Slot, null!, [], targets, static (_, _) => true));
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted("s", Slot, [Bound], null!, targets, static (_, _) => true));
         Assert.Throws<ArgumentNullException>(() => expansions.Admitted("s", Slot, [Bound], [], targets, null!));
+        Assert.Throws<ArgumentNullException>(() => expansions.Expanded(Slot, null!, targets, static (_, _) => true));
+        Assert.Throws<ArgumentNullException>(() => expansions.Expanded(Slot, [Bound], targets, null!));
     }
 
     private static CliTypeIdentity Named(string name) => CliTypeIdentity.Named(new("Test"), "Test", name, false);

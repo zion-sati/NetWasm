@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -14,13 +15,22 @@ internal sealed class ContinuationDispatcherBuilder(IReachableBlockFinder reacha
 {
     private readonly IReachableBlockFinder _reachableBlocks = reachableBlocks ?? throw new ArgumentNullException(nameof(reachableBlocks));
 
-    public StructuredDispatcherDraft Build(
+    public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlow,
         ControlFlowStructuringState state,
         IEnumerable<int> targets,
         int end)
     {
         ArgumentNullException.ThrowIfNull(structuredControlFlow);
+        return StructureDispatcher(structuredControlFlow, state, targets, end);
+    }
+
+    private IEnumerable<HeapCall<object?>> StructureDispatcher(
+        IStructuredControlFlowBuilder structuredControlFlow,
+        ControlFlowStructuringState state,
+        IEnumerable<int> targets,
+        int end)
+    {
         var targetArray = targets.Distinct().Order().ToArray();
         var allowed = BlocksStarting.Between(state.Graph, targetArray[0], end);
         var component = targetArray
@@ -36,26 +46,27 @@ internal sealed class ContinuationDispatcherBuilder(IReachableBlockFinder reacha
         StructuredDispatcherDraft dispatcher;
         try
         {
-            dispatcher = structuredControlFlow.Build(
+            yield return HeapCall.Call(structuredControlFlow.Structure(
                 state,
                 null,
                 component,
                 allowed,
                 null,
-                []);
+                []));
+            dispatcher = state.Returned<StructuredDispatcherDraft>();
         }
         finally
         {
             state.FallsOutTo = enclosingFallsOutTo;
             state.EndLabelScope(enclosingScope);
         }
-        return dispatcher with
+        yield return HeapCall.Return<object?>(dispatcher with
         {
             Blocks = [.. dispatcher.Blocks.Select(block => block with
             {
                 IsOriginal = MarkContinuationOwnership(block),
             })],
-        };
+        });
 
         bool MarkContinuationOwnership(StructuredDispatcherBlockDraft block)
         {

@@ -45,9 +45,7 @@ export function createNetWasmWasiHost({
     loadArtifacts: async () => {
       if (typeof diagnosticArtifacts === "function")
         return diagnosticArtifacts();
-      if (diagnosticArtifacts !== null)
-        return diagnosticArtifacts;
-      throw new Error("Managed exception diagnostic artifacts were not supplied.");
+      return diagnosticArtifacts ?? null;
     },
   });
 

@@ -35,7 +35,7 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                     method.GenericArity == 0 && method.Signature.ParameterTypes.IsEmpty &&
                     method.Signature.ReturnType == CliValueKind.ManagedReference => RuntimeIntrinsic.ObjectClone,
                 ("System.String", "get_Length") => RuntimeIntrinsic.StringLength,
-                ("System.Array", "get_Length") => RuntimeIntrinsic.ArrayLength,
+                ("System.Array", "get_NativeLength") => RuntimeIntrinsic.ArrayNativeLength,
                 ("System.Array", "get_Rank") => RuntimeIntrinsic.ArrayRank,
                 ("System.Array", "GetLength") => RuntimeIntrinsic.ArrayGetLength,
                 ("System.Array", "GetLowerBound") => RuntimeIntrinsic.ArrayGetLowerBound,

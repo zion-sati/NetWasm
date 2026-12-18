@@ -40,7 +40,7 @@ internal sealed class PureReferenceComparisonClassifier(
                 // A beforefieldinit owner initializes on static field access, which the
                 // comparison grammar below excludes; calling the method does not trigger it.
                 _typeDefinitions.ResolveTypeIdentity(method.DeclaringType) is { IsBeforeFieldInit: false } owner &&
-                    owner.Methods.Any(key => _methods.GetMethod(key).Name == ".cctor"))
+                    owner.FindStaticConstructor(_methods) is not null)
             {
                 return null;
             }

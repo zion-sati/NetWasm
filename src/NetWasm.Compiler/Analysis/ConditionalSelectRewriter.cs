@@ -74,7 +74,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
         CilMethodBody body,
         Dictionary<int, int> indices,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int branchIndex,
         int earliestStart)
     {
@@ -205,7 +205,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
     private static int? OperandStart(
         CilMethodBody body,
         Dictionary<int, int> entries,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int branchIndex,
         int operands,
         int earliestStart)
@@ -271,7 +271,7 @@ internal sealed class ConditionalSelectRewriter(IControlFlowGraphBuilder graphs,
     // argument.
     private static Arm? ReadArm(
         CilMethodBody body,
-        ImmutableDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
+        StackDictionary entryStacks,
         int start,
         int end)
     {

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ControlFlow.Draft;
+using NetWasm.Compiler.ControlFlow.Structured;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 
@@ -10,7 +11,7 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 internal sealed class StructuredSequenceStepChain(
     ImmutableArray<IStructuredSequenceStepExecutor> steps) : IStructuredSequenceStepExecutor
 {
-    public StructuredSequenceStepResult Execute(
+    public IEnumerable<HeapCall<object?>> Structure(
         IStructuredControlFlowBuilder structuredControlFlowBuilder,
         ControlFlowStructuringState state,
         int currentBlockOffset,
@@ -21,22 +22,24 @@ internal sealed class StructuredSequenceStepChain(
     {
         foreach (var step in steps)
         {
-            var result = step.Execute(
+            yield return HeapCall.Call(step.Structure(
                 structuredControlFlowBuilder,
                 state,
                 currentBlockOffset,
                 stop,
                 allowed,
                 path,
-                regions);
+                regions));
+            var result = state.Returned<StructuredSequenceStepResult>();
             if (result.Disposition != StructuredSequenceStepDisposition.NotHandled)
             {
-                return result;
+                yield return HeapCall.Return<object?>(result);
+                yield break;
             }
         }
 
-        return new StructuredSequenceStepResult(
+        yield return HeapCall.Return<object?>(new StructuredSequenceStepResult(
             StructuredSequenceStepDisposition.NotHandled,
-            currentBlockOffset);
+            currentBlockOffset));
     }
 }

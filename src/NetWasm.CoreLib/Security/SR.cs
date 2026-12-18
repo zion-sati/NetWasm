@@ -16,6 +16,8 @@ namespace System.Security
         internal static string ArgumentOutOfRange_Capacity => global::System.SR.UsingResourceKeys() ? "ArgumentOutOfRange_Capacity" : "Capacity exceeds maximum capacity.";
         internal static string ArgumentOutOfRange_IndexString => global::System.SR.UsingResourceKeys() ? "ArgumentOutOfRange_IndexString" : "Index was out of range. Must be non-negative and less than the length of the string.";
         internal static string InvalidOperation_ReadOnly => global::System.SR.UsingResourceKeys() ? "InvalidOperation_ReadOnly" : "Instance is read-only.";
+        // PermissionSet's Deny, PermitOnly and ConvertPermissionSet.
+        internal static string PlatformNotSupported_CAS => global::System.SR.UsingResourceKeys() ? "PlatformNotSupported_CAS" : "Code Access Security is not supported on this platform.";
         internal static string Arg_SecurityException => global::System.SR.UsingResourceKeys() ? "Arg_SecurityException" : "Security error.";
         internal static string Verification_Exception => global::System.SR.UsingResourceKeys() ? "Verification_Exception" : "Operation could destabilize the runtime.";
 

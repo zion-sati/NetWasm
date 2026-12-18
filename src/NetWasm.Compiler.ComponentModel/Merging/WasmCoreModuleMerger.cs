@@ -47,6 +47,7 @@ public sealed class WasmCoreModuleMerger : IWasmCoreModuleMerger
             if (!names.TryAdd(input.Name, index))
                 throw WasmMergeRead.Invalid($"two modules to merge are both named '{input.Name}'");
             modules[index] = WasmMergeModule.Parse(input);
+            if (modules[index].UsesTypedReferences) throw WasmMergeRead.TypedReferences();
         }
         return new WasmMergePlan(modules, names, filter, keepNames).Write();
     }

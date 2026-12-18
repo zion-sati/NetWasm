@@ -110,27 +110,32 @@ internal sealed class CompilerComplexityMetricsCollector(
                 $"managed method emission metrics are missing for '{emissionIdentity}'");
         }
 
-        if (diagnosticLogger.IsEnabled(LogLevel.Trace) ||
-            diagnosticLogger.IsEnabled(LogLevel.Warning))
+        // A visit's path is spelled out only for a message that is logged.
+        var traces = diagnosticLogger.IsEnabled(LogLevel.Trace);
+        var warns = diagnosticLogger.IsEnabled(LogLevel.Warning);
+        if (traces || warns)
         {
             foreach (var visit in blockOwnershipAnalyzer.Analyze(structured))
             {
-                if (visit.FirstPath is null)
+                if (visit.FirstPlace is null)
                 {
-                    LogBlockOwnershipVisit(
-                        diagnosticLogger,
-                        displayIdentity,
-                        visit.BlockIndex,
-                        visit.Path,
-                        null);
+                    if (traces)
+                    {
+                        LogBlockOwnershipVisit(
+                            diagnosticLogger,
+                            displayIdentity,
+                            visit.BlockIndex,
+                            visit.Path,
+                            null);
+                    }
                 }
-                else
+                else if (warns)
                 {
                     LogDuplicateBlockOwnership(
                         diagnosticLogger,
                         displayIdentity,
                         visit.BlockIndex,
-                        visit.FirstPath,
+                        visit.FirstPlace.ToString(),
                         visit.Path,
                         null);
                 }
@@ -176,108 +181,93 @@ internal sealed class CompilerComplexityMetricsCollector(
     {
         public static StructuredBlockInventory Create(Structured.StructuredMethod method)
         {
-            var groups = new HashSet<Structured.StructuredExceptionGroupId>();
-            var synthetic = 0;
-            VisitSequence(method.Body);
-            return new(synthetic);
+            var count = new SyntheticBlockCounter(method);
+            count.Walk(method.Body, default);
+            return new(count.Synthetic);
+        }
 
-            void VisitSequence(Structured.StructuredSequence sequence)
+        // The blocks structuring adds, counted without recursion: an exception group's code is scheduled where its
+        // first region is.
+        private sealed class SyntheticBlockCounter(Structured.StructuredMethod method) :
+            Structured.StructuredSequenceWalker<ValueTuple>
+        {
+            private readonly HashSet<Structured.StructuredExceptionGroupId> _groups = [];
+
+            public int Synthetic { get; private set; }
+
+            protected override void VisitLeaf(Structured.StructuredRegion region, ValueTuple context)
             {
-                foreach (var region in sequence.Regions)
+                switch (region)
                 {
-                    switch (region)
-                    {
-                        case Structured.StructuredCode code:
-                            if (code.Occurrence.Role != Structured.StructuredBlockRole.Owner)
-                                synthetic++;
-                            break;
-                        case Structured.StructuredSwitch:
-                            synthetic++;
-                            break;
-                        case Structured.StructuredIf branch:
-                            synthetic++;
-                            VisitSequence(branch.WhenTrue);
-                            VisitSequence(branch.WhenFalse);
-                            break;
-                        case Structured.StructuredLoop loop:
-                            synthetic++;
-                            VisitSequence(loop.Body);
-                            VisitSequence(loop.ContinueBody);
-                            VisitSequence(loop.ExitBody);
-                            break;
-                        case Structured.StructuredPostTestLoop loop:
-                            synthetic++;
-                            VisitSequence(loop.Body);
-                            VisitSequence(loop.ContinueBody);
-                            VisitSequence(loop.ExitBody);
-                            break;
-                        case Structured.StructuredExceptionRegion exception:
-                            synthetic++;
-                            VisitGroup(
-                                exception.Group,
-                                exception.FallthroughContinuation);
-                            break;
-                        case Structured.StructuredDispatcher dispatcher:
-                            synthetic += 1 + dispatcher.Exits.Length +
-                                dispatcher.Blocks.Count(block =>
-                                    block.Occurrence.Role != Structured.StructuredBlockRole.Owner);
-                            foreach (var exit in dispatcher.Exits)
-                            {
-                                VisitSequence(exit.Body);
-                            }
-                            break;
-                        case Structured.StructuredLabeledBlock labeled:
-                            synthetic++;
-                            VisitSequence(labeled.Body);
-                            break;
-                        case Structured.StructuredLabeledLoop labeled:
-                            synthetic++;
-                            VisitSequence(labeled.Body);
-                            break;
-                        case Structured.StructuredLabelBranch:
-                            synthetic++;
-                            break;
-                        case Structured.StructuredLoopBreak or Structured.StructuredLoopContinue:
-                            synthetic++;
-                            break;
-                    }
+                    case Structured.StructuredCode code:
+                        if (code.Occurrence.Role != Structured.StructuredBlockRole.Owner)
+                            Synthetic++;
+                        break;
+                    case Structured.StructuredSwitch:
+                        Synthetic++;
+                        break;
+                    case Structured.StructuredExceptionRegion exception:
+                        Synthetic++;
+                        VisitGroup(exception.Group, exception.FallthroughContinuation);
+                        break;
+                    case Structured.StructuredLabelBranch:
+                        Synthetic++;
+                        break;
+                    case Structured.StructuredLoopBreak or Structured.StructuredLoopContinue:
+                        Synthetic++;
+                        break;
                 }
             }
 
-            void VisitGroup(
+            protected override void Enter(Structured.StructuredRegion region, ValueTuple context)
+            {
+                switch (region)
+                {
+                    case Structured.StructuredDispatcher dispatcher:
+                        Synthetic += 1 + dispatcher.Exits.Length +
+                            dispatcher.Blocks.Count(block =>
+                                block.Occurrence.Role != Structured.StructuredBlockRole.Owner);
+                        break;
+                    default:
+                        Synthetic++;
+                        break;
+                }
+            }
+
+            private void VisitGroup(
                 Structured.StructuredExceptionGroupId groupId,
                 Structured.StructuredContinuationId? fallthrough)
             {
-                if (!groups.Add(groupId))
+                if (!_groups.Add(groupId))
                 {
                     return;
                 }
                 var group = method.ExceptionGroups[groupId];
-                synthetic++;
+                Synthetic++;
                 foreach (var part in group.ProtectedParts)
                 {
                     if (part is Structured.StructuredExceptionCode code)
                     {
-                        VisitSequence(code.Body);
+                        Schedule(code.Body, default);
                     }
                     else if (part is Structured.StructuredNestedExceptionGroup nested)
                     {
-                        VisitGroup(nested.Group, null);
+                        Schedule(() => VisitGroup(nested.Group, null));
                     }
                 }
                 foreach (var clause in group.Clauses)
                 {
                     if (clause.FilterBody is not null)
                     {
-                        VisitSequence(clause.FilterBody);
+                        Schedule(clause.FilterBody, default);
                     }
-                    VisitSequence(clause.HandlerBody);
+                    Schedule(clause.HandlerBody, default);
                 }
                 for (var index = 0; index < group.NormalContinuations.Length; index++)
                 {
                     if (group.NormalContinuations[index].Id != fallthrough)
                     {
-                        VisitSequence(group.NormalContinuations[index].Body);
+                        Schedule(group.NormalContinuations[index].Body, default);
                     }
                 }
             }

@@ -36,8 +36,10 @@ internal sealed class ExecutionPlannerFixture :
     internal IObjectArrayDelegateAdapterPlanner AdapterPlanner() => new ObjectArrayDelegateAdapterPlanner(
         this, this, this, this, this, this, this);
 
+    internal IMemberExecutionDemandClassifier DemandClassifier() => new MemberExecutionDemandClassifier(this);
+
     internal IMemberExecutionPlanner MemberPlanner() => new MemberExecutionPlanner(
-        this, this, this, this, this, this, this, this);
+        DemandClassifier(), this, this, this, this, this, this, this, this);
 
     public CliTypeIdentity? Resolve(CliTypeIdentity type) => NullableTypes.GetValueOrDefault(type);
 

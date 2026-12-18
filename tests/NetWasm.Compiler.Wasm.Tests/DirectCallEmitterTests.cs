@@ -15,13 +15,16 @@ using static EmitterTestSupport;
 
 public sealed class DirectCallEmitterTests
 {
+    // A strict type's static methods and constructors run its initializer first, where it declares one to run.
     [Theory]
-    [InlineData(true, "Method", true)]
-    [InlineData(true, ".cctor", false)]
-    [InlineData(false, "Method", false)]
-    [InlineData(false, ".ctor", true)]
+    [InlineData(true, "Method", true, true)]
+    [InlineData(true, "Method", false, false)]
+    [InlineData(true, ".cctor", true, false)]
+    [InlineData(false, "Method", true, false)]
+    [InlineData(false, ".ctor", true, true)]
+    [InlineData(false, ".ctor", false, false)]
     public void StaticMethodsAndConstructorsTriggerInitializationButReferenceInstanceCallsDoNot(
-        bool isStatic, string name, bool expected)
+        bool isStatic, string name, bool initializer, bool expected)
     {
         var program = new FakeProgram();
         var layouts = new RecordingLayoutProvider();
@@ -38,7 +41,8 @@ public sealed class DirectCallEmitterTests
         var initialization = new RecordingInitialization();
         var emitter = Assert.IsAssignableFrom<ICallEmitter>(new DirectCallEmitter(layouts, layouts,
             new ImplicitExceptionEmitter(layouts), initialization,
-            new MethodInitializationTriggerClassifier(program), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()));
+            Triggers(program, initializer),
+            new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()));
 
         emitter.Emit(new(instruction, method, 0, isStatic ? 0 : 1),
             GetCodeWriter(instruction), CreateIndices(program));
@@ -452,7 +456,9 @@ public sealed class DirectCallEmitterTests
                 layouts,
                 new ImplicitExceptionEmitter(layouts),
                 new RecordingInitialization(),
-                new MethodInitializationTriggerClassifier(new FakeProgram()), new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
+                new MethodInitializationTriggerClassifier(
+                    new FakeProgram(), new PreciseStaticConstructorClassifier(new FakeProgram())),
+                new NetWasm.Compiler.Wasm.Emission.StructResults.StackArgumentConventionFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.BufferResultConventionFactory()),
         }.Cast<ICallEmitter>().Single();
 
     private sealed class RecordingInitialization : IStaticInitializationEmitter
@@ -469,6 +475,12 @@ public sealed class DirectCallEmitterTests
         }
     }
 
+    private static MethodInitializationTriggerClassifier Triggers(FakeProgram program, bool initializer)
+    {
+        var types = new WithInitializer(program, initializer);
+        return new(types, new PreciseStaticConstructorClassifier(types));
+    }
+
     private static FunctionIndexResolver CreateIndices(FakeProgram program) => new(
         program,
         program,
@@ -481,4 +493,20 @@ public sealed class DirectCallEmitterTests
             [],
             [],
             []));
+
+    // The fake program's type, with a type initializer when asked for one.
+    private sealed class WithInitializer(FakeProgram program, bool initializer) : ITypeRepository, IMethodRepository
+    {
+        private static readonly EntityKey InitializerKey = Key(0x06000010);
+
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key)
+        {
+            var type = program.GetTypeDefinition(key);
+            return initializer ? type with { Methods = [.. type.Methods, InitializerKey] } : type;
+        }
+
+        public MethodDefinitionModel GetMethod(EntityKey key) => key == InitializerKey
+            ? program.GetMethod(EntryKey) with { Key = InitializerKey, Name = ".cctor" }
+            : program.GetMethod(key);
+    }
 }

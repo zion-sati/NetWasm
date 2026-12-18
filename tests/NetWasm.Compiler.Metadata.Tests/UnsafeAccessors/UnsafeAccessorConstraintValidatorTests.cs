@@ -25,6 +25,10 @@ public sealed class UnsafeAccessorConstraintValidatorTests
     private static readonly CliTypeIdentity ForeignNullable = CliTypeIdentity.Named(new("Foreign"), "System", "Nullable`1", true);
     private static readonly CliTypeIdentity PrivateConstructorStruct = Type("PrivateConstructorStruct", true);
     private static readonly CliTypeIdentity PublicConstructorStruct = Type("PublicConstructorStruct", true);
+    private static readonly CliTypeIdentity ConstructibleClass = Type("Constructible");
+    private static readonly CliTypeIdentity AbstractClass = Type("Abstract");
+    private static readonly CliTypeIdentity RefStruct = Type("RefStruct", true);
+    private const GenericParameterAttributes ByRefLike = GenericParameterAttributes.AllowByRefLike;
 
     [Theory]
     [InlineData(Reference, Reference, true)]
@@ -173,6 +177,81 @@ public sealed class UnsafeAccessorConstraintValidatorTests
         Assert.False(fixture.Create().Validate(accessor, MethodParameters(Parameter(0, ValueType))));
     }
 
+    // MakeGenericType's check of a concrete argument (typedesc.cpp, SatisfiesConstraints).
+    [Theory]
+    [InlineData("class", Reference, true)]
+    [InlineData("interface", Reference, true)]
+    [InlineData("array", Reference, true)]
+    [InlineData("struct", Reference, false)]
+    [InlineData("struct", Value, true)]
+    [InlineData("int", Value, true)]
+    [InlineData("nullable", Value, false)]
+    [InlineData("foreign-nullable", Value, true)]
+    [InlineData("class", Value, false)]
+    [InlineData("struct", Constructor, true)]
+    [InlineData("nullable", Constructor, true)]
+    [InlineData("constructible", Constructor, true)]
+    [InlineData("class", Constructor, false)]
+    [InlineData("abstract", Constructor, false)]
+    [InlineData("interface", Constructor, false)]
+    [InlineData("array", Constructor, false)]
+    [InlineData("generic-class", Constructor, false)]
+    [InlineData("ref-struct", GenericParameterAttributes.None, false)]
+    [InlineData("ref-struct", ByRefLike, true)]
+    [InlineData("ref-struct", ByRefLike | Value, true)]
+    [InlineData("struct", ByRefLike, true)]
+    public void ConcreteArgumentsMeetSpecialConstraintsAsMakeGenericTypeChecks(string shape, GenericParameterAttributes required,
+        bool expected)
+    {
+        var argument = shape switch
+        {
+            "class" => ReferenceClass,
+            "interface" => Interface,
+            "array" => CliTypeIdentity.SzArray(Struct),
+            "struct" => Struct,
+            "int" => CliTypeIdentity.FromStackKind(CliValueKind.I4),
+            "nullable" => Nullable,
+            "foreign-nullable" => ForeignNullable,
+            "constructible" => ConstructibleClass,
+            "abstract" => AbstractClass,
+            "generic-class" => CliTypeIdentity.GenericInstantiation(ReferenceClass, [Struct]),
+            "ref-struct" => RefStruct,
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+        var fixture = new Fixture();
+        Assert.Equal(expected, fixture.Create().Validate(TypeParameters(), Parameter(required), argument));
+    }
+
+    [Fact]
+    public void ConcreteArgumentsConvertToEachConstraintType()
+    {
+        var validator = new Fixture().Create();
+        var none = TypeParameters();
+        Assert.True(validator.Validate(none, Parameter(0, Object, ValueType), Struct));
+        Assert.True(validator.Validate(none, Parameter(0, Interface), DerivedInterface));
+        Assert.False(validator.Validate(none, Parameter(0, Interface, OtherInterface), DerivedInterface));
+        Assert.False(validator.Validate(none, Parameter(0, ValueType), ReferenceClass));
+    }
+
+    // An argument that is one of the accessor's type parameters meets the constraints through its own.
+    [Fact]
+    public void TypeParameterArgumentsMeetConstraintsThroughTheirOwn()
+    {
+        var validator = new Fixture().Create();
+        var accessor = new UnsafeAccessorGenericConstraints(
+            [Parameter(Reference), Parameter(0, DerivedInterface), Parameter(ByRefLike)], [Parameter(Value)]);
+        Assert.True(validator.Validate(accessor, Parameter(Reference), TypeVariable(0)));
+        Assert.False(validator.Validate(accessor, Parameter(Value), TypeVariable(0)));
+        Assert.True(validator.Validate(accessor, Parameter(0, Interface), TypeVariable(1)));
+        Assert.False(validator.Validate(accessor, Parameter(Reference), TypeVariable(1)));
+        Assert.True(validator.Validate(accessor, Parameter(0, Object), TypeVariable(1)));
+        Assert.True(validator.Validate(accessor, Parameter(Value | Constructor, ValueType), Variable(0)));
+        Assert.False(validator.Validate(accessor, Parameter(), TypeVariable(2)));
+        Assert.True(validator.Validate(accessor, Parameter(ByRefLike), TypeVariable(2)));
+        Assert.False(validator.Validate(accessor, Parameter(), TypeVariable(3)));
+        Assert.False(validator.Validate(accessor, Parameter(), Variable(1)));
+    }
+
     [Fact]
     public void MissingModelsFailAtTheContractBoundary()
     {
@@ -180,6 +259,9 @@ public sealed class UnsafeAccessorConstraintValidatorTests
         var validator = fixture.Create();
         Assert.Throws<ArgumentNullException>(() => validator.Validate(null!, MethodParameters()));
         Assert.Throws<ArgumentNullException>(() => validator.Validate(MethodParameters(), null!));
+        Assert.Throws<ArgumentNullException>(() => validator.Validate(null!, Parameter(), Object));
+        Assert.Throws<ArgumentNullException>(() => validator.Validate(MethodParameters(), null!, Object));
+        Assert.Throws<ArgumentNullException>(() => validator.Validate(MethodParameters(), Parameter(), null!));
     }
 
     private static CliTypeIdentity Type(string name, bool value = false) => CliTypeIdentity.Named(new("Core"), "System", name, value);
@@ -197,7 +279,8 @@ public sealed class UnsafeAccessorConstraintValidatorTests
         internal Fixture()
         {
             foreach (var type in new[] { Object, ValueType, Enum, Interface, DerivedInterface, OtherInterface,
-                ReferenceClass, Struct, Nullable, ForeignNullable, PrivateConstructorStruct, PublicConstructorStruct })
+                ReferenceClass, Struct, Nullable, ForeignNullable, PrivateConstructorStruct, PublicConstructorStruct,
+                ConstructibleClass, AbstractClass, RefStruct })
             {
                 var key = new EntityKey(type.Assembly ?? new("Core"), 0x02000001 + _types.Count);
                 var methods = ImmutableArray<EntityKey>.Empty;
@@ -210,8 +293,17 @@ public sealed class UnsafeAccessorConstraintValidatorTests
                 }
                 if (type.Equals(PrivateConstructorStruct) || type.Equals(PublicConstructorStruct))
                     methods = [AddMethod(key, ".ctor", false, type.Equals(PublicConstructorStruct), [])];
+                // A class whose public constructors all take arguments, or are static, has no default one.
+                if (type.Equals(ReferenceClass))
+                    methods = [AddMethod(key, ".ctor", false, true, [Object]), AddMethod(key, ".cctor", true, false, [])];
+                if (type.Equals(ConstructibleClass) || type.Equals(AbstractClass))
+                    methods = [AddMethod(key, "Other", false, true, []), AddMethod(key, ".ctor", false, true, [])];
                 _types.Add(type, new(key, "System", type.FullName is { } fullName ? fullName[7..] : "Object", type.IsValueType, [], methods)
-                { IsInterface = type.Equals(Interface) || type.Equals(DerivedInterface) || type.Equals(OtherInterface) });
+                {
+                    IsInterface = type.Equals(Interface) || type.Equals(DerivedInterface) || type.Equals(OtherInterface),
+                    IsAbstract = type.Equals(AbstractClass) || type.Equals(Interface),
+                    IsByRefLike = type.Equals(RefStruct),
+                });
             }
         }
 
@@ -225,7 +317,10 @@ public sealed class UnsafeAccessorConstraintValidatorTests
         public bool IsAssignable(CliTypeIdentity source, CliTypeIdentity target, UnsafeAccessorGenericConstraints constraints) => source.Equals(target) ||
             source.Equals(DerivedInterface) && target.Equals(Interface) ||
             (source.IsValueType || source.Equals(Enum)) && target.Equals(ValueType);
-        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) => _types[identity];
+        public TypeDefinitionModel ResolveTypeIdentity(CliTypeIdentity identity) =>
+            identity.Shape == CliTypeShape.Primitive
+                ? new(new(new("Core"), 0x02000100), "System", "Int32", true, [], [])
+                : _types[identity.Shape == CliTypeShape.GenericInstantiation ? identity.ElementType! : identity];
         public MethodDefinitionModel GetMethod(EntityKey key) => _methods[key];
 
         private EntityKey AddMethod(EntityKey owner, string name, bool isStatic, bool isPublic, ImmutableArray<CliTypeIdentity> parameters)

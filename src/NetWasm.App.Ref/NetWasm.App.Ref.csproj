@@ -70,12 +70,14 @@
   <UsingTask TaskName="NetWasm.Sdk.Pack.References.GenerateFrameworkFacadesTask"
              AssemblyFile="$(NetWasmPackTaskOutput)" />
   <!-- Contracts NetWasm.App owns only in part that still get a facade: the .NET Framework and .NET Standard 1.x
-       contract names, whose missing types (Registry, ArgIterator, code access security, GDI+, WPF and syndication)
-       no .NET Standard library names; and System.Runtime.InteropServices.JavaScript, whose interop attributes and
+       contract names, whose missing types (Registry, ArgIterator, GDI+, WPF, syndication, and the code access
+       security types mscorlib forwards to System.Security.Permissions, whose package defines them) no .NET Standard
+       library names; and System.Runtime.InteropServices.JavaScript, whose interop attributes and
        JSObject a net8.0 or later package names and which has no package beyond .NET Standard 1.x, whose
        implementation the framework's newer identity wins over. Other partial contracts, such as
        System.Reflection.TypeExtensions and System.Security.Cryptography.Cng, also ship as packages, which keep their
-       implementations. -->
+       implementations. System.Runtime's own code access security types (IStackWalk, PermissionSet and
+       PermissionState), which System.Security.Permissions' net6.0 and later builds name, are CoreLib's. -->
   <ItemGroup>
     <NetWasmLegacyFacadeContract Include="mscorlib;System;System.Core;System.Data;System.Drawing;System.Net;System.Runtime;System.Runtime.Extensions;System.Runtime.Serialization;System.ServiceModel.Web;System.Transactions;System.Linq.Expressions;System.Net.NameResolution;System.Net.WebClient;System.Reflection.Emit;System.Security.Cryptography.Algorithms;System.Runtime.InteropServices.JavaScript;WindowsBase" />
   </ItemGroup>

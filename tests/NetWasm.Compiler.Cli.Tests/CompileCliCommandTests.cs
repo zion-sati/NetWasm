@@ -142,7 +142,7 @@ public sealed class CompileCliCommandTests
             "-referenceorigin:view.dll;package=Framework.Backport;version=4.5.5;original=contract.dll",
             "-export:add=Example.Math::Add", "-platform:wasm64", "-optimize:O3", "-pathmap:/src=/_/",
             "-source:Entry.cs", "-interopmanifest:interop.json", "-runtimelayout:layout.json",
-            "-compilermetadata:metadata.json", "-typesymbols:app.wasm.type-symbols", "-typenames+", "-gc:NetWasmGen",
+            "-compilermetadata:metadata.json", "-typesymbols:app.wasm.type-symbols", "-typenames:Full", "-gc:NetWasmGen",
             "-methodsymbols:app.wasm.method-symbols", "-callbackobject:native/callbacks.o", "-wit:contract.wit",
             "-world:example:test/test", "-importmodule:host_ui", "-diagnostictrace:trace.json",
             "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Trace", "-jsexportboundary+",
@@ -251,6 +251,46 @@ public sealed class CompileCliCommandTests
         Assert.Equal("metadata.json", request.CompilerMetadataPath);
         Assert.Equal("app.wasm.type-symbols", request.TypeSymbolsPath);
         Assert.Equal("app.wasm.method-symbols", request.MethodSymbolsPath);
+    }
+
+    // Only Full makes the program read names; ExceptionTypeNamesOnly still writes the exception types' names for the
+    // host's crash reports (a product decision, not an oversight), and None writes no sidecar at all.
+    [Theory]
+    [InlineData("Full", true)]
+    [InlineData("ExceptionTypeNamesOnly", false)]
+    public void OnlyFullMakesTheProgramReadNames(string scope, bool reads)
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("Worker.dll", "-out:worker.wasm", "-target:library", $"-typenames:{scope}",
+            "-typesymbols:worker.wasm.type-symbols");
+
+        Assert.Equal(reads, harness.Sessions.Options!.EmitTypeNames);
+        Assert.Equal("worker.wasm.type-symbols", harness.Artifacts.Request!.TypeSymbolsPath);
+    }
+
+    [Fact]
+    public void NoneWritesNoTypeSymbols()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        harness.Run("Worker.dll", "-out:worker.wasm", "-target:library", "-typenames:None");
+
+        Assert.False(harness.Sessions.Options!.EmitTypeNames);
+        Assert.Null(harness.Artifacts.Request!.TypeSymbolsPath);
+    }
+
+    [Fact]
+    public void NoneRejectsATypeSymbolsPath()
+    {
+        var harness = new Harness(entryPoint: null);
+
+        var exception = Assert.Throws<CompilerException>(() => harness.Run(
+            "Worker.dll", "-out:worker.wasm", "-target:library", "-typenames:None", "-typesymbols:worker.wasm.type-symbols"));
+
+        Assert.Equal(DiagnosticCode.InvalidCommandLine, exception.Diagnostic.Code);
+        Assert.Equal("-typenames:None writes no type-symbols sidecar; remove -typesymbols", exception.Diagnostic.Message);
+        Assert.Null(harness.Sessions.Options);
     }
 
     [Fact]

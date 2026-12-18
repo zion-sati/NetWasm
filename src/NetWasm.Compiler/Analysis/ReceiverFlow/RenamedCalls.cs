@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
@@ -27,6 +28,9 @@ internal sealed class RenamedCalls
 
     // The caller's renamed calls by offset, or null where it has none.
     internal IReadOnlyDictionary<int, RenamedCall>? Of(string caller) => _callers.GetValueOrDefault(caller);
+
+    // Every renamed call, for the receiver flow's later builds to admit what reached each at the slot use it names now.
+    internal IEnumerable<RenamedCall> All => _callers.Values.SelectMany(static calls => calls.Values);
 }
 
 internal sealed record RenamedCall(string Site, string Declaration, string Method);

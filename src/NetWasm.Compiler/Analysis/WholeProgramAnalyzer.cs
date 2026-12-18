@@ -33,7 +33,6 @@ internal sealed class ReachabilityClosureBuilder(
     IAnalysisStepRecorder steps,
     ICompilerMemoryReleaser memory,
     ReceiverFlow.IClosureReceiverFlowFactory receiverFlows,
-    ReceiverFlow.IMethodFlowContributionRecorder flowContributions,
     TypeSwitches.ITypeSwitchFolder typeSwitches,
     TypeSwitches.ITypeObjectProducibilityAnalyzer typeSwitchCheck) : IReachabilityClosureBuilder
 {
@@ -41,8 +40,6 @@ internal sealed class ReachabilityClosureBuilder(
         throw new ArgumentNullException(nameof(typeSwitchCheck));
     private readonly TypeSwitches.ITypeSwitchFolder _typeSwitches = typeSwitches ??
         throw new ArgumentNullException(nameof(typeSwitches));
-    private readonly ReceiverFlow.IMethodFlowContributionRecorder _flowContributions = flowContributions ??
-        throw new ArgumentNullException(nameof(flowContributions));
     private readonly IReachabilitySessionFactory _sessions = sessions ??
         throw new ArgumentNullException(nameof(sessions));
     private readonly IReachabilityRootSeeder _roots = roots ??
@@ -93,7 +90,7 @@ internal sealed class ReachabilityClosureBuilder(
             _delegateTypes,
             _typeTestPlanner));
         if (!folded.IsEmpty) _steps.Record("type switch check", () => Check(program, folded));
-        return _steps.Record("flow contributions", () => _flowContributions.Record(program)) with
+        return program with
         {
             ModuleInitializers = _moduleInitializerOrderer.Order(program.ModuleInitializers),
         };

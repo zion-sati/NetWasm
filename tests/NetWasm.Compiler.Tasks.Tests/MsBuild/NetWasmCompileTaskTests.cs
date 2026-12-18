@@ -37,7 +37,7 @@ public sealed class NetWasmCompileTaskTests
         task.Sources = [new TaskItem("Program.cs")];
         task.TypeSymbolsPath = "app.wasm.type-symbols";
         task.EmitStackTrace = true;
-        task.EmitTypeNames = true;
+        task.TypeNames = "Full";
         task.GarbageCollector = "NetWasmGen";
         task.MethodSymbolsPath = "app.wasm.method-symbols";
         task.WitPath = "app.wit";
@@ -80,7 +80,7 @@ public sealed class NetWasmCompileTaskTests
                 "-referenceorigin:contract-view.dll;package=Framework.Backport;version=4.5.5;original=original-contract.dll",
                 "-source:Program.cs", "-runtimelayout:layout.json",
                 "-interopmanifest:interop.json", "-compilermetadata:metadata.json", "-callbackobject:app.callbacks.o",
-                "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames+",
+                "-typesymbols:app.wasm.type-symbols", "-methodsymbols:app.wasm.method-symbols", "-typenames:Full",
                 "-gc:NetWasmGen", "-wit:app.wit",
                 "-world:example:app/app", "-importmodule:host_ui", "-diagnostictrace:trace.json",
                 "-diagnosticlog:compiler.jsonl", "-diagnosticloglevel:Information", "-jsexportboundary+",
@@ -117,7 +117,7 @@ public sealed class NetWasmCompileTaskTests
         task.MetadataReferences[0].SetMetadata("NetWasmOriginalReference", "original-contract.dll");
         task.Sources = [new TaskItem("Program.cs")];
         task.TypeSymbolsPath = "app.wasm.type-symbols";
-        task.EmitTypeNames = true;
+        task.TypeNames = "Full";
         task.MethodSymbolsPath = "app.wasm.method-symbols";
         task.WitPath = "app.wit";
         task.WitWorld = "example:app/app";
@@ -237,6 +237,19 @@ public sealed class NetWasmCompileTaskTests
             item.SetMetadata("WasmTarget", target);
             return item;
         }
+    }
+
+    // NetWasmTypeNames reaches nwc by name; nwc derives what it writes and whether the program reads names.
+    [Theory]
+    [InlineData("Full")]
+    [InlineData("ExceptionTypeNamesOnly")]
+    [InlineData("None")]
+    public void PassesTheTypeNameScopeByName(string scope)
+    {
+        var task = CreateTask();
+        task.TypeNames = scope;
+
+        Assert.Contains($"-typenames:{scope}", Lines(task.ResponseFileCommands));
     }
 
     [Fact]

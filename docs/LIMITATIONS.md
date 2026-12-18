@@ -69,7 +69,8 @@ evidence of support.
 - WASI needs an engine that implements the Component Model and WASI 0.3, or
   NetWasm's own Node.js and browser hosts. NetWasm never uses WASI Preview 1.
   An engine without the Component Model can load a plain core module, which
-  imports only its world's functions and has no WASI: .NET APIs that need a
+  imports only its world's functions (and NetWasm's random bits when it uses
+  randomized hashing) and has no WASI: .NET APIs that need a
   system service throw `PlatformNotSupportedException` there.
 - NetWasm can emit and validate wasm64 **core modules**, but cannot currently
   package them as WebAssembly Components. The stable component encoder,

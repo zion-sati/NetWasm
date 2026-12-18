@@ -2,8 +2,11 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Frozen;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
 
@@ -60,6 +63,33 @@ internal sealed class ReplayLookup<TKey, TValue>(UnitAnswers answers, UnitQueryK
         var lookup = answers.Get<UnitLookup<TValue>>(kind, keyText(key));
         value = lookup.Value!;
         return lookup.Found;
+    }
+}
+
+/// <summary>
+/// Static initializer guards answered from the last compile's units, each calling its initializer's function in the
+/// last compile's module. A unit relocates its guard calls by symbol, as it does any call, so it restores across a
+/// compile that moves the guards' functions and keeps no index; the last compile's plans give it. The last compile
+/// planned a function for every guard it had (StaticInitializerFunctionPlanner), as emission requires, so a guard it
+/// has none for cannot be replayed.
+/// </summary>
+internal sealed class ReplayStaticInitializerGuards(IEntryLookup<string, StaticInitializerGuard> guards,
+    StaticInitializerFunctionPlan? functions) : IEntryLookup<string, StaticInitializerGuard>
+{
+    private readonly FrozenDictionary<string, int> _functions = (functions?.Initializers ?? []).ToFrozenDictionary(
+        static initializer => initializer.Key, static initializer => initializer.FunctionIndex, StringComparer.Ordinal);
+
+    public bool TryGetValue(string key, [MaybeNullWhen(false)] out StaticInitializerGuard value)
+    {
+        if (!guards.TryGetValue(key, out var guard))
+        {
+            value = null;
+            return false;
+        }
+        value = _functions.TryGetValue(key, out var index)
+            ? guard with { FunctionIndex = OptionalFunctionIndex.At(index) }
+            : throw new UnitReplayMissException($"The last compile has no initializer function for the guard '{key}'.");
+        return true;
     }
 }
 

@@ -201,7 +201,7 @@ public sealed class CompiledUnitCapturerTests
 
     private static (CompiledUnitState State, ManagedBodyEmission Emission, MethodRootMap RootMap, string Identity) Captured(
         Action<CompiledUnitState, string>? arrange = null, ManagedBodyEmission? emission = null, Scanner? scanner = null,
-        bool body = true)
+        bool body = true, bool prepare = false)
     {
         var method = UnitActorFixture.Method();
         var state = body ? UnitActorFixture.State(method) : UnitActorFixture.State();
@@ -210,6 +210,7 @@ public sealed class CompiledUnitCapturerTests
         arrange?.Invoke(state, identity);
         var rootMap = UnitActorFixture.RootMap(method);
         emission ??= UnitActorFixture.Emission(Body);
+        if (prepare) new CompiledUnitPreparer(state).Prepare([(identity, emission)]);
         new CompiledUnitCapturer(state, scanner ?? new Scanner(Calls), new NoGroups())
             .Capture(identity, emission, UnitActorFixture.Structured(method), rootMap);
         return (state, emission, rootMap, identity);
@@ -245,6 +246,26 @@ public sealed class CompiledUnitCapturerTests
         var unit = Assert.Single(UnitActorFixture.Emitted(state));
         Assert.Equal(UnitRootMapFormat.Write(rootMap), unit.RootMap);
         Assert.Equal(facts, unit.RootMapDependencies);
+    }
+
+    // Preparing a unit, with its root map's facts when this compile recorded them, changes nothing it writes.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void APreparedUnitWritesTheBytesOfOneCapturedInTurn(bool rooted)
+    {
+        ImmutableArray<UnitDependency> facts = [new(UnitQueryKind.AllocatingMethod, "UnitActors:0x06000002", new(1, 1))];
+        void Arrange(CompiledUnitState state, string identity)
+        {
+            if (rooted) state.RootMapDependencies[identity] = facts;
+        }
+
+        var (inTurn, _, _, _) = Captured(Arrange);
+        var (prepared, _, _, _) = Captured(Arrange, prepare: true);
+
+        Assert.Equal(rooted, Assert.Single(UnitActorFixture.Emitted(prepared)).RootMap is not null);
+        Assert.Equal(UnitActorFixture.Pinned(inTurn.EmittedSegments.Writers[^1]),
+            UnitActorFixture.Pinned(prepared.EmittedSegments.Writers[^1]));
     }
 
     // A root map taken from a unit keeps that unit's facts; one whose unit cannot be read keeps none.

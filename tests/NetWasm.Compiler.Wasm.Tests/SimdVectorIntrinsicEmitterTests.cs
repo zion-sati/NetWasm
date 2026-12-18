@@ -25,7 +25,7 @@ public sealed class SimdVectorIntrinsicEmitterTests
         { RuntimeIntrinsic.SimdConvert, "i1", "i1" },
         { RuntimeIntrinsic.SimdWidenLower, "i8", "i8" },
         { RuntimeIntrinsic.SimdNarrow, "i1", "i1" },
-        { RuntimeIntrinsic.ArrayLength, "i4", "i4" },
+        { RuntimeIntrinsic.ArrayNativeLength, "i4", "i4" },
     };
 
     [Theory]
@@ -34,7 +34,7 @@ public sealed class SimdVectorIntrinsicEmitterTests
     {
         var source = Vector(from);
         var result = Vector(to);
-        var binary = intrinsic is RuntimeIntrinsic.SimdNarrow or RuntimeIntrinsic.ArrayLength;
+        var binary = intrinsic is RuntimeIntrinsic.SimdNarrow or RuntimeIntrinsic.ArrayNativeLength;
         CliTypeIdentity[] parameters = binary ? [source, source] : [source];
         var signature = MethodSignatureModel.Create(result, parameters);
         var instruction = CreateInstructionRequest(CilOperation.Call,
@@ -46,7 +46,7 @@ public sealed class SimdVectorIntrinsicEmitterTests
             new CallEmissionRequest(instruction, method, 0, parameters.Length),
             intrinsic, null, WasmTargetLayout.Wasm32, CreateFunctionIndexResolver());
         // Binary's other operations reach the arithmetic family's last case.
-        IRuntimeIntrinsicEmitter emitter = intrinsic == RuntimeIntrinsic.ArrayLength
+        IRuntimeIntrinsicEmitter emitter = intrinsic == RuntimeIntrinsic.ArrayNativeLength
             ? new SimdVectorArithmeticIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions()), new NoExceptions())
             : new SimdVectorConversionIntrinsicEmitter(new SimdVectorLaneGuard(new NoExceptions()));
 

@@ -1137,7 +1137,8 @@ public sealed class WholeProgramAnalyzerDirectTests
                 fieldRepository,
                 new FinalizerResolver(typeDefinitions, methods, baseTypes),
                 Imports,
-                new MethodInitializationTriggerClassifier(typeRepository),
+                new MethodInitializationTriggerClassifier(
+                    typeRepository, new PreciseStaticConstructorClassifier(methods)),
                 new NoIntrinsicAddressBodyPlanner(),
                 methodInstances,
                 methods,
@@ -1170,7 +1171,7 @@ public sealed class WholeProgramAnalyzerDirectTests
                     typeDefinitions, typeIdentities, AdapterPlanner ?? new EmptyObjectArrayDelegateAdapterPlanner(),
                     UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
-                    new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
+                    new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,
                     new DispatchTargetBodyClassifier(new NoRuntimeIntrinsics())),
                 Make<TypeFactsReachabilityExpander>(typeFacts, typeIdentities, VerifiesRoundReuse),
                 UnrecordedAnalysisSteps.Instance);
@@ -1189,7 +1190,6 @@ public sealed class WholeProgramAnalyzerDirectTests
                     growth: 0,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
                 new TypeDispatchReceiverFlows(),
-                new NetWasm.Compiler.Analysis.ReceiverFlow.NoMethodFlowContributions(),
                 FoldedTypes is { } folded ? new FixedTypeSwitchFolds(folded) : new NoTypeSwitchFolds(),
                 TypeSwitchCheck ?? new NetWasm.Compiler.Analysis.TypeSwitches.TypeObjectProducibilityAnalyzer(typeFacts));
 
@@ -1707,6 +1707,12 @@ public sealed class WholeProgramAnalyzerDirectTests
             intrinsic = default;
             return false;
         }
+    }
+
+    // No method asks for member execution; the fixed planner's plan stands.
+    private sealed class NoMemberExecutionDemands : IMemberExecutionDemandClassifier
+    {
+        public RuntimeIntrinsic? Classify(MethodInstanceModel method) => null;
     }
 
     private sealed class FixedMemberExecutionPlanner(MemberExecutionPlan plan) : IMemberExecutionPlanner

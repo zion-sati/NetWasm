@@ -29,6 +29,26 @@ public sealed class SequentialProtectedBlockStructuringTests
         Assert.Equal(blocks, method.TopLevelExceptionGroups.Length);
     }
 
+    // Twice the row structures with about twice the allocation. Each domain's dominance analysis gathered every
+    // handler's first block from all of the method's exception regions, so a row of n handlers cost n times n.
+    [Fact]
+    public void DoublingTheRowAboutDoublesTheStructuringWork()
+    {
+        Allocated(16);
+        var shorter = Allocated(1_000);
+        var longer = Allocated(2_000);
+
+        Assert.InRange((double)longer / shorter, 1.5, 2.5);
+    }
+
+    private static long Allocated(int blocks)
+    {
+        var body = Row(blocks);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Structurize(body);
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
     // Block k: try { if (x != 0) goto Early; } catch { } goto Next; Early: goto Exit; Next: nop, then block k + 1.
     // Exit: return.
     private static CilMethodBody Row(int blocks)

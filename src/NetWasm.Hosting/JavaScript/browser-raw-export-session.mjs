@@ -16,6 +16,7 @@ import { prepareRawNetWasmInterop } from "./raw-interop-preparation.mjs";
 import { openRawExportSession } from "./raw-export-session.mjs";
 import { createScopeReleaseCommand } from "./scope-release-command.mjs";
 import { selectProgramSidecars } from "./program-sidecar-selector.mjs";
+import { createSharedSidecarReads } from "./shared-sidecar-reads.mjs";
 
 const optionKeys = [
   "configuration", "consumerModules", "manifestUrl", "platform", "platformProviderCatalog",
@@ -128,8 +129,12 @@ export function createBrowserRawExportSession(options) {
           || manifest.executionContract !== jsExportExecutionContract) {
         throw new TypeError("browser raw export-session deployment identity is invalid");
       }
+      // The loader reads the symbols files first and the sidecar mount after it; both read through this open's
+      // shared reads, so each file is read once.
+      const sharedReads = createSharedSidecarReads();
       const loaded = await loadArtifacts(Object.freeze({
         artifacts: manifest.artifacts,
+        sharedReads,
         signal: null,
       }));
       if (loaded.abi.target !== manifest.target) {
@@ -156,7 +161,7 @@ export function createBrowserRawExportSession(options) {
             mountReadOnlyFile: filesystem.mountReadOnlyFile,
           }),
         });
-        const mount = await materializeSidecars(Object.freeze({ selection, signal: null }));
+        const mount = await materializeSidecars(Object.freeze({ selection, sharedReads, signal: null }));
         if (mount !== null) releaseActions.push(mount.release);
       }
 

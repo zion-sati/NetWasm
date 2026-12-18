@@ -99,18 +99,21 @@ export function createManagedExceptionEventReporter(options) {
 
     artifactsPromise ??= loadAndValidateArtifacts(loadArtifacts);
     let enrichment;
-    // The program's type-symbols sidecar names every exception type it can throw (issue 225); without it the
-    // type reads as its ID, as in the program.
+    // The program's type-symbols sidecar names every exception type it can throw (issue 225). A deployment built
+    // with NetWasmTypeNames None, or whose host could not read the file, has none: the type reads as its ID, as in
+    // the program, and that is not a failure.
     enrichment = artifactsPromise.then(
       artifacts => {
-        reportEnriched({
-          eventId,
-          typeId,
-          typeName: artifacts.types.get(typeId)?.displayName ?? `type#${typeId}`,
-          message,
-          stackTrace: resolvedStackTrace,
-          buildId: artifacts.buildId,
-        });
+        reportEnriched(artifacts === null
+          ? { eventId, typeId, typeName: `type#${typeId}`, message, stackTrace: resolvedStackTrace }
+          : {
+            eventId,
+            typeId,
+            typeName: artifacts.types.get(typeId)?.displayName ?? `type#${typeId}`,
+            message,
+            stackTrace: resolvedStackTrace,
+            buildId: artifacts.buildId,
+          });
       },
       error => {
         reportEnriched({ eventId, typeId, typeName: `type#${typeId}`, message, stackTrace: resolvedStackTrace, artifactError: String(error) });
@@ -182,9 +185,11 @@ export function copyManagedString(memory, reference, length, stringDataOffset) {
   return result;
 }
 
-// The deployment's type-symbols sidecar, which its loader has checked against the deployment manifest.
+// The deployment's type-symbols sidecar, which its loader has checked against the deployment manifest; null when
+// the deployment has none or its host could not read it.
 export async function loadAndValidateArtifacts(loadArtifacts) {
   const artifacts = await loadArtifacts();
-  if (!(artifacts?.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
+  if (artifacts == null || artifacts.typeSymbols === undefined) return null;
+  if (!(artifacts.typeSymbols instanceof Uint8Array)) throw new Error("the type-symbols sidecar must be bytes");
   return readTypeSymbols(artifacts.typeSymbols);
 }

@@ -18,11 +18,10 @@ internal static class TypeInitializerAllocation
         IMembership<EntityKey> allocatingMethods,
         IMembership<string> allocatingConstructedMethods)
     {
+        // Asked only of an access with an initialization check, whose type declares the initializer.
         var initializer = types.GetTypeDefinition(typeDefinition)
             .Methods.Select(methods.GetMethod)
-            .SingleOrDefault(method => method.Name == ".cctor");
-        if (initializer is null)
-            return false;
+            .Single(method => method.Name == ".cctor");
         // Allocation capabilities include the failure boundary of every
         // reachable initializer, even if its managed body does not allocate.
         if (declaringType is { Shape: CliTypeShape.GenericInstantiation })

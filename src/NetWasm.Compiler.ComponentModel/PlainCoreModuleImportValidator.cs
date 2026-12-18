@@ -14,8 +14,9 @@ public interface IPlainCoreModuleImportValidator
 }
 
 // A plain core module imports only its world's functions, under the Component Model's standard
-// core names (cm32p2|interface or cm64p2|interface): no WASI interface, no Component Model
-// built-in and nothing of NetWasm's own.
+// core names (cm32p2|interface or cm64p2|interface), and the host's random bits that seed
+// randomized hashing (netwasm:runtime/random@1#get-random-u64, under the same names): no WASI
+// interface, no Component Model built-in and nothing else of the reserved netwasm:runtime.
 public sealed class PlainCoreModuleImportValidator : IPlainCoreModuleImportValidator
 {
     public void Validate(string modulePath)
@@ -27,7 +28,7 @@ public sealed class PlainCoreModuleImportValidator : IPlainCoreModuleImportValid
         }
         var forbidden = imports
             .Select(import => import.Identity)
-            .FirstOrDefault(identity => !IsWorldFunction(identity.Module));
+            .FirstOrDefault(identity => !IsWorldFunction(identity.Module) && !IsHostRandom(identity));
         if (forbidden is not null)
         {
             throw ComponentException.Invalid(
@@ -35,11 +36,19 @@ public sealed class PlainCoreModuleImportValidator : IPlainCoreModuleImportValid
         }
     }
 
+    private const string HostRandomInterface = "netwasm:runtime/random@1";
+    private const string HostRandomFunction = "get-random-u64";
+
     private static bool IsWorldFunction(string module)
     {
         var separator = module.IndexOf('|', StringComparison.Ordinal);
         return separator > 0 &&
             module[..separator] is "cm32p2" or "cm64p2" &&
-            !module.AsSpan(separator + 1).StartsWith("wasi:", StringComparison.Ordinal);
+            !module.AsSpan(separator + 1).StartsWith("wasi:", StringComparison.Ordinal) &&
+            !module.AsSpan(separator + 1).StartsWith("netwasm:runtime/", StringComparison.Ordinal);
     }
+
+    private static bool IsHostRandom(RawCanonicalImportIdentity identity) =>
+        identity.Name == HostRandomFunction &&
+        identity.Module is "cm32p2|" + HostRandomInterface or "cm64p2|" + HostRandomInterface;
 }

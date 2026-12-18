@@ -163,5 +163,5 @@ internal sealed class RvaPointerSpanRewriter(
     };
 
     private bool HasStaticConstructor(CliTypeIdentity type) =>
-        typeDefinitions.ResolveTypeIdentity(type).Methods.Any(method => methods.GetMethod(method).Name == ".cctor");
+        typeDefinitions.ResolveTypeIdentity(type).FindStaticConstructor(methods) is not null;
 }

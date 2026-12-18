@@ -99,14 +99,14 @@ internal sealed class ManagedMethodSequenceEmitter(
             method,
             sequence,
             context,
-            (block, includeConditionalTerminator, recordOriginal) => EmitBlock(
+            (block, includeConditionalTerminator, recordOriginal, blockContext) => EmitBlock(
                 code,
                 method,
                 header,
                 block,
                 includeConditionalTerminator,
                 recordOriginal,
-                context,
+                blockContext,
                 target,
                 functionIndices,
                 blockEmissionCounts,
@@ -114,16 +114,12 @@ internal sealed class ManagedMethodSequenceEmitter(
             (exception, exceptionContext,
                 exceptionLoopBreakDepth, exceptionLoopContinueDepth,
                 exceptionDispatcherContinueDepth, enclosingLeaveDepth) =>
-                EmitExceptionGroup(
+                exceptionRegions.Emit(
                     code,
                     method,
-                    header,
                     exception,
                     exceptionContext,
-                    target,
-                    functionIndices,
-                    blockEmissionCounts,
-                    explicitlyOriginalBlocks,
+                    target.ExceptionMetadata,
                     exceptionLoopBreakDepth,
                     exceptionLoopContinueDepth,
                     exceptionDispatcherContinueDepth,
@@ -131,47 +127,6 @@ internal sealed class ManagedMethodSequenceEmitter(
             loopBreakDepth,
             loopContinueDepth,
             exceptionLeaveDepth: exceptionLeaveDepth);
-    }
-
-    private void EmitExceptionGroup(
-        IWasmInstructionWriter code,
-        StructuredMethod method,
-        StructuredMethodHeader header,
-        StructuredExceptionRegion exception,
-        MethodEmissionContext context,
-        InstructionModuleTarget target,
-        IFunctionIndexResolver functionIndices,
-        Dictionary<int, int> blockEmissionCounts,
-        HashSet<int> explicitlyOriginalBlocks,
-        int? loopBreakDepth,
-        int? loopContinueDepth,
-        int? dispatcherContinueDepth,
-        int? enclosingLeaveDepth)
-    {
-        exceptionRegions.Emit(
-            code,
-            method,
-            exception,
-            context,
-            target.ExceptionMetadata,
-            (sequence, sequenceContext, sequenceLoopBreakDepth,
-                sequenceLoopContinueDepth, exceptionLeaveDepth) => EmitSequence(
-                code,
-                method,
-                header,
-                sequence,
-                sequenceContext,
-                target,
-                functionIndices,
-                blockEmissionCounts,
-                explicitlyOriginalBlocks,
-                sequenceLoopBreakDepth,
-                sequenceLoopContinueDepth,
-                exceptionLeaveDepth),
-            loopBreakDepth,
-            loopContinueDepth,
-            dispatcherContinueDepth,
-            enclosingLeaveDepth);
     }
 
     private ConditionValue EmitBlock(

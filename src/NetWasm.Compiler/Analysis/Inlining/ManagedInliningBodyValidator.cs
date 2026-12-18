@@ -17,7 +17,7 @@ internal sealed class ManagedInliningBodyValidator(
     private readonly ITypedStackValidator _stackValidator = stackValidator ??
         throw new ArgumentNullException(nameof(stackValidator));
 
-    public ImmutableDictionary<int, ImmutableArray<CliValueKind>> Validate(
+    public StackDictionary Validate(
         CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);

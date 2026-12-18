@@ -19,7 +19,7 @@ namespace NetWasm.Compiler.ControlFlow;
 internal static class FinallyLeaveEdges
 {
     internal static (ImmutableArray<int>[] Successors, ImmutableArray<int>[] Predecessors) Build(
-        CilMethodBody body, ImmutableArray<BasicBlock> blocks, IReadOnlyDictionary<int, BasicBlock> blockAtOffset)
+        CilMethodBody body, ImmutableArray<BasicBlock> blocks, BlocksByOffset blockAtOffset)
     {
         ArgumentNullException.ThrowIfNull(body);
         var successors = new HashSet<int>?[blocks.Length];

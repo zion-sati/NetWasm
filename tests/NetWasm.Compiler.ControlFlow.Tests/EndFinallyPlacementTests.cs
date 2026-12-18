@@ -30,6 +30,25 @@ public sealed class EndFinallyPlacementTests
         Assert.Same(handler, EndFinallyPlacement.EndLast(handler));
     }
 
+    // A dispatcher's exits continue the code around it, not the handler's own code: the endfinally moves to the end
+    // from the handler's code, and an exit that runs it keeps it.
+    [Fact]
+    public void AnEndFinallyInADispatchersExitIsNotTheHandlers()
+    {
+        var exit = Sequence(new StructuredBlockDraft(EndFinally, IsOriginal: false));
+        var handler = Sequence(
+            new StructuredDispatcherDraft(null, [], [new(EndFinally.Index, exit)]),
+            new StructuredBlockDraft(EndFinally),
+            new StructuredBlockDraft(Throw));
+
+        var placed = EndFinallyPlacement.EndLast(handler);
+
+        var labeled = Assert.IsType<StructuredLabeledBlockDraft>(placed.Regions[0]);
+        Assert.Same(exit, Assert.IsType<StructuredDispatcherDraft>(labeled.Body.Regions[0]).Exits[0].Body);
+        Assert.Equal(EndFinally.Index, Assert.IsType<StructuredLabelBranchDraft>(labeled.Body.Regions[1]).TargetBlock);
+        Assert.Same(EndFinally, Assert.IsType<StructuredBlockDraft>(placed.Regions[1]).Block);
+    }
+
     [Fact]
     public void AnEndFinallyInsideALabeledBlockMovesToTheEndAndIsReachedByABranch()
     {
