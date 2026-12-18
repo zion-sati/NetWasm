@@ -31,11 +31,11 @@
     },
     "gccLibatomicSource": {
       "version": "14.2.0-4ubuntu2~24.04.1",
-      "descriptorUrl": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/gcc-14_14.2.0-4ubuntu2~24.04.1.dsc",
+      "descriptorUrl": "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-14_14.2.0-4ubuntu2~24.04.1.dsc",
       "descriptorSha256": "50950080874a6ec6780dd60c243e21d9cda9d736bb32bca98d16095d27cc01b5",
-      "sourceArchiveUrl": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/gcc-14_14.2.0.orig.tar.gz",
+      "sourceArchiveUrl": "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-14_14.2.0.orig.tar.gz",
       "sourceArchiveSha256": "768c314c11eeab56ccebb91eb42ec4a41122fa94f0d83400126401942622197b",
-      "debianPatchUrl": "https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-14/gcc-14_14.2.0-4ubuntu2~24.04.1.debian.tar.xz",
+      "debianPatchUrl": "https://launchpad.net/ubuntu/+archive/primary/+files/gcc-14_14.2.0-4ubuntu2~24.04.1.debian.tar.xz",
       "debianPatchSha256": "cfece214c2fb790ef5f3baffb9a53e40618e7ae12d053610b251e94d77d08ade"
     },
     "winArm64LldCMakeFlags": [
