@@ -29,9 +29,11 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parent.parent
 PIN_PATH = ROOT / "eng/toolchain.json"
 CHUNK = 1024 * 1024
-DOWNLOAD_ATTEMPTS = 4
+# Eight attempts wait 1, 2, 4, 8, 16, 32 and 60 seconds between them, or what Retry-After asks up to a
+# minute: a rate limit on a hosted runner's shared address can last that long.
+DOWNLOAD_ATTEMPTS = 8
 RENAME_ATTEMPTS = 10
-MAX_RETRY_DELAY_SECONDS = 30
+MAX_RETRY_DELAY_SECONDS = 60
 TRANSIENT_HTTP_STATUSES = frozenset((408, 429, 500, 502, 503, 504))
 
 

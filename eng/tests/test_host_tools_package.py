@@ -401,6 +401,47 @@ class HostToolsPackageTests(unittest.TestCase):
         self.assertEqual("Bearer test-token", requests[0][0].get_header("Authorization"))
         sleep.assert_called_once_with(0.0)
 
+    def test_download_waits_out_a_rate_limit_that_lasts_seven_attempts(self):
+        payload = b"pinned input"
+        source = {
+            "url": "https://raw.githubusercontent.com/example/project/commit/LICENSE",
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }
+        cache = Path(self.temporary.name) / "rate-limit-cache"
+        attempts = []
+
+        def download(request, timeout):
+            attempts.append(request)
+            if len(attempts) < stage.DOWNLOAD_ATTEMPTS:
+                throttled = urllib.error.HTTPError(source["url"], 429, "rate limited", {}, None)
+                self.addCleanup(throttled.close)
+                raise throttled
+            return io.BytesIO(payload)
+
+        with (
+            patch.object(stage.urllib.request, "urlopen", side_effect=download),
+            patch.object(stage.time, "sleep") as sleep,
+        ):
+            cached = stage.acquire(source, cache)
+
+        self.assertEqual(payload, cached.read_bytes())
+        self.assertEqual(8, len(attempts))
+        self.assertEqual(
+            [1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 60.0], [call.args[0] for call in sleep.call_args_list]
+        )
+
+    def test_retry_after_is_honored_up_to_a_minute(self):
+        def throttled(retry_after):
+            error = urllib.error.HTTPError(
+                "https://example.invalid/", 429, "rate limited", {"Retry-After": retry_after}, None
+            )
+            self.addCleanup(error.close)
+            return error
+
+        self.assertEqual(45.0, stage.retry_delay(throttled("45"), 0))
+        self.assertEqual(60.0, stage.retry_delay(throttled("600"), 0))
+        self.assertEqual(4.0, stage.retry_delay(throttled("soon"), 2))
+
     def test_download_failure_removes_closed_partial_file(self):
         source = {
             "url": "https://example.invalid/missing.zip",
