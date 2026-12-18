@@ -237,6 +237,58 @@ jobs:
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.13'
+      - name: Check out current host input locations
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ needs.build.outputs.infrastructure_commit }}
+          path: infrastructure
+          sparse-checkout: eng/toolchain.json
+          sparse-checkout-cone-mode: false
+      # A pin names its bytes by digest. When a host moves or drops an archive a
+      # tag pins (Ubuntu's pool drops superseded packages), the default branch's
+      # pin of the same digest says where those bytes are now, and the tag's own
+      # build finds them in its cache and checks their digest again.
+      - name: Fetch moved host inputs into the cache
+        shell: bash
+        env:
+          RID: ${{ matrix.rid }}
+          CACHE: ${{ runner.temp }}/host-tools-inputs
+        run: |
+          python - <<'PY'
+          import hashlib, json, os, posixpath, urllib.request
+          from pathlib import Path
+          from urllib.parse import urlparse
+
+          def pins(node):
+              if isinstance(node, dict):
+                  if isinstance(node.get("url"), str) and isinstance(node.get("sha256"), str):
+                      yield node["url"], node["sha256"]
+                  for value in node.values():
+                      yield from pins(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      yield from pins(value)
+
+          def host_pins(root):
+              artifacts = json.loads(Path(root, "eng/toolchain.json").read_text(encoding="utf-8"))["hostArtifacts"]
+              shared = {key: value for key, value in artifacts.items() if key != "hosts"}
+              return [*pins(shared), *pins(artifacts["hosts"].get(os.environ["RID"], {}))]
+
+          current = {digest: url for url, digest in host_pins("infrastructure")}
+          cache = Path(os.environ["CACHE"])
+          cache.mkdir(parents=True, exist_ok=True)
+          for url, digest in host_pins("source"):
+              moved = current.get(digest)
+              if moved is None or moved == url:
+                  continue
+              target = cache / f"{digest[:16]}-{posixpath.basename(urlparse(url).path)}"
+              with urllib.request.urlopen(moved, timeout=120) as response:
+                  data = response.read()
+              if hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit(f"{moved} does not hold the bytes {url} pins")
+              target.write_bytes(data)
+              print(f"Fetched {posixpath.basename(urlparse(url).path)} from {moved}")
+          PY
       - name: Install pinned Linux Node patcher
         if: startsWith(matrix.rid, 'linux-')
         shell: bash
