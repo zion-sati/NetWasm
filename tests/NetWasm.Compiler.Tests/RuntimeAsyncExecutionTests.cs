@@ -2492,7 +2492,7 @@ public sealed class RuntimeAsyncExecutionTests
         var component = Path.Combine(assets.Directory, "runtime-async.component.wasm");
         File.WriteAllBytes(application, compiled.ApplicationModule);
         RuntimeLayoutFiles.Write(layout, compiled);
-        await Tool("bash", assets.Root, Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
+        await Tool(TestBash.Executable, assets.Root, Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime, "--target", "wasm32", "--configuration", "release");
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()

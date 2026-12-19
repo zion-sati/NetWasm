@@ -22,6 +22,9 @@ export NETWASM_EMSDK_ROOT="$EMSDK"
 
 On Windows, install Git and Python 3, then use the official `emsdk.ps1`
 installer for version 6.0.7 and set `NETWASM_EMSDK_ROOT` to that installation.
+Tests that build the native runtime run `eng/build-netwasm-runtime.sh` with
+`bash`, which on Windows can resolve to WSL's; set `NETWASM_BASH_PATH` to Git's
+(`C:\Program Files\Git\bin\bash.exe`) to run them with that one instead.
 The ordinary package consumer workflow in the [quickstart](QUICKSTART.md) does
 not need these maintainer tools.
 

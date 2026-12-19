@@ -559,7 +559,7 @@ public sealed class ComponentCompilationTests
         var runtimePath = Path.Combine(assets.Directory, "runtime.wasm");
         File.WriteAllBytes(coreModulePath, result.ApplicationModule);
         RuntimeLayoutFiles.Write(layoutPath, result);
-        var start = new ProcessStartInfo("bash")
+        var start = new ProcessStartInfo(TestBash.Executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -626,7 +626,7 @@ public sealed class ComponentCompilationTests
         var runtimePath = Path.Combine(assets.Directory, "runtime.wasm");
         File.WriteAllBytes(coreModulePath, result.ApplicationModule);
         RuntimeLayoutFiles.Write(layoutPath, result);
-        var start = new ProcessStartInfo("bash")
+        var start = new ProcessStartInfo(TestBash.Executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -758,7 +758,7 @@ public sealed class ComponentCompilationTests
 
     private static async Task BuildRuntimeAsync(TestAssets assets, string layoutPath, string runtimePath)
     {
-        var start = new ProcessStartInfo("bash")
+        var start = new ProcessStartInfo(TestBash.Executable)
         {
             RedirectStandardOutput = true,
             RedirectStandardError = true,
