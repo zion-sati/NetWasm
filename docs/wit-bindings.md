@@ -298,8 +298,10 @@ the host hold further calls until the current one, including any stream or
 future it is still writing, has finished. A received `stream<u8>` is a
 readable `Stream` and a sent one is the `Stream` it copies; any other
 `stream<T>` is an `IAsyncEnumerable<T>`; a `future<T>` is a `Task<T>` both
-ways, while a future without a value binds to `Task`. WIT feature gates use their defaults: items behind
-`@unstable(feature = ...)` are excluded. WIT Web Worker application
+ways, while a future without a value binds to `Task`. A stream without an
+element type, `map` types and a world placing one interface twice remain
+unsupported by the binding generator. WIT feature gates use their defaults:
+items behind `@unstable(feature = ...)` are excluded. WIT Web Worker application
 exports additionally reject resource-bearing contracts even though the general
 binding generator supports resources. These are explicit generation failures,
 not silently reduced contracts.
