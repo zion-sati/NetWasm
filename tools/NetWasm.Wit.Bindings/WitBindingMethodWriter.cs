@@ -743,17 +743,25 @@ public abstract class WitBindingMethodSectionBase(
         // values, each taken from the joined slot that carries it.
         var tag = $"CanonicalAbi.LiftDiscriminant({values[0]}, {VariantCases(type).Length})";
         var payloads = VariantCasePayloads(document, reference, type, values, exportResource);
+        var variantNames = type.Kind == CanonicalAbiTypeKind.Variant
+        ? WitGeneratedMemberNames.ForVariant(
+            typeName,
+            kind.Value.GetProperty("cases").EnumerateArray()
+                .Select(item => (
+                    Name: item.GetProperty("name").GetString()!,
+                    HasPayload: item.GetProperty("type").ValueKind != JsonValueKind.Null))
+                .ToArray(),
+            Identifier)
+        : null;
         return type.Kind switch
         {
             CanonicalAbiTypeKind.Option => $"{tag} == 0 ? {typeName}.None : new {typeName}({payloads[1]})",
             CanonicalAbiTypeKind.Result =>
                 $"{tag} == 0 ? {typeName}.FromOk({payloads[0] ?? "default"}) : {typeName}.FromError({payloads[1] ?? "default"})",
-            _ => $"{tag} switch {{ {string.Join(", ", kind.Value.GetProperty("cases").EnumerateArray().Select((item, index) =>
-            {
-                var rawName = _syntax.Format(new WitBindingSyntaxRequest.Identifier(item.GetProperty("name").GetString()!));
-                var factoryName = rawName == "Tag" ? "TagCase" : rawName;
-                return $"{index} => {typeName}.{factoryName}({payloads[index]})";
-            }))}, _ => throw new ArgumentException() }}",
+            _ => $"{tag} switch {{ {string.Join(", ",
+                kind.Value.GetProperty("cases").EnumerateArray().Select((_, index) =>
+                    $"{index} => {typeName}.{variantNames!.Factories[index]}({payloads[index]})"))}, " +
+                "_ => throw new ArgumentException() }",
         };
     }
 
@@ -838,9 +846,15 @@ public abstract class WitBindingMethodSectionBase(
                 return new([], [], LowerFlagsFlat(kind.Value.GetProperty("flags").GetArrayLength(), value), []);
             case CanonicalAbiTypeKind.Record or CanonicalAbiTypeKind.Tuple:
                 var names = kind.Name == "record"
-                    ? [.. kind.Value.GetProperty("fields").EnumerateArray().Select(field =>
-                        _syntax.Format(new WitBindingSyntaxRequest.Identifier(field.GetProperty("name").GetString()!)))]
-                    : Enumerable.Range(1, kind.Value.GetProperty("types").GetArrayLength()).Select(index => $"Item{index}").ToArray();
+                    ? WitGeneratedMemberNames.ForRecord(
+                        _syntax.Format(new WitBindingSyntaxRequest.TypeName(document, reference)),
+                        kind.Value.GetProperty("fields").EnumerateArray()
+                            .Select(field => field.GetProperty("name").GetString()!)
+                            .ToArray(),
+                        Identifier).Fields.ToArray()
+                    : Enumerable.Range(1, kind.Value.GetProperty("types").GetArrayLength())
+                        .Select(index => $"Item{index}")
+                        .ToArray();
                 return Concatenate([.. AggregateFields(document, reference).Select((field, index) =>
                     LowerFlat(document, field, $"{value}.{names[index]}", $"{prefix}_{index}", exportBoundary))]);
         }
@@ -860,6 +874,16 @@ public abstract class WitBindingMethodSectionBase(
     {
         var joined = _flattener.Flatten(type);
         var cases = VariantCases(type);
+        var variantNames = type.Kind == CanonicalAbiTypeKind.Variant
+            ? WitGeneratedMemberNames.ForVariant(
+                _syntax.Format(new WitBindingSyntaxRequest.TypeName(document, reference)),
+                kind.Value.GetProperty("cases").EnumerateArray()
+                    .Select(item => (
+                        Name: item.GetProperty("name").GetString()!,
+                        HasPayload: item.GetProperty("type").ValueKind != JsonValueKind.Null))
+                    .ToArray(),
+                Identifier)
+            : null;
         var references = VariantCaseReferences(document, reference);
         var declarations = ImmutableArray.CreateBuilder<string>();
         var cleanup = ImmutableArray.CreateBuilder<string>();
@@ -871,8 +895,12 @@ public abstract class WitBindingMethodSectionBase(
             arm.Add($"{prefix}_0 = {index};");
             if (references[index] is { } caseReference)
             {
-                var payload = LowerFlat(document, caseReference, CasePayload(type, kind, value, index),
-                    $"{prefix}_c{index}", exportBoundary);
+                var payload = LowerFlat(
+                    document,
+                    caseReference,
+                    CasePayload(type, kind, value, index, variantNames),
+                    $"{prefix}_c{index}",
+                    exportBoundary);
                 declarations.AddRange(payload.Declarations);
                 arm.AddRange(payload.Setup);
                 var caseKinds = _flattener.Flatten(cases[index].Type!);
@@ -896,15 +924,22 @@ public abstract class WitBindingMethodSectionBase(
         }
         else
         {
-            var typeName = _syntax.Format(new WitBindingSyntaxRequest.TypeName(document, reference));
-            setup.Add($"switch ({value}.Tag)");
+            var names = variantNames
+                ?? throw new InvalidOperationException("Variant member names were not resolved.");
+
+            var typeName = _syntax.Format(
+                new WitBindingSyntaxRequest.TypeName(document, reference));
+
+            setup.Add($"switch ({value}.{names.TagProperty})");
             setup.Add("{");
-            foreach (var (item, index) in kind.Value.GetProperty("cases").EnumerateArray().Select((item, index) => (item, index)))
+
+            for (var index = 0; index < cases.Length; index++)
             {
-                setup.Add($"    case {typeName}Tag.{CaseName(item)}:");
+                setup.Add($"    case {typeName}Tag.{names.CaseTags[index]}:");
                 setup.AddRange(arms[index].Select(line => "        " + line));
                 setup.Add("        break;");
             }
+
             setup.Add("    default: throw new ArgumentException();");
             setup.Add("}");
         }
@@ -912,15 +947,17 @@ public abstract class WitBindingMethodSectionBase(
             [.. joined.Select((_, index) => $"{prefix}_{index}")], cleanup.ToImmutable());
     }
 
-    private string CasePayload(CanonicalAbiType type, JsonProperty kind, string value, int index) => type.Kind switch
+    private static string CasePayload(
+        CanonicalAbiType type,
+        JsonProperty kind,
+        string value,
+        int index,
+        WitVariantMemberNames? variantNames) => type.Kind switch
     {
         CanonicalAbiTypeKind.Option => $"{value}.Value",
         CanonicalAbiTypeKind.Result => index == 0 ? $"{value}.Ok" : $"{value}.Error",
-        _ => $"{value}.{CaseName(kind.Value.GetProperty("cases")[index])}Value",
+        _ => $"{value}.{variantNames!.PayloadProperties[index]}",
     };
-
-    private string CaseName(JsonElement item) =>
-        _syntax.Format(new WitBindingSyntaxRequest.Identifier(item.GetProperty("name").GetString()!));
 
     private static string Indented(string line) => "    " + line;
 

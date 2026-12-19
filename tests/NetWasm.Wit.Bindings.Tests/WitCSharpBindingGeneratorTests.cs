@@ -14,12 +14,62 @@ namespace NetWasm.Wit.Bindings.Tests;
 public sealed class WitCSharpBindingGeneratorTests
 {
     [Fact]
+    public void ResolvesRecordFieldCollisionsInOrdinaryBindings()
+    {
+        var point = new WitTypeDefinition(
+            0,
+            "point",
+            Json(
+                """
+                {"record":{"fields":[
+                    {"name":"point","type":"u32"},
+                    {"name":"point-field","type":"u32"}
+                ]}}
+                """),
+            0);
+        var function = new WitFunction(
+            "round-trip",
+            [new WitParameter("value", new WitTypeReference.Defined(0))],
+            new WitTypeReference.Defined(0),
+            new WitFunctionKind("freestanding"));
+        var @interface = new WitInterface(
+            0,
+            "host",
+            "example:smoke@1.0.0",
+            ImmutableDictionary<string, int>.Empty.Add("point", 0),
+            [function]);
+        var world = new WitWorld(
+            0,
+            "smoke",
+            "example:smoke@1.0.0",
+            [new WitWorldItem("example:smoke/host@1.0.0", 0, null)],
+            []);
+        var package = new WitPackage(
+            0,
+            "example:smoke@1.0.0",
+            ImmutableDictionary<string, int>.Empty,
+            ImmutableDictionary<string, int>.Empty);
+        var document = new WitDocument([package], [@interface], [world], [point], "{}");
+
+        var source = WitBindingCompositionRoot.Create().Generate(document, world);
+
+        Assert.Contains("unchecked((int)value.PointField_));", source, StringComparison.Ordinal);
+        Assert.Contains("unchecked((int)value.PointField));", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EmitsTagNamedVariantFactoryForOrdinaryBindings()
     {
         var variant = new WitTypeDefinition(
             0,
             "choice",
-            Json("""{"variant":{"cases":[{"name":"tag","type":null},{"name":"other","type":null}]}}"""),
+            Json(
+                """
+                {"variant":{"cases":[
+                    {"name":"tag","type":null},
+                    {"name":"tag-case","type":null}
+                ]}}
+                """),
             0);
         var function = new WitFunction(
             "get-choice",
@@ -48,11 +98,14 @@ public sealed class WitCSharpBindingGeneratorTests
         var source = WitBindingCompositionRoot.Create().Generate(document, world);
 
         Assert.Contains(
-            "public static Choice TagCase() => new(ChoiceTag.Tag);",
+            "public static Choice TagCase_() => new(ChoiceTag.Tag);",
             source,
             StringComparison.Ordinal);
-        Assert.Contains("0 => Choice.TagCase()", source, StringComparison.Ordinal);
-        Assert.Contains("case 0: return Choice.TagCase();", source, StringComparison.Ordinal);
+        Assert.Contains(
+            "public static Choice TagCase() => new(ChoiceTag.TagCase);",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains("0 => Choice.TagCase_()", source, StringComparison.Ordinal);
     }
 
     [Fact]

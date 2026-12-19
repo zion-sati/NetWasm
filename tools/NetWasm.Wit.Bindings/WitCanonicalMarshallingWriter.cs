@@ -137,6 +137,20 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
             "exportBoundary") + ";");
         writer.Unindent();
         writer.Line();
+
+        var definitionKind = document.Types[id].Kind.EnumerateObject().Single();
+        if (definitionKind.Name == "variant")
+        {
+            WriteVariantLifter(
+                writer,
+                document,
+                id,
+                typeName,
+                reference,
+                definitionKind.Value);
+            writer.Line();
+        }
+
         writer.Line($"internal static void FreeType{id}(nuint address)");
         writer.Line("{");
         writer.Indent();
@@ -375,19 +389,31 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string exportBoundary)
     {
         var fields = record.GetProperty("fields").EnumerateArray().ToArray();
-        var layout32 = _layouts.Plan(_types.Resolve(document, reference), WasmTarget.Wasm32);
-        var layout64 = _layouts.Plan(_types.Resolve(document, reference), WasmTarget.Wasm64);
+        var typeName = _syntax.Format(
+            new WitBindingSyntaxRequest.TypeName(document, reference));
+        var memberNames = WitGeneratedMemberNames.ForRecord(
+            typeName,
+            fields.Select(field => field.GetProperty("name").GetString()!).ToArray(),
+            name => _syntax.Format(new WitBindingSyntaxRequest.Identifier(name)));
+
+        var layout32 = _layouts.Plan(
+            _types.Resolve(document, reference),
+            WasmTarget.Wasm32);
+        var layout64 = _layouts.Plan(
+            _types.Resolve(document, reference),
+            WasmTarget.Wasm64);
+
         for (var index = 0; index < fields.Length; index++)
         {
-            var field = fields[index];
             WriteValue(
                 writer,
                 document,
-                Reference(field.GetProperty("type")),
+                Reference(fields[index].GetProperty("type")),
                 address,
-                Add(offset, Width(layout32.Fields[index].Offset,
+                Add(offset, Width(
+                    layout32.Fields[index].Offset,
                     layout64.Fields[index].Offset)),
-                $"{value}.{_syntax.Format(new WitBindingSyntaxRequest.Identifier(field.GetProperty("name").GetString()!))}",
+                $"{value}.{memberNames.Fields[index]}",
                 exportBoundary);
         }
     }
@@ -503,29 +529,52 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
         string value,
         string exportBoundary)
     {
-        var typeName = _syntax.Format(new WitBindingSyntaxRequest.TypeName(document, reference));
+        var typeName = _syntax.Format(
+            new WitBindingSyntaxRequest.TypeName(document, reference));
         var cases = variant.GetProperty("cases").EnumerateArray().ToArray();
-        WriteDiscriminant(writer, document, reference, address, offset, $"(int){value}.Tag");
-        writer.Line($"switch ({value}.Tag)");
+        var names = WitGeneratedMemberNames.ForVariant(
+            typeName,
+            cases.Select(item => (
+                Name: item.GetProperty("name").GetString()!,
+                HasPayload: item.GetProperty("type").ValueKind != JsonValueKind.Null))
+                .ToArray(),
+            name => _syntax.Format(new WitBindingSyntaxRequest.Identifier(name)));
+
+        WriteDiscriminant(
+            writer,
+            document,
+            reference,
+            address,
+            offset,
+            $"(int){value}.{names.TagProperty}");
+
+        writer.Line($"switch ({value}.{names.TagProperty})");
         writer.Line("{");
         writer.Indent();
-        foreach (var item in cases)
+
+        for (var index = 0; index < cases.Length; index++)
         {
-            var name = _syntax.Format(new WitBindingSyntaxRequest.Identifier(
-                item.GetProperty("name").GetString()!));
-            writer.Line($"case {typeName}Tag.{name}:");
+            var item = cases[index];
+            writer.Line($"case {typeName}Tag.{names.CaseTags[index]}:");
             writer.Indent();
+
             var caseType = item.GetProperty("type");
             if (caseType.ValueKind != JsonValueKind.Null)
             {
-                WriteValue(writer, document, Reference(caseType), address,
+                WriteValue(
+                    writer,
+                    document,
+                    Reference(caseType),
+                    address,
                     Add(offset, PayloadOffset(document, reference)),
-                    $"{value}.{name}Value",
+                    $"{value}.{names.PayloadProperties[index]}",
                     exportBoundary);
             }
+
             writer.Line("break;");
             writer.Unindent();
         }
+
         writer.Line("default: throw new ArgumentException();");
         writer.Unindent();
         writer.Line("}");
@@ -634,7 +683,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
             ["tuple"] = () => LiftTuple(document, reference, kind.Value, address, offset, exportBoundary),
             ["option"] = () => LiftOption(document, reference, kind.Value, address, offset, exportBoundary),
             ["result"] = () => LiftResult(document, reference, kind.Value, address, offset, exportBoundary),
-            ["variant"] = () => LiftVariant(document, reference, kind.Value, address, offset, exportBoundary),
+            ["variant"] = () => LiftVariant(reference, address, offset, exportBoundary),
             ["enum"] = () => $"({_syntax.Format(new WitBindingSyntaxRequest.TypeName(document, reference))})CanonicalAbi.LiftDiscriminant({ReadDiscriminant(document, reference, address, offset)}, {kind.Value.GetProperty("cases").GetArrayLength()})",
             ["flags"] = () => LiftFlags(document, reference, kind.Value, address, offset),
             ["handle"] = () => LiftResource(
@@ -793,35 +842,73 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                 exportBoundary);
     }
 
-    private string LiftVariant(
-        WitDocument document,
+    private static string LiftVariant(
         WitTypeReference reference,
-        JsonElement variant,
         string address,
         string offset,
         string exportBoundary)
     {
+        var defined = (WitTypeReference.Defined)reference;
+        return $"LiftVariant{defined.Id}({address}, {offset}, {exportBoundary})";
+    }
+
+    private void WriteVariantLifter(
+        CodeWriter writer,
+        WitDocument document,
+        int id,
+        string typeName,
+        WitTypeReference reference,
+        JsonElement variant)
+    {
         var cases = variant.GetProperty("cases").EnumerateArray().ToArray();
-        var typeName = _syntax.Format(new WitBindingSyntaxRequest.TypeName(document, reference));
-        var tag = $"CanonicalAbi.LiftDiscriminant({ReadDiscriminant(document, reference, address, offset)}, {cases.Length})";
-        var payloadOffset = Add(offset, PayloadOffset(document, reference));
-        var arms = cases.Select((item, index) =>
+        var names = WitGeneratedMemberNames.ForVariant(
+            typeName,
+            cases.Select(item => (
+                Name: item.GetProperty("name").GetString()!,
+                HasPayload: item.GetProperty("type").ValueKind != JsonValueKind.Null))
+                .ToArray(),
+            name => _syntax.Format(new WitBindingSyntaxRequest.Identifier(name)));
+        var tag = $"CanonicalAbi.LiftDiscriminant(" +
+            $"{ReadDiscriminant(document, reference, "address", "offset")}, {cases.Length})";
+        var payloadOffset = Add("offset", PayloadOffset(document, reference));
+
+        writer.Line(
+            $"internal static {typeName} LiftVariant{id}(" +
+            "nuint address, nuint offset, bool exportBoundary)");
+        writer.Line("{");
+        writer.Indent();
+        writer.Line($"switch ({tag})");
+        writer.Line("{");
+        writer.Indent();
+
+        for (var index = 0; index < cases.Length; index++)
         {
-            var rawName = _syntax.Format(new WitBindingSyntaxRequest.Identifier(
-                item.GetProperty("name").GetString()!));
-            var name = rawName == "Tag" ? "TagCase" : rawName;
+            var item = cases[index];
             var caseType = item.GetProperty("type");
             var argument = caseType.ValueKind == JsonValueKind.Null
                 ? string.Empty
                 : LiftValue(
                     document,
                     Reference(caseType),
-                    address,
+                    "address",
                     payloadOffset,
-                    exportBoundary);
-            return $"case {index}: return {typeName}.{name}({argument});";
-        });
-        return $"((global::System.Func<{typeName}>)(() => {{ switch ({tag}) {{ {string.Join(" ", arms)} default: throw new ArgumentException(); }} }}))()";
+                    "exportBoundary"); 
+
+            writer.Line($"case {index}:");
+            writer.Indent();
+            writer.Line(
+                $"return {typeName}.{names.Factories[index]}({argument});");
+            writer.Unindent();
+        }
+
+        writer.Line("default:");
+        writer.Indent();
+        writer.Line("throw new ArgumentException();");
+        writer.Unindent();
+        writer.Unindent();
+        writer.Line("}");
+        writer.Unindent();
+        writer.Line("}");
     }
 
     private string LiftFlags(
