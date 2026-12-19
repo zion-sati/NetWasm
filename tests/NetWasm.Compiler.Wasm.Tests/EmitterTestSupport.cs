@@ -769,12 +769,35 @@ internal static class EmitterTestSupport
             CilOperation.Call,
             values,
             maxStack: Math.Max(values.Length, 1));
-        if (intrinsic is RuntimeIntrinsic.EphemeronHandleCreate or
-            RuntimeIntrinsic.EphemeronHandleGetKey or
-            RuntimeIntrinsic.EphemeronHandleGetValue or
-            RuntimeIntrinsic.EphemeronHandleSetTargetToNull or
-            RuntimeIntrinsic.EphemeronHandleSetValue or
-            RuntimeIntrinsic.EphemeronHandleRelease)
+        var originalInstruction = instruction;
+        var instructionWriter =
+            (RecordingInstructionWriter)GetCodeWriter(originalInstruction);
+
+        if (intrinsic is RuntimeIntrinsic.ComponentReallocate or RuntimeIntrinsic.ComponentFree)
+        {
+            var selection = instruction.Target.RuntimeImportSelection with
+            {
+                ModuleProfile = WasmModuleProfile.ComponentCoreModule,
+            };
+
+            instruction = instruction with
+            {
+                Context = instruction.Context with
+                {
+                    RuntimeImportSelection = selection,
+                },
+                Target = instruction.Target with
+                {
+                    RuntimeImportSelection = selection,
+                },
+            };
+        }
+        else if (intrinsic is RuntimeIntrinsic.EphemeronHandleCreate or
+                RuntimeIntrinsic.EphemeronHandleGetKey or
+                RuntimeIntrinsic.EphemeronHandleGetValue or
+                RuntimeIntrinsic.EphemeronHandleSetTargetToNull or
+                RuntimeIntrinsic.EphemeronHandleSetValue or
+                RuntimeIntrinsic.EphemeronHandleRelease)
         {
             instruction = instruction with
             {
@@ -852,6 +875,10 @@ internal static class EmitterTestSupport
                     },
                 },
             };
+        }
+        if (!ReferenceEquals(instruction, originalInstruction))
+        {
+            RegisterInstructionWriter(instruction, instructionWriter);
         }
         var method = program.GetMethod(EntryKey);
         if (intrinsic == RuntimeIntrinsic.UnsafeAdd)
