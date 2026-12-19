@@ -12,7 +12,17 @@ internal sealed class ComponentFreeIntrinsicEmitter(IRuntimeImportResolver runti
 {
     public void Emit(RuntimeIntrinsicEmissionRequest request, IWasmInstructionWriter code)
     {
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)(request.Local(0, CliValueKind.NativeInt)))));
-        code.Write(WasmInstruction.WithOperand(WasmOpcodes.Call, WasmInstructionOperand.Unsigned((uint)(runtimeImports.Resolve(RuntimeImportSymbol.ComponentFree)))));
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.LocalGet,
+            WasmInstructionOperand.Unsigned(
+                (uint)request.Local(0, CliValueKind.NativeInt))));
+
+        var importIndex = runtimeImports.Resolve(
+            RuntimeImportSymbol.ComponentFree,
+            request.Instruction.Context.RuntimeImportSelection);
+
+        code.Write(WasmInstruction.WithOperand(
+            WasmOpcodes.Call,
+            WasmInstructionOperand.Unsigned((uint)importIndex)));
     }
 }

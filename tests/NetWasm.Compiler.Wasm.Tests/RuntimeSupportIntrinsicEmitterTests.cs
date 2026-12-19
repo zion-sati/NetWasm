@@ -57,6 +57,53 @@ public sealed class RuntimeSupportIntrinsicEmitterTests
         Assert.NotEmpty(EmitterTestSupport.GetCodeBytes(request.Instruction));
     }
 
+    [Theory]
+    [InlineData(RuntimeIntrinsic.ComponentReallocate, 4)]
+    [InlineData(RuntimeIntrinsic.ComponentFree, 1)]
+    public void RejectsComponentIntrinsicWhenSelectionHasNoComponentImports(
+        RuntimeIntrinsic intrinsic,
+        int argumentCount)
+    {
+        var stack = Enumerable.Repeat(CliValueKind.I4, argumentCount).ToArray();
+        var request = EmitterTestSupport.CreateRuntimeIntrinsicRequest(intrinsic, stack);
+
+        var originalInstruction = request.Instruction;
+        var writer = Assert.IsType<EmitterTestSupport.RecordingInstructionWriter>(
+            EmitterTestSupport.GetCodeWriter(originalInstruction));
+
+        var coreApplicationInstruction = originalInstruction with
+        {
+            Context = originalInstruction.Context with
+            {
+                RuntimeImportSelection =
+                    originalInstruction.Context.RuntimeImportSelection with
+                    {
+                        ModuleProfile = WasmModuleProfile.CoreApplication,
+                    },
+            },
+        };
+
+        EmitterTestSupport.RegisterInstructionWriter(coreApplicationInstruction, writer);
+
+        request = request with
+        {
+            Call = request.Call with
+            {
+                Instruction = coreApplicationInstruction,
+            },
+        };
+
+        var exception = Assert.Throws<InvalidOperationException>(() =>
+            EmitThroughCapability(
+                CreateEmitter(intrinsic, new RecordingLayoutProvider()),
+                request));
+
+        Assert.Contains(
+            "unavailable for the selected module profile",
+            exception.Message,
+            StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ObjectStartIsTheObjectReferenceAsAByref()
     {

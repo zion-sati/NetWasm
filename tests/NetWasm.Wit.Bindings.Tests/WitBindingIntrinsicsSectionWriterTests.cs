@@ -67,6 +67,38 @@ public sealed class WitBindingIntrinsicsSectionWriterTests
         Assert.Throws<ArgumentNullException>(() => WitBindingWriterFixture.CreateIntrinsics().Generate(document, null!));
     }
 
+    [Fact]
+    public void EmitsNonGenericTaskIntrinsicsForFutureWithoutPayload()
+    {
+        var future = Type(0, """{"future":null}""");
+        var function = new WitFunction(
+            "complete",
+            [],
+            new WitTypeReference.Defined(0),
+            new WitFunctionKind("freestanding"));
+        var @interface = new WitInterface(
+            0,
+            "host",
+            "example:test@1.0.0",
+            ImmutableDictionary<string, int>.Empty,
+            [function]);
+        var world = new WitWorld(
+            0,
+            "test",
+            "example:test@1.0.0",
+            [new WitWorldItem("host", 0, null)],
+            []);
+        var document = new WitDocument([], [@interface], [world], [future], "{}");
+
+        var source = WitBindingWriterFixture.CreateIntrinsics()
+            .Generate(document, world);
+
+        Assert.Contains("internal static global::System.Threading.Tasks.Task Lift(int readable) =>", source);
+        Assert.Contains("CanonicalAbi.LiftFuture(readable, Instance);", source);
+        Assert.Contains("internal static int Lower(global::System.Threading.Tasks.Task value) =>", source);
+        Assert.DoesNotContain("Task<", source, StringComparison.Ordinal);
+    }
+
     private static WitTypeDefinition Type(int id, string kind)
     {
         using var json = JsonDocument.Parse(kind);

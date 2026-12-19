@@ -131,31 +131,52 @@ public sealed class WitTypeDeclarationWriter(
         JsonElement record)
     {
         var fields = record.GetProperty("fields").EnumerateArray().ToArray();
+        var memberNames = WitGeneratedMemberNames.ForRecord(
+            name,
+            fields.Select(field => field.GetProperty("name").GetString()!).ToArray(),
+            value => _syntax.Format(new WitBindingSyntaxRequest.Identifier(value)));
+
         writer.Line($"public readonly struct {name}");
         writer.Line("{");
         writer.Indent();
         writer.Line($"public {name}({(fields.Length == 0 ? ")" : "")}");
         writer.Indent();
+
         for (var index = 0; index < fields.Length; index++)
         {
+            var field = fields[index];
+            var fieldName = field.GetProperty("name").GetString()!;
+            var parameterName = _syntax.Format(
+                new WitBindingSyntaxRequest.Variable(fieldName));
             var suffix = index + 1 == fields.Length ? ")" : ",";
-            var fieldName = fields[index].GetProperty("name").GetString()!;
-            writer.Line($"{_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, fields[index].GetProperty("type")))} {_syntax.Format(new WitBindingSyntaxRequest.Variable(fieldName))}{suffix}");
+
+            writer.Line(
+                $"{_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, field.GetProperty("type")))} {parameterName}{suffix}");
         }
+
         writer.Unindent();
         writer.Line("{");
         writer.Indent();
-        foreach (var field in fields)
+
+        for (var index = 0; index < fields.Length; index++)
         {
-            var fieldName = field.GetProperty("name").GetString()!;
-            writer.Line($"{_syntax.Format(new WitBindingSyntaxRequest.Identifier(fieldName))} = {_syntax.Format(new WitBindingSyntaxRequest.Variable(fieldName))};");
+            var fieldName = fields[index].GetProperty("name").GetString()!;
+            var parameterName = _syntax.Format(
+                new WitBindingSyntaxRequest.Variable(fieldName));
+
+            writer.Line($"{memberNames.Fields[index]} = {parameterName};");
         }
+
         writer.Unindent();
         writer.Line("}");
         writer.Line();
-        foreach (var field in fields)
+
+        for (var index = 0; index < fields.Length; index++)
         {
-            writer.Line($"public {_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, field.GetProperty("type")))} {_syntax.Format(new WitBindingSyntaxRequest.Identifier(field.GetProperty("name").GetString()!))} {{ get; }}");
+            var field = fields[index];
+
+            writer.Line(
+                $"public {_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, field.GetProperty("type")))} {memberNames.Fields[index]} {{ get; }}");
         }
         writer.Unindent();
         writer.Line("}");
@@ -168,53 +189,95 @@ public sealed class WitTypeDeclarationWriter(
         JsonElement variant)
     {
         var cases = variant.GetProperty("cases").EnumerateArray().ToArray();
+        var names = WitGeneratedMemberNames.ForVariant(
+            name,
+            cases.Select(item => (
+                Name: item.GetProperty("name").GetString()!,
+                HasPayload: item.GetProperty("type").ValueKind != JsonValueKind.Null))
+                .ToArray(),
+            value => _syntax.Format(new WitBindingSyntaxRequest.Identifier(value)));
+
         writer.Line($"public enum {name}Tag");
         writer.Line("{");
         writer.Indent();
-        foreach (var item in cases)
+        for (var index = 0; index < cases.Length; index++)
         {
-            writer.Line($"{_syntax.Format(new WitBindingSyntaxRequest.Identifier(item.GetProperty("name").GetString()!))},");
+            writer.Line($"{names.CaseTags[index]},");
         }
         writer.Unindent();
         writer.Line("}");
         writer.Line();
+
         writer.Line($"public readonly struct {name}");
         writer.Line("{");
         writer.Indent();
-        foreach (var item in cases)
+
+        for (var index = 0; index < cases.Length; index++)
         {
+            var item = cases[index];
             var caseName = item.GetProperty("name").GetString()!;
+            var caseTag = names.CaseTags[index];
+            var factoryName = names.Factories[index];
             var type = item.GetProperty("type");
+
             if (type.ValueKind == JsonValueKind.Null)
             {
-                writer.Line($"public static {name} {_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}() => new({name}Tag.{_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))});");
+                writer.Line(
+                    $"public static {name} {factoryName}() => new({name}Tag.{caseTag});");
             }
             else
             {
-                writer.Line($"public static {name} {_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}({_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, type))} value) => new({name}Tag.{_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}, {_syntax.Format(new WitBindingSyntaxRequest.Variable(caseName))}: value);");
+                var parameterName = _syntax.Format(
+                    new WitBindingSyntaxRequest.Variable(caseName));
+
+                writer.Line(
+                    $"public static {name} {factoryName}(" +
+                    $"{_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, type))} value) " +
+                    $"=> new({name}Tag.{caseTag}, {parameterName}: value);");
             }
         }
+
         writer.Line();
-        writer.Line($"private {name}({name}Tag tag{VariantConstructorParameters(document, cases)})");
+        writer.Line(
+            $"private {name}({name}Tag __tag{VariantConstructorParameters(document, cases)})");
         writer.Line("{");
         writer.Indent();
-        writer.Line("Tag = tag;");
-        foreach (var item in cases.Where(item =>
-                     item.GetProperty("type").ValueKind != JsonValueKind.Null))
+        writer.Line($"{names.TagProperty} = __tag;");
+
+        for (var index = 0; index < cases.Length; index++)
         {
+            var item = cases[index];
+            if (item.GetProperty("type").ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
             var caseName = item.GetProperty("name").GetString()!;
-            writer.Line($"{_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}Value = {_syntax.Format(new WitBindingSyntaxRequest.Variable(caseName))};");
+            var parameterName = _syntax.Format(
+                new WitBindingSyntaxRequest.Variable(caseName));
+
+            writer.Line($"{names.PayloadProperties[index]} = {parameterName};");
         }
+
         writer.Unindent();
         writer.Line("}");
         writer.Line();
-        writer.Line($"public {name}Tag Tag {{ get; }}");
-        foreach (var item in cases.Where(item =>
-                     item.GetProperty("type").ValueKind != JsonValueKind.Null))
+
+        writer.Line($"public {name}Tag {names.TagProperty} {{ get; }}");
+
+        for (var index = 0; index < cases.Length; index++)
         {
-            var caseName = item.GetProperty("name").GetString()!;
-            writer.Line($"public {_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, item.GetProperty("type")))} {_syntax.Format(new WitBindingSyntaxRequest.Identifier(caseName))}Value {{ get; }}");
+            var item = cases[index];
+            if (item.GetProperty("type").ValueKind == JsonValueKind.Null)
+            {
+                continue;
+            }
+
+            writer.Line(
+                $"public {_syntax.Format(new WitBindingSyntaxRequest.JsonTypeName(document, item.GetProperty("type")))} " +
+                $"{names.PayloadProperties[index]} {{ get; }}");
         }
+
         writer.Unindent();
         writer.Line("}");
     }
@@ -543,4 +606,7 @@ public sealed class WitTypeDeclarationWriter(
         writer.Unindent();
         writer.Line("}");
     }
+
+    private string Identifier(string value) =>
+        _syntax.Format(new WitBindingSyntaxRequest.Identifier(value));
 }
