@@ -953,11 +953,11 @@ public abstract class WitBindingMethodSectionBase(
         string value,
         int index,
         WitVariantMemberNames? variantNames) => type.Kind switch
-    {
-        CanonicalAbiTypeKind.Option => $"{value}.Value",
-        CanonicalAbiTypeKind.Result => index == 0 ? $"{value}.Ok" : $"{value}.Error",
-        _ => $"{value}.{variantNames!.PayloadProperties[index]}",
-    };
+        {
+            CanonicalAbiTypeKind.Option => $"{value}.Value",
+            CanonicalAbiTypeKind.Result => index == 0 ? $"{value}.Ok" : $"{value}.Error",
+            _ => $"{value}.{variantNames!.PayloadProperties[index]}",
+        };
 
     private static string Indented(string line) => "    " + line;
 

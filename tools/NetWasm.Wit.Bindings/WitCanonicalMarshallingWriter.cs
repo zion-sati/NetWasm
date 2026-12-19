@@ -892,7 +892,7 @@ public sealed class WitCanonicalMarshallingTypeSectionWriter(
                     Reference(caseType),
                     "address",
                     payloadOffset,
-                    "exportBoundary"); 
+                    "exportBoundary");
 
             writer.Line($"case {index}:");
             writer.Indent();
