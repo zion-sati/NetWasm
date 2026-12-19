@@ -303,17 +303,33 @@ class CompilerTestShardFilterTests(unittest.TestCase):
             weights,
         )
 
+    def test_a_selection_without_history_weighs_every_case_equally(self):
+        counts = SHARDS.Counter({
+            "NetWasm.Compiler.Tests.NewTests.One": 1,
+            "NetWasm.Compiler.Tests.NewTests.Theory": 3,
+        })
+        for methods in (
+            {},
+            {"NetWasm.Compiler.Tests.OldTests.Gone": {"cases": 1, "durationSeconds": 9.0}},
+            {"NetWasm.Compiler.Tests.NewTests.One": {"cases": 1, "durationSeconds": 0}},
+        ):
+            with self.subTest(methods=methods), tempfile.TemporaryDirectory() as temporary:
+                path = Path(temporary, "timings.json")
+                path.write_text(json.dumps({"schemaVersion": 3, "methods": methods}), encoding="utf-8")
+
+                weights, fallback = SHARDS.load_timing_weights(path, counts)
+
+                self.assertEqual(
+                    {"NetWasm.Compiler.Tests.NewTests.One": 1.0, "NetWasm.Compiler.Tests.NewTests.Theory": 3.0},
+                    weights,
+                )
+                self.assertEqual(2, fallback)
+
     def test_timing_history_rejects_invalid_or_unrelated_data(self):
         counts = SHARDS.Counter({"NetWasm.Compiler.Tests.CurrentTests": 1})
         for history, message in (
             ({"schemaVersion": 1, "methods": {}}, "unsupported schema"),
             ({"schemaVersion": 2, "methods": {}, "cases": {}}, "unsupported schema"),
-            ({"schemaVersion": 3, "methods": {
-                "NetWasm.Compiler.Tests.OldTests": {
-                    "cases": 1,
-                    "durationSeconds": 1.0,
-                },
-            }}, "matches no discovered"),
             ({"schemaVersion": 3, "methods": {
                 "NetWasm.Compiler.Tests.CurrentTests": {
                     "cases": 0,
