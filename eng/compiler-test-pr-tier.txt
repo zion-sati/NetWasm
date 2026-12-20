@@ -788,7 +788,6 @@ NetWasm.Compiler.Tests.Correctness.FloatConstantBranchCorpusTests
 NetWasm.Compiler.Tests.Correctness.AppMathCorpusTests
 NetWasm.Compiler.Tests.Analysis.DeadValues.LiveInstructionMarkerTests
 NetWasm.Compiler.Tests.Analysis.DeadValues.DeadValueEliminatorTests
-NetWasm.Compiler.Tests.Analysis.DeadValues.DeadValueEliminatorScalingTests
 NetWasm.Compiler.Tests.Correctness.DeadValueCorpusTests
 NetWasm.Compiler.Tests.Correctness.WholeStructReadCorpusTests
 NetWasm.Compiler.Tests.DuplicatedWholeStructReadCompilationTests
