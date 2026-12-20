@@ -177,7 +177,7 @@ public sealed class WitWorkerCSharpClientWriterTests
             .Write(WitWorkerClientGenerationFixture.Request() with { ContractJson = contract });
         var cs = Encoding.UTF8.GetString(source.CSharp);
 
-        Assert.Contains("Writeu32(writer, value.PointField_);", cs, StringComparison.Ordinal);
+        Assert.Contains("Writeu32(writer, value.Point);", cs, StringComparison.Ordinal);
         Assert.Contains("Writeu32(writer, value.PointField);", cs, StringComparison.Ordinal);
     }
 
