@@ -38,10 +38,25 @@ internal interface ILoopInvariantExpressionHoister
 internal sealed class LoopInvariantExpressionHoister(
     ICalledMethodResolver calledMethods,
     IRuntimeIntrinsicRegistry intrinsics,
+    IPureMathCallClassifier pureCalls,
+    IMethodBranchLayoutReader layouts,
+    IRoslynLoopFinder loops,
+    IHandlerInstructionFinder handlers,
+    ISkippableLoopInstructionFinder skippable,
     bool enabled) : ILoopInvariantExpressionHoister
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
+    private readonly IMethodBranchLayoutReader _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IRoslynLoopFinder _loops = loops ?? throw new ArgumentNullException(nameof(loops));
+    private readonly IHandlerInstructionFinder _handlers = handlers ?? throw new ArgumentNullException(nameof(handlers));
+    private readonly ISkippableLoopInstructionFinder _skippable = skippable ?? throw new ArgumentNullException(nameof(skippable));
+
+    // The most instructions an expression reads from one start. Each start is read on its own, so without a bound a long
+    // run that cannot end as an expression is read again from each of its instructions; with it the work is linear in
+    // the loop. An expression longer than this is not moved whole, though a shorter one it starts with can be.
+    internal const int MaximumExpressionLength = 1024;
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -52,17 +67,12 @@ internal sealed class LoopInvariantExpressionHoister(
         }
 
         var instructions = body.Instructions;
-        var indices = Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset);
-        var sources = LoopEntries.BranchSources(instructions, indices);
-        var targets = instructions
-            .Select(instruction => instruction.Operand is CilOperand.BranchTarget { Offset: var offset } &&
-                indices.TryGetValue(offset, out var target) ? target : -1)
-            .ToArray();
-        var handlers = body.ExceptionRegions
-            .SelectMany(static region => (IEnumerable<(int Start, int End)>)(region.FilterOffset is { } filter
-                ? [(filter, region.HandlerOffset), (region.HandlerOffset, region.HandlerOffset + region.HandlerLength)]
-                : [(region.HandlerOffset, region.HandlerOffset + region.HandlerLength)]))
-            .ToArray();
+        var layout = _layouts.Read(body);
+        var targets = layout.Targets;
+        var landings = Landings.Of(layout.Sources, instructions.Length);
+        var nextBranch = NextBranches(instructions, targets);
+        var accesses = LocalAccesses.Of(instructions, body.Locals.Length);
+        var handlers = _handlers.Find(body);
         var boundaries = body.ExceptionRegions
             .SelectMany(static region => (int?[])
             [
@@ -77,39 +87,21 @@ internal sealed class LoopInvariantExpressionHoister(
         List<CilInstruction>[]? replacements = null;
         var claimed = new HashSet<int>();
         var depth = 0;
-        for (var jump = 0; jump < instructions.Length; jump++)
+        // A loop Roslyn enters through a jump to its test, and only through it: the body runs from the jump's successor
+        // to the backward branch at the test's end.
+        foreach (var (jump, _, end) in _loops.Find(layout))
         {
-            // A loop Roslyn enters through a jump to its test: the body runs from
-            // the jump's successor to the backward branch at the test's end.
-            if (instructions[jump] is not { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var test } } ||
-                !indices.TryGetValue(test, out var condition) || condition <= jump + 1)
-            {
-                continue;
-            }
-            var start = instructions[jump + 1].Offset;
-            var end = -1;
-            for (var index = condition; index < instructions.Length; index++)
-            {
-                if (instructions[index].Operand is CilOperand.BranchTarget { Offset: var back } && back == start)
-                {
-                    end = index;
-                    break;
-                }
-                if (instructions[index].Operation is CilOperation.Return or CilOperation.Throw or CilOperation.Leave)
-                {
-                    break;
-                }
-            }
-            if (end < 0 || LoopEntries.EnteredElsewhere(sources, jump, end)) continue;
             var written = Written(instructions, jump + 1, end);
             written.UnionWith(exposed);
-            var rare = Conditional(instructions, targets, handlers, jump, end);
+            var rare = _skippable.Find(targets, handlers, jump, end);
 
             List<CilInstruction>? prefix = null;
             for (var first = jump + 1; first < end;)
             {
-                if (claimed.Contains(first) || rare[first - jump - 1] ||
-                    Expression(body, targets, first, end, written, sources, boundaries) is not { } expression)
+                // An expression holds a forward branch, so a start with none before the test's branch begins none.
+                if (claimed.Contains(first) || rare[first - jump - 1] || nextBranch[first] >= end ||
+                    Expression(body, targets, first, Math.Min(end, first + MaximumExpressionLength), written, landings, boundaries,
+                        accesses) is not { } expression)
                 {
                     first++;
                     continue;
@@ -137,7 +129,7 @@ internal sealed class LoopInvariantExpressionHoister(
                     var operand = instruction.Operand is CilOperand.BranchTarget
                         ? RenumberedInstructions.Local(copyStart + targets[index] - first)
                         : instruction.Operand;
-                    prefix.Add(new CilInstruction(0, 1, instruction.Operation, operand) { CallSite = instruction.CallSite });
+                    prefix.Add(new CilInstruction(0, 1, instruction.Operation, operand) { CallSite = instruction.CallSite, InlinedFrom = instruction.InlinedFrom });
                     replacements[index] = [];
                     claimed.Add(index);
                 }
@@ -170,8 +162,9 @@ internal sealed class LoopInvariantExpressionHoister(
         int first,
         int limit,
         HashSet<(bool Argument, int Index)> written,
-        Dictionary<int, List<int>> sources,
-        HashSet<int> boundaries)
+        Landings landings,
+        HashSet<int> boundaries,
+        LocalAccesses accesses)
     {
         var instructions = body.Instructions;
         var state = new State([], []);
@@ -195,7 +188,7 @@ internal sealed class LoopInvariantExpressionHoister(
             // run's instructions ahead of that jump, so a landing past the run's
             // first instruction would arrive where a value it pushed is missing.
             if (!reachable ||
-                index > first && sources.TryGetValue(index, out var from) && from.Any(source => source < first || source >= index) ||
+                index > first && landings.FromOutside(index, first) ||
                 index > first && boundaries.Contains(instructions[index].Offset))
             {
                 break;
@@ -211,7 +204,8 @@ internal sealed class LoopInvariantExpressionHoister(
             // unconditional jump, which lands at the end, the jump's state is the
             // only one that arrives.
             var next = index + 1;
-            if (branches > 0 && pending.Keys.All(target => target == next) &&
+            // Targets are keys, so every branch waiting lands at next when at most one waits, there.
+            if (branches > 0 && (pending.Count == 0 || pending.Count == 1 && pending.ContainsKey(next)) &&
                 End(reachable ? state : pending[next], reachable && pending.TryGetValue(next, out var atEnd) ? atEnd : null) is { } kind)
             {
                 candidates.Add((next, kind, height));
@@ -220,7 +214,7 @@ internal sealed class LoopInvariantExpressionHoister(
         // The longest run whose temporaries nothing else touches.
         for (var candidate = candidates.Count - 1; candidate >= 0; candidate--)
         {
-            if (Temporaries(instructions, first, candidates[candidate].Last)) return candidates[candidate];
+            if (Temporaries(instructions, first, candidates[candidate].Last, accesses)) return candidates[candidate];
         }
         return null;
     }
@@ -362,7 +356,7 @@ internal sealed class LoopInvariantExpressionHoister(
     // vector, which the emitter folds to that lane's extract.
     private bool Pure(ImmutableArray<CilInstruction> instructions, int first, int index, MethodInstanceModel method)
     {
-        if (LoopInvariantCallHoister.IsPure(method)) return true;
+        if (_pureCalls.IsPure(method)) return true;
         if (!_intrinsics.TryGetIntrinsic(method.Definition.Key, out var intrinsic)) return false;
         return intrinsic switch
         {
@@ -397,26 +391,13 @@ internal sealed class LoopInvariantExpressionHoister(
     private static bool Temporaries(
         ImmutableArray<CilInstruction> instructions,
         int first,
-        int last)
+        int last,
+        LocalAccesses accesses)
     {
-        var temporaries = new HashSet<int>();
         for (var index = first; index < last; index++)
         {
-            if (instructions[index] is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } })
-            {
-                temporaries.Add(local);
-            }
-        }
-        if (temporaries.Count == 0) return true;
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            if ((index < first || index >= last) &&
-                instructions[index] is
-                {
-                    Operation: CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress,
-                    Operand: CilOperand.Index { Value: var local },
-                } &&
-                temporaries.Contains(local))
+            if (instructions[index] is { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var local } } &&
+                !accesses.Within(local, first, last))
             {
                 return false;
             }
@@ -424,36 +405,83 @@ internal sealed class LoopInvariantExpressionHoister(
         return true;
     }
 
-    // Whether each instruction of the loop, from the entry jump's successor to
-    // the backward branch, can be skipped on an iteration that goes on: one
-    // inside the arm of a forward branch that lands in the loop, or in a handler.
-    // A branch out of the loop ends the iteration, so code after it still runs on
-    // every iteration but the last.
-    private static bool[] Conditional(
-        ImmutableArray<CilInstruction> instructions,
-        int[] targets,
-        (int Start, int End)[] handlers,
-        int jump,
-        int end)
+    // For each instruction, the first forward branch at or after it: Expression counts these, and a run with none is
+    // no expression.
+    private static int[] NextBranches(ImmutableArray<CilInstruction> instructions, int[] targets)
     {
-        // Each forward branch adds one at its successor and takes it back at its landing.
-        var arms = new int[end - jump + 1];
-        for (var source = jump + 1; source <= end; source++)
+        var next = new int[instructions.Length + 1];
+        next[instructions.Length] = instructions.Length;
+        for (var index = instructions.Length - 1; index >= 0; index--)
         {
-            var target = targets[source];
-            if (target <= source || target > end) continue;
-            arms[source + 1 - jump - 1]++;
-            arms[target - jump - 1]--;
+            next[index] = targets[index] > index && instructions[index].Operation is CilOperation.Branch or
+                CilOperation.BranchIfTrue or CilOperation.BranchIfFalse or CilOperation.BranchIfEqual or
+                CilOperation.BranchIfNotEqual or CilOperation.BranchIfGreaterThanSigned or
+                CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualSigned or
+                CilOperation.BranchIfGreaterThanOrEqualUnsigned or CilOperation.BranchIfLessThanSigned or
+                CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualSigned or
+                CilOperation.BranchIfLessThanOrEqualUnsigned
+                ? index
+                : next[index + 1];
         }
-        var rare = new bool[end - jump];
-        var depth = 0;
-        for (var index = jump + 1; index <= end; index++)
+        return next;
+    }
+
+    // The first and last instruction that reads, writes or takes the address of each local, so a run can tell in
+    // constant time that nothing outside it touches a local.
+    private sealed class LocalAccesses
+    {
+        private readonly int[] _first;
+        private readonly int[] _last;
+
+        private LocalAccesses(int[] first, int[] last) => (_first, _last) = (first, last);
+
+        internal static LocalAccesses Of(ImmutableArray<CilInstruction> instructions, int locals)
         {
-            depth += arms[index - jump - 1];
-            var offset = instructions[index].Offset;
-            rare[index - jump - 1] = depth > 0 || handlers.Any(handler => offset >= handler.Start && offset < handler.End);
+            var first = Enumerable.Repeat(int.MaxValue, locals).ToArray();
+            var last = Enumerable.Repeat(-1, locals).ToArray();
+            for (var index = 0; index < instructions.Length; index++)
+            {
+                if (instructions[index] is
+                    {
+                        Operation: CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress,
+                        Operand: CilOperand.Index { Value: var local },
+                    } && (uint)local < (uint)locals)
+                {
+                    first[local] = Math.Min(first[local], index);
+                    last[local] = index;
+                }
+            }
+            return new LocalAccesses(first, last);
         }
-        return rare;
+
+        // The run's temporaries are locals its stores name, which reading the run checked are the method's.
+        internal bool Within(int local, int first, int last) =>
+            _first[local] >= first && _last[local] < last;
+    }
+
+    // The nearest and farthest instruction that branches to each landing, so a run can tell in constant time whether a
+    // branch from outside it lands on one of its instructions.
+    private sealed class Landings
+    {
+        private readonly int[] _nearest;
+        private readonly int[] _farthest;
+
+        private Landings(int[] nearest, int[] farthest) => (_nearest, _farthest) = (nearest, farthest);
+
+        internal static Landings Of(Dictionary<int, List<int>> sources, int length)
+        {
+            var nearest = Enumerable.Repeat(int.MaxValue, length).ToArray();
+            var farthest = Enumerable.Repeat(-1, length).ToArray();
+            foreach (var (landing, from) in sources)
+            {
+                nearest[landing] = from.Min();
+                farthest[landing] = from.Max();
+            }
+            return new Landings(nearest, farthest);
+        }
+
+        // A branch from before the run's first instruction, or from this instruction or past it, lands here.
+        internal bool FromOutside(int index, int first) => _nearest[index] < first || _farthest[index] >= index;
     }
 
     // The locals and arguments the loop writes or takes the address of.

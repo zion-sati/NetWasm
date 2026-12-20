@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -41,6 +42,9 @@ internal static class MethodEmissionServiceCollectionExtensions
             FilterEmissionCountMerger>();
         services.AddSingleton<IManagedMethodFunctionTypeResolver,
             ManagedMethodFunctionTypeResolver>();
+        services.AddSingleton<IFrameAddressUseClassifier, FrameAddressUseClassifier>();
+        services.AddSingleton<IFrameAddressEscapeFinder, FrameAddressEscapeFinder>();
+        services.AddSingleton<IPendingWriteFinder, PendingWriteFinder>();
         services.AddSingleton<IDirectValueLoadSelector,
             DirectValueLoadSelector>();
         services.AddSingleton<ITransientAggregatePromotionPlanner,
@@ -69,6 +73,12 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<ITerminalBranchValueFramePlanner, TerminalBranchValueFramePlanner>();
         services.AddSingleton<ITerminalBranchValueFrameEmitter, TerminalBranchValueFrameEmitter>();
         services.AddSingleton<IMethodFrameExitEmitter, MethodFrameExitEmitter>();
+        services.AddSingleton<IInstructionStackEffectResolver, InstructionStackEffectResolver>();
+        services.AddSingleton<IFieldByteRangeReader, FieldByteRangeReader>();
+        services.AddSingleton<IReturnBufferAddressUseClassifier, ReturnBufferAddressUseClassifier>();
+        services.AddSingleton<IReturnedLocalReader, ReturnedLocalReader>();
+        services.AddSingleton<IReturnedLocalFillProver, ReturnedLocalFillProver>();
+        services.AddSingleton<IReturnBufferLocalFinder, ReturnBufferLocalFinder>();
         services.AddSingleton<ManagedMethodEmitter>();
         services.AddSingleton<IAuthoritativeRootSourceSelector, AuthoritativeRootSourceSelector>();
         services.AddSingleton<IAuthoritativeRootLayoutPlanner, AuthoritativeRootLayoutPlanner>();

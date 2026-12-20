@@ -289,10 +289,10 @@ public sealed class VirtualDirectCallProgramReducerTests
     }
 
     private static ReachableProgram Program(IEnumerable<ManagedMethodBody> bodies, params DispatchCallSiteModel[] sites) =>
-        new(null, bodies.ToImmutableDictionary(body => body.Method.Definition.Key), [], [], [], [], [], [],
+        new(null, bodies.ToImmutableDictionary(body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
             ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, [])
         {
-            DispatchCallSites = sites.ToImmutableDictionary(site => site.Key, StringComparer.Ordinal),
+            DispatchCallSites = sites.ToImmutableDictionary(site => site.Key, StringComparer.Ordinal).ToProgramDictionary(),
         };
 
     // The site of the call after the caller's first request (offset 1).

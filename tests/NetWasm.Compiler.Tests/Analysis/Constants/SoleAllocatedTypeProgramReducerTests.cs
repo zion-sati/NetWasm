@@ -119,7 +119,7 @@ public sealed class SoleAllocatedTypeProgramReducerTests
         }
         var program = ConstantArgumentProgramReducerTests.Program(methods.Values.First()) with
         {
-            Methods = methods.ToImmutable(),
+            Methods = methods.ToImmutable().ToProgramDictionary(),
             AllocatedTypes = [.. allocated],
         };
 

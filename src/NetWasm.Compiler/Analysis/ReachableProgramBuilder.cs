@@ -9,6 +9,7 @@ using NetWasm.Compiler;
 using NetWasm.Compiler.Analysis.Delegates;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
+using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Diagnostics;
 
@@ -21,6 +22,7 @@ internal sealed class ReachableProgramBuilder(
     IObjectDispatchSharing objectDispatchSharing,
     IDispatchSiteTargetSelector siteTargets,
     IAnalysisStepRecorder steps,
+    Constants.IPreinitializedTypeResolver preinitializedTypes,
     bool verifiesRoundReuse = false) :
     IReachableProgramBuilder
 {
@@ -35,6 +37,8 @@ internal sealed class ReachableProgramBuilder(
     private readonly IDispatchSiteTargetSelector _siteTargets = siteTargets ??
         throw new ArgumentNullException(nameof(siteTargets));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
+    private readonly Constants.IPreinitializedTypeResolver _preinitializedTypes = preinitializedTypes ??
+        throw new ArgumentNullException(nameof(preinitializedTypes));
 
     // Each reduction round builds the program again; the sites' selections of an unchanged slot use carry over.
     private readonly DispatchTargetSelectionMemo _selections = new();
@@ -46,34 +50,8 @@ internal sealed class ReachableProgramBuilder(
         IDelegateTypeRecognizer delegateTypes,
         ITypeTestPlanner typeTestPlanner)
     {
-        var dispatchCallSites = _steps.Record("dispatch call sites", () => DispatchCallSites(state));
         var methods = state.Methods;
         var constructedMethods = state.ConstructedMethods;
-        var typeTestSites = _steps.Record("type test sites", () => typeTestPlanner.Build(
-            methods.Values.Concat(constructedMethods.Values),
-            state.AllocatedTypes));
-
-        var capabilities = _steps.Record("allocation capabilities", () => _allocationCapabilities.Analyze(
-            new AllocationCapabilityAnalysisRequest(
-                methods,
-                constructedMethods,
-                dispatchCallSites)));
-        var managedByRefEffects = _steps.Record("by-ref effects", () => _byRefEffects.Analyze(
-            new ManagedByRefEffectAnalysisRequest(
-                methods,
-                constructedMethods,
-                dispatchCallSites)));
-        var allocatingMethods = capabilities.Methods;
-        var constructedAllocatingMethods =
-            capabilities.ConstructedMethods;
-        var (rootMaps, constructedRootMaps) = _steps.Record("root maps", () => (
-            methods.ToImmutableDictionary(
-                pair => pair.Key,
-                pair => EmptyRootMap(pair.Key)),
-            constructedMethods.ToImmutableDictionary(
-                pair => pair.Key,
-                pair => EmptyRootMap(pair.Value.Method.Definition.Key),
-                StringComparer.Ordinal)));
         // Every delegate type whose Invoke is called, directly or not, or whose address a delegate
         // binds, has an invoke helper.
         var delegateInvokeMethods = state.ManagedCallSites.Values
@@ -83,9 +61,56 @@ internal sealed class ReachableProgramBuilder(
             .Select(site => site.Target)
             .Concat(state.HostCallbacks.Select(callback => callback.Invoke))
             .Concat(state.MemberExecution.DelegateInvocation?.Methods.Values ?? []);
-        var plannedDelegateBindings = _steps.Record("delegate bindings", () => _delegateBindings.Plan(
-            delegateInvokeMethods,
-            state.CallableMethods.Values));
+        // Root maps and delegate bindings read the ledger snapshot alone and run on one thread each, so they run beside
+        // the call sites' analyses, which spread over every core themselves and run in turn. A failure is the one a run
+        // of them in this order meets first: every analysis of the first lane comes before the other two. Their step
+        // records overlap (IAnalysisStepRecorder).
+        ProgramDictionary<string, DispatchCallSiteModel> dispatchCallSites = null!;
+        ImmutableDictionary<string, TypeTestSiteModel> typeTestSites = null!;
+        AllocationCapabilities capabilities = null!;
+        ManagedByRefEffects managedByRefEffects = null!;
+        ImmutableDictionary<EntityKey, MethodRootMap> rootMaps = null!;
+        ImmutableDictionary<string, MethodRootMap> constructedRootMaps = null!;
+        var plannedDelegateBindings = ImmutableArray<ManagedDelegateBinding>.Empty;
+        Action[] lanes =
+        [
+            () =>
+            {
+                dispatchCallSites = _steps.Record("dispatch call sites", () => DispatchCallSites(state));
+                typeTestSites = _steps.Record("type test sites", () => typeTestPlanner.Build(
+                    methods.Values.Concat(constructedMethods.Values),
+                    state.AllocatedTypes));
+                capabilities = _steps.Record("allocation capabilities", () => _allocationCapabilities.Analyze(
+                    new AllocationCapabilityAnalysisRequest(
+                        methods,
+                        constructedMethods,
+                        dispatchCallSites)));
+                managedByRefEffects = _steps.Record("by-ref effects", () => _byRefEffects.Analyze(
+                    new ManagedByRefEffectAnalysisRequest(
+                        methods,
+                        constructedMethods,
+                        dispatchCallSites)));
+            },
+            () => (rootMaps, constructedRootMaps) = _steps.Record("root maps", () => (
+                methods.ToImmutableDictionary(
+                    pair => pair.Key,
+                    pair => EmptyRootMap(pair.Key)),
+                constructedMethods.ToImmutableDictionary(
+                    pair => pair.Key,
+                    pair => EmptyRootMap(pair.Value.Method.Definition.Key),
+                    StringComparer.Ordinal))),
+            () => plannedDelegateBindings = _steps.Record("delegate bindings", () => _delegateBindings.Plan(
+                delegateInvokeMethods,
+                state.CallableMethods.Values)),
+        ];
+        _ = OrderedParallel.MapEach(lanes.Length, lane =>
+        {
+            lanes[lane]();
+            return true;
+        });
+        var allocatingMethods = capabilities.Methods;
+        var constructedAllocatingMethods =
+            capabilities.ConstructedMethods;
 
         return _steps.Record("program model", () => new ReachableProgram(
             entryPoint,
@@ -125,6 +150,12 @@ internal sealed class ReachableProgramBuilder(
                     .OrderBy(key => key.Assembly.Name, StringComparer.Ordinal)
                     .ThenBy(key => key.MetadataToken)
             ],
+            // A module initializer runs at startup by its own call, which no preinitialization removes.
+            PreinitializedTypes = state.StaticInitializers
+                .Where(key => !state.ModuleInitializers.Contains(key))
+                .Select(key => (Key: key, Type: _preinitializedTypes.Resolve(key)))
+                .Where(static pair => pair.Type is not null)
+                .ToImmutableDictionary(static pair => pair.Key, static pair => pair.Type!),
             ConstructedMethods = constructedMethods,
             MethodInstances = state.MethodInstances,
             ConstructedTypes = state.ConstructedTypes,
@@ -193,7 +224,7 @@ internal sealed class ReachableProgramBuilder(
     // time they took 140 s of the issue-253 three-app's O0 analysis on one thread. Selecting is a pure function of the
     // bound and the targets, and the memo is asked and told on this thread in site order, so the sites and the arrays
     // they share are what selecting in turn gives.
-    private ImmutableDictionary<string, DispatchCallSiteModel> DispatchCallSites(ReachabilityLedgerSnapshot state)
+    private ProgramDictionary<string, DispatchCallSiteModel> DispatchCallSites(ReachabilityLedgerSnapshot state)
     {
         var uses = new Dictionary<(DispatchSlot Slot, CliTypeIdentity? Bound), int>();
         var selections = new List<(DispatchSlot Slot, CliTypeIdentity? Bound, ImmutableArray<DispatchTargetModel> SlotTargets)>();
@@ -223,7 +254,7 @@ internal sealed class ReachableProgramBuilder(
 
         var targets = SelectTargets(selections);
         var admittedTargets = AdmittedDispatchTargets.Select(targets, admissions);
-        var models = ImmutableDictionary.CreateBuilder<string, DispatchCallSiteModel>(StringComparer.Ordinal);
+        var models = new Dictionary<string, DispatchCallSiteModel>(sites.Count, StringComparer.Ordinal);
         foreach (var (key, declaration, use, admission, bounded) in sites)
         {
             var siteTargets = admission < 0 ? targets[use] : admittedTargets[admission];
@@ -236,7 +267,7 @@ internal sealed class ReachableProgramBuilder(
                 SlotUnimplemented = selections[use].SlotTargets.IsDefaultOrEmpty,
             });
         }
-        return models.ToImmutable();
+        return ProgramCollections.Adopt(models);
     }
 
     // Slot uses' targets as their bounds select them: the last round's selection when its list is the same, otherwise

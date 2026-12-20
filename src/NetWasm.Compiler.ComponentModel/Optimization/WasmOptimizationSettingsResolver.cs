@@ -319,6 +319,65 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             ManagedKnownArgumentSpecialization.Enabled => KnownArgumentSpecializationPolicy.Copies,
             _ => throw new ArgumentOutOfRangeException(nameof(options)),
         };
+        // A loop nothing reads the work of is less code and no time, so every optimizing preset removes it, as LLVM's
+        // loop deletion does at -O1 and above. None and O0 are the dev loop, judged on compile speed.
+        var deadLoopOverride = options?.DeadLoopDeletion ?? ManagedDeadLoopDeletion.Auto;
+        var deadLoops = deadLoopOverride switch
+        {
+            ManagedDeadLoopDeletion.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                ? DeadLoopDeletionPolicy.Disabled : DeadLoopDeletionPolicy.FiniteLoops,
+            ManagedDeadLoopDeletion.Disabled => DeadLoopDeletionPolicy.Disabled,
+            ManagedDeadLoopDeletion.Enabled => DeadLoopDeletionPolicy.FiniteLoops,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A static method's tail calls of itself loop at every optimizing preset, as an optimized Release build's JIT
+        // makes them: the loop is faster than the calls and no larger. None and O0 keep the calls, as a Debug build
+        // does, so deep recursion overflows the stack there and not here (optimization.md, "When levels behave
+        // differently").
+        var tailRecursionOverride = options?.TailRecursionElimination ?? ManagedTailRecursionElimination.Auto;
+        var tailRecursion = tailRecursionOverride switch
+        {
+            ManagedTailRecursionElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                ? TailRecursionEliminationPolicy.Disabled : TailRecursionEliminationPolicy.SelfTailCalls,
+            ManagedTailRecursionElimination.Disabled => TailRecursionEliminationPolicy.Disabled,
+            ManagedTailRecursionElimination.Enabled => TailRecursionEliminationPolicy.SelfTailCalls,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A value nothing reads is less code and no time, so every optimizing preset drops it, as LLVM's dead code
+        // elimination does at -O1 and above. None and O0 are the dev loop, judged on compile speed.
+        var deadValueOverride = options?.DeadValueElimination ?? ManagedDeadValueElimination.Auto;
+        var deadValues = deadValueOverride switch
+        {
+            ManagedDeadValueElimination.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                ? DeadValueEliminationPolicy.Disabled : DeadValueEliminationPolicy.EffectFreeValues,
+            ManagedDeadValueElimination.Disabled => DeadValueEliminationPolicy.Disabled,
+            ManagedDeadValueElimination.Enabled => DeadValueEliminationPolicy.EffectFreeValues,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // A type whose static constructor only stores constants needs neither the constructor's run nor a check that
+        // it ran, as Native AOT preinitializes such types: its values are in the static data from the start. None and
+        // O0 keep the run and its checks: the early cutoff serves them with an edited body alone, and the values depend
+        // on another method, the constructor (an override turns the cutoff off).
+        var preinitializationOverride = options?.StaticPreinitialization ?? ManagedStaticPreinitialization.Auto;
+        var preinitialization = preinitializationOverride switch
+        {
+            ManagedStaticPreinitialization.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                ? StaticPreinitializationPolicy.Disabled : StaticPreinitializationPolicy.ConstantInitializers,
+            ManagedStaticPreinitialization.Disabled => StaticPreinitializationPolicy.Disabled,
+            ManagedStaticPreinitialization.Enabled => StaticPreinitializationPolicy.ConstantInitializers,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
+        // MathF.Sin, Cos and Tan of a constant are their values, as desktop's JIT folds them; the compiler computes them
+        // bit for bit as the runtime's C library does. None and O0 keep the calls.
+        var constantMathOverride = options?.ConstantMathFolding ?? ManagedConstantMathFolding.Auto;
+        var constantMath = constantMathOverride switch
+        {
+            ManagedConstantMathFolding.Auto => preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                ? ConstantMathFoldingPolicy.Disabled : ConstantMathFoldingPolicy.SingleTrigonometry,
+            ManagedConstantMathFolding.Disabled => ConstantMathFoldingPolicy.Disabled,
+            ManagedConstantMathFolding.Enabled => ConstantMathFoldingPolicy.SingleTrigonometry,
+            _ => throw new ArgumentOutOfRangeException(nameof(options)),
+        };
         // A direct call replaces a dispatch, so it is smaller as well as faster.
         var devirtualizationOverride = options?.Devirtualization ?? ManagedDevirtualization.Auto;
         var devirtualization = devirtualizationOverride switch
@@ -624,6 +683,11 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
              strengthReductionOverride == ManagedLoopStrengthReduction.Enabled ||
              rangeBranchesOverride == ManagedRangeBranchFolding.Enabled ||
              knownArgumentOverride == ManagedKnownArgumentSpecialization.Enabled ||
+             deadLoopOverride == ManagedDeadLoopDeletion.Enabled ||
+             tailRecursionOverride == ManagedTailRecursionElimination.Enabled ||
+             deadValueOverride == ManagedDeadValueElimination.Enabled ||
+             preinitializationOverride == ManagedStaticPreinitialization.Enabled ||
+             constantMathOverride == ManagedConstantMathFolding.Enabled ||
              branchPrefixDuplicationOverride ==
                 ManagedBranchPrefixDuplication.Enabled))
         {
@@ -750,6 +814,11 @@ public sealed class WasmOptimizationSettingsResolver : IWasmOptimizationSettings
             // compile gives.
             preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
                 ? SuspendPathOutliningPolicy.Disabled
-                : SuspendPathOutliningPolicy.Outlined);
+                : SuspendPathOutliningPolicy.Outlined,
+            deadLoops,
+            tailRecursion,
+            deadValues,
+            preinitialization,
+            constantMath);
     }
 }

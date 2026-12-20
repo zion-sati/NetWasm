@@ -172,7 +172,7 @@ internal sealed class MethodSpecializerFactory(
             new ClosedEnumUnderlyingTypeRewriter(calledMethods, symbols, typeDefinitions),
             new ClosedTypeAssignabilityRewriter(_graphBuilders.Create(), calledMethods, symbols, typeDefinitions,
                 relationships, new ClosedTypeIdentityComparer(typeDefinitions)),
-            new ClosedTypeContainsReferencesCallRewriter(calledMethods, symbols, typeDefinitions, fields),
+            new ClosedTypeContainsReferencesCallRewriter(calledMethods, typeDefinitions, fields),
             new InterlockedCallRewriter(calledMethods, symbols),
             new ActivatorCallRewriter(
                 typeDefinitions,
@@ -191,9 +191,7 @@ internal sealed class MethodSpecializerFactory(
                 typeIdentities,
                 typeDefinitions,
                 methods),
-            new InitializeArrayCallRewriter(
-                calledMethods,
-                symbols),
+            new InitializeArrayCallRewriter(calledMethods),
             new DefaultComparerCallRewriter(
                 defaultComparers,
                 methods,
@@ -235,7 +233,8 @@ internal sealed class MethodSpecializerFactory(
             new KnownPlatformCheckRewriter(calledMethods),
             new BitCastCallRewriter(calledMethods, types, methods, methodInstances, symbols),
             new VectorElementReadRewriter(calledMethods, types, methods, methodInstances, symbols),
-            new ConstantStaticFieldRewriter(fields, typeIdentities, typeDefinitions, methods, calleeBodies),
+            new ConstantStaticFieldRewriter(fields, typeIdentities, typeDefinitions,
+                new StaticConstructorStoreReader(fields, methods, calleeBodies)),
         ];
         return new MethodSpecializer(
         [
@@ -243,7 +242,7 @@ internal sealed class MethodSpecializerFactory(
             // A sort's test of its comparison, answered before folding takes the path the answer leaves. A comparison
             // is read as the rules above leave its body and its callees' (constrained calls direct, default comparers
             // devirtualized, boxed null tests decided); only compiles that analyze across methods read one.
-            new DefaultOrder.DefaultOrderCallRewriter(calledMethods, symbols, KnownValueBodies(), knownArgumentValues,
+            new DefaultOrder.DefaultOrderCallRewriter(calledMethods, KnownValueBodies(), knownArgumentValues,
                 new DefaultOrder.ComparerCompareResolver(types, methods, dispatchTargets),
                 optimizationSettings.KnownArgumentSpecialization == KnownArgumentSpecializationPolicy.Copies
                     ? new DefaultOrder.DefaultOrderClassifier(calleeBodies, calledMethods, intrinsics, typeDefinitions,

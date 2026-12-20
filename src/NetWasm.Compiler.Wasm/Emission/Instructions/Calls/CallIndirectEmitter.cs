@@ -67,9 +67,12 @@ internal sealed class CallIndirectEmitter(
             : 0;
         var argumentBase = request.Stack.Count - signature.ParameterTypes.Length - 1;
         var functionSlot = argumentBase + signature.ParameterTypes.Length;
+        // The table is ordered by string hashes, which differ between processes; ordered by name, the target kept for
+        // an address two targets share is the same in every compile.
         var compatible = request.Target.CallableMethods.Read().Values
             .Where(target => target.Definition.IsStatic &&
                 CallIndirectTargetSignature.Admits(target.Signature, signature))
+            .OrderBy(target => target.CanonicalName, StringComparer.Ordinal)
             .Select(target => (Address: functionIndices.Resolve(new FunctionAddress(target)), Target: target))
             .DistinctBy(entry => entry.Address)
             .OrderBy(entry => entry.Address)

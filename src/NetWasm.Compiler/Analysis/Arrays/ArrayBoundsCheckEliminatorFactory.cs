@@ -4,14 +4,29 @@
 using System;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Arrays;
 
 internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckEliminatorFactory
 {
+    // The proofs of element accesses within their arrays: a counted loop's, an array initializer's, and the accesses a
+    // versioned loop's copy marks (InBoundsIndex), wherever the proof is planned again.
+    internal static IArrayBoundsCheckEliminationPlanner Planner(
+        IControlFlowDominanceAnalyzer dominance, IRuntimeIntrinsicRegistry intrinsics) =>
+        Planner(new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance, intrinsics);
+
+    private static ArrayBoundsCheckEliminationPlanners Planner(
+        IArrayLoopInductionAnalyzer induction, IControlFlowDominanceAnalyzer dominance, IRuntimeIntrinsicRegistry intrinsics) =>
+        new([
+            new ArrayBoundsCheckEliminationPlanner(induction, dominance), new FreshArrayIndexPlanner(),
+            new InBoundsIndexAccessPlanner(new StackValueOriginAnalysis(), intrinsics),
+        ]);
+
     public IArrayBoundsCheckEliminator Create(IControlFlowGraphBuilder graphs, ITypedStackValidator stacks, IControlFlowDominanceAnalyzer dominance,
-        WasmOptimizationSettings settings, ArrayLoopNonZeroReadServices? nonZeroReads = null)
+        IRuntimeIntrinsicRegistry intrinsics, WasmOptimizationSettings settings, ArrayLoopNonZeroReadServices? nonZeroReads = null)
     {
+        ArgumentNullException.ThrowIfNull(intrinsics);
         ArgumentNullException.ThrowIfNull(settings);
         var induction = new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance);
         // The copy's span reads skip their null checks where the settings version loops for them.
@@ -27,7 +42,7 @@ internal sealed class ArrayBoundsCheckEliminatorFactory : IArrayBoundsCheckElimi
                 fallback, ArrayLoopVersioner.LoopInstructionBudget, marks?.Methods)
             : null;
         return new ArrayBoundsCheckEliminator(graphs, stacks,
-            new ArrayBoundsCheckEliminationPlanners([new ArrayBoundsCheckEliminationPlanner(induction, dominance), new FreshArrayIndexPlanner()]),
+            Planner(induction, dominance, intrinsics),
             settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative,
             versioner);
     }

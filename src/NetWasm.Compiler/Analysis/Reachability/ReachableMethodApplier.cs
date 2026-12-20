@@ -44,14 +44,7 @@ internal sealed class ReachableMethodApplier(
         }
         ApplyCatchTypes(session, analysis.ReachableRegions);
         session.State.Contributions[analysis.Method.CanonicalName] = new(analysis.Method.Definition.Key, analysis.Contribution);
-        if (analysis.Method.IsConstructed)
-        {
-            session.State.ConstructedMethods.Add(analysis.Method.CanonicalName, analysis.Body);
-        }
-        else
-        {
-            session.State.Methods.Add(analysis.Method.Definition.Key, analysis.Body);
-        }
+        session.State.AddBody(analysis.Method, analysis.Body);
         _instructions.Apply(session, analysis.Instructions);
         _exportFailures.Record(session, analysis.Method);
         _lazyPieceStops.Record(session, analysis.Method);

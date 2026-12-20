@@ -15,8 +15,9 @@ namespace NetWasm.Compiler.Tests.Analysis;
 public sealed class KnownLengthMemmoveRewriterTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
-    private static readonly CliTypeIdentity SpanHelpers = CliTypeIdentity.Named(Assembly, "System", "SpanHelpers", isValueType: false);
-    private static readonly CliTypeIdentity Buffer = CliTypeIdentity.Named(Assembly, "System", "Buffer", isValueType: false);
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
+    private static readonly CliTypeIdentity SpanHelpers = CliTypeIdentity.Named(CoreLib, "System", "SpanHelpers", isValueType: false);
+    private static readonly CliTypeIdentity Buffer = CliTypeIdentity.Named(CoreLib, "System", "Buffer", isValueType: false);
     private static readonly CliTypeIdentity String = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Int64 = CliTypeIdentity.Primitive("i8", CliValueKind.I8);

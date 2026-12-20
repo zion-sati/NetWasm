@@ -183,11 +183,17 @@ namespace System
 
         // NetWasm deviation (speed): one call to the C library's sincosf, which reduces the argument once for both,
         // in place of Sin and Cos; musl's sincosf uses sinf's and cosf's kernels and gives their results bit for bit
-        // for all 2^32 inputs. CoreCLR also calls sincosf.
+        // for all 2^32 inputs. CoreCLR also calls sincosf, and, as here, takes Sin and Cos for a constant argument,
+        // which constant folding then computes.
         // Inlined, so the caller keeps both results as values instead of a returned pair in its own value frame.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static unsafe (float Sin, float Cos) SinCos(float x)
         {
+            if (RuntimeHelpers.IsKnownConstant(x))
+            {
+                return (Sin(x), Cos(x));
+            }
+
             // The results land in a static at a fixed address: a local's address would put both in a value frame
             // that every caller allocates. sincosf returns before anything else can use it.
             var results = (SinCosResults*)Unsafe.AsPointer(ref s_sinCosResults);

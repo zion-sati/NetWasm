@@ -139,7 +139,7 @@ internal sealed class WalkLoopUnroller(ICalledMethodResolver calledMethods, IVec
         void Add(CilOperation operation, CilOperand? operand = null) =>
             prefix.Add(new CilInstruction(0, 1, operation, operand ?? new CilOperand.None()));
         void Copy(CilInstruction instruction) =>
-            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite });
+            prefix.Add(new CilInstruction(0, 1, instruction.Operation, instruction.Operand) { CallSite = instruction.CallSite, InlinedFrom = instruction.InlinedFrom });
         void Count() => Add(CilOperation.LoadLocal, new CilOperand.Index(walk.Count));
         void Reference(int elements)
         {

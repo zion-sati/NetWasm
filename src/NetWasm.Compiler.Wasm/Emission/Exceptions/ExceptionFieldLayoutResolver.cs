@@ -8,17 +8,14 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Wasm.Emission.Exceptions;
 
 internal sealed class ExceptionFieldLayoutResolver(
-    ITypeDescriptorSource descriptors,
-    ITypeRepository types,
+    IProgramCoreLibraryTypeFinder coreLibrary,
     IFieldRepository fields,
     IInstanceFieldLayoutProvider layouts) : IExceptionFieldLayoutResolver
 {
     public int? Resolve(string fieldName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fieldName);
-        var exception = descriptors.TypeDescriptors
-            .Select(descriptor => types.GetTypeDefinition(descriptor.Type))
-            .SingleOrDefault(type => type.FullName == "System.Exception");
+        var exception = coreLibrary.Find("System.Exception");
         if (exception is null)
         {
             return null;

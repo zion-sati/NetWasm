@@ -178,7 +178,7 @@ public sealed class ManagedInliningResolverTests
             new UnusedMethodSpecializer(),
             new UnusedCalledMethodResolver(),
             new UnusedManagedInliningBodyValidator(),
-            ManagedMethodInliningPolicy.Disabled, new Fixture(), new Fixture(), NoAddresses, 0, 0, 0);
+            ManagedMethodInliningPolicy.Disabled, new Fixture(), new Fixture(), NoAddresses, Recursion, 0, 0, 0);
 
         Assert.Null(resolver.Resolve(new(
             ValidationTestData.Instance(),
@@ -194,6 +194,7 @@ public sealed class ManagedInliningResolverTests
     [InlineData(RejectedCandidate.NeedsJavaScriptHost)]
     [InlineData(RejectedCandidate.OpenLocal)]
     [InlineData(RejectedCandidate.Recursive)]
+    [InlineData(RejectedCandidate.InlinedThrough)]
     [InlineData(RejectedCandidate.NotPriority)]
     [InlineData(RejectedCandidate.WrongBody)]
     [InlineData(RejectedCandidate.ExceptionRegion)]
@@ -600,6 +601,35 @@ public sealed class ManagedInliningResolverTests
         {
             Assert.Equal("Callee", plan.Method.Definition.Name);
         }
+    }
+
+    // A forwarder's call resolves as the call to its callee, which recurses where the call was inlined through that
+    // callee, or through the forwarder itself.
+    [Fact]
+    public void AForwarderToAMethodTheCallWasInlinedThroughStaysACall()
+    {
+        var fixture = new Fixture(byReferenceParameter: false, instructions:
+        [
+            new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            new(1, 2, CilOperation.Call, new CilOperand.None()),
+            new(2, 3, CilOperation.Return, new CilOperand.None()),
+        ])
+        {
+            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
+            CalleeShape = (true, 17, 1),
+        };
+        var request = fixture.Request() with { Nested = true, InLoop = true };
+        var callee = Assert.IsType<ManagedInliningPlan>(fixture.Resolver().Resolve(request)).Method;
+        Assert.Equal("Callee", callee.Definition.Name);
+
+        Assert.Null(fixture.Resolver().Resolve(request with
+        {
+            Call = request.Call with { InlinedFrom = new InlineChain(callee.CanonicalName, null) },
+        }));
+        Assert.Null(fixture.Resolver().Resolve(request with
+        {
+            Call = request.Call with { InlinedFrom = new InlineChain(fixture.Target.CanonicalName, null) },
+        }));
     }
 
     // A call a whole-program reduction chose (FewCallSiteInliningProgramReducer) is taken outside the caller's loops
@@ -1160,35 +1190,47 @@ public sealed class ManagedInliningResolverTests
         Assert.Equal(resolves, fixture.Resolver().Resolve(fixture.Request()) is not null);
     }
 
+    // Only the methods the call itself was inlined through count: another method on its chain, or the target inlined at
+    // another call of the caller, is no reason to keep it a call.
+    [Fact]
+    public void InlinesACallWhoseChainLacksTheTarget()
+    {
+        var fixture = new Fixture { CallChain = new InlineChain("Other", new InlineChain("Outer", null)) };
+
+        Assert.Equal(fixture.Target, fixture.Resolver().Resolve(fixture.Request())?.Method);
+    }
+
     [Fact]
     public void RejectsInvalidConstructionAndRequest()
     {
         var fixture = new Fixture();
 
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            null!, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
+            null!, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, null!, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
+            fixture, null!, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, null!, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
+            fixture, fixture, null!, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, null!, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0));
+            fixture, fixture, fixture, null!, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, null!, fixture, NoAddresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, null!, fixture, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, null!, NoAddresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, null!, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, null!, 0, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, null!, Recursion, 0, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => new ManagedInliningResolver(
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, null!, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, (ManagedMethodInliningPolicy)255, fixture, fixture, NoAddresses, 0, 0, 0));
+            fixture, fixture, fixture, fixture, (ManagedMethodInliningPolicy)255, fixture, fixture, NoAddresses, Recursion, 0, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, -1, 0, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, -1, 0, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, -1, 0));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, -1, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, -1));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, 0, -1));
         Assert.Throws<ArgumentOutOfRangeException>(() => new ManagedInliningResolver(
-            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, 0, 0, 0, leafBodyILBytes: -1));
+            fixture, fixture, fixture, fixture, ManagedMethodInliningPolicy.Speed, fixture, fixture, NoAddresses, Recursion, 0, 0, 0, leafBodyILBytes: -1));
         Assert.Throws<ArgumentNullException>(() => fixture.Resolver().Resolve(null!));
     }
 
@@ -1732,6 +1774,8 @@ public sealed class ManagedInliningResolverTests
         NeedsJavaScriptHost,
         OpenLocal,
         Recursive,
+        // The call was copied out of the target's own body by an earlier inline (CilInstruction.InlinedFrom).
+        InlinedThrough,
         NotPriority,
         WrongBody,
         ExceptionRegion,
@@ -1764,6 +1808,7 @@ public sealed class ManagedInliningResolverTests
 
     // Origins that know no producer: the walk back alone finds an address.
     private static readonly IJoinedLocalAddressesFactory NoAddresses = new JoinedLocalAddressesFactory(new GivenOrigins(null));
+    private static readonly IRecursiveInlineClassifier Recursion = new InlineChainRecursionClassifier();
 
     // The origins a fixture states, or none known.
     private sealed class GivenOrigins(StackValueOrigins? origins) : IMethodBodyValueOriginAnalysis
@@ -1939,7 +1984,7 @@ public sealed class ManagedInliningResolverTests
             this,
             this,
             this,
-            Policy, this, this, JoinedAddresses, SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes, programInlining);
+            Policy, this, this, JoinedAddresses, Recursion, SmallBodyLimit, LeafBodyLimit, LoopBodyLimit, LeafBodyILBytes, programInlining);
 
         // Another caller, in place of the fixture's own.
         public Func<MethodInstanceModel, MethodInstanceModel>? CallerOf { get; init; }
@@ -1952,7 +1997,15 @@ public sealed class ManagedInliningResolverTests
                 _rejection == RejectedCandidate.NonCall
                     ? CilOperation.LoadInt32
                     : _callOperation,
-                new CilOperand.MethodInstance(Target)));
+                new CilOperand.MethodInstance(Target))
+            {
+                InlinedFrom = _rejection == RejectedCandidate.InlinedThrough
+                    ? new InlineChain("Other", new InlineChain(Target.CanonicalName, null))
+                    : CallChain,
+            });
+
+        // The methods the request's call was inlined through.
+        public InlineChain? CallChain { get; init; }
 
         public CilMethodBody ReadMethodBody(MethodDefinitionModel method) => Body;
 

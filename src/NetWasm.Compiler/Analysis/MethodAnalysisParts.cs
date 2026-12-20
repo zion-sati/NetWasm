@@ -74,6 +74,8 @@ internal sealed class MethodAnalysisParts
 
     public IBaseTypeResolver BaseTypes { get; private init; } = null!;
     public ITypeRelationshipClassifier Relationships { get; private init; } = null!;
+    // The pairs Relationships has classified, recalled without classifying again.
+    public IRememberedTypeRelationships RememberedRelationships { get; private init; } = null!;
     public TypeNumbering TypeNumbering { get; private init; } = null!;
     public ITypeRelationshipKeyResolver RelationshipKeys { get; private init; } = null!;
     public IDelegateTypeRecognizer DelegateTypeRecognizer { get; private init; } = null!;
@@ -88,6 +90,8 @@ internal sealed class MethodAnalysisParts
     public IReachabilityInstructionAnalyzer InstructionAnalyzer { get; private init; } = null!;
     public IMethodSpecializer Specializer { get; private init; } = null!;
     public IMethodRewriteRule? ConstantCallFolding { get; private set; }
+    // MathF.Sin, Cos and Tan of a constant as their values, and the branches IsKnownConstant then decides.
+    public IMethodRewriteRule? ConstantMathFolding { get; private set; }
     public IManagedMethodOptimizer Optimizer { get; private set; } = null!;
     public Loops.IVectorLoopMethodResolver VectorLoopMethods { get; private set; } = null!;
     public IDispatchTargetResolver DispatchTargets { get; private set; } = null!;
@@ -95,6 +99,13 @@ internal sealed class MethodAnalysisParts
     public Inlining.ProgramInliningChoices ProgramInlining { get; } = new();
     // What a body gives the receiver flow, summarized over the services the flow uses.
     public ReceiverFlow.IReceiverFlowFingerprinter FlowFingerprints { get; private init; } = null!;
+    // The initializer a type's first use runs, which reachability adds; the closure and the optimizer read one answer.
+    public ITypeInitializerResolver TypeInitializers { get; private init; } = null!;
+    // The type initializers the static data holds instead, as the program builder reads them.
+    public Constants.IPreinitializedTypeResolver PreinitializedTypes { get; private init; } = null!;
+    public IModuleInitializerResolver ModuleInitializers { get; private init; } = null!;
+    // Whether a static access may run its type's initializer, from the three above.
+    public IStaticAccessInitializerClassifier StaticAccessInitializers { get; private init; } = null!;
 
     internal static MethodAnalysisParts Build(
         MethodAnalysisFactories factories,
@@ -123,13 +134,14 @@ internal sealed class MethodAnalysisParts
             baseTypeIdentities);
         // One numbering for the memos over this compile's type pairs (TypeNumbering).
         var typeNumbering = new TypeNumbering();
+        var typePairs = new TypePairMemo(typeNumbering);
         var relationships = factories.TypeRelationships.Create(
             typeFinder,
             typeDefinitions,
             typeIdentities,
             implementedInterfaces,
             baseTypes,
-            typeNumbering);
+            typePairs);
         var relationshipKeys = factories.TypeRelationshipKeys.Create(
             typeFinder,
             typeDefinitions,
@@ -195,8 +207,22 @@ internal sealed class MethodAnalysisParts
         // does not represent, so it would not fold.
         var foldedCallees = new AttributeQueryMethodSpecializer(Specializer(unrollsLiteralComparisons: false),
             attributeQueries.Queries);
+        var typeInitializers = new TypeInitializerResolver(methodRepository,
+            new EffectFreeTypeInitializerClassifier(new CalleeMethodBodyReader(methodBodies), fieldRepository));
+        Constants.IPreinitializedTypeResolver preinitializedTypes =
+            optimizationSettings.StaticPreinitialization == StaticPreinitializationPolicy.ConstantInitializers
+                ? new Constants.PreinitializedTypeResolver(methodRepository, typeRepository, fieldRepository, typeDefinitions,
+                    new Constants.StaticConstructorStoreReader(fieldRepository, methodRepository,
+                        new CalleeMethodBodyReader(methodBodies)))
+                : Constants.EmptyPreinitializedTypeResolver.Instance;
+        var moduleInitializers = new ModuleInitializerResolver(metadata.Types, metadata.Methods);
         var parts = new MethodAnalysisParts
         {
+            TypeInitializers = typeInitializers,
+            PreinitializedTypes = preinitializedTypes,
+            ModuleInitializers = moduleInitializers,
+            StaticAccessInitializers = new StaticAccessInitializerClassifier(typeRepository, typeInitializers,
+                preinitializedTypes, moduleInitializers),
             RuntimeTypeAttributeQueries = attributeQueries.RuntimeTypeQueries,
             ValidatedPropertyTables = attributeQueries.ValidatedPropertyTables,
             UnplannedAttributeQueries = attributeQueries.UnplannedQueries,
@@ -215,6 +241,7 @@ internal sealed class MethodAnalysisParts
                 new PreciseStaticConstructorClassifier(methodRepository)),
             BaseTypes = baseTypes,
             Relationships = relationships,
+            RememberedRelationships = new RememberedTypeRelationships(typePairs),
             TypeNumbering = typeNumbering,
             RelationshipKeys = relationshipKeys,
             DelegateTypeRecognizer = delegateTypeRecognizer,
@@ -233,6 +260,15 @@ internal sealed class MethodAnalysisParts
                 new KnownSizeRewriter(calls, world.NativeIntegerSize),
                 ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create()),
             ]))
+            : null;
+        parts.ConstantMathFolding = optimizationSettings.ConstantMathFolding == ConstantMathFoldingPolicy.SingleTrigonometry
+            ? new ConstantCallFoldingRule(
+                new SingleConstantCallRewriter(factories.GraphBuilders.Create(),
+                    new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
+                    new FloatingConstantReader(), calls,
+                    new SingleConstantCallEvaluator(intrinsics, new SingleTrigonometryCallClassifier(),
+                        new MuslSingleTrigonometry())),
+                new MethodSpecializer([ConstantBranchFoldingFactory.Create(factories.GraphBuilders.Create())]))
             : null;
         parts.DispatchTargets = factories.DispatchTargets.Create(
             typeFinder,
@@ -254,13 +290,18 @@ internal sealed class MethodAnalysisParts
             calls,
             intrinsics,
             // Folding before inlining sees constant arguments before they are spilled to locals.
-            new MethodSpecializer(parts.ConstantCallFolding is null ? [] : [parts.ConstantCallFolding]),
+            new MethodSpecializer(
+            [
+                .. parts.ConstantCallFolding is null ? [] : new[] { parts.ConstantCallFolding },
+                .. parts.ConstantMathFolding is null ? [] : new[] { parts.ConstantMathFolding },
+            ]),
             parts.DispatchTargets,
             new CachingFinalizerResolver(new FinalizerResolver(typeDefinitions, methodRepository, baseTypes)),
             typeDefinitions,
             new Loops.ArrayLoopMethodResolver(typeFinder, methodRepository, methodInstances, symbols),
             new Loops.SpanLengthResolver(typeFinder, methodRepository, methodInstances, symbols),
             parts.VectorLoopMethods,
+            parts.StaticAccessInitializers,
             optimizationSettings,
             world.NativeIntegerSize,
             inliningExcludedCallers,
@@ -287,6 +328,7 @@ internal sealed class MethodAnalysisParts
         Calls,
         _intrinsics,
         VectorLoopMethods,
+        StaticAccessInitializers,
         _settings,
         _nativeIntegerSize,
         _factories.ExceptionDiscoveries.Create(_methodRepository, _symbols, _intrinsics),
@@ -373,7 +415,7 @@ internal sealed class StandaloneMethodAnalyzerFactory(
             baseTypeIdentities, implementedInterfaces, methodBodies, methodInstances, methodImplementations, symbols,
             intrinsics, optimizationSettings, world, inliningExcludedCallers);
         return new(parts.CreateAnalyzer(), new AnalyzedSitePlanner(
-            new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys), parts.DispatchTargets,
+            new DispatchCandidateIndexFactory(parts.Relationships, parts.RelationshipKeys, parts.RememberedRelationships), parts.DispatchTargets,
             new DispatchSiteTargetSelector(parts.Relationships, parts.RelationshipKeys),
             typeTestPlanners.Create(parts.Types, parts.Relationships, parts.RelationshipKeys)), parts.FlowFingerprints);
     }

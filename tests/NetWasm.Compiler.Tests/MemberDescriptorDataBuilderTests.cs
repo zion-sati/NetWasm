@@ -789,7 +789,7 @@ public sealed class MemberDescriptorDataBuilderTests
         var entry = Method(0x06000010, "Entry");
         return new(
             entry,
-            [],
+            ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(),
             [],
             [],
             [],

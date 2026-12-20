@@ -716,6 +716,122 @@ public sealed class StructLocalScalarReplacerTests
             rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
     }
 
+    // A field read of a whole load reads the field's local, as the load would have, when nothing between the two writes
+    // the local: no work, another local's field store, arithmetic into another local. No whole value of the pair
+    // remains.
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("another local's field")]
+    [InlineData("arithmetic")]
+    public void AFieldReadOfAWholeLoadPastWorkThatLeavesItsLocalReadsTheFieldsLocal(string between)
+    {
+        var body = Body([Pair.Type, Pair.Type, Int32], code =>
+        {
+            code.Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+                .Store(1, Pair, 0, CilOperation.LoadInt32, 3).Store(1, Pair, 1, CilOperation.LoadInt32, 4)
+                .Local(CilOperation.LoadLocal, 0);
+            _ = between switch
+            {
+                "nothing" => code,
+                "another local's field" => code.Store(1, Pair, 0, CilOperation.LoadInt32, 5),
+                _ => code.Op(CilOperation.LoadInt32, 7).Op(CilOperation.LoadInt32, 2).Op(CilOperation.Divide)
+                    .Local(CilOperation.StoreLocal, 2),
+            };
+            return code.Op(CilOperation.LoadField, Field(Pair, 0)).Read(1, Pair, 1).Op(CilOperation.Add).Return();
+        });
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.DoesNotContain(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress, Operand: CilOperand.Index { Value: var local } } &&
+            rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
+    }
+
+    // A write to the local between a whole load and its field read, through its address, through a by-reference local
+    // holding its address or a field's, or by a whole store, comes after the value the load took: the field read reads
+    // that value, so the load stays whole (through a temporary of the pair's type ahead of the write) and the field read
+    // takes the field from it.
+    [Theory]
+    [InlineData("field store")]
+    [InlineData("clear")]
+    [InlineData("whole store through its address")]
+    [InlineData("whole store")]
+    [InlineData("field store through a holder")]
+    [InlineData("store through a field's holder")]
+    public void AFieldReadOfAWholeLoadPastAWriteToItsLocalReadsTheValueTheLoadTook(string write)
+    {
+        var body = Body([Pair.Type, Pair.Type, Pair.Type, PairReference, CliTypeIdentity.ManagedByReference(Int32)], code =>
+        {
+            code.Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+                .Store(2, Pair, 0, CilOperation.LoadInt32, 3).Store(2, Pair, 1, CilOperation.LoadInt32, 4);
+            // Local 3 holds local 0's address, local 4 its first field's.
+            if (write.EndsWith("a holder", StringComparison.Ordinal))
+            {
+                code.Local(CilOperation.LoadLocalAddress, 0).Local(CilOperation.StoreLocal, 3);
+            }
+            if (write.EndsWith("field's holder", StringComparison.Ordinal))
+            {
+                code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadFieldAddress, Field(Pair, 0))
+                    .Local(CilOperation.StoreLocal, 4);
+            }
+            code.Local(CilOperation.LoadLocal, 0);
+            _ = write switch
+            {
+                "field store" => code.Store(0, Pair, 0, CilOperation.LoadInt32, 5),
+                "clear" => code.Local(CilOperation.LoadLocalAddress, 0)
+                    .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Pair.Type)),
+                "whole store through its address" => code.Local(CilOperation.LoadLocalAddress, 0)
+                    .Local(CilOperation.LoadLocal, 2).Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Pair.Type)),
+                "whole store" => code.Local(CilOperation.LoadLocal, 2).Local(CilOperation.StoreLocal, 0),
+                "field store through a holder" => code.Local(CilOperation.LoadLocal, 3).Op(CilOperation.LoadInt32, 5)
+                    .Op(CilOperation.StoreField, Field(Pair, 0)),
+                _ => code.Local(CilOperation.LoadLocal, 4).Op(CilOperation.LoadInt32, 5)
+                    .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Int32)),
+            };
+            return code.Op(CilOperation.LoadField, Field(Pair, 0)).Read(0, Pair, 0).Op(CilOperation.Add).Return();
+        });
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.Contains(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } &&
+            rewritten.LocalSignatureTypes[local].Equals(Pair.Type));
+        Assert.Contains(rewritten.Instructions, instruction => instruction is
+        { Operation: CilOperation.LoadField, Operand: CilOperand.FieldInstance { Value: var field } } &&
+            field.Equals(Pair.Instance(0)));
+    }
+
+    // A deconstruction's dups copy a whole load to field reads; a write to the local before one of the copies' reads keeps
+    // the local whole, so each read takes the value loaded before the write, while with none between the reads take the
+    // field locals.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ADeconstructionsFieldReadsPastAWriteToItsLocalKeepItWhole(bool write)
+    {
+        var body = Body([Pair.Type, Int32], code =>
+        {
+            code.Store(0, Pair, 0, CilOperation.LoadInt32, 1).Store(0, Pair, 1, CilOperation.LoadInt32, 2)
+                .Local(CilOperation.LoadLocal, 0).Op(CilOperation.Duplicate).Op(CilOperation.LoadField, Field(Pair, 0))
+                .Local(CilOperation.StoreLocal, 1);
+            if (write)
+            {
+                code.Store(0, Pair, 1, CilOperation.LoadInt32, 5);
+            }
+            return code.Op(CilOperation.LoadField, Field(Pair, 1)).Local(CilOperation.LoadLocal, 1).Op(CilOperation.Add)
+                .Read(0, Pair, 1).Op(CilOperation.Add).Return();
+        });
+
+        var rewritten = Replacer().Rewrite(body);
+
+        Validate(rewritten);
+        Assert.Equal(write, rewritten.Instructions.Any(instruction => instruction is
+        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: 0 } }));
+        Assert.Equal(write, rewritten.Instructions.Any(instruction => instruction.Operation == CilOperation.Duplicate));
+    }
+
     [Fact]
     public void AVectorFieldIsReadWholeAtItsWidthAndByItsLanes()
     {

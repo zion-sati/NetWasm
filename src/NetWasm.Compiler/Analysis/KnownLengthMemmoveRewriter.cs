@@ -80,7 +80,7 @@ internal sealed class KnownLengthMemmoveRewriter(
         instruction.Operation == CilOperation.Call &&
         _calledMethods.Resolve(instruction) is
         {
-            DeclaringType.FullName: "System.SpanHelpers",
+            DeclaringType.CoreLibFullName: "System.SpanHelpers",
             Definition: { Name: "Memmove", IsStatic: true, GenericArity: 0 },
             Signature.ParameterTypes: [CliValueKind.ManagedAddress, CliValueKind.ManagedAddress, CliValueKind.NativeInt],
         };

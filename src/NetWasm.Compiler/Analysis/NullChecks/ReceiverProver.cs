@@ -110,8 +110,8 @@ internal sealed class ReceiverProver(
                 if (disproven.Add(callee)) pending.Enqueue(callee);
             }
         }
-        var methods = program.Methods.ToBuilder();
-        var constructedMethods = program.ConstructedMethods.ToBuilder();
+        var methods = program.Methods.ToDictionary();
+        var constructedMethods = program.ConstructedMethods.ToDictionary();
         foreach (var (method, offsets) in thisAccesses)
         {
             if (disproven.Contains(method.Method.Definition.Key)) continue;
@@ -126,7 +126,11 @@ internal sealed class ReceiverProver(
                 constructedMethods[method.Method.CanonicalName] = proven;
             }
         }
-        return program with { Methods = methods.ToImmutable(), ConstructedMethods = constructedMethods.ToImmutable() };
+        return program with
+        {
+            Methods = ProgramCollections.Adopt(methods),
+            ConstructedMethods = ProgramCollections.Adopt(constructedMethods),
+        };
     }
 
     // Whether the function pointer an ldvirtftn makes goes straight into a delegate's

@@ -54,6 +54,49 @@ public sealed class LocalsArgumentsEmitterTests
             i.Operand.UnsignedValue == (uint)context.RootFrame));
     }
 
+    // A store to a slot whose array metadata is cached snapshots the new array's length and data right after it, so the
+    // snapshot a later loop reads is current: no loop entry takes another. A slot the plan does not cache takes none.
+    [Theory]
+    [InlineData(WasmTarget.Wasm32, false, true)]
+    [InlineData(WasmTarget.Wasm64, false, true)]
+    [InlineData(WasmTarget.Wasm32, true, true)]
+    [InlineData(WasmTarget.Wasm64, true, true)]
+    [InlineData(WasmTarget.Wasm32, false, false)]
+    [InlineData(WasmTarget.Wasm32, true, false)]
+    public void AStoreToACachedArraySlotSnapshotsIt(WasmTarget target, bool argument, bool cached)
+    {
+        var array = CliTypeIdentity.SzArray(CliTypeIdentity.FromStackKind(CliValueKind.I4));
+        var slot = new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayReferenceSlot(argument, 0);
+        var context = CreateContext() with
+        {
+            ArrayMetadata = cached
+                ? new(new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataCachingPlan([slot], []),
+                    ImmutableDictionary<NetWasm.Compiler.Wasm.Emission.Arrays.ArrayReferenceSlot,
+                        NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataSnapshotLocals>.Empty.Add(slot, new(30, 31)))
+                : NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataCachingLayout.Empty,
+        };
+        var body = CreateBody() with { LocalSignatureTypes = [array] };
+        var stack = new List<CliValueKind> { CliValueKind.ManagedReference };
+        var code = new RecordingInstructionWriter();
+
+        Emit(CreateEmitter(WasmTargetLayout.For(target), array),
+            Request(body, argument ? CilOperation.StoreArgument : CilOperation.StoreLocal, 0, stack, context), code);
+
+        Assert.Empty(stack);
+        var instructions = code.ToInstructions().ToList();
+        var reference = (uint)slot.Local(context);
+        var store = instructions.FindIndex(instruction =>
+            instruction.Opcode == WasmOpcodes.LocalSet && instruction.Operand.UnsignedValue == reference);
+        Assert.True(store >= 0);
+        foreach (var local in new uint[] { 30, 31 })
+        {
+            Assert.Equal(cached, instructions.Skip(store + 1).Contains(
+                WasmInstruction.WithOperand(WasmOpcodes.LocalSet, WasmInstructionOperand.Unsigned(local))));
+        }
+        Assert.Equal(cached, instructions.Skip(store + 1).Contains(
+            WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned(reference))));
+    }
+
     // A stored authoritative byref argument writes its slot as it updates its local.
     [Theory]
     [InlineData(WasmTarget.Wasm32)]
@@ -1120,8 +1163,7 @@ public sealed class LocalsArgumentsEmitterTests
             new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
             new AddressTakenAggregateSynchronizationEmitter(layouts),
             new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataSnapshotEmitter(
-                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
-                new ImplicitExceptionEmitter(layouts)),
+                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
             new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())));
     }
 
@@ -1146,8 +1188,7 @@ public sealed class LocalsArgumentsEmitterTests
             new SmallValueCopyEmitter(new BulkValueCopyEmitter(layouts)),
             new AddressTakenAggregateSynchronizationEmitter(layouts),
             new NetWasm.Compiler.Wasm.Emission.Arrays.ArrayMetadataSnapshotEmitter(
-                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
-                new ImplicitExceptionEmitter(layouts)),
+                layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
             new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())));
     }
 

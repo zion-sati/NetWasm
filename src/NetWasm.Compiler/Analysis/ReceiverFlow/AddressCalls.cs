@@ -50,7 +50,7 @@ internal static class AddressCalls
     public static AddressCall Of(MethodInstanceModel callee)
     {
         var parameters = callee.Signature.ParameterSignatureTypes;
-        return callee.DeclaringType.FullName switch
+        return callee.DeclaringType.CoreLibFullName switch
         {
             Unsafe => OfUnsafe(callee),
             "System.SpanHelpers" => (callee.Definition.Name, parameters.Length) switch

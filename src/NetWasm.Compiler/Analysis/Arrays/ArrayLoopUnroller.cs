@@ -15,11 +15,14 @@ internal sealed class ArrayLoopUnroller(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     IArrayLoopUnrollingPlanner planner,
+    IElementIndexLocalFinder indexLocals,
     bool enabled) : IArrayLoopUnroller
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly IArrayLoopUnrollingPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
+    private readonly IElementIndexLocalFinder _indexLocals =
+        indexLocals ?? throw new ArgumentNullException(nameof(indexLocals));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -29,10 +32,14 @@ internal sealed class ArrayLoopUnroller(
         // and needs no proof; an array loop's accesses need one.
         var proof = body.ArrayBoundsProof;
         if (proof is not null && !proof.Describes(body.Instructions, body.Locals, body.LocalSignatureTypes)) return body;
-        var plans = _planner.Plan(_stacks.Validate(_graphs.Build(body)))
+        var validated = _stacks.Validate(_graphs.Build(body));
+        var plans = _planner.Plan(validated)
             .Where(plan => proof is not null || plan.ArrayLocal < 0)
             .ToImmutableArray();
         if (plans.IsEmpty) return body;
+        // Only an access at the counter itself reads base + iteration; another proven access, such as a versioned
+        // copy's marked read at i - 1, keeps the index its copied instructions compute.
+        var indexLocals = _indexLocals.Find(validated);
         proof ??= new(body.Instructions, body.Locals, body.LocalSignatureTypes, []);
 
         var code = body.Instructions.ToBuilder();
@@ -100,7 +107,11 @@ internal sealed class ArrayLoopUnroller(
                     if (proof.AccessOffsets.Contains(instruction.Offset))
                     {
                         accesses.Add(next);
-                        indexOffsets.Add(next, new(plan.IndexLocal, iteration));
+                        if (indexLocals.TryGetValue(instruction.Offset, out var accessLocal) &&
+                            accessLocal == plan.IndexLocal)
+                        {
+                            indexOffsets.Add(next, new(plan.IndexLocal, iteration));
+                        }
                     }
                     var operand = iteration != 0 && instruction is
                     { Operation: CilOperation.LoadLocal or CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var used } } &&

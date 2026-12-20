@@ -32,7 +32,7 @@ public sealed class ManagedLayoutPhaseTests
         var program = constructed
             ? EmptyProgram() with
             {
-                ConstructedFields = ImmutableDictionary<string, FieldInstanceModel>.Empty.Add(instance.CanonicalName, instance),
+                ConstructedFields = ImmutableDictionary<string, FieldInstanceModel>.Empty.Add(instance.CanonicalName, instance).ToProgramDictionary(),
             }
             : EmptyProgram() with { Fields = [field.Key] };
         var resolver = As<IStaticFieldValueLayoutResolver>(new StaticFieldValueLayoutResolver(
@@ -305,14 +305,14 @@ public sealed class ManagedLayoutPhaseTests
         {
             Fields = [field.Key],
             Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty
-                .Add(ordinary.Method.Definition.Key, ordinary),
+                .Add(ordinary.Method.Definition.Key, ordinary).ToProgramDictionary(),
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty
-                .Add(constructed.Method.CanonicalName, constructed),
+                .Add(constructed.Method.CanonicalName, constructed).ToProgramDictionary(),
             ConstructedFields = genericOwner
                 ? ImmutableDictionary<string, FieldInstanceModel>.Empty
                     .Add(firstInstance.CanonicalName, firstInstance)
-                    .Add(secondInstance.CanonicalName, secondInstance)
-                : ImmutableDictionary<string, FieldInstanceModel>.Empty,
+                    .Add(secondInstance.CanonicalName, secondInstance).ToProgramDictionary()
+                : ProgramCollections.EmptyDictionary<string, FieldInstanceModel>(),
         };
         var state = new ManagedStaticDataBuildState { Cursor = 17 };
 
@@ -358,7 +358,7 @@ public sealed class ManagedLayoutPhaseTests
         var program = EmptyProgram() with
         {
             Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty
-                .Add(method.Method.Definition.Key, method),
+                .Add(method.Method.Definition.Key, method).ToProgramDictionary(),
         };
         var state = new ManagedStaticDataBuildState { Cursor = 17 };
 
@@ -421,7 +421,7 @@ public sealed class ManagedLayoutPhaseTests
                 {
                     Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(
                         method.Method.Definition.Key,
-                        method),
+                        method).ToProgramDictionary(),
                 },
                 methodValues)));
         Assert.Contains("primitive:i4", methodValues.Types.Select(type => type.CanonicalName));
@@ -2025,7 +2025,7 @@ public sealed class ManagedLayoutPhaseTests
             ConstructedFields = new Dictionary<string, FieldInstanceModel>
             {
                 [constructed.CanonicalName] = constructed,
-            }.ToImmutableDictionary(StringComparer.Ordinal),
+            }.ToImmutableDictionary(StringComparer.Ordinal).ToProgramDictionary(),
         };
         var state = new ManagedStaticDataBuildState();
         new StaticFieldStorageBuilder(
@@ -2486,7 +2486,7 @@ public sealed class ManagedLayoutPhaseTests
             true,
             MethodSignatureModel.Create(CliValueKind.Void),
             0);
-        return new ReachableProgram(method, [], [], [], [], [], [], [], [], [], []);
+        return new ReachableProgram(method, ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(), [], [], [], [], [], [], [], [], []);
     }
 
     private static ManagedMethodBody MethodWithLocalValue(params CilInstruction[] instructions)

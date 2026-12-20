@@ -32,7 +32,8 @@ internal sealed class InstanceFieldDefaults(
     IBaseTypeResolver baseTypes,
     IRuntimeWrittenFields runtimeFields) : IInstanceFieldDefaults
 {
-    private static readonly FrozenSet<string> BuiltWithoutIL = new[]
+    // The types whose objects the compiler or runtime builds without running their IL constructors.
+    internal static readonly FrozenSet<string> BuiltWithoutIL = new[]
     {
         "System.String", "System.Type", "System.Exception", "System.Delegate", "System.Threading.Tasks.Task",
     }.ToFrozenSet(StringComparer.Ordinal);

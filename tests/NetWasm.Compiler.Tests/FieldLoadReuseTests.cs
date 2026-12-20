@@ -38,10 +38,17 @@ public sealed class FieldLoadReuseTests
     [InlineData("var r = a.X; if (c) r += a.Y; return r + a.X;", 1)]
     [InlineData("var r = 0; if (c) r = a.X; return r + a.X;", 2)]
     [InlineData("var r = a.X; a = b; return r + a.X;", 2)]
+    // Math functions that cannot throw change no field: Sin inlines to CoreLib's call of the C library's sin, Sqrt stays.
+    [InlineData("return (int)(a.X * System.Math.Sin(a.X)) + a.X;", 1)]
+    [InlineData("return (int)System.Math.Sqrt(a.X) + a.X;", 1)]
     [InlineData("var r = a.X; Swap(ref a); return r + a.X;", 2)]
     [InlineData("ref var p = ref a.X; p = 3; return a.X + a.X;", 2)]
     [InlineData("return Holder.S + Holder.S;", 1)]
     [InlineData("var r = Holder.S; Holder.S = 4; return r + Holder.S;", 1)]
+    // Holder has no type initializer, so its static store runs none and changes only its own static; Started's
+    // initializer stores to another type's static, so its first access may change any field.
+    [InlineData("var r = a.X; Holder.S = 4; return r + a.X;", 1)]
+    [InlineData("var r = a.X; Started.S = 4; return r + a.X;", 2)]
     public void ReadsReuseOnlyUnchangedValues(string statement, int reads)
     {
         var body = Probe(statement, new());
@@ -112,7 +119,7 @@ public sealed class FieldLoadReuseTests
                 "Twice", true, MethodSignatureModel.Create(CliValueKind.I4), 1),
             2, [], [.. code.Select((instruction, offset) => new CilInstruction(offset, offset + 1, instruction.Item1, instruction.Item2))]);
 
-        var result = new FieldLoadReuser(new ControlFlowGraphBuilderFactory().Create(), new NoCalls(), new OneField(field),
+        var result = new FieldLoadReuser(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new OneField(field), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running), new FieldContainers(new NoTypes(), new OneField(field)), new OneField(field),
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
                 new ExceptionalFlowFinder(), true)
             .Rewrite(body);
@@ -128,6 +135,12 @@ public sealed class FieldLoadReuseTests
     private sealed class NoCalls : ICalledMethodResolver
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) => null;
+    }
+
+    // Statics only: no slot's field asks for its declaring type.
+    private sealed class NoTypes : ITypeRepository
+    {
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new KeyNotFoundException();
     }
 
     private sealed class OneField(FieldDefinitionModel field) : IFieldRepository
@@ -156,6 +169,13 @@ public sealed class FieldLoadReuseTests
             {
                 public byte B;
                 public Node Next;
+            }
+
+            public static class Started
+            {
+                public static int S;
+
+                static Started() => Holder.S = 9;
             }
 
             public static class EntryPoint

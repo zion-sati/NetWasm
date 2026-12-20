@@ -67,6 +67,7 @@ internal sealed class ReachableMethodAnalyzerFactory(
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
+        IStaticAccessInitializerClassifier staticInitializers,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         IImplicitExceptionDiscovery exceptionDiscovery,
@@ -80,7 +81,8 @@ internal sealed class ReachableMethodAnalyzerFactory(
             specializer,
             optimizer,
             // A body a whole-program reduction rewrote finds its proofs again.
-            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, settings, nativeIntegerSize),
+            CreateProofs(types, fields, methods, calledMethods, intrinsics, vectorLoopMethods, staticInitializers, settings,
+                nativeIntegerSize),
             ArrayStoreProverFactory.Create(typeDefinitions, fields, settings),
             exceptionDiscovery,
             _stackValidators,
@@ -103,16 +105,20 @@ internal sealed class ReachableMethodAnalyzerFactory(
         ICalledMethodResolver calledMethods,
         IRuntimeIntrinsicRegistry intrinsics,
         Loops.IVectorLoopMethodResolver vectorLoopMethods,
+        IStaticAccessInitializerClassifier staticInitializers,
         WasmOptimizationSettings settings,
         int nativeIntegerSize)
     {
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var marks = new VersionMarkReader(intrinsics);
         return new(
-            _arrayBounds.Create(graphBuilder, stackValidator, dominance, settings,
+            _arrayBounds.Create(graphBuilder, stackValidator, dominance, intrinsics, settings,
                 new Arrays.ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
-            _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
+            _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods,
+                new FieldLoadEffectsFactory(calledMethods, new PureMathCallClassifier(), marks, fields, new OverwrittenContainerFinder(),
+                    staticInitializers), marks, settings),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
             _byRefNullChecks.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings, nativeIntegerSize),
             _integerChecks.Create(graphBuilder, stackValidator, calledMethods, intrinsics, settings),

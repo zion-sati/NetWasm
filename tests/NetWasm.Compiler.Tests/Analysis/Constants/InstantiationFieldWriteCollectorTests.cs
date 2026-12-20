@@ -80,7 +80,7 @@ public sealed class InstantiationFieldWriteCollectorTests
         var method = new MethodInstanceModel(new(new(Fixture, 0x06000001), SlotKey, "Run", true, signature, 1), Slot, [], signature);
         var numbered = instructions.Select((instruction, index) => instruction with { Offset = index, NextOffset = index + 1 });
         var body = Managed(new CilMethodBody(method.Definition, 8, [], [.. numbered]) { MethodInstance = method });
-        return new(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Definition.Key, body), [], [], [], [], [],
+        return new(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Definition.Key, body).ToProgramDictionary(), [], [], [], [], [],
             [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
     }
 

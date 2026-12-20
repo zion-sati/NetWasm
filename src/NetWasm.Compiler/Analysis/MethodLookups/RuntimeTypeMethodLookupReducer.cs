@@ -62,6 +62,8 @@ internal sealed class RuntimeTypeMethodLookupReducer(
     private const int NonPublic = 32;
     private const int SupportedFlags = DeclaredOnly | Instance | Static | Public | NonPublic;
 
+    private readonly SelectedCallSites _lookups = new(calls, MethodLookupApis.IsLookup);
+
     public ImmutableDictionary<string, CilMethodBody> Reduce(ReachableProgram program, ReachabilityRoots roots)
     {
         ArgumentNullException.ThrowIfNull(program);
@@ -70,7 +72,7 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         foreach (var method in program.Methods.Values.Concat(program.ConstructedMethods.Values)
             .DistinctBy(body => body.Method.CanonicalName))
         {
-            if (Lower(method.Body) is { } lowered)
+            if (Lower(method.Method.CanonicalName, method.Body) is { } lowered)
             {
                 result.Add(method.Method.CanonicalName, lowered);
             }
@@ -80,14 +82,10 @@ internal sealed class RuntimeTypeMethodLookupReducer(
 
     // The body with each answered lookup's constant arguments gone and its call replaced by the answer; null for a body
     // with none.
-    private CilMethodBody? Lower(CilMethodBody body)
+    private CilMethodBody? Lower(string name, CilMethodBody body)
     {
-        var sites = body.Instructions
-            .Select((instruction, index) => (Instruction: instruction, Index: index,
-                Method: instruction.Operation is CilOperation.CallVirtual or CilOperation.Call ? calls.Resolve(instruction) : null))
-            .Where(site => site.Method is { } method && MethodLookupApis.IsLookup(method))
-            .ToArray();
-        if (sites.Length == 0)
+        var sites = _lookups.Of(name, body);
+        if (sites.IsEmpty)
         {
             return null;
         }
@@ -95,7 +93,7 @@ internal sealed class RuntimeTypeMethodLookupReducer(
         var replacements = ImmutableDictionary.CreateBuilder<int, AttributeCilFragment>();
         foreach (var (call, index, getMethod) in sites)
         {
-            var (kind, arguments) = MethodLookupApis.Describe(getMethod!)!.Value;
+            var (kind, arguments) = MethodLookupApis.Describe(getMethod)!.Value;
             if (!producers.Stacks.TryGetValue(call.Offset, out var stack) ||
                 ReadLookup(producers, index, stack.Length - arguments.Length, kind, arguments) is not ({ } lookup, var first) ||
                 producers.Find(index, stack.Length - arguments.Length - 1) is not { } receiver ||

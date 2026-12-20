@@ -18,7 +18,7 @@ public sealed class ScalarCallLifetimePlannerTests
     public void PreservesLoopProducedLocalAcrossLaterCallIncludingZeroTripPath(CliValueKind kind)
     {
         var fixture = Create(kind);
-        var planner = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops);
+        var planner = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance);
 
         var plan = planner.Plan(fixture.Method, true);
 
@@ -37,7 +37,7 @@ public sealed class ScalarCallLifetimePlannerTests
             [(CilOperation.LoadFloat64, new CilOperand.None()),
              (CilOperation.StoreLocal, new CilOperand.Index(0))]);
 
-        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops)
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
             .Plan(fixture.Method, true).CallLocals);
     }
 
@@ -46,7 +46,7 @@ public sealed class ScalarCallLifetimePlannerTests
     {
         var fixture = Create(CliValueKind.F8, readAfterCall: false);
 
-        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops)
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
             .Plan(fixture.Method, true).CallLocals);
     }
 
@@ -57,7 +57,7 @@ public sealed class ScalarCallLifetimePlannerTests
             [(CilOperation.LoadLocalAddress, new CilOperand.Index(0)),
              (CilOperation.Pop, new CilOperand.None())]);
 
-        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops)
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
             .Plan(fixture.Method, true).CallLocals);
         Assert.Equal(0, fixture.Graphs.Calls);
     }
@@ -67,7 +67,7 @@ public sealed class ScalarCallLifetimePlannerTests
     {
         var fixture = Create(CliValueKind.I4);
 
-        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops)
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
             .Plan(fixture.Method, true).CallLocals);
         Assert.Equal(0, fixture.Graphs.Calls);
     }
@@ -78,7 +78,7 @@ public sealed class ScalarCallLifetimePlannerTests
         var fixture = Create(CliValueKind.F8);
 
         Assert.Same(ScalarCallLifetimePlan.Empty,
-            new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops).Plan(fixture.Method, false));
+            new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance).Plan(fixture.Method, false));
         Assert.Equal(0, fixture.Graphs.Calls);
         Assert.Equal(0, fixture.Loops.Calls);
     }
@@ -94,7 +94,7 @@ public sealed class ScalarCallLifetimePlannerTests
                 .Add(group, new(group, null, 0, 10, [], [], [], null, null)),
         };
 
-        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops)
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
             .Plan(method, true).CallLocals);
         Assert.Equal(0, fixture.Graphs.Calls);
     }
@@ -105,7 +105,7 @@ public sealed class ScalarCallLifetimePlannerTests
         var fixture = Create(CliValueKind.F8);
         fixture.Loops.Result = [];
 
-        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops)
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
             .Plan(fixture.Method, true).CallLocals);
     }
 
@@ -114,7 +114,7 @@ public sealed class ScalarCallLifetimePlannerTests
     {
         var fixture = Create(CliValueKind.F8, callInsideLoop: true);
 
-        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops).Plan(fixture.Method, true);
+        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance).Plan(fixture.Method, true);
 
         Assert.Single(plan.CallLocals);
         Assert.Contains(10, plan.CallLocals.Keys);
@@ -127,20 +127,96 @@ public sealed class ScalarCallLifetimePlannerTests
         var fixture = Create(CliValueKind.F8,
             [(CilOperation.Call, new CilOperand.None())]);
 
-        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops).Plan(fixture.Method, true);
+        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance).Plan(fixture.Method, true);
 
         Assert.Equal([10, 11], plan.CallLocals.Keys.Order().ToArray());
         Assert.All(plan.CallLocals.Values, locals => Assert.Equal([0], locals.ToArray()));
+    }
+
+    // An allocation or a runtime check that calls before the method's own call is where the value must already be in
+    // memory: preserved there and again at the call.
+    [Theory]
+    [InlineData(CilOperation.Box)]
+    [InlineData(CilOperation.NewObject)]
+    [InlineData(CilOperation.NewArray)]
+    [InlineData(CilOperation.CallIndirect)]
+    [InlineData(CilOperation.CastClass)]
+    [InlineData(CilOperation.IsInstance)]
+    [InlineData(CilOperation.UnboxAny)]
+    [InlineData(CilOperation.LoadVirtualFunction)]
+    public void AnInstructionThatCallsAfterTheLoopIsPreservedAt(CilOperation operation)
+    {
+        var fixture = Create(CliValueKind.F8, [(operation, new CilOperand.None())]);
+
+        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
+            .Plan(fixture.Method, true);
+
+        Assert.Equal([10, 11], plan.CallLocals.Keys.Order().ToArray());
+        Assert.All(plan.CallLocals.Values, locals => Assert.Equal([0], locals.ToArray()));
+    }
+
+    // The classifier decides what calls: an instruction it rejects is no point, even a call.
+    [Fact]
+    public void OnlyWhatTheClassifierCallsACallIsPreservedAt()
+    {
+        var fixture = Create(CliValueKind.F8, [(CilOperation.Box, new CilOperand.None())]);
+
+        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, new BoxesOnly()).Plan(fixture.Method, true);
+
+        Assert.Equal([10], plan.CallLocals.Keys.ToArray());
+    }
+
+    // A loop value whose only later use is the box's own operand is dead after the box: nothing preserves it there.
+    [Fact]
+    public void AValueBoxedLastIsNotPreservedAtItsOwnBox()
+    {
+        var fixture = Create(CliValueKind.F8,
+            [(CilOperation.LoadLocal, new CilOperand.Index(0)), (CilOperation.Box, new CilOperand.None()),
+             (CilOperation.Pop, new CilOperand.None())],
+            readAfterCall: false);
+
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
+            .Plan(fixture.Method, true).CallLocals);
+    }
+
+    // A try that constant branches left unreachable has no exception group but keeps its leave (and its handler's
+    // endfinally, endfilter or rethrow); the graph is built without regions, so such a method keeps exact lifetimes and
+    // nothing is analyzed. The fixture's graph rejects a handler instruction outside a handler, so a leave stands in.
+    [Fact]
+    public void AnUnreachableTrysLeaveKeepsExactLifetimes()
+    {
+        var fixture = Create(CliValueKind.F8, [(CilOperation.Leave, new CilOperand.None())]);
+
+        Assert.Empty(new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
+            .Plan(fixture.Method, true).CallLocals);
+        Assert.Equal(0, fixture.Graphs.Calls);
+    }
+
+    // Reads and writes of a local that is no candidate leave the live set alone.
+    [Fact]
+    public void ANonCandidateLocalDoesNotChangeTheSelection()
+    {
+        var fixture = Create(CliValueKind.F8,
+            [(CilOperation.LoadLocal, new CilOperand.Index(1)), (CilOperation.StoreLocal, new CilOperand.Index(1))]);
+
+        var plan = new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance)
+            .Plan(fixture.Method, true);
+
+        Assert.Equal([12], plan.CallLocals.Keys.ToArray());
+        Assert.Equal([0], plan.CallLocals[12].ToArray());
     }
 
     [Fact]
     public void NullContractsFailBeforeAnalysis()
     {
         var fixture = Create(CliValueKind.F8);
-        Assert.Throws<ArgumentNullException>(() => new ScalarCallLifetimePlanner(null!, fixture.Loops));
-        Assert.Throws<ArgumentNullException>(() => new ScalarCallLifetimePlanner(fixture.Graphs, null!));
         Assert.Throws<ArgumentNullException>(() =>
-            new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops).Plan(null!, true));
+            new ScalarCallLifetimePlanner(null!, fixture.Loops, CallingInstructionClassifier.Instance));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ScalarCallLifetimePlanner(fixture.Graphs, null!, CallingInstructionClassifier.Instance));
+        Assert.Throws<ArgumentNullException>(() => new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            new ScalarCallLifetimePlanner(fixture.Graphs, fixture.Loops, CallingInstructionClassifier.Instance).Plan(null!, true));
         Assert.Equal(0, fixture.Graphs.Calls);
     }
 
@@ -193,6 +269,11 @@ public sealed class ScalarCallLifetimePlannerTests
     }
 
     private sealed record Fixture(StructuredMethod Method, Graphs Graphs, Loops Loops);
+
+    private sealed class BoxesOnly : ICallingInstructionClassifier
+    {
+        public bool Calls(CilInstruction instruction) => instruction.Operation == CilOperation.Box;
+    }
 
     private sealed class Graphs(ControlFlowGraph graph) : IControlFlowGraphBuilder
     {

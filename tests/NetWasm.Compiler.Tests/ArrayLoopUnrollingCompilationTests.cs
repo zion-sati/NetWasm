@@ -24,10 +24,12 @@ public sealed class ArrayLoopUnrollingCompilationTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: target,
             Optimization: FinalWasmOptimization.O3,
-            // Bulk idioms off: Sum would otherwise fold into one ArrayLoops call.
+            // Bulk idioms off: Sum would otherwise fold into one ArrayLoops call. Strength reduction off: a loop left
+            // as it is would read its elements through a reference the loop moves.
             OptimizationOverrides: new(
                 LoopUnrolling: enabled ? ManagedLoopUnrolling.Enabled : ManagedLoopUnrolling.Disabled,
-                ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled)));
+                ArrayLoopIdioms: ManagedArrayLoopIdioms.Disabled,
+                LoopStrengthReduction: ManagedLoopStrengthReduction.Disabled)));
         var floating = compilation.Program.Methods.Values.Single(method => method.Method.Definition.LoopTwinOf is null && method.Method.Definition.Name == "FloatSum");
         Assert.Equal(enabled ? 5 : 1,
             floating.Body.Instructions.Count(instruction => instruction.Operation == CilOperation.LoadArrayElement));

@@ -13,7 +13,8 @@ namespace NetWasm.Compiler.Analysis.Constants;
 
 // The values on a body's stack and in its locals flow through its blocks: a new object or array and a literal are
 // references that are not null, a call's result one if the methods it can come from (NonNullCalls.Sources) return no
-// null, and a value `dup; brtrue` or `ldloc; brtrue` tests is one on the taken edge (brfalse's other edge), in the
+// null, a field's one if the field never holds null (its need is the field, NonNullFlow.FieldNeed; the references the
+// body stores into fields are recorded with their offsets and needs, NonNullFlow.FieldStores), and a value `dup; brtrue` or `ldloc; brtrue` tests is one on the taken edge (brfalse's other edge), in the
 // locals that hold it too. A block's entry meets its edges: a value is a reference only if it is one on every edge,
 // needing what each edge needs. Only reference locals are followed from block to block, and of those only the ones some
 // block reads before it writes them (BlockLocalValues), in a state blocks share where they do not store
@@ -34,6 +35,9 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
     // solved on all cores.
     private readonly ConcurrentDictionary<string, ImmutableHashSet<string>> _callees = new(StringComparer.Ordinal);
 
+    // What a field's value needs, the field alone, made once a field.
+    private readonly ConcurrentDictionary<EntityKey, ImmutableHashSet<string>> _fields = new();
+
     // A value: the methods it needs to be a reference that is not null, or null where it may be null; Identity follows
     // the copies dup, stloc and ldloc make within a block.
     private readonly record struct Value(ImmutableHashSet<string>? Needs, int Identity);
@@ -47,11 +51,14 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
         var stacks = method.ControlFlow.InstructionEntryStacks;
         var kinds = graph.MethodBody.Locals;
         var unfollowed = Unfollowed(graph.MethodBody);
+        var nonNullArguments = NonNullArguments(graph.MethodBody);
         var values = new BlockLocalValues<ImmutableHashSet<string>?>(graph.Blocks, kinds.Length,
             local => kinds[local] == CliValueKind.ManagedReference && !unfollowed.Contains(local));
         var entries = new NonNullBlockEntry?[graph.Blocks.Length];
         var returned = new bool[graph.Blocks.Length];
         var returns = new ImmutableHashSet<string>?[graph.Blocks.Length];
+        // A block read again records its stores again, with what it knows then.
+        var fieldStores = new List<NonNullFieldStore>?[graph.Blocks.Length];
         var queued = new bool[graph.Blocks.Length];
         var work = new Queue<int>();
         var identities = 0;
@@ -80,6 +87,7 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
             stack.Clear();
             foreach (var needs in entered.Stack) stack.Add(new(needs, identities++));
             touched.Clear();
+            fieldStores[block]?.Clear();
             Value? tested = null;
             var successors = graph.Successors[block];
             for (var position = 0; position < instructions.Length; position++)
@@ -103,6 +111,9 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
                     case CilOperation.LoadNull:
                         stack.Add(new(null, identities++));
                         break;
+                    case CilOperation.LoadArgument when nonNullArguments.Contains(((CilOperand.Index)instruction.Operand).Value):
+                        stack.Add(new([], identities++));
+                        break;
                     case CilOperation.LoadString:
                         stack.Add(new([], identities++));
                         break;
@@ -118,6 +129,15 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
                         stack.RemoveRange(stack.Count - arguments, arguments);
                         if (target.Signature.ReturnType == CliValueKind.Void) break;
                         stack.Add(new(Needs(method.Method, instructions, position, target, sites), identities++));
+                        break;
+                    case CilOperation.LoadField or CilOperation.LoadStaticField when PushesReference(instructions, position):
+                        if (instruction.Operation == CilOperation.LoadField) stack.RemoveAt(stack.Count - 1);
+                        stack.Add(new(FieldNeeds(CilOperands.FieldKey(instruction.Operand)), identities++));
+                        break;
+                    case CilOperation.StoreField or CilOperation.StoreStaticField when entry[^1] == CliValueKind.ManagedReference:
+                        (fieldStores[block] ??= []).Add(new(CilOperands.FieldKey(instruction.Operand), instruction.Offset, stack[^1].Needs));
+                        stack.RemoveRange(stack.Count - (instruction.Operation == CilOperation.StoreField ? 2 : 1),
+                            instruction.Operation == CilOperation.StoreField ? 2 : 1);
                         break;
                     case CilOperation.Duplicate:
                         stack.Add(stack[^1]);
@@ -189,9 +209,17 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
             if (returns[block] is { } needs) needed.UnionWith(needs);
             else needed = null;
         }
-        return new(entries, values, needed?.ToImmutable());
+        return new(entries, values, needed?.ToImmutable())
+        {
+            FieldStores = [.. fieldStores.Where(static stores => stores is not null).SelectMany(static stores => stores!)],
+        };
 
         int Height(BasicBlock block) => stacks[block.Instructions[0].Offset].Length;
+
+        // Whether the instruction at the position pushes a reference, as the next instruction's entry stack says; a
+        // load that ends its block is left to the instructions whose values are not known.
+        bool PushesReference(ImmutableArray<CilInstruction> instructions, int position) => position + 1 < instructions.Length &&
+            stacks[instructions[position + 1].Offset][^1] == CliValueKind.ManagedReference;
 
         // What the block leaves its successors: the value with the identity tested, on the edge where it is not null, is
         // a reference there, in the stack and in the locals that hold it.
@@ -261,11 +289,30 @@ internal sealed class NonNullValueFlow(ICalledMethodResolver calls, IStackEffect
 
     // A value is a reference on both edges only if it is one on each, needing what each needs; a value met with itself,
     // or with one needing no more, stays the same.
+    private ImmutableHashSet<string> FieldNeeds(EntityKey field) =>
+        _fields.GetOrAdd(field, static key => ImmutableHashSet.Create(StringComparer.Ordinal, NonNullFlow.FieldNeed(key)));
+
     private static ImmutableHashSet<string>? Meet(ImmutableHashSet<string>? before, ImmutableHashSet<string>? after) =>
         ReferenceEquals(before, after) ? before
         : before is null || after is null ? null
         : after.IsSubsetOf(before) ? before
         : before.Union(after) is { Count: <= MaximumSources } met ? met : null;
+
+    // The arguments no caller passes null (CilMethodBody.NonNullArguments) that the method never stores or takes the
+    // address of, which hold what every caller passed everywhere in it.
+    private static HashSet<int> NonNullArguments(CilMethodBody body)
+    {
+        var arguments = body.NonNullArguments.ToHashSet();
+        if (arguments.Count == 0) return arguments;
+        foreach (var instruction in body.Instructions)
+        {
+            if (instruction.Operation is CilOperation.StoreArgument or CilOperation.LoadArgumentAddress)
+            {
+                arguments.Remove(((CilOperand.Index)instruction.Operand).Value);
+            }
+        }
+        return arguments;
+    }
 
     // The locals not followed: those whose address the body takes, and those a finally or fault handler stores. The
     // handlers are swept in offset order beside the instructions.

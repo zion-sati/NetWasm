@@ -106,6 +106,12 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     public int ArrayRank { get; }
     public AssemblyIdentity? Assembly { get; }
     public string? FullName { get; }
+
+    // The type's full name when CoreLib declares it, else null. A rule about one of the runtime's own types matches this
+    // name, so a program's or library's type of the same name (its own System.Math, a System.MathF polyfill) never
+    // passes for it.
+    public string? CoreLibFullName => CoreLibrary.Declares(this) ? FullName : null;
+
     public CliTypeIdentity? StackStorageType { get; }
     public CliFunctionPointerSignature? FunctionPointerSignature { get; }
     public CliTypeIdentity? CustomModifier { get; }
@@ -1464,6 +1470,9 @@ public enum RuntimeIntrinsic
     ArrayCreateBoundedInstance,
     // NonZeroAddress.Of: its argument, which the compiler has shown is not 0, so an access through it is not checked.
     NonZeroAddress,
+    // InBoundsIndex.Of: its index, which the compiler has shown lies within its array's bounds, so an access of that
+    // array at it is not checked.
+    InBoundsIndex,
     // Array.InternalCreateSharedInstance: the shared array of a rank and boundedness with an element in its header
     // (SharedArrayShapes), ArrayCreateRectangularInstance's arguments; null without a shared array of that shape.
     ArrayCreateSharedInstance,

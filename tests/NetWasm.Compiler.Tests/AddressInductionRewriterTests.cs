@@ -43,6 +43,7 @@ public sealed class AddressInductionRewriterTests
     private static readonly MethodInstanceModel IsNull = Method(11, "Unsafe", "IsNullRef", [Int32], Int32, Reference);
     private static readonly MethodInstanceModel AddByte = Method(14, "Unsafe", "Add", [Byte],
         CliTypeIdentity.ManagedByReference(Byte), CliTypeIdentity.ManagedByReference(Byte), Int32);
+    private static readonly MethodInstanceModel InBounds = Method(15, "InBoundsIndex", "Of", [Int32], Int32, Int32, CliTypeIdentity.SzArray(Int32));
 
     public static TheoryData<string> AdvancedShapes() =>
     [
@@ -50,7 +51,7 @@ public sealed class AddressInductionRewriterTests
         "an int counter sign-extended", "an int counter zero-extended", "a counter that counts down",
         "a counter stepped by a subtraction", "nops between the parts", "two references", "a reference argument",
         "a call on its way to a throw", "a call on its way to a throw of null", "an allocation thrown",
-        "a Vector128 intrinsic", "an address intrinsic", "a jump out of the loop before the head",
+        "a Vector128 intrinsic", "an address intrinsic", "an index mark", "a jump out of the loop before the head",
         "a branch inside the loop to its exit", "another jump to its condition", "a long element",
         "a read of the counter elsewhere", "a counter written outside the loop", "a read at the counter plus a constant",
         "a native read at the counter plus a constant", "a native read at the counter plus a converted constant",
@@ -106,14 +107,20 @@ public sealed class AddressInductionRewriterTests
     {
         var body = Shape("a for loop");
 
-        Assert.Same(body, new AddressInductionRewriter(new Resolver(), new Intrinsics(), false).Rewrite(body));
+        Assert.Same(body, Rewriter(enabled: false).Rewrite(body));
     }
 
     [Fact]
     public void ConstructorRequiresItsCollaborators()
     {
-        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(null!, new Intrinsics(), true));
-        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(new Resolver(), null!, true));
+        var layouts = new MethodBranchLayoutReader();
+        var addressed = new AddressTakenVariableFinder();
+        var loops = Loops();
+        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(null!, new Intrinsics(), layouts, addressed, loops, true));
+        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(new Resolver(), null!, layouts, addressed, loops, true));
+        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(new Resolver(), new Intrinsics(), null!, addressed, loops, true));
+        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(new Resolver(), new Intrinsics(), layouts, null!, loops, true));
+        Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(new Resolver(), new Intrinsics(), layouts, addressed, null!, true));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -308,6 +315,11 @@ public sealed class AddressInductionRewriterTests
                 break;
             case "an address intrinsic":
                 For(c => Total(c, r => Read(r).Op(CilOperation.Call, Call(As))));
+                break;
+            // A versioned loop's copy marks its element indexes; the mark allocates nothing.
+            case "an index mark":
+                For(c => Total(c, Read).Op(CilOperation.LoadInt32, 0).Op(CilOperation.LoadNull).Op(CilOperation.Call, Call(InBounds))
+                    .Op(CilOperation.Pop));
                 break;
             case "a jump out of the loop before the head":
                 code.Local(CilOperation.LoadLocal, 1).Branch(CilOperation.BranchIfTrue, "after");
@@ -613,7 +625,11 @@ public sealed class AddressInductionRewriterTests
         }),
     ];
 
-    private static AddressInductionRewriter Rewriter() => new(new Resolver(), new Intrinsics(), true);
+    private static AddressInductionRewriter Rewriter(bool enabled = true) =>
+        new(new Resolver(), new Intrinsics(), new MethodBranchLayoutReader(), new AddressTakenVariableFinder(), Loops(), enabled);
+
+    private static CountedLoopFinder Loops() =>
+        new(new InnermostLoopFinder(), new QuietLoopProver(new Intrinsics()), new LoopCounterFinder());
 
     private static ITypedStackValidator Validator()
     {
@@ -648,9 +664,10 @@ public sealed class AddressInductionRewriterTests
                 6 => RuntimeIntrinsic.UnsafeAs,
                 7 => RuntimeIntrinsic.SimdAdd,
                 11 => RuntimeIntrinsic.StringLength,
+                15 => RuntimeIntrinsic.InBoundsIndex,
                 _ => default,
             };
-            return method.MetadataToken - 0x06000100 is 1 or 2 or 3 or 4 or 5 or 6 or 7 or 10 or 11 or 14;
+            return method.MetadataToken - 0x06000100 is 1 or 2 or 3 or 4 or 5 or 6 or 7 or 10 or 11 or 14 or 15;
         }
     }
 

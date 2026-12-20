@@ -39,6 +39,28 @@ public sealed class NonNullValueFlowTests
         Assert.Empty(flow.Returns!);
     }
 
+    // An argument no caller passes null is not null wherever the method neither stores it nor takes its address.
+    [Fact]
+    public void AnArgumentNoCallerPassesNullIsNotNull()
+    {
+        var method = Method(1, parameters: [Object]);
+        Assert.Empty(Flow().Solve(Body(method, [Arg(0), Ret()], nonNullArguments: [0]), NoSites).Returns!);
+        Assert.Null(Flow().Solve(Body(method, [Arg(0), Ret()]), NoSites).Returns);
+        Assert.Null(Flow().Solve(Body(method, [Null(), (CilOperation.StoreArgument, new CilOperand.Index(0)), Arg(0), Ret()],
+            nonNullArguments: [0]), NoSites).Returns);
+        Assert.Null(Flow().Solve(Body(method, [(CilOperation.LoadArgumentAddress, new CilOperand.Index(0)), Pop(), Arg(0), Ret()],
+            nonNullArguments: [0]), NoSites).Returns);
+    }
+
+    // A reference field's load is not null where the field is never null, which the flow leaves to the field's need.
+    [Fact]
+    public void AFieldLoadNeedsItsFieldNeverNull()
+    {
+        var flow = Flow().Solve(Body(Method(1), [Load(), Ret()]), NoSites);
+
+        Assert.Equal([NonNullFlow.FieldNeed(new(Assembly, 0x04000001))], flow.Returns!);
+    }
+
     // `ldloc; brtrue` finds the local not null on the edge it takes, `ldloc; brfalse` on the edge it does not; the other
     // edge knows nothing of it.
     [Theory]
@@ -47,8 +69,9 @@ public sealed class NonNullValueFlowTests
     public void ATestOfALocalFindsItNotNullOnOneEdge(CilOperation test)
     {
         var method = Method(1);
+        var unknown = Method(9, returns: Object, name: "Unresolved");
         var body = Body(method,
-            [Load(), StoreLocal(0), LoadLocal(0), Branch(test, 6), LoadLocal(0), Ret(), LoadLocal(0), Ret()],
+            [Call(unknown), StoreLocal(0), LoadLocal(0), Branch(test, 6), LoadLocal(0), Ret(), LoadLocal(0), Ret()],
             locals: [Object]);
 
         var flow = Flow().Solve(body, NoSites);
@@ -161,6 +184,106 @@ public sealed class NonNullValueFlowTests
         Assert.Equal([make.CanonicalName], stack[1]!);
     }
 
+    // A block read again records its field stores again, not beside the first reading's: a store in a loop is one store,
+    // with what its value needs after the loop's back edge joined the local.
+    [Fact]
+    public void AStoreInALoopIsRecordedOnceWithItsFinalNeeds()
+    {
+        var reference = Method(1);
+        var method = Method(2, returns: Void, parameters: [Int32]);
+        var body = Body(method,
+            [New(Owner), StoreLocal(0), LoadLocal(0), (CilOperation.StoreStaticField, Field), Call(reference), StoreLocal(0),
+                Arg(0), Branch(CilOperation.BranchIfTrue, 2), Ret()],
+            locals: [Object]);
+
+        var store = Assert.Single(Flow().Solve(body, NoSites).FieldStores);
+
+        Assert.Equal(3, store.Offset);
+        Assert.Contains(reference.CanonicalName, store.Needs!);
+    }
+
+    // A value type's constructor gives a value, not a reference; a class's gives a reference that needs nothing.
+    [Fact]
+    public void AValueTypesConstructorGivesNoReference()
+    {
+        var method = Method(1, returns: Void, parameters: [Int32]);
+        var body = Body(method, [New(Pair), New(Owner), Arg(0), Branch(CilOperation.BranchIfTrue, 4), Pop(), Pop(), Ret()]);
+
+        var stack = Flow().Solve(body, NoSites).Stack(Block(body, 4));
+
+        Assert.Null(stack[0]);
+        Assert.Empty(stack[1]!);
+    }
+
+    // A load that ends its block is left to the instructions whose values are not known: what it pushes is read from the
+    // next instruction's entry stack, which is another block's.
+    [Fact]
+    public void AFieldLoadThatEndsItsBlockIsNotFollowed()
+    {
+        var method = Method(1, returns: Void, parameters: [Int32]);
+        var body = Body(method, [Load(), Arg(0), Branch(CilOperation.BranchIfTrue, 1), Pop(), Ret()]);
+
+        Assert.Null(Flow().Solve(body, NoSites).Stack(Block(body, 1))[0]);
+    }
+
+    // Where arms meet with a value on the stack, two references need what each needs, and one that may be null makes the
+    // value one that may be null, whichever arm reaches the join first.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void StackValuesMeetWhereArmsJoin(bool nullTaken)
+    {
+        var first = Method(1);
+        var second = Method(2);
+        var method = Method(3, returns: Void, parameters: [Int32]);
+        var references = Body(method, [Arg(0), Branch(CilOperation.BranchIfTrue, 4), Call(first), Branch(CilOperation.Branch, 5),
+            Call(second), Pop(), Ret()]);
+        var withNull = Body(method, [Arg(0), Branch(CilOperation.BranchIfTrue, 4), nullTaken ? Call(first) : Null(),
+            Branch(CilOperation.Branch, 5), nullTaken ? Null() : Call(first), Pop(), Ret()]);
+
+        Assert.Equal([first.CanonicalName, second.CanonicalName],
+            Flow().Solve(references, NoSites).Stack(Block(references, 5))[0]!.Order(StringComparer.Ordinal));
+        Assert.Null(Flow().Solve(withNull, NoSites).Stack(Block(withNull, 5))[0]);
+    }
+
+    // The flow follows a value needing up to MaximumSources methods; where arms meet needing more, the value is taken as
+    // one that may be null.
+    [Theory]
+    [InlineData(NonNullValueFlow.MaximumSources, false)]
+    [InlineData(NonNullValueFlow.MaximumSources + 1, true)]
+    public void AValueNeedingTooManyMethodsMayBeNull(int methods, bool dropped)
+    {
+        // arg0 == 0 ? M1() : arg0 == 1 ? M2() : ... : Mn(), then pop; ret.
+        var code = new List<(CilOperation Operation, CilOperand? Operand)>();
+        var join = (methods - 1) * 5 + 1;
+        for (var arm = 0; arm < methods - 1; arm++)
+        {
+            code.AddRange([Arg(0), Int(arm), Branch(CilOperation.BranchIfNotEqual, (arm + 1) * 5), Call(Method(arm + 1)),
+                Branch(CilOperation.Branch, join)]);
+        }
+        code.AddRange([Call(Method(methods)), Pop(), Ret()]);
+        var body = Body(Method(1000, returns: Void, parameters: [Int32]), [.. code]);
+
+        var met = Flow().Solve(body, NoSites).Stack(Block(body, join))[0];
+
+        Assert.Equal(dropped, met is null);
+        if (!dropped) Assert.Equal(methods, met!.Count);
+    }
+
+    // A call resolved to a method that takes other arguments than validation gave it parts the stack from the validated
+    // one, which fails where it parts rather than in a later pass.
+    [Fact]
+    public void AStackThatPartsFromTheValidatedOneFailsLoudly()
+    {
+        var method = Method(2, returns: Void);
+        var body = Body(method, [Int(1), Call(Method(1)), Pop(), Pop(), Ret()]);
+        var flow = new NonNullValueFlow(new Resolved(Method(9, parameters: [Int32])), new StackEffectResolver(new Calls()));
+
+        var error = Assert.Throws<InvalidOperationException>(() => flow.Solve(body, NoSites));
+
+        Assert.Equal($"{method.CanonicalName} holds 1 values at 2, not the 2 validated.", error.Message);
+    }
+
     [Fact]
     public void RejectsMissingInputs()
     {
@@ -171,4 +294,10 @@ public sealed class NonNullValueFlowTests
     }
 
     private static int Block(ManagedMethodBody body, int offset) => body.ControlFlow.Graph.GetBlockAtOffset(offset).Index;
+
+    // Resolves every call to one method.
+    private sealed class Resolved(MethodInstanceModel method) : ICalledMethodResolver
+    {
+        public MethodInstanceModel? Resolve(CilInstruction instruction) => method;
+    }
 }

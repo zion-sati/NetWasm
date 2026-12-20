@@ -24,7 +24,7 @@ public sealed class ArrayLengthRunPlannerTests
         var method = Method([.. Element(local: 0), .. Length(local: 0), .. Element(local: 1), .. Element(local: 0),
             .. Element(argument: 0), .. Element(argument: 0)]);
 
-        var plan = new ArrayLengthRunPlanner(new Arguments()).Plan(method, ArrayMetadataCachingPlan.Empty, true);
+        var plan = new ArrayLengthRunPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, ArrayMetadataCachingPlan.Empty, true);
 
         Assert.Equal(new Dictionary<int, ArrayReferenceSlot> { [2] = new(false, 0), [17] = new(true, 0) }, plan.Loads);
         Assert.Equal(new Dictionary<int, ArrayReferenceSlot> { [5] = new(false, 0), [13] = new(false, 0), [21] = new(true, 0) },
@@ -36,7 +36,7 @@ public sealed class ArrayLengthRunPlannerTests
     {
         var method = Method([.. Element(local: 0), .. Element(local: 0), .. Store(local: 0), .. Element(local: 0)]);
 
-        var plan = new ArrayLengthRunPlanner(new Arguments()).Plan(method, ArrayMetadataCachingPlan.Empty, true);
+        var plan = new ArrayLengthRunPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, ArrayMetadataCachingPlan.Empty, true);
 
         Assert.Equal([2], plan.Loads.Keys);
         Assert.Equal([6], plan.Reuses.Keys);
@@ -49,7 +49,7 @@ public sealed class ArrayLengthRunPlannerTests
             new(CilOperation.LoadLocalAddress, new CilOperand.Index(1), []), new(CilOperation.Pop, new CilOperand.None(), [CliValueKind.ManagedAddress])]);
         var cached = ArrayMetadataCachingPlan.Empty with { Slots = [new(false, 0)] };
 
-        var plan = new ArrayLengthRunPlanner(new Arguments()).Plan(method, cached, true);
+        var plan = new ArrayLengthRunPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, cached, true);
 
         Assert.Same(ArrayLengthRunPlan.Empty, plan);
     }
@@ -66,7 +66,7 @@ public sealed class ArrayLengthRunPlannerTests
             },
         };
 
-        var plan = new ArrayLengthRunPlanner(new Arguments()).Plan(method, ArrayMetadataCachingPlan.Empty, true);
+        var plan = new ArrayLengthRunPlanner(new Arguments(), UnmarkedOrigins.Instance).Plan(method, ArrayMetadataCachingPlan.Empty, true);
 
         Assert.Equal([6], plan.Loads.Keys);
         Assert.Equal([10], plan.Reuses.Keys);
@@ -76,7 +76,7 @@ public sealed class ArrayLengthRunPlannerTests
     public void HandlersOrTheSwitchOffPlanNothing()
     {
         var method = Method([.. Element(local: 0), .. Element(local: 0)]);
-        var planner = new ArrayLengthRunPlanner(new Arguments());
+        var planner = new ArrayLengthRunPlanner(new Arguments(), UnmarkedOrigins.Instance);
 
         Assert.Same(ArrayLengthRunPlan.Empty, planner.Plan(method, ArrayMetadataCachingPlan.Empty, false));
         Assert.Same(ArrayLengthRunPlan.Empty, planner.Plan(method with
@@ -84,7 +84,8 @@ public sealed class ArrayLengthRunPlannerTests
             ExceptionGroups = ImmutableDictionary<StructuredExceptionGroupId, StructuredExceptionGroup>.Empty
                 .Add(new(0), null!),
         }, ArrayMetadataCachingPlan.Empty, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLengthRunPlanner(null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLengthRunPlanner(null!, UnmarkedOrigins.Instance));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLengthRunPlanner(new Arguments(), null!));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, ArrayMetadataCachingPlan.Empty, true));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(method, null!, true));
     }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
 
@@ -94,16 +95,19 @@ public sealed class KnownArgumentCopyCompilationTests
     }
 
     // Each Repeat copy fixes its delegate, the two C# caches included: its Invoke calls Tripled or Doubled directly, and
-    // each lambda directly with the delegate's target (the closure, or the cache's instance) as its this. O3 goes on to
-    // inline the call.
+    // each lambda directly with the delegate's target (the closure, or the cache's instance) as its this. O3 and Oz go
+    // on to inline the call, after which only the closure's lambda reads its instance: the cache's lambda reads nothing
+    // from it, so the read of the delegate's target is dead and goes, which it does not with dead values switched off.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.O3)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void TheCopyingPresetsCallADelegatesMethodDirectly(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O1, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedDeadValueElimination.Disabled)]
+    public void TheCopyingPresetsCallADelegatesMethodDirectly(
+        FinalWasmOptimization optimization, ManagedDeadValueElimination deadValues)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, optimization);
+        var result = Compile(assets, optimization, deadValues: deadValues);
 
         var copies = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
             .Where(static body => body.Method.KnownArguments?.Arguments is [{ Index: 0, Value: KnownDelegateObject }])
@@ -121,8 +125,10 @@ public sealed class KnownArgumentCopyCompilationTests
             Assert.Equal(optimization == FinalWasmOptimization.O1, body.Instructions.Any(instruction =>
                 instruction.Operation == CilOperation.Call &&
                 instruction.Operand is CilOperand.MethodInstance { Value: var method } && method.CanonicalName == bound.Method.CanonicalName));
-            Assert.Equal(!bound.Method.Definition.IsStatic,
-                body.Instructions.Any(static instruction => instruction.Operation == CilOperation.LoadField));
+            var readsTarget = !bound.Method.Definition.IsStatic && (optimization == FinalWasmOptimization.O1 ||
+                deadValues == ManagedDeadValueElimination.Disabled ||
+                bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true);
+            Assert.Equal(readsTarget, body.Instructions.Any(static instruction => instruction.Operation == CilOperation.LoadField));
         }
         Assert.Equal(280, CompilerTestSupport.ExecuteWithNode(result.ApplicationModule, assets.Directory, 5));
     }
@@ -364,11 +370,16 @@ public sealed class KnownArgumentCopyCompilationTests
         Assert.Equal(method, Trace(FinalWasmOptimization.O1));
     }
 
-    private static CompilationResult Compile(TestAssets assets, FinalWasmOptimization optimization, string source = Source)
+    private static CompilationResult Compile(
+        TestAssets assets,
+        FinalWasmOptimization optimization,
+        string source = Source,
+        ManagedDeadValueElimination deadValues = ManagedDeadValueElimination.Auto)
     {
         var assembly = assets.CompileOptimizedSource("Fixture", source);
         return NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization,
+            OptimizationOverrides: new(DeadValueElimination: deadValues)));
     }
 
     // Each copy the program reached, by its method's name and its fixed values (each value's types by assembly-free

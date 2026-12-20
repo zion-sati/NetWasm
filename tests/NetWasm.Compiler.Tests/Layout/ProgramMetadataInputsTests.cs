@@ -26,7 +26,7 @@ public sealed class ProgramMetadataInputsTests
     public void RequiresTheirInputs()
     {
         var metadata = new MetadataCompilationSnapshot([], Assembly, [], [], []);
-        var program = new ReachableProgram(null, [], [], [], [], [], [], [], [], [], []);
+        var program = new ReachableProgram(null, ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(), [], [], [], [], [], [], [], [], []);
 
         Assert.Throws<ArgumentNullException>(() => new ProgramAssemblyNames(null!));
         Assert.Throws<ArgumentNullException>(() => new ProgramManifestResources(null!, program));

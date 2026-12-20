@@ -173,7 +173,7 @@ public sealed class UnwrittenStaticFieldProgramReducerTests
     }
 
     private static ReachableProgram Program(params ManagedMethodBody[] bodies) => new(null,
-        bodies.ToImmutableDictionary(body => body.Method.Definition.Key), [], [], [], [], [], [],
+        bodies.ToImmutableDictionary(body => body.Method.Definition.Key).ToProgramDictionary(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 
     private sealed class RecordingSpecializer : IMethodSpecializer

@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Calls;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
@@ -194,7 +197,9 @@ internal static class UnitAnswerCodec
                 {
                     Text(writer, site.Caller, caller);
                     writer.Int(site.IlOffset);
+                    var declaration = writer.Length;
                     writer.Method(site.Declaration);
+                    var declared = writer.Length;
                     // Whether the site calls the shared object dispatch body, which its emission follows.
                     writer.Bool(site.SharesObjectDispatch);
                     // Whether receiver flow alone decides its targets, so its emission keeps no unchecked fallback: a
@@ -211,12 +216,7 @@ internal static class UnitAnswerCodec
                         writer.Method(site.AuditFailure!);
                     }
                     tail = writer.Length;
-                    writer.Int(site.Targets.Length);
-                    foreach (var target in site.Targets)
-                    {
-                        writer.Type(target.ReceiverType);
-                        writer.Method(target.Method);
-                    }
+                    DispatchTargets(writer, declaration, declared, site.Declaration, site.Targets);
                 });
                 break;
             case UnitQueryKind.TypeTestSite:
@@ -224,9 +224,10 @@ internal static class UnitAnswerCodec
                 {
                     Text(writer, site.Caller, caller);
                     writer.Int(site.IlOffset);
+                    var target = writer.Length;
                     writer.Type(site.TargetType);
                     tail = writer.Length;
-                    writer.Types(site.MatchingTypes);
+                    MatchingTypes(writer, target, tail, site.TargetType, site.MatchingTypes);
                 });
                 break;
             case UnitQueryKind.ByRefEffects:
@@ -312,7 +313,9 @@ internal static class UnitAnswerCodec
                 {
                     var methods = (IReadOnlyDictionary<string, MethodInstanceModel>)value;
                     writer.Int(methods.Count);
-                    foreach (var (name, method) in methods)
+                    // In name order, as the answer's fingerprint reads them: the table's own order follows string
+                    // hashes, which differ between processes.
+                    foreach (var (name, method) in methods.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     {
                         writer.String(name);
                         writer.Method(method);
@@ -333,6 +336,86 @@ internal static class UnitAnswerCodec
         if (tail != 0)
             System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(1), tail);
         return bytes;
+    }
+
+    // A type test site's matching types, encoded once for each array and target encoding. The planner gives every site
+    // that tests one target the same array, and the target is the only type a site's answer writes before them, so equal
+    // target bytes leave the writer's type table alike and the matching types encode alike after them. The key is the
+    // bytes, not the target: two targets UnitTypeComparer takes as one (an instantiation over an enum with and without
+    // its storage type) write different bytes, and keyed by the target, the site encoded first decided the tail of every
+    // other, so a store's bytes changed with the order emission's workers encoded the sites in. Encoding them again for
+    // each site took 12 s of the issue-253 SampleApp's emission CPU on four cores.
+    private static readonly ConditionalWeakTable<CliTypeIdentity[], ConcurrentDictionary<byte[], byte[]>>
+        s_matchingTypes = new();
+
+    private static void MatchingTypes(UnitModelWriter writer, int target, int targeted, CliTypeIdentity targetType,
+        ImmutableArray<CliTypeIdentity> matching)
+    {
+        var array = ImmutableCollectionsMarshal.AsArray(matching) ??
+            throw new ArgumentException("A type test site names no matching types.", nameof(matching));
+        var encoded = s_matchingTypes.GetValue(array, static _ => new(UnitTailComparer.Instance));
+        var byTarget = encoded.GetAlternateLookup<ReadOnlySpan<byte>>();
+        if (!byTarget.TryGetValue(writer.WrittenFrom(target)[..(targeted - target)], out var bytes))
+        {
+            var key = writer.WrittenFrom(target)[..(targeted - target)].ToArray();
+            var alone = UnitModelWriter.Rent();
+            try
+            {
+                alone.Type(targetType);
+                var start = alone.Length;
+                alone.Types(matching);
+                bytes = encoded.GetOrAdd(key, alone.WrittenFrom(start).ToArray());
+            }
+            finally
+            {
+                UnitModelWriter.Return(alone);
+            }
+        }
+        writer.Raw(bytes);
+    }
+
+    // A dispatch site's targets, encoded once for each target array and declaration encoding. Every site of one slot
+    // use (or one admitted receiver set) shares its array, and the declaration is the only thing a site's answer
+    // writes types for before them, so equal declaration bytes leave the writer's type table alike and the targets
+    // encode alike after them. Encoding them again for each site took 11 s of the issue-253 SampleApp's emission CPU on
+    // four cores.
+    private static readonly ConditionalWeakTable<DispatchTargetModel[], ConcurrentDictionary<byte[], byte[]>>
+        s_dispatchTargets = new();
+
+    private static void DispatchTargets(UnitModelWriter writer, int declaration, int declared,
+        MethodInstanceModel declarationMethod, ImmutableArray<DispatchTargetModel> targets)
+    {
+        var array = ImmutableCollectionsMarshal.AsArray(targets) ??
+            throw new ArgumentException("A dispatch site names no targets.", nameof(targets));
+        var encoded = s_dispatchTargets.GetValue(array, static _ => new(UnitTailComparer.Instance));
+        var byDeclaration = encoded.GetAlternateLookup<ReadOnlySpan<byte>>();
+        if (!byDeclaration.TryGetValue(writer.WrittenFrom(declaration)[..(declared - declaration)], out var bytes))
+        {
+            var key = writer.WrittenFrom(declaration)[..(declared - declaration)].ToArray();
+            var alone = UnitModelWriter.Rent();
+            try
+            {
+                alone.Method(declarationMethod);
+                var start = alone.Length;
+                Targets(alone, targets);
+                bytes = encoded.GetOrAdd(key, alone.WrittenFrom(start).ToArray());
+            }
+            finally
+            {
+                UnitModelWriter.Return(alone);
+            }
+        }
+        writer.Raw(bytes);
+    }
+
+    private static void Targets(UnitModelWriter writer, ImmutableArray<DispatchTargetModel> targets)
+    {
+        writer.Int(targets.Length);
+        foreach (var target in targets)
+        {
+            writer.Type(target.ReceiverType);
+            writer.Method(target.Method);
+        }
     }
 
     // Whether answers of the kind carry the offset of a tail many answers share.
@@ -591,7 +674,7 @@ internal static class UnitAnswerCodec
                 break;
             case UnitQueryKind.CallableMethods:
                 {
-                    // In the order they were written, as the compile enumerated them.
+                    // In the order they were written: by name.
                     var count = reader.Int();
                     var callable = new Dictionary<string, MethodInstanceModel>(count, StringComparer.Ordinal);
                     for (var index = 0; index < count; index++)

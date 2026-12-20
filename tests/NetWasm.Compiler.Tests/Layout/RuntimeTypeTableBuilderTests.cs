@@ -342,7 +342,7 @@ public sealed class RuntimeTypeTableBuilderTests
             true,
             MethodSignatureModel.Create(CliValueKind.Void),
             0);
-        return new ReachableProgram(method, [], [], [], [], [], [], [], [], [], [])
+        return new ReachableProgram(method, ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(), [], [], [], [], [], [], [], [], [])
         {
             RequiresDeclaringTypes = declaring,
         };

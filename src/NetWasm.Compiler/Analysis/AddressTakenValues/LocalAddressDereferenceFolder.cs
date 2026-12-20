@@ -14,7 +14,7 @@ internal interface ILocalAddressDereferenceFolder
     CilMethodBody Rewrite(CilMethodBody body);
 }
 
-// A primitive, enum or vector local or argument whose address is read or
+// A primitive, enum, vector or reference local or argument whose address is read or
 // written through in the same block, or past a branch around a throw such as an
 // inlined bounds check, as an inlined receiver, out parameter or
 // defensive copy leaves it, or past a join that every path reaches with that
@@ -24,7 +24,8 @@ internal interface ILocalAddressDereferenceFolder
 // field, becomes ldloc or ldarg, and a store or initobj through it becomes
 // stloc or starg. A vector local is read or written as any
 // vector type of its width, as Unsafe.As views it, and its field read just
-// after its address reads the local's lane. Once no address of a local remains it is no
+// after its address reads the local's lane; a reference's initobj stores null.
+// Which accesses those are is each variable family's (IAddressedVariableAccessMatcher). Once no address of a local remains it is no
 // longer address-taken, so it needs no value-frame storage, and a method left
 // with no such storage needs no frame. Runs after inlining, which turns those
 // receivers and parameters into ldloca or ldarga of the caller's variable; an
@@ -34,13 +35,13 @@ internal interface ILocalAddressDereferenceFolder
 internal sealed class LocalAddressDereferenceFolder(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
-    IVectorLaneFields lanes,
+    IAddressedVariableAccessMatcherResolver matchers,
     IStackValueOriginAnalysis origins,
     bool enabled) : ILocalAddressDereferenceFolder
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
-    private readonly IVectorLaneFields _lanes = lanes ?? throw new ArgumentNullException(nameof(lanes));
+    private readonly IAddressedVariableAccessMatcherResolver _matchers = matchers ?? throw new ArgumentNullException(nameof(matchers));
     private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -104,7 +105,7 @@ internal sealed class LocalAddressDereferenceFolder(
                     : found) is not { } producer ||
                 Variable(body, instructions[producer]) is not { } variable ||
                 view is not null && !IsVector(variable.Type) ||
-                !Accesses(instruction, variable.Type))
+                _matchers.Resolve(variable.Type.StackKind)?.Match(instruction, variable.Type) is not { } access)
             {
                 continue;
             }
@@ -136,7 +137,11 @@ internal sealed class LocalAddressDereferenceFolder(
             if (instruction.Operation == CilOperation.InitializeObject)
             {
                 // initobj stores the zero of the variable's type.
-                if (Zero(variable.Type) is not { } zero) continue;
+                if (access.Zero is not { } zero)
+                {
+                    throw new InvalidOperationException(
+                        $"An initobj through the address of a {variable.Type.StackKind} variable matched with no zero to store.");
+                }
                 rewritten[producer] = instructions[producer] with { Operation = zero.Operation, Operand = zero.Operand };
             }
             else
@@ -294,7 +299,7 @@ internal sealed class LocalAddressDereferenceFolder(
     }
 
     // conv.u1, conv.i1, conv.u2 or conv.i2 for a narrow type, as its accesses through an address extend it.
-    private static CilInstruction? Narrowing(CliTypeIdentity type) => Width(type) switch
+    private static CilInstruction? Narrowing(CliTypeIdentity type) => PrimitiveStorageWidths.Of(type) switch
     {
         "u1" => Conversion(8, unsigned: true),
         "i1" => Conversion(8, unsigned: false),
@@ -306,12 +311,11 @@ internal sealed class LocalAddressDereferenceFolder(
     private static CilInstruction Conversion(int bits, bool unsigned) =>
         new(0, 1, CilOperation.ConvertNumeric, new CilOperand.NumericConversion(bits, unsigned, false, false, false));
 
-    private static bool HasCandidate(CilMethodBody body)
+    private bool HasCandidate(CilMethodBody body)
     {
         foreach (var instruction in body.Instructions)
         {
-            if (Variable(body, instruction) is { } variable &&
-                (Width(variable.Type) is not null || IsVector(variable.Type)))
+            if (Variable(body, instruction) is { } variable && _matchers.Resolve(variable.Type.StackKind) is not null)
             {
                 return true;
             }
@@ -347,74 +351,6 @@ internal sealed class LocalAddressDereferenceFolder(
         return (uint)parameter < (uint)parameters.Length ? parameters[parameter] : null;
     }
 
-    // Whether the access reads or writes exactly the local's value: an indirect
-    // access or initobj of a type as wide as the local's, or its primitive's
-    // or enum's value field. A store of a narrow value through the address
-    // truncates it, which its folded store does too (Narrow).
-    private bool Accesses(CilInstruction instruction, CliTypeIdentity local)
-    {
-        if (IsVector(local))
-        {
-            // Only a view as wide as the local: a Vector2 written into a
-            // Vector4's low half keeps the upper half. A System.Numerics
-            // vector's lane is named by its field's token as well (the last
-            // case: an indirect access names a type, a field access a field).
-            return instruction.Operand switch
-            {
-                CilOperand.TypeIdentity { Value: var vector } =>
-                    IsVector(vector) && VectorWidth(vector) == VectorWidth(local),
-                CilOperand.FieldInstance { Value: var field } =>
-                    instruction.Operation == CilOperation.LoadField && field.DeclaringType.Equals(local),
-                _ => instruction.Operation == CilOperation.LoadField && _lanes.Lane(instruction.Operand, local) is not null,
-            };
-        }
-        return Width(local) is { } width &&
-            instruction.Operand switch
-            {
-                CilOperand.TypeIdentity { Value: var type } => Matches(Width(type), width, instruction.Operation),
-                CilOperand.FieldInstance { Value: var field } =>
-                    field.DeclaringType.Equals(local) && Matches(Width(field.FieldType), width, instruction.Operation),
-                _ => false,
-            };
-    }
-
-    // A load or initobj reads or clears as its type's own width and signedness. A store writes
-    // its type's bytes whatever their signedness: CIL has no stind.u1 or stind.u2, so a byte's,
-    // bool's or char's store through an address names i1 or i2, and its folded store converts to
-    // the variable's own type (Narrow).
-    private static bool Matches(string? access, string width, CilOperation operation) =>
-        access == width ||
-        operation is CilOperation.StoreObject or CilOperation.StoreField && access is not null && Bytes(access) == Bytes(width);
-
-    private static string Bytes(string width) => width switch
-    {
-        "u1" or "i1" => "1",
-        "u2" or "i2" => "2",
-        _ => width,
-    };
-
-    // The primitives by how they are stored and loaded; an enum is stored as
-    // its underlying type.
-    internal static string? Width(CliTypeIdentity type) =>
-        (type is { Shape: CliTypeShape.Named, StackStorageType: { } storage } ? storage : type) is not
-        {
-            Shape: CliTypeShape.Primitive,
-        } primitive
-            ? null
-            : primitive.CanonicalName switch
-            {
-                "primitive:i4" or "primitive:u4" => "i4",
-                "primitive:i8" or "primitive:u8" => "i8",
-                "primitive:f4" => "f4",
-                "primitive:f8" => "f8",
-                "primitive:nativeint" or "primitive:nativeuint" => "native",
-                "primitive:u1" or "primitive:bool" => "u1",
-                "primitive:i1" => "i1",
-                "primitive:u2" or "primitive:char" => "u2",
-                "primitive:i2" => "i2",
-                _ => null,
-            };
-
     // Unsafe.As<TFrom, TTo>(ref TFrom), which returns the address it takes.
     private static bool IsAddressView(CilInstruction instruction) =>
         instruction is
@@ -425,22 +361,10 @@ internal sealed class LocalAddressDereferenceFolder(
                 Value:
                 {
                     Definition: { Name: "As", GenericArity: 2, Signature.ParameterSignatureTypes: [{ Shape: CliTypeShape.ManagedByReference }] },
-                    DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+                    DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
                 },
             },
         };
 
     private static bool IsVector(CliTypeIdentity type) => type.StackKind == CliValueKind.V128;
-
-    private static int VectorWidth(CliTypeIdentity type) => SimdVectorStorage.Width(type);
-
-    private static (CilOperation Operation, CilOperand Operand)? Zero(CliTypeIdentity type) =>
-        IsVector(type) ? (CilOperation.DefaultValue, new CilOperand.TypeIdentity(type)) : Width(type) switch
-        {
-            "i4" or "u1" or "i1" or "u2" or "i2" => (CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
-            "i8" => (CilOperation.LoadInt64, new CilOperand.ConstantI8(0)),
-            "f4" => (CilOperation.LoadFloat32, new CilOperand.ConstantF4(0)),
-            "f8" => (CilOperation.LoadFloat64, new CilOperand.ConstantF8(0)),
-            _ => null,
-        };
 }

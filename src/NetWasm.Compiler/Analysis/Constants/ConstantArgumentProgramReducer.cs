@@ -443,7 +443,7 @@ internal sealed class ConstantArgumentProgramReducer(
     private sealed class CalleeIndex(
         MethodPlaces places,
         bool[] boundary,
-        ImmutableDictionary<string, DispatchCallSiteModel> sites)
+        ProgramDictionary<string, DispatchCallSiteModel> sites)
     {
         private readonly Dictionary<(ImmutableArray<DispatchTargetModel> Targets, int Count), int[]> _arrays = [];
         private readonly int[]?[] _direct = new int[]?[boundary.Length];

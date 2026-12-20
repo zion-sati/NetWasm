@@ -97,6 +97,60 @@ public sealed class ArrayLoopIdiomRewriterTests
         Assert.Equal(expected, Called(body));
     }
 
+    // After the call the loop runs at most the one iteration that throws, so no loop is left: the entry jump becomes
+    // `if (j >= end) leave`, the body carries on past the loop, and the test goes.
+    [Theory]
+    [InlineData(16)]
+    [InlineData(9)]
+    public void LeavesNoLoop(int length)
+    {
+        var body = LocalsBody(new CilBuilder()
+            .Op(CilOperation.LoadInt32, length).Op(CilOperation.NewArray, new CilOperand.TypeIdentity(Int32))
+            .Local(CilOperation.StoreLocal, 1)
+            .Loop(0, Fill(1))
+            .Local(CilOperation.LoadLocal, 0).Return());
+        Assert.Contains(body.Instructions, Back);
+
+        var instructions = new ArrayLoopIdiomRewriter(new NamedMethods(), enabled: true).Rewrite(body).Instructions;
+
+        Assert.DoesNotContain(instructions, Back);
+        Assert.DoesNotContain(instructions, static instruction => instruction.Operation == CilOperation.BranchIfLessThanSigned);
+        var leave = Assert.Single(instructions, static instruction => instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualSigned);
+        var at = instructions.IndexOf(leave);
+        Assert.Equal(
+            [CilOperation.LoadLocal, CilOperation.LoadInt32],
+            instructions[(at - 2)..at].Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.Index(0), instructions[at - 2].Operand);
+        Assert.Equal(new CilOperand.ConstantI4(10), instructions[at - 1].Operand);
+        Assert.Equal(new CilOperand.BranchTarget(instructions[^2].Offset), leave.Operand);
+        Assert.Equal(
+            [CilOperation.StoreArrayElement, CilOperation.LoadLocal, CilOperation.LoadInt32, CilOperation.Add, CilOperation.StoreLocal,
+                CilOperation.LoadLocal, CilOperation.Return],
+            instructions[^7..].Select(static instruction => instruction.Operation));
+    }
+
+    // A test another branch enters is not the loop's alone, so the call goes ahead of the entry jump and the loop stays.
+    [Fact]
+    public void KeepsALoopWhoseTestAnotherBranchEnters()
+    {
+        var body = LocalsBody(new CilBuilder()
+            .Op(CilOperation.LoadInt32, 16).Op(CilOperation.NewArray, new CilOperand.TypeIdentity(Int32))
+            .Local(CilOperation.StoreLocal, 1)
+            .Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "loop0.test")
+            .Loop(0, Fill(1))
+            .Local(CilOperation.LoadLocal, 0).Return());
+
+        var instructions = new ArrayLoopIdiomRewriter(new NamedMethods(), enabled: true).Rewrite(body).Instructions;
+
+        Assert.Equal("FillInBounds", Assert.IsType<CilOperand.MethodInstance>(
+            instructions.Single(static instruction => instruction.Operation == CilOperation.Call).Operand).Value.Definition.Name);
+        Assert.Single(instructions, Back);
+        Assert.DoesNotContain(instructions, static instruction => instruction.Operation == CilOperation.BranchIfGreaterThanOrEqualSigned);
+    }
+
+    private static bool Back(CilInstruction instruction) =>
+        instruction.Operand is CilOperand.BranchTarget { Offset: var target } && target <= instruction.Offset;
+
     // array[counter] = 7
     private static Func<CilBuilder, CilBuilder> Fill(int array) => loop => loop
         .Local(CilOperation.LoadLocal, array).Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 7)

@@ -155,7 +155,9 @@ public sealed class CompileCliCommandTests
             "-managedarrayboundscheckelimination:Disabled", "-managedloopunrolling:Enabled",
             "-managedconstantargumentpropagation:Enabled", "-managedstaticarraypopulationelimination:Disabled",
             "-managedconstantcallfolding:Disabled", "-managedswitchbittests:Enabled",
-            "-managedknownargumentspecialization:Disabled",
+            "-managedknownargumentspecialization:Disabled", "-manageddeadloopdeletion:Disabled",
+            "-managedtailrecursionelimination:Disabled", "-manageddeadvalueelimination:Disabled",
+            "-managedstaticpreinitialization:Disabled", "-managedconstantmathfolding:Disabled",
             "-manageddevirtualization:Disabled", "-managedallocationelimination:Enabled",
             "-managedlooprotation:Enabled", "-managedarraystorecheckelimination:Disabled",
             "-manageddispatcherelimination:Disabled",
@@ -220,6 +222,11 @@ public sealed class CompileCliCommandTests
         Assert.Equal(ManagedConstantCallFolding.Disabled, overrides.ConstantCallFolding);
         Assert.Equal(ManagedSwitchBitTests.Enabled, overrides.SwitchBitTests);
         Assert.Equal(ManagedKnownArgumentSpecialization.Disabled, overrides.KnownArgumentSpecialization);
+        Assert.Equal(ManagedDeadLoopDeletion.Disabled, overrides.DeadLoopDeletion);
+        Assert.Equal(ManagedTailRecursionElimination.Disabled, overrides.TailRecursionElimination);
+        Assert.Equal(ManagedDeadValueElimination.Disabled, overrides.DeadValueElimination);
+        Assert.Equal(ManagedStaticPreinitialization.Disabled, overrides.StaticPreinitialization);
+        Assert.Equal(ManagedConstantMathFolding.Disabled, overrides.ConstantMathFolding);
         Assert.Equal(ManagedDevirtualization.Disabled, overrides.Devirtualization);
         Assert.Equal(ManagedAllocationElimination.Enabled, overrides.AllocationElimination);
         Assert.Equal(ManagedLoopRotation.Enabled, overrides.LoopRotation);

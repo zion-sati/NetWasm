@@ -24,8 +24,13 @@ internal sealed record InvariantSlot(bool IsArgument, int Index, CliTypeIdentity
 
 // A loop entered by the jump just before Head into its condition at Condition, and at Entries, the other branches into
 // it from outside, all to its condition; Back is its last instruction, the branch back to Head. Nested: it holds a loop.
+// Ranges: where set, the test of its element accesses' ranges that follows the slots' tests, and the marks of the
+// copy's accesses it proves.
 internal sealed record InvariantSlotLoop(
-    int Head, int Condition, int Back, ImmutableArray<int> Entries, ImmutableArray<InvariantSlot> Slots, bool Nested);
+    int Head, int Condition, int Back, ImmutableArray<int> Entries, ImmutableArray<InvariantSlot> Slots, bool Nested)
+{
+    public Arrays.LoopElementRanges? Ranges { get; init; }
+}
 
 // The null-check proofs prove an access of a local or argument's value where something before it on every path showed
 // it non-null. A loop that never stores the slot reads one value on every iteration, but its first access each
@@ -57,6 +62,7 @@ internal sealed class LoopInvariantSlotPlanner(
     IObjectReferenceAccesses objectAccesses,
     IObjectNullCheckPlanner? objects,
     IByRefNullCheckPlanner? addresses,
+    Arrays.ILoopElementRangePlanner? ranges,
     int copyBudget) : ILoopInvariantSlotPlanner
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ?? throw new ArgumentNullException(nameof(dominance));
@@ -70,7 +76,7 @@ internal sealed class LoopInvariantSlotPlanner(
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         ArgumentOutOfRangeException.ThrowIfNegative(copyBudget);
-        if (objects is null && addresses is null) return [];
+        if (objects is null && addresses is null && ranges is null) return [];
         var graph = controlFlow.Graph;
         var body = graph.MethodBody;
         var instructions = body.Instructions;
@@ -78,6 +84,10 @@ internal sealed class LoopInvariantSlotPlanner(
         for (var index = 0; index < instructions.Length; index++) indices[instructions[index].Offset] = index;
         var loops = Loops(instructions, indices);
         if (loops.Count == 0) return [];
+        // The element accesses a test of their counter's range ahead of a loop would prove; their arrays join its slots.
+        var elementRanges = ranges?.Plan(controlFlow,
+            [.. loops.Select(static loop => new Arrays.CountedLoopSpan(loop.Head, loop.Condition, loop.Back, loop.Entries.Count == 0))]) ??
+            ImmutableDictionary<int, Arrays.LoopElementRanges>.Empty;
         var blockOf = BlockOf(graph, indices);
 
         var excluded = instructions
@@ -92,13 +102,13 @@ internal sealed class LoopInvariantSlotPlanner(
                 .Select(static argument => new Slot(true, argument.Index)));
         }
         var accesses = Accesses(controlFlow, excluded, blockOf);
-        if (accesses.Count == 0) return [];
+        if (accesses.Count == 0 && elementRanges.Count == 0) return [];
         // What the proofs already prove needs no test.
         var proven = new HashSet<int>();
         if (accesses.Any(static access => !access.Address)) proven.UnionWith(objects!.Plan(controlFlow));
         if (accesses.Any(static access => access.Address)) proven.UnionWith(addresses!.Plan(controlFlow));
         accesses.RemoveAll(access => proven.Contains(instructions[access.Index].Offset));
-        if (accesses.Count == 0) return [];
+        if (accesses.Count == 0 && elementRanges.Count == 0) return [];
 
         var stores = Stores(instructions);
         DominatorTree? dominators = null;
@@ -116,6 +126,11 @@ internal sealed class LoopInvariantSlotPlanner(
                 slots.Add(access.Slot);
                 if (access.Address) addressed.Add(access.Slot);
             }
+            // A range test reads its arrays' lengths, so each is tested for null ahead of it; an array no test can spare
+            // (excluded) leaves the loop's ranges untested.
+            var range = elementRanges.GetValueOrDefault(head);
+            if (range is not null && range.Arrays.Any(array => excluded.Contains(new Slot(array.IsArgument, array.Index)))) range = null;
+            if (range is not null) slots.UnionWith(range.Arrays.Select(static array => new Slot(array.IsArgument, array.Index)));
             if (slots.Count == 0) continue;
             var tested = ImmutableArray.CreateBuilder<InvariantSlot>(slots.Count);
             foreach (var slot in slots.OrderBy(static slot => slot.IsArgument).ThenBy(static slot => slot.Index))
@@ -138,7 +153,10 @@ internal sealed class LoopInvariantSlotPlanner(
                 }
                 tested.Add(new InvariantSlot(slot.IsArgument, slot.Index, null, storedPast));
             }
-            if (tested.Count != 0) planned.Add(new InvariantSlotLoop(head, condition, back, [.. entries], tested.ToImmutable(), nested));
+            if (tested.Count != 0)
+            {
+                planned.Add(new InvariantSlotLoop(head, condition, back, [.. entries], tested.ToImmutable(), nested) { Ranges = range });
+            }
         }
         return planned.ToImmutable();
     }

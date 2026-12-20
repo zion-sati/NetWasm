@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -19,6 +20,7 @@ internal sealed record StackSlotProducers(
     private readonly HashSet<int> _entries = InstructionEntries.Of(Body);
     private Dictionary<int, int>? _soleBranches;
     private Dictionary<int, int>? _indices;
+    private int?[]? _tops;
 
     // Instructions that push nothing.
     private static readonly FrozenSet<CilOperation> PushNothing = new[]
@@ -65,6 +67,11 @@ internal sealed record StackSlotProducers(
 
     // Whether control can reach the instruction other than from the one before it.
     public bool Enters(int index) => _entries.Contains(Body.Instructions[index].Offset);
+
+    // The producer of the value on top of the consumer's entry stack, as FindTop finds it, read from a table one walk
+    // forward over the whole body fills the first time it is asked: constant work for each question, where FindTop
+    // walks back from the consumer each time, for a caller asking of many consumers in one block.
+    public int? Top(int consumer) => (_tops ??= Tops())[consumer];
 
     // The producer of the value on top of the consumer's entry stack.
     public int? FindTop(int consumer, bool acrossBranches = false, bool acrossThrowPaths = false) =>
@@ -234,6 +241,56 @@ internal sealed record StackSlotProducers(
                 return false;
             }
         }
+    }
+
+    // Each instruction's top producer, by its index. The walk keeps each stack slot's producer, the slots below the ones
+    // it knows being unknown, so a deep stack costs nothing to forget: no producer is known for a slot at an entry, after
+    // a conditional branch or after an instruction with no stack, where Find stops; an instruction keeps the slots below
+    // the lowest one it may read or replace (it pushes one value at most when that is not certain) and produces the ones
+    // above that it starts at or above, or all of them when it pushes one value, as Visit decides. The first instruction
+    // starts fresh, so the one before an instruction the walk checks for a branch always exists. Each instruction adds
+    // and removes as many slots as it pushes and reads, so the walk is linear in the body.
+    private int?[] Tops()
+    {
+        var instructions = Body.Instructions;
+        var tops = new int?[instructions.Length];
+        var known = new List<int?>();
+        var unknown = 0;
+        var fresh = true;
+        for (var index = 0; index < instructions.Length; index++)
+        {
+            if (!Stacks.TryGetValue(instructions[index].Offset, out var stack))
+            {
+                fresh = true;
+                continue;
+            }
+            var depth = stack.Length;
+            if (fresh || _entries.Contains(instructions[index].Offset) || IsBranch(instructions[index - 1]))
+            {
+                known.Clear();
+                unknown = depth;
+            }
+            tops[index] = depth > unknown ? known[depth - 1 - unknown] : null;
+            if (index + 1 >= instructions.Length || !Stacks.TryGetValue(instructions[index + 1].Offset, out var next))
+            {
+                fresh = true;
+                continue;
+            }
+            fresh = false;
+            var pushed = Pushed(instructions[index]);
+            var kept = Math.Clamp(next.Length - (pushed ?? 1), 0, depth);
+            if (kept < unknown)
+            {
+                unknown = kept;
+                known.Clear();
+            }
+            else
+            {
+                known.RemoveRange(kept - unknown, depth - kept);
+            }
+            for (var slot = kept; slot < next.Length; slot++) known.Add(slot >= depth || pushed == 1 ? index : null);
+        }
+        return tops;
     }
 
     private Dictionary<int, int> Indices()

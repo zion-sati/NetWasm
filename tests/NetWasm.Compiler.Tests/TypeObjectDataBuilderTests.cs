@@ -29,7 +29,7 @@ public sealed class TypeObjectDataBuilderTests
         ]);
         var program = ValidationTestData.Program() with
         {
-            Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body),
+            Methods = ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body).ToProgramDictionary(),
         };
         var target = WasmTargetLayout.For(WasmTarget.Wasm32);
         var types = new ManagedTypeLayouts([], [], [], [], new(), target, 0, 0, 0, 0);

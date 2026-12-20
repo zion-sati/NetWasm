@@ -238,7 +238,7 @@ public sealed class ReceiverProverTests
         var constructed = Body(Box, StoresToThis, StoresToThisStacks);
         var program = Program(null, Constructs(Box)) with
         {
-            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(Box.CanonicalName, constructed),
+            ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(Box.CanonicalName, constructed).ToProgramDictionary(),
         };
 
         Assert.Equal([2], Prove(program).ConstructedMethods[Box.CanonicalName].Body.ArrayBoundsProof!.NonNullOffsets);
@@ -291,7 +291,7 @@ public sealed class ReceiverProverTests
     {
         var methods = new[] { constructor, run }.OfType<ManagedMethodBody>().Concat(others)
             .ToImmutableDictionary(method => method.Method.Definition.Key);
-        return ValidationTestData.Program() with { Methods = methods };
+        return ValidationTestData.Program() with { Methods = methods.ToProgramDictionary() };
     }
 
     private static MemberExecutionPlan Members(MemberMethodExecutionPlan plan) => MemberExecutionPlan.Empty with

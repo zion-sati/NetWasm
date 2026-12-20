@@ -5,9 +5,12 @@ using System;
 
 namespace NetWasm.Compiler.Analysis;
 
+// The index recalls the pairs `remembered` knows on the indexing thread (DispatchCandidateIndex.Assignable); without it,
+// every pair is classified.
 internal sealed class DispatchCandidateIndexFactory(
     ITypeRelationshipClassifier relationships,
-    ITypeRelationshipKeyResolver relationshipKeys) : IDispatchCandidateIndexFactory
+    ITypeRelationshipKeyResolver relationshipKeys,
+    IRememberedTypeRelationships? remembered = null) : IDispatchCandidateIndexFactory
 {
     private readonly ITypeRelationshipClassifier _relationships =
         relationships ?? throw new ArgumentNullException(nameof(relationships));
@@ -15,5 +18,5 @@ internal sealed class DispatchCandidateIndexFactory(
         relationshipKeys ?? throw new ArgumentNullException(nameof(relationshipKeys));
 
     public IDispatchCandidateIndex Create() =>
-        new DispatchCandidateIndex(_relationships, _relationshipKeys);
+        new DispatchCandidateIndex(_relationships, _relationshipKeys, remembered);
 }

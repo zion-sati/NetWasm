@@ -14,7 +14,7 @@ public sealed class NoMethodFlowContributionsTests
     [Fact]
     public void ItReturnsTheProgramItIsGiven()
     {
-        var program = new ReachableProgram(null, ImmutableDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>.Empty,
+        var program = new ReachableProgram(null, ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(),
             [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
             ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
         var recorder = new NoMethodFlowContributions();

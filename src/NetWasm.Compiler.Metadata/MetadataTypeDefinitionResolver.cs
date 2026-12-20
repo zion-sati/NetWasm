@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
@@ -18,6 +19,11 @@ internal sealed class MetadataTypeDefinitionResolver : ITypeDefinitionResolver
     private readonly ImmutableDictionary<string, string> _aliases;
     private readonly ITypeFinder _typeFinder;
     private readonly IMetadataAvailabilityValidator _availability;
+    // The definitions found, by the identity that named them. The compiler resolves the same identities over and over
+    // (each type relationship it classifies, each runtime type it adds): on the #253 SampleApp about 2.6 s of the
+    // closures' main thread went to hashing an identity's assembly and full name into the tables below, where the
+    // identity carries its hash. A failure is not kept: it throws each time.
+    private readonly ConcurrentDictionary<CliTypeIdentity, TypeDefinitionModel> _resolved = new();
 
     public MetadataTypeDefinitionResolver(
         ImmutableArray<TypeDefinitionModel> types,
@@ -54,6 +60,14 @@ internal sealed class MetadataTypeDefinitionResolver : ITypeDefinitionResolver
     {
         _availability.Validate();
         ArgumentNullException.ThrowIfNull(identity);
+        if (_resolved.TryGetValue(identity, out var resolved)) return resolved;
+        resolved = Resolve(identity);
+        _resolved.TryAdd(identity, resolved);
+        return resolved;
+    }
+
+    private TypeDefinitionModel Resolve(CliTypeIdentity identity)
+    {
         if (identity.Shape == CliTypeShape.Primitive)
         {
             return _typeFinder.FindType(PrimitiveTypeName(identity));

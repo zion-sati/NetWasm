@@ -12,7 +12,8 @@ namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
 // What the receiver flow engine reads of a program: its bodies, its dispatched calls with the targets known so far,
 // and the methods code no body shows calls (boundaries) or the runtime enters (entries). A finished program answers
-// once; the closure's ledger answers again at each settle, with more.
+// once; the closure's ledger answers again at each settle, with more, and gives each body's roots once
+// (ReceiverFlowBodyRoots): the engine takes each method once anyway.
 internal interface IReceiverFlowProgramView
 {
     // Each method's body, by canonical name.
@@ -162,11 +163,31 @@ internal static class ReceiverFlowBoundaries
     {
         foreach (var body in bodies.Values)
         {
-            var definition = body.Method.Definition;
-            if (definition.RuntimeAsyncBodyOf is not null || definition.AsyncIteratorDisposeOf is not null) yield return body.Method;
-            if (definition.RuntimeAsyncResumer is { } resumer && definitions.TryGetValue(resumer, out var stub)) yield return stub.Method;
-            if (definition.RuntimeAsyncBody is { } lowered && definitions.TryGetValue(lowered, out var inner)) yield return inner.Method;
+            foreach (var method in GeneratedBy(body, definitions)) yield return method;
         }
+        foreach (var method in Callees(bodies, generatedCallees)) yield return method;
+    }
+
+    // The generated code a body stands for: the body itself where it is a runtime-async method's lowered body or an
+    // async iterator's Dispose, and the method's resumption stub and lowered body, those the definitions hold.
+    public static IEnumerable<MethodInstanceModel> GeneratedBy(ManagedMethodBody body,
+        IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions)
+    {
+        var definition = body.Method.Definition;
+        if (definition.RuntimeAsyncBodyOf is not null || definition.AsyncIteratorDisposeOf is not null) yield return body.Method;
+        if (definition.RuntimeAsyncResumer is { } resumer && definitions.TryGetValue(resumer, out var stub)) yield return stub.Method;
+        if (definition.RuntimeAsyncBody is { } lowered && definitions.TryGetValue(lowered, out var inner)) yield return inner.Method;
+    }
+
+    // Whether a body names a resumption stub or lowered body the definitions do not hold yet (GeneratedBy leaves it out).
+    public static bool AwaitsDefinitions(ManagedMethodBody body, IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions) =>
+        (body.Method.Definition.RuntimeAsyncResumer is { } resumer && !definitions.ContainsKey(resumer)) ||
+        (body.Method.Definition.RuntimeAsyncBody is { } lowered && !definitions.ContainsKey(lowered));
+
+    // The methods the closure recorded as called by generated code.
+    public static IEnumerable<MethodInstanceModel> Callees(IReadOnlyDictionary<string, ManagedMethodBody> bodies,
+        IEnumerable<string> generatedCallees)
+    {
         foreach (var name in generatedCallees)
         {
             if (bodies.TryGetValue(name, out var body)) yield return body.Method;
@@ -178,6 +199,18 @@ internal static class ReceiverFlowBoundaries
         IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions, IEnumerable<EntityKey> initializers,
         IEnumerable<string> constructedInitializers)
     {
+        foreach (var method in Initializers(bodies, definitions, initializers, constructedInitializers)) yield return method;
+        foreach (var body in bodies.Values)
+        {
+            if (IsStaticConstructor(body)) yield return body.Method;
+        }
+    }
+
+    // Static and module initializers.
+    public static IEnumerable<MethodInstanceModel> Initializers(IReadOnlyDictionary<string, ManagedMethodBody> bodies,
+        IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions, IEnumerable<EntityKey> initializers,
+        IEnumerable<string> constructedInitializers)
+    {
         foreach (var key in initializers)
         {
             if (definitions.TryGetValue(key, out var body)) yield return body.Method;
@@ -186,9 +219,7 @@ internal static class ReceiverFlowBoundaries
         {
             if (bodies.TryGetValue(name, out var body)) yield return body.Method;
         }
-        foreach (var body in bodies.Values)
-        {
-            if (body.Method.Definition is { Name: ".cctor", IsStatic: true }) yield return body.Method;
-        }
     }
+
+    public static bool IsStaticConstructor(ManagedMethodBody body) => body.Method.Definition is { Name: ".cctor", IsStatic: true };
 }

@@ -17,9 +17,10 @@ internal sealed class TypeRelationshipClassifier(
     IImplementedInterfaceResolver interfaces,
     IBaseTypeResolver baseTypes,
     bool remembersClassifiedPairs = true,
-    TypeNumbering? numbering = null) : ITypeRelationshipClassifier
+    TypePairMemo? relationships = null) : ITypeRelationshipClassifier
 {
-    private readonly TypePairMemo _relationships = new(numbering);
+    // The pairs classified, which RememberedTypeRelationships reads when the compile shares them.
+    private readonly TypePairMemo _relationships = relationships ?? new();
     private readonly ConcurrentDictionary<CliTypeIdentity, IReadOnlySet<CliTypeIdentity>> _interfaceClosures = [];
 
     public TypeRelationship Classify(

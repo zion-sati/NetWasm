@@ -322,10 +322,9 @@ public sealed class ManagedMethodEmitterTests
             frameEntry,
             new GeneratedFunctionWriterFactory(),
             new InstructionCountingWriterFactory(), branchFrames ?? new TerminalBranchValueFramePlanner(CreateArgumentSignatureTypes(program)),
-            new ArrayMetadataCachingPlanner(types),
-            new ArrayLengthRunPlanner(types),
-            new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts),
-                new ImplicitExceptionEmitter(layouts)),
+            new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+            new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
+            new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
             new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysis(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
             new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(),
             new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
@@ -336,7 +335,7 @@ public sealed class ManagedMethodEmitterTests
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
             new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
             TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
-            new EmittedCallSiteReader(new WasmIndexOperandScanner()), structResults: structResults);
+            new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(), structResults: structResults);
     }
 
     private sealed class EmptyFloatingCallPlanner : IScalarCallLifetimePlanner

@@ -188,6 +188,7 @@ internal sealed class CilTryReentryLowerer : ICilTryReentryLowerer
             {
                 OriginalOffset = source.SourceOffset,
                 CallSite = site,
+                InlinedFrom = source.InlinedFrom,
             });
     }
 

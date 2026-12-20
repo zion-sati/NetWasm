@@ -126,7 +126,7 @@ public sealed class ReceiverFlowSummaryMemoTests
     private static ReachabilityLedger Ledger(ManagedMethodBody body)
     {
         var ledger = new ReachabilityLedger();
-        ledger.Methods.Add(body.Method.Definition.Key, body);
+        ledger.AddBody(body.Method, body);
         return ledger;
     }
 

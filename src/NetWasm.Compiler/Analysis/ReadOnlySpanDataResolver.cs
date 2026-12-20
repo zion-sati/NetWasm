@@ -21,8 +21,7 @@ internal sealed class ReadOnlySpanDataResolver(ITypeDefinitionResolver typeDefin
         {
             return null;
         }
-        if (target.DeclaringType.FullName !=
-            "System.Runtime.CompilerServices.RuntimeHelpers")
+        if (target.DeclaringType.CoreLibFullName != "System.Runtime.CompilerServices.RuntimeHelpers")
         {
             return null;
         }

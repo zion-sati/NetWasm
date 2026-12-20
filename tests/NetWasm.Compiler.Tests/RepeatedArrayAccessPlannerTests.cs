@@ -9,6 +9,8 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
+using static NetWasm.Compiler.Tests.Analysis.Arrays.ArrayAccessTestSupport;
+using Slot = (bool IsArgument, int Index);
 
 namespace NetWasm.Compiler.Tests;
 
@@ -66,9 +68,11 @@ public sealed class RepeatedArrayAccessPlannerTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
             // The slot null check planner proves a repeated access's array non-null on its own; these counts are the
-            // repeated access planner's.
+            // repeated access planner's. Strength reduction off: the loop would read its elements through a reference
+            // the loop moves, leaving no element access for the induction proof.
             OptimizationOverrides: new(LoopUnrolling: ManagedLoopUnrolling.Disabled,
-                NewObjectNullCheckElimination: ManagedNewObjectNullCheckElimination.Disabled)));
+                NewObjectNullCheckElimination: ManagedNewObjectNullCheckElimination.Disabled,
+                LoopStrengthReduction: ManagedLoopStrengthReduction.Disabled)));
         var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
 
         Assert.Equal(checkedAccesses, proof?.AccessOffsets.Count ?? 0);
@@ -245,6 +249,111 @@ public sealed class RepeatedArrayAccessPlannerTests
         Assert.Equal(nonNull, proof?.NonNullOffsets.Count ?? 0);
     }
 
+    // A row of a jagged array, read from an array slot at a known index, is accessed as an array or object of its own
+    // within the block: its second access repeats its first until a slot it names is stored or something may store
+    // a reference to an array element. XposMatrix's swap checks each row and element once; an int store between
+    // them stores no reference. A call on a row is proven by an earlier check of it and, as it may store any
+    // reference, proves nothing after itself; a row already on the stack when its slot or a reference element is
+    // stored is a row no later check proves; the rows of a slot whose address is taken anywhere are never tracked
+    // (a ref local O3 forwards takes none, so the rows pass one to a call); an inlined generic store of a reference
+    // and an access to a static whose class constructor may run there kill them, while a static of a type with no
+    // initializer (EntryPoint) runs nothing.
+    [Theory]
+    [InlineData("result = x[i][j]; x[i][j] = x[j][i]; x[j][i] = result;", 4, 1)]
+    [InlineData("result = x[i][j]; x[i][j] = result + 1;", 2, 0)]
+    [InlineData("result = x[i][j]; x[i][j + 1] = result;", 1, 1)]
+    [InlineData("result = x[0][j] + x[0][j];", 2, 0)]
+    [InlineData("result = x[i][j]; values[0] = 3; x[i][j] = result;", 2, 0)]
+    [InlineData("result = x[i][j]; rows[0] = values; x[i][j] = result;", 1, 0)]
+    [InlineData("result = x[i][j]; Touch(ref values); x[i][j] = result;", 1, 0)]
+    [InlineData("result = x[i][j]; j++; x[i][j] = result;", 1, 1)]
+    [InlineData("result = x[i][j]; i++; x[i][j] = result;", 0, 1)]
+    [InlineData("result = nodes[i].A + nodes[i].B;", 1, 1)]
+    [InlineData("result = nodes[i].A; rows[0] = values; result += nodes[i].B;", 1, 0)]
+    [InlineData("result = nodes[i].A + nodes[i].Size();", 1, 1)]
+    [InlineData("result = nodes[i].Size() + nodes[i].A;", 1, 0)]
+    [InlineData("result = shapes[i].Area() + shapes[i].Area();", 1, 0)]
+    [InlineData("x[i][j] = (x[i] = values).Length + x[i][j];", 2, 0)]
+    [InlineData("x[i][j] = (x = rows)[i][j] + x[i][j];", 0, 0)]
+    [InlineData("result = x[i][j] + x[i][j]; Touch(ref x);", 0, 0)]
+    [InlineData("result = x[i][j] + x[i][j]; Touch(ref i);", 0, 0)]
+    [InlineData("result = x[i][j] + x[i][j]; Touch(ref j);", 1, 0)]
+    [InlineData("result = x[i][j]; Set(rows, 0, values); result += x[i][j];", 1, 0)]
+    [InlineData("result = x[i][j]; Total = result; result += x[i][j];", 2, 0)]
+    [InlineData("result = x[i][j]; Started.Total = result; result += x[i][j];", 1, 0)]
+    public void ProvesRowAccessesThatRepeatAnEarlierCheck(string statement, int checkedAccesses, int nonNull)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("RepeatedRowAccesses", $$"""
+            using System.Runtime.CompilerServices;
+
+            public sealed class Node
+            {
+                public int A, B;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public int Size() => A;
+            }
+
+            public class Shape
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public virtual int Area() => 1;
+            }
+
+            public sealed class Square : Shape
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public override int Area() => 4;
+            }
+
+            // Its constructor stores to another type's static, so it runs at the first access.
+            public static class Started
+            {
+                public static int Total;
+
+                static Started() => EntryPoint.Total = 1;
+            }
+
+            public static class EntryPoint
+            {
+                public static int Total;
+
+                public static int Run(int count)
+                {
+                    var x = new int[count + 3][];
+                    for (var r = 0; r < x.Length; r++) x[r] = new int[count + 3];
+                    // B is written so that its reads stay field reads (a field nothing writes folds to its default).
+                    var nodes = new[] { new Node { A = count, B = count + 1 }, new Node { B = 2 } };
+                    return Probe(x, new int[count + 1][], new int[count + 1], nodes, new[] { new Shape(), new Square() }, count, count + 1);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Probe(int[][] x, int[][] rows, int[] values, Node[] nodes, Shape[] shapes, int i, int j)
+                {
+                    var result = 0;
+                    {{statement}}
+                    return result;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static void Touch<T>(ref T value) => value = default!;
+
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
+                private static void Set<T>(T[] array, int index, T value) => array[index] = value;
+            }
+            """);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [],
+            Optimization: FinalWasmOptimization.O3,
+            OptimizationOverrides: new(LoopUnrolling: ManagedLoopUnrolling.Disabled,
+                NewObjectNullCheckElimination: ManagedNewObjectNullCheckElimination.Disabled)));
+        var proof = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body.ArrayBoundsProof;
+
+        Assert.Equal(checkedAccesses, proof?.AccessOffsets.Count ?? 0);
+        Assert.Equal(nonNull, proof?.NonNullOffsets.Count ?? 0);
+    }
+
     // A direct call checks nothing: it is proven only after an access of its
     // object that checked, and proves nothing after it. Delegates bind both
     // methods, so their this may be null.
@@ -371,31 +480,260 @@ public sealed class RepeatedArrayAccessPlannerTests
             graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty),
             stacks.ToImmutableDictionary());
 
-        var plan = new RepeatedArrayAccessPlanner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new NoCalls()).Plan(flow);
+        var plan = Planner(new NoCalls()).Plan(flow);
 
         Assert.Equal(checkedAccesses, plan.Checked.Count);
+    }
+
+    // A call on a row is proven by an earlier check of the row, a field read here; the call itself, virtual or not,
+    // proves nothing after itself, as the method it calls may store another reference, or null, in the row's element.
+    [Theory]
+    [InlineData("field", 1)]
+    [InlineData("callvirt", 0)]
+    [InlineData("call", 0)]
+    public void ACallOnARowIsProvenOnlyByAnEarlierCheck(string first, int nonNull)
+    {
+        var definition = new MethodDefinitionModel(
+            new(ValidationTestData.Assembly, 0x06000001),
+            new(ValidationTestData.Assembly, 0x02000001), "Calls", true,
+            MethodSignatureModel.Create(CliValueKind.Void, CliValueKind.ManagedReference, CliValueKind.I4), 1);
+        var callee = new MethodDefinitionModel(
+            new(ValidationTestData.Assembly, 0x06000002),
+            new(ValidationTestData.Assembly, 0x02000002), "Touch", false,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var method = new CilOperand.Entity(callee.Key);
+        var reference = CliValueKind.ManagedReference;
+        // x[i].F (popped), x[i].Touch() or a direct call of it; then x[i].Touch().
+        (CilOperation Operation, CilOperand Operand, ImmutableArray<CliValueKind> After)[] access = first switch
+        {
+            "field" =>
+            [
+                (CilOperation.LoadField, new CilOperand.Entity(new(ValidationTestData.Assembly, 0x04000001)), [CliValueKind.I4]),
+                (CilOperation.Pop, new CilOperand.None(), []),
+            ],
+            _ => [(first == "callvirt" ? CilOperation.CallVirtual : CilOperation.Call, method, [])],
+        };
+        (CilOperation Operation, CilOperand Operand, ImmutableArray<CliValueKind> After)[] operations =
+        [
+            (CilOperation.LoadArgument, new CilOperand.Index(0), [reference]),
+            (CilOperation.LoadArgument, new CilOperand.Index(1), [reference, CliValueKind.I4]),
+            (CilOperation.LoadArrayElementReference, new CilOperand.None(), [reference]),
+            .. access,
+            (CilOperation.LoadArgument, new CilOperand.Index(0), [reference]),
+            (CilOperation.LoadArgument, new CilOperand.Index(1), [reference, CliValueKind.I4]),
+            (CilOperation.LoadArrayElementReference, new CilOperand.None(), [reference]),
+            (CilOperation.CallVirtual, method, []),
+            (CilOperation.Return, new CilOperand.None(), []),
+        ];
+        var body = new CilMethodBody(definition, 2, [],
+            [.. operations.Select((operation, offset) =>
+                new CilInstruction(offset, offset + 1, operation.Operation, operation.Operand))]);
+        var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+        // The stack before each instruction.
+        var stacks = operations.Select((operation, offset) => (offset, stack: offset == 0 ? ImmutableArray<CliValueKind>.Empty : operations[offset - 1].After));
+        var flow = new ValidatedControlFlowGraph(graph,
+            graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty),
+            stacks.ToImmutableDictionary(entry => entry.offset, entry => entry.stack));
+
+        var plan = Planner(new OneCall(new MethodInstanceModel(callee, CliTypeIdentity.Named(ValidationTestData.Assembly,
+            "Fixture", "Row", isValueType: false), [], callee.Signature))).Plan(flow);
+
+        Assert.Equal(nonNull, plan.NonNull.Count);
     }
 
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessPlanner(null!, new NoCalls()));
-        Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessPlanner(dominance, null!));
-        Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessPlanner(dominance, new NoCalls()).Plan(null!));
+        Assert.Throws<ArgumentNullException>(() => Planner(new NoCalls()).Plan(null!));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminator(null!, new Validator(),
-            new RepeatedArrayAccessPlanner(dominance, new NoCalls()), true));
+            Planner(new NoCalls()), true));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminator(graphs, null!,
-            new RepeatedArrayAccessPlanner(dominance, new NoCalls()), true));
+            Planner(new NoCalls()), true));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminator(graphs, new Validator(), null!, true));
         Assert.Throws<ArgumentNullException>(() => new RepeatedArrayAccessEliminator(graphs, new Validator(),
-            new RepeatedArrayAccessPlanner(dominance, new NoCalls()), true).Rewrite(null!));
+            Planner(new NoCalls()), true).Rewrite(null!));
     }
+
+    // The walk with scripted collaborators, over ldarg.0; ldarg.1; ldelem.ref; dup; call; stloc.0 | ldarga.1 (no stack
+    // facts); pop; br 10 | ret (unreachable) | ldloc.0; pop; ret. The recorder takes every instruction and notes the
+    // origins and facts it sees; the test marks facts at 2 and 5; the tracker sets the origins after each instruction.
+    // Within an instruction: the recorder, then a store forgets its slot, then the tracker, then an instruction that
+    // may store a reference element forgets the rows and the row origins (the call at 4). A missing entry stack clears
+    // the origins and the rows only, and skips the rest for that instruction. Each block starts with nothing checked.
+    [Fact]
+    public void ThePlannerWalksEachReachableBlockInstructionByInstruction()
+    {
+        var reference = CliValueKind.ManagedReference;
+        var body = Body(Ldarg(0), Ldarg(1), Op(CilOperation.LoadArrayElementReference), Op(CilOperation.Duplicate),
+            Op(CilOperation.Call, new CilOperand.Entity(new(ValidationTestData.Assembly, 0x06000002))), Stloc(0),
+            (CilOperation.LoadArgumentAddress, new CilOperand.Index(1)), Op(CilOperation.Pop), To(CilOperation.Branch, 10),
+            Op(CilOperation.Return), Ldloc(0), Op(CilOperation.Pop), Op(CilOperation.Return));
+        var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+        var stacks = new Dictionary<int, ImmutableArray<CliValueKind>>
+        {
+            [0] = [],
+            [1] = [reference],
+            [2] = [reference, CliValueKind.I4],
+            [3] = [reference],
+            [4] = [reference, reference],
+            [5] = [reference],
+            [7] = [CliValueKind.ManagedAddress],
+            [8] = [],
+            [10] = [],
+            [11] = [reference],
+            [12] = [],
+        };
+        var flow = new ValidatedControlFlowGraph(graph,
+            graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), stacks.ToImmutableDictionary());
+        var row = RowOf(Arg(0), From(Arg(1)));
+        var script = new Script(new()
+        {
+            [0] = [From(Arg(0))],
+            [1] = [From(Arg(0)), From(Arg(1))],
+            [2] = [row],
+            [3] = [row, row],
+            [4] = [row],
+            [5] = [From(Arg(0))],
+            [7] = [],
+            [8] = [],
+            [10] = [From(Local(0))],
+            [11] = [],
+            [12] = [],
+        }, static (offset, facts) =>
+        {
+            if (offset is 2 or 5) facts.CheckedRows.Add(RowOf(Arg(0), From(Arg(1))).Of!.Value);
+            if (offset != 2) return;
+            facts.CheckedReferences.Add(Arg(0));
+            facts.CheckedReferences.Add(Local(0));
+        });
+
+        var plan = new RepeatedArrayAccessPlanner(script, Effects(), script, script, script).Plan(flow);
+
+        Assert.Equal(
+        [
+            "0@0  | ", "1@0 a0 | ", "2@0 a0 a1 | ", "3@0 a0[a1] | refs=a0,l0 rows=a0[a1]",
+            "4@0 a0[a1] a0[a1] | refs=a0,l0 rows=a0[a1]", "5@0 ? | refs=a0,l0", "7@0 ? | refs=a0", "8@0  | refs=a0",
+            "10@2  | ", "11@2 l0 | ", "12@2  | ",
+        ], script.Seen);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 7, 8, 10, 11, 12], script.Tracked);
+        Assert.Equal("a1", string.Join(" ", script.Exposed!.Select(Name)));
+        Assert.Equal(1, script.Proofs);
+        Assert.Equal([99], plan.Checked);
+    }
+
+    // ldarg.0; pop; ldarg.1; starg.0 (no stack facts); ldarg.0; pop; ret, with a0 checked at 1: an instruction without
+    // stack facts is skipped whole, so the store at 3 does not forget a0 (and reaches neither recorder nor tracker).
+    [Fact]
+    public void AStoreWithoutStackFactsForgetsNothing()
+    {
+        var reference = CliValueKind.ManagedReference;
+        var body = Body(Ldarg(0), Op(CilOperation.Pop), Ldarg(1), Starg(0), Ldarg(0), Op(CilOperation.Pop), Op(CilOperation.Return));
+        var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+        var stacks = new Dictionary<int, ImmutableArray<CliValueKind>>
+        {
+            [0] = [],
+            [1] = [reference],
+            [2] = [],
+            [4] = [],
+            [5] = [reference],
+            [6] = [],
+        };
+        var flow = new ValidatedControlFlowGraph(graph,
+            graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), stacks.ToImmutableDictionary());
+        var script = new Script(new()
+        {
+            [0] = [From(Arg(0))],
+            [1] = [],
+            [2] = [From(Arg(1))],
+            [4] = [From(Arg(0))],
+            [5] = [],
+            [6] = [],
+        }, static (offset, facts) =>
+        {
+            if (offset == 1) facts.CheckedReferences.Add(Arg(0));
+        });
+
+        new RepeatedArrayAccessPlanner(script, Effects(), script, script, script).Plan(flow);
+
+        Assert.Equal(["0@0  | ", "1@0 a0 | ", "2@0  | refs=a0", "4@0  | refs=a0", "5@0 a0 | refs=a0", "6@0  | refs=a0"], script.Seen);
+        Assert.Equal([0, 1, 2, 4, 5, 6], script.Tracked);
+    }
+
+    // The scripted collaborators: no stable slot; a recorder for every operation, noting what it sees and marking what
+    // the test says; a tracker that sets the origins after each instruction; a prover that proves offset 99.
+    private sealed class Script(Dictionary<int, ArrayAccessOrigin[]> after, Action<int, ArrayAccessFacts> mark) :
+        IStableSlotFinder, IArrayAccessOriginTracker, IArrayAccessRecorderResolver, IArrayAccessRecorder, IDominatedAccessProver
+    {
+        public List<string> Seen { get; } = [];
+        public List<int> Tracked { get; } = [];
+        public HashSet<Slot>? Exposed { get; private set; }
+        public int Proofs { get; private set; }
+
+        public ImmutableArray<CilOperation> Operations => [];
+
+        public HashSet<Slot> Find(ControlFlowGraph graph, HashSet<Slot> exposed)
+        {
+            Exposed = exposed;
+            return [];
+        }
+
+        public IArrayAccessRecorder? Resolve(CilOperation operation) => this;
+
+        public void Record(ArrayAccessSite site, ArrayAccessFacts facts)
+        {
+            Assert.Equal(site.Stack.Length, site.Origins.Count);
+            var seen = Describe(facts).Split(' ').Where(static part => part.StartsWith("refs=", StringComparison.Ordinal) ||
+                part.StartsWith("rows=", StringComparison.Ordinal));
+            Seen.Add($"{site.Instruction.Offset}@{site.Block} {string.Join(" ", site.Origins.Select(Name))} | {string.Join(" ", seen)}");
+            mark(site.Instruction.Offset, facts);
+        }
+
+        public void Track(CilInstruction instruction, List<ArrayAccessOrigin> origins)
+        {
+            Tracked.Add(instruction.Offset);
+            origins.Clear();
+            origins.AddRange(after[instruction.Offset]);
+        }
+
+        public void Prove(ControlFlowGraph graph, ArrayAccessFacts facts)
+        {
+            Proofs++;
+            facts.CheckedAccesses.Add(99);
+        }
+    }
+
+    // The planner as the eliminator's factory composes it.
+    private static RepeatedArrayAccessPlanner Planner(ICalledMethodResolver calledMethods)
+    {
+        var ranks = new RectangularRankFinder();
+        return new(new StableSlotFinder(), Effects(), new ArrayAccessOriginTracker(ranks, NoVersionMarks.Instance),
+            new ArrayAccessRecorderRegistry(
+            [
+                new ElementAccessRecorder(), new RectangularAccessRecorder(ranks), new FieldReceiverRecorder(),
+                new CallReceiverRecorder(calledMethods),
+            ]),
+            new DominatedAccessProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())));
+    }
+
+    private static FieldLoadEffectsFactory Effects() =>
+        new(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(), new OverwrittenContainerFinder(),
+            FixedStaticAccessInitializers.Running);
 
     private sealed class NoCalls : ICalledMethodResolver
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) => null;
+    }
+
+    private sealed class OneCall(MethodInstanceModel method) : ICalledMethodResolver
+    {
+        public MethodInstanceModel? Resolve(CilInstruction instruction) =>
+            instruction.Operation is CilOperation.Call or CilOperation.CallVirtual ? method : null;
+    }
+
+    private sealed class NoFields : IFieldRepository
+    {
+        public FieldDefinitionModel GetField(EntityKey key) => throw new NotSupportedException();
     }
 
     private sealed class Validator : ITypedStackValidator

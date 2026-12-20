@@ -15,10 +15,11 @@ public sealed class ArrayLoopUnrollerTests
     {
         var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
         var analysis = new RecordingAnalysis(fixture.Flow, null);
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(null!, analysis, analysis, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, null!, analysis, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, analysis, null!, true));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, analysis, analysis, true).Rewrite(null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(null!, analysis, analysis, analysis, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, null!, analysis, analysis, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, analysis, null!, analysis, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, analysis, analysis, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(null!));
         Assert.Equal(0, analysis.Validations);
     }
 
@@ -32,7 +33,7 @@ public sealed class ArrayLoopUnrollerTests
         var body = original with { ArrayBoundsProof = new(original.Instructions, original.Locals, original.LocalSignatureTypes, [7]) };
         var analysis = new RecordingAnalysis(fixture.Flow, null);
 
-        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, enabled).Rewrite(body));
+        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, analysis, enabled).Rewrite(body));
         Assert.Equal(enabled ? 1 : 0, analysis.Validations);
     }
 
@@ -50,7 +51,7 @@ public sealed class ArrayLoopUnrollerTests
         };
         var analysis = new RecordingAnalysis(fixture.Flow, null);
 
-        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, true).Rewrite(body));
+        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(body));
         Assert.Equal(0, analysis.Validations);
     }
 
@@ -64,7 +65,7 @@ public sealed class ArrayLoopUnrollerTests
         var body = original with { ArrayBoundsProof = new(original.Instructions, original.Locals, original.LocalSignatureTypes, [7]) };
         var analysis = new RecordingAnalysis(fixture.Flow, new(0, 1, 14, [4], original.Instructions[5..13], factor));
 
-        var result = new ArrayLoopUnroller(analysis, analysis, analysis, true).Rewrite(body);
+        var result = new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(body);
 
         Assert.Equal(2, analysis.Validations);
         Assert.Equal(body.Instructions[14], result.Instructions[14]);
@@ -96,6 +97,23 @@ public sealed class ArrayLoopUnrollerTests
         Assert.Equal(3, result.MaxStack);
     }
 
+    // A proven access whose index is not the counter (a versioned copy's read at i - 1, or another local) stays proven
+    // in every copy, and reads the index its copied instructions compute: base + iteration would drop its own offset.
+    [Fact]
+    public void GivesNoBaseOffsetToAnAccessNotAtTheCounter()
+    {
+        var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
+        var original = fixture.Flow.Graph.MethodBody;
+        var body = original with { ArrayBoundsProof = new(original.Instructions, original.Locals, original.LocalSignatureTypes, [7]) };
+        var analysis = new RecordingAnalysis(fixture.Flow, new(0, 1, 14, [4], original.Instructions[5..13], 4), indexLocal: 1);
+
+        var result = new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(body);
+
+        Assert.Equal(5, result.ArrayBoundsProof!.AccessOffsets.Count);
+        Assert.Empty(result.ArrayBoundsProof.IndexOffsets);
+        Assert.Equal([fixture.Flow], analysis.Finds);
+    }
+
     [Fact]
     public void DoesNotTransformWithAStaleProof()
     {
@@ -103,7 +121,7 @@ public sealed class ArrayLoopUnrollerTests
         var body = fixture.Flow.Graph.MethodBody;
         body = body with { ArrayBoundsProof = new([], body.Locals, body.LocalSignatureTypes, [7]) };
         var analysis = new RecordingAnalysis(fixture.Flow, null);
-        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, true).Rewrite(body));
+        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(body));
         Assert.Equal(0, analysis.Validations);
     }
 
@@ -114,7 +132,7 @@ public sealed class ArrayLoopUnrollerTests
         var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
         var body = fixture.Flow.Graph.MethodBody;
         var analysis = new RecordingAnalysis(fixture.Flow, new(0, 1, 14, [4], body.Instructions[5..13], 4));
-        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, true).Rewrite(body));
+        Assert.Same(body, new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(body));
     }
 
     // A loop bounded by a length local, as a split span's, reads that local
@@ -126,7 +144,7 @@ public sealed class ArrayLoopUnrollerTests
         var body = fixture.Flow.Graph.MethodBody;
         var analysis = new RecordingAnalysis(fixture.Flow, new(0, -1, 14, [4], body.Instructions[5..13], 4) { LengthLocal = 2 });
 
-        var result = new ArrayLoopUnroller(analysis, analysis, analysis, true).Rewrite(body);
+        var result = new ArrayLoopUnroller(analysis, analysis, analysis, analysis, true).Rewrite(body);
 
         Assert.NotSame(body, result);
         Assert.Equal(body.Locals.Length, result.Locals.Length);
@@ -135,10 +153,17 @@ public sealed class ArrayLoopUnrollerTests
         Assert.Empty(result.ArrayBoundsProof!.AccessOffsets);
     }
 
-    private sealed class RecordingAnalysis(ValidatedControlFlowGraph flow, ArrayLoopUnrollingPlan? plan) :
-        IControlFlowGraphBuilder, ITypedStackValidator, IArrayLoopUnrollingPlanner
+    // Access 7 indexes by local 0, the plans' counter, unless the test names another local.
+    private sealed class RecordingAnalysis(ValidatedControlFlowGraph flow, ArrayLoopUnrollingPlan? plan, int indexLocal = 0) :
+        IControlFlowGraphBuilder, ITypedStackValidator, IArrayLoopUnrollingPlanner, IElementIndexLocalFinder
     {
         public int Validations { get; private set; }
+        public List<ValidatedControlFlowGraph> Finds { get; } = [];
+        public IReadOnlyDictionary<int, int> Find(ValidatedControlFlowGraph controlFlow)
+        {
+            Finds.Add(controlFlow);
+            return new Dictionary<int, int> { [7] = indexLocal };
+        }
         public ControlFlowGraph Build(CilMethodBody body) => flow.Graph;
         public ValidatedControlFlowGraph Validate(ControlFlowGraph graph) { Validations++; return flow; }
         public ImmutableArray<ArrayLoopUnrollingPlan> Plan(ValidatedControlFlowGraph controlFlow) => plan is null ? [] : [plan];

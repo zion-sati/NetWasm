@@ -13,6 +13,7 @@ namespace NetWasm.Compiler.Tests;
 public sealed class PureCallReuserTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
     private static readonly CliTypeIdentity Float64 = CliTypeIdentity.Primitive("f8", CliValueKind.F8);
     private static readonly MethodInstanceModel Sin = Method("System", "Math", "Sin", 0x06000002);
     private static readonly MethodInstanceModel Cos = Method("System", "Math", "Cos", 0x06000003);
@@ -50,7 +51,7 @@ public sealed class PureCallReuserTests
         var body = Shape(shape);
 
         var depths = new RecordingDepths();
-        var rewritten = new PureCallReuser(new OperandCalledMethodResolver(), depths, enabled: true).Rewrite(body);
+        var rewritten = new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, enabled: true).Rewrite(body);
 
         Assert.Equal(calls, rewritten.Instructions.Count(static instruction => instruction.Operation == CilOperation.Call));
         Assert.Equal(calls == Calls(body), ReferenceEquals(body, rewritten));
@@ -62,8 +63,9 @@ public sealed class PureCallReuserTests
             Assert.Equal(CliValueKind.F8, local);
             Assert.Contains(rewritten.Instructions, static instruction => instruction.Operation == CilOperation.Duplicate);
         }
-        Assert.Same(body, new PureCallReuser(new OperandCalledMethodResolver(), depths, enabled: false).Rewrite(body));
-        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), null!, true));
+        Assert.Same(body, new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, enabled: false).Rewrite(body));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), null!, true));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), null!, depths, true));
     }
 
     private sealed class RecordingDepths : IStackDepthFitter
@@ -152,7 +154,8 @@ public sealed class PureCallReuserTests
     {
         var signature = MethodSignatureModel.Create(Float64, Float64);
         var definition = new MethodDefinitionModel(new(Assembly, token), new(Assembly, 0x02000002), name, true, signature, 1);
-        return new(definition, CliTypeIdentity.Named(Assembly, ns, type, isValueType: false), [], signature);
+        // System's types are CoreLib's, as in a program.
+        return new(definition, CliTypeIdentity.Named(ns == "System" ? CoreLib : Assembly, ns, type, isValueType: false), [], signature);
     }
 
     private sealed class OperandCalledMethodResolver : ICalledMethodResolver

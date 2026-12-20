@@ -45,11 +45,13 @@ public sealed class ArrayLoopUnrollingPlannerTests
     }
 
     // A span element's address, as Unsafe.Add computes it, and a primitive
-    // read or written through it; another call, or a struct read, stays.
+    // read or written through it, and a versioned copy's index mark; another
+    // call, or a struct read, stays.
     [Theory]
     [InlineData(RuntimeIntrinsic.UnsafeAdd, true)]
     [InlineData(RuntimeIntrinsic.UnsafeAddByteOffset, true)]
     [InlineData(RuntimeIntrinsic.UnsafeAs, true)]
+    [InlineData(RuntimeIntrinsic.InBoundsIndex, true)]
     [InlineData(RuntimeIntrinsic.NativeMemoryCopy, false)]
     public void AdmitsAddressIntrinsicsOnly(RuntimeIntrinsic intrinsic, bool admitted)
     {

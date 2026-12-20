@@ -219,7 +219,7 @@ internal sealed class PlatformGuardPlanner(IRawCilInstructionReader instructions
             var provider = new SignatureTypeProvider(source.Identity, source.Reader, source.AssemblyIdentityAliases);
             // A referenced type is named, so it always has its assembly.
             var owner = provider.GetTypeFromReference(source.Reader, (TypeReferenceHandle)reference.Parent, 0x12);
-            if (owner.Assembly.GetValueOrDefault().Name != "NetWasm.CoreLib") return null;
+            if (owner.Assembly.GetValueOrDefault().Name != CoreLibrary.Name) return null;
             var signature = reference.DecodeMethodSignature(provider, CliGenericContext.Empty);
             return !signature.Header.IsInstance && signature.GenericParameterCount == 0 &&
                 signature.Header.CallingConvention == SignatureCallingConvention.Default

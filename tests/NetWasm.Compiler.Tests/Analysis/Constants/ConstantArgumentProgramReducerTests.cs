@@ -199,7 +199,7 @@ public sealed class ConstantArgumentProgramReducerTests
             case 6: roots = roots with { InvokedMethods = [body.Method.Definition.Key] }; break;
             case 7:
                 var site = new DispatchCallSiteModel("caller", 0, body.Method, [new(body.Method.DeclaringType, body.Method)]);
-                program = program with { DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty.Add(site.Key, site) };
+                program = program with { DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty.Add(site.Key, site).ToProgramDictionary() };
                 break;
         }
         var rewrites = new RecordingRewrites();
@@ -271,7 +271,7 @@ public sealed class ConstantArgumentProgramReducerTests
         var rewrites = new RecordingRewrites();
         var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments([call]), new NoReturns(), rewrites, new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
-        var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites }, ReachabilityRoots.Empty);
+        var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites.ToProgramDictionary() }, ReachabilityRoots.Empty);
 
         if (changes)
             Assert.Equal(new CilOperand.ConstantI4(7), Assert.Single(result).Value.Instructions[0].Operand);
@@ -300,7 +300,7 @@ public sealed class ConstantArgumentProgramReducerTests
         ];
         var reducer = AsReducer(new ConstantArgumentProgramReducer(new FixedArguments(calls), new NoReturns(), new RecordingRewrites(), new GraphAnalyzer(), new MethodFacts(), new ReachingStores(StoredSlots.Arguments)));
 
-        var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites }, ReachabilityRoots.Empty);
+        var result = reducer.Reduce(Program(body) with { DispatchCallSites = sites.ToProgramDictionary() }, ReachabilityRoots.Empty);
 
         if (changes)
             Assert.Equal(new CilOperand.ConstantI4(7), Assert.Single(result).Value.Instructions[0].Operand);
@@ -803,7 +803,7 @@ public sealed class ConstantArgumentProgramReducerTests
     }
 
     internal static ReachableProgram Program(ManagedMethodBody body) => new(null,
-        ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body),
+        ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(body.Method.Definition.Key, body).ToProgramDictionary(),
         [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
         ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 

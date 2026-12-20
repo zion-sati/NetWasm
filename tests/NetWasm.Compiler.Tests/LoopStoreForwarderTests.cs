@@ -24,12 +24,16 @@ public sealed class LoopStoreForwarderTests
     // NonZeroAddress<int>(ref int), the mark a versioned loop's copy puts on an address it reads unchecked.
     private static readonly MethodInstanceModel NonZero = NonZeroMark();
 
+    // InBoundsIndex<int>(int, int[]), the mark a versioned loop's copy puts on an index its test covered.
+    private static readonly MethodInstanceModel InBounds = InBoundsMark();
+
     // Two counters and an index.
     private static readonly ImmutableArray<CliTypeIdentity> Locals = [Int32, Int32, Int32];
 
     public static TheoryData<string> ForwardedShapes() =>
         ["element updated in a loop", "char element updated in a loop", "nested loops over one element",
-            "element updated through a marked address", "element at an argument index updated in a loop"];
+            "element updated through a marked address", "element at an argument index updated in a loop",
+            "element updated at a marked index"];
 
     [Theory]
     [MemberData(nameof(ForwardedShapes))]
@@ -63,7 +67,8 @@ public sealed class LoopStoreForwarderTests
         "array argument reassigned in the loop", "index written after the entry access",
         "element of another width through its address", "address carried into the loop",
         "element at an address-taken argument index", "marked address from either of two branches",
-        "loop in code no entry reaches",
+        "marked index from either of two branches", "loop in code no entry reaches", "index left beneath a dup",
+        "marked index left beneath a dup",
     ];
 
     [Theory]
@@ -84,6 +89,31 @@ public sealed class LoopStoreForwarderTests
         "element updated through a marked address" => Body(code => code
             .SetElement(0, Int32, Zero)
             .Loop(0, inner => inner.Address().Op(CilOperation.Call, new CilOperand.MethodInstance(NonZero)).Bump(Int32))),
+        // A copy's InBoundsIndex mark returns the index it marks: the update still reaches a[i].
+        "element updated at a marked index" => Body(code => code
+            .SetElement(0, Int32, Argument)
+            .Loop(0, inner => inner.BumpElement(0, Int32, Marked))),
+        // The array and the mark's index cross a branch: producers are found within the store's block, so the store's
+        // array has none there and the access is not known.
+        "marked index from either of two branches" => Body(code => code
+            .SetElement(0, Int32, Argument)
+            .Loop(0, inner => inner.Local(CilOperation.LoadArgument, 0)
+                .Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "other")
+                .Local(CilOperation.LoadArgument, 3).Branch(CilOperation.Branch, "marked")
+                .Label("other").Local(CilOperation.LoadArgument, 3)
+                .Label("marked").Local(CilOperation.LoadArgument, 0).Op(CilOperation.Call, new CilOperand.MethodInstance(InBounds))
+                .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32)))),
+        // The lower copy a dup leaves has no producer the walk names, so the store's index is not known.
+        "index left beneath a dup" => Body(code => code
+            .SetElement(0, Int32, Argument)
+            .Loop(0, inner => inner.Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadArgument, 3).Op(CilOperation.Duplicate)
+                .Local(CilOperation.StoreLocal, 2).Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32)))),
+        // As above, the index under a mark: the walk back from the mark finds no producer of the index it marks.
+        "marked index left beneath a dup" => Body(code => code
+            .SetElement(0, Int32, Argument)
+            .Loop(0, inner => inner.Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadArgument, 3).Op(CilOperation.Duplicate)
+                .Local(CilOperation.StoreLocal, 2).Local(CilOperation.LoadArgument, 0).Op(CilOperation.Call, new CilOperand.MethodInstance(InBounds))
+                .Op(CilOperation.LoadInt32, 1).Op(CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(Int32)))),
         "char element updated in a loop" => Body(code => code
             .SetElement(2, Char, Zero)
             .Loop(0, inner => inner.BumpElement(2, Char, Zero))),
@@ -146,7 +176,18 @@ public sealed class LoopStoreForwarderTests
         return new(definition, CliTypeIdentity.Named(Assembly, "Test", "Marks", false), [Int32], signature);
     }
 
+    private static MethodInstanceModel InBoundsMark()
+    {
+        var signature = new MethodSignatureModel(Int32, [Int32, CliTypeIdentity.SzArray(Int32)]);
+        var definition = new MethodDefinitionModel(new(Assembly, 0x06000098), new(Assembly, 0x02000002), "Of", true, signature, 1);
+        return new(definition, CliTypeIdentity.Named(Assembly, "Test", "Marks", false), [Int32], signature);
+    }
+
     private static CilBuilder Index(CilBuilder code) => code.Local(CilOperation.LoadLocal, 2);
+
+    // InBoundsIndex.Of(i, a).
+    private static CilBuilder Marked(CilBuilder code) =>
+        code.Local(CilOperation.LoadArgument, 3).Local(CilOperation.LoadArgument, 0).Op(CilOperation.Call, new CilOperand.MethodInstance(InBounds));
 
     private static CilBuilder Argument(CilBuilder code) => code.Local(CilOperation.LoadArgument, 3);
 
@@ -187,8 +228,8 @@ public sealed class LoopStoreForwarderTests
 
         public bool TryGetIntrinsic(EntityKey method, out RuntimeIntrinsic intrinsic)
         {
-            intrinsic = RuntimeIntrinsic.NonZeroAddress;
-            return method == NonZero.Definition.Key;
+            intrinsic = method == InBounds.Definition.Key ? RuntimeIntrinsic.InBoundsIndex : RuntimeIntrinsic.NonZeroAddress;
+            return method == NonZero.Definition.Key || method == InBounds.Definition.Key;
         }
     }
 }

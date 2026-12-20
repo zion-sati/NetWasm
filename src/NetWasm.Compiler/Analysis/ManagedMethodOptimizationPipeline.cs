@@ -7,6 +7,7 @@ using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Devirtualization;
+using NetWasm.Compiler.Analysis.DeadValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
@@ -17,12 +18,14 @@ namespace NetWasm.Compiler.Analysis;
 internal sealed class ManagedMethodOptimizationPipeline(
     IManagedMethodOptimizer staticDataViews,
     IMethodSpecializer constantCalls,
+    IMethodSpecializer unknownConstants,
     IManagedMethodInliner inliner,
     IControlFlowGraphBuilder graphBuilder,
     ITypedStackValidator stackValidator,
     ISimpleValueTypeAccessorCanonicalizer accessors,
     IArrayBoundsCheckEliminator arrayBounds,
     IArrayLoopUnroller unroller,
+    IArrayAddressInductionRewriter arrayInduction,
     IRepeatedArrayAccessEliminator repeatedAccesses,
     IExactReceiverDevirtualizer devirtualizer,
     IMethodSpecializer allocations,
@@ -58,12 +61,17 @@ internal sealed class ManagedMethodOptimizationPipeline(
     IMethodSpecializer constantVectors,
     INextIndexLoopNormalizer nextIndexLoops,
     IInitializedStaticAccessProver initializedAccesses,
-    ILoopInvariantSlotVersioner invariantSlots) : IManagedMethodOptimizer
+    ILoopInvariantSlotVersioner invariantSlots,
+    IDeadLoopEliminator deadLoops,
+    ISelfTailCallLooper selfTailCalls,
+    IDeadValueEliminator deadValues) : IManagedMethodOptimizer
 {
     private readonly IManagedMethodOptimizer _staticDataViews = staticDataViews ??
         throw new ArgumentNullException(nameof(staticDataViews));
     private readonly IMethodSpecializer _constantCalls = constantCalls ??
         throw new ArgumentNullException(nameof(constantCalls));
+    private readonly IMethodSpecializer _unknownConstants = unknownConstants ??
+        throw new ArgumentNullException(nameof(unknownConstants));
     // Whether a newobj's value is stored whole by the next instruction.
     private static bool HasConstructedStore(CilMethodBody body)
     {
@@ -93,6 +101,8 @@ internal sealed class ManagedMethodOptimizationPipeline(
     private readonly IArrayBoundsCheckEliminator _arrayBounds = arrayBounds ??
         throw new ArgumentNullException(nameof(arrayBounds));
     private readonly IArrayLoopUnroller _unroller = unroller ?? throw new ArgumentNullException(nameof(unroller));
+    private readonly IArrayAddressInductionRewriter _arrayInduction = arrayInduction ??
+        throw new ArgumentNullException(nameof(arrayInduction));
     private readonly IRepeatedArrayAccessEliminator _repeatedAccesses = repeatedAccesses ??
         throw new ArgumentNullException(nameof(repeatedAccesses));
     private readonly IExactReceiverDevirtualizer _devirtualizer = devirtualizer ??
@@ -135,6 +145,10 @@ internal sealed class ManagedMethodOptimizationPipeline(
         throw new ArgumentNullException(nameof(initializedAccesses));
     private readonly ILoopInvariantSlotVersioner _invariantSlots = invariantSlots ??
         throw new ArgumentNullException(nameof(invariantSlots));
+    private readonly IDeadLoopEliminator _deadLoops = deadLoops ?? throw new ArgumentNullException(nameof(deadLoops));
+    private readonly IDeadValueEliminator _deadValues = deadValues ?? throw new ArgumentNullException(nameof(deadValues));
+    private readonly ISelfTailCallLooper _selfTailCalls = selfTailCalls ??
+        throw new ArgumentNullException(nameof(selfTailCalls));
     private readonly IEmptyFinallyRemover _emptyFinallies = emptyFinallies ??
         throw new ArgumentNullException(nameof(emptyFinallies));
     private readonly IFinallyCloner _finallyClones = finallyClones ?? throw new ArgumentNullException(nameof(finallyClones));
@@ -227,11 +241,14 @@ internal sealed class ManagedMethodOptimizationPipeline(
                 ? validated.InstructionEntryStacks
                 : StackDictionary.Empty;
         }
-        // The last round's inlined calls have not been devirtualized yet.
+        // The last round's inlined calls have not been devirtualized yet, nor their constant arguments folded.
         if (!settled)
         {
-            optimized = _devirtualizer.Rewrite(optimized, StackDictionary.Empty);
+            optimized = _constantCalls.Rewrite(_devirtualizer.Rewrite(optimized, StackDictionary.Empty));
         }
+        // No inlining follows, so a constant query folding left has no constant argument: it answers false, and the arm a
+        // constant would take goes before the passes below.
+        optimized = _unknownConstants.Rewrite(optimized);
         // Inlined callees leave receivers and allocations that nothing reads,
         // objects reached only for their fields, finally handlers with nothing
         // to run, struct locals used field by field, arguments a loop reads, which the
@@ -241,24 +258,30 @@ internal sealed class ManagedMethodOptimizationPipeline(
         // test of MoveNext's result among them), loops that store their counter's
         // next value only after testing it, which then count as the loop rules
         // read a counted loop, counted loops that only repeat their first iteration,
-        // block copies of a whole local into another, array fill and copy loops whose iterations run in bulk first, element
+        // block copies of a whole local into another, values a loop does not change (such as the rows of a jagged array a
+        // loop copies between), so that the array passes after see loops over fixed arrays, array fill and copy loops
+        // whose iterations run in bulk first, element
         // loops whose iterations run as vectors first, walks over n elements that
         // run four at a time first, for loops over a few constant values that
-        // run once per value in a row, branching computations of values a loop
+        // run once per value in a row, again values a loop (branching computations among them)
         // does not change, which the unrolled values leave, loops copied without null checks where a test finds none of
         // their reads of a reference plus their counter at address 0, those reads of a reference plus
         // a loop's counter, loop reloads of an element the loop itself stores, stores to one field on both arms of an if,
         // field reads of values an earlier read found, remainders of values a
         // division divided, span reads that RVA data answers, vectors, shuffle indices and copy lengths inlining left
         // constant, and loops copied behind a test of the locals and arguments they never change, whose accesses of
-        // those then need no null check. The entry
-        // checks go in before the array passes, whose proofs then describe the
+        // those then need no null check. A static method's tail calls of itself loop just before that copying, after the
+        // loop rules, which follow the loops a compiler writes, and before the proofs, which then see the loop. The entry
+        // checks go in next, so that a loop whose only effect was its type's initialization goes once the check before it
+        // initializes the type, and then the loops whose work nothing reads; both before the array passes, whose proofs then describe the
         // final instructions, as the integer check proof does, and so does the
         // proof that objects newobj produced, and the managed addresses dereferenced, are not null. Locals that never
         // hold a value from one block into another share slots by type before the proofs, which name locals by index.
-        // Last, the proof that an earlier access of the same type initialized a static field's type.
-        return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(
-            _constantVectors.Rewrite(_rvaSpans.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
-                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized)))))))))))))))))))))))))))))))))));
+        // After the unroller, counted loops read their arrays through references the loop advances, which needs the
+        // bounds proof and then proves the new body again. Last, the proof that an earlier access of the same type
+        // initialized a static field's type.
+        return _initializedAccesses.Rewrite(_integerChecks.Rewrite(_byRefNullChecks.Rewrite(_constructedObjects.Rewrite(_repeatedAccesses.Rewrite(_arrayInduction.Rewrite(_unroller.Rewrite(_arrayBounds.Rewrite(_localSlots.Rewrite(_deadLoops.Rewrite(_deadValues.Rewrite(_entryInitialization.Rewrite(_invariantSlots.Rewrite(_selfTailCalls.Rewrite(
+            _constantVectors.Rewrite(_rvaSpans.Rewrite(_quotients.Rewrite(_fieldLoads.Rewrite(_storeMerging.Rewrite(_loopStores.Rewrite(_addressInduction.Rewrite(_loopVersions.Rewrite(_invariantExpressions.Rewrite(_constantTrips.Rewrite(_walks.Rewrite(_vectorizer.Rewrite(_arrayLoops.Rewrite(_invariantExpressions.Rewrite(_blockCopies.Rewrite(_idempotentLoops.Rewrite(_nextIndexLoops.Rewrite(_rangeBranches.Rewrite(_addressDereferences.Rewrite(_loopArguments.Rewrite(_structLocals.Rewrite(_accessors.Canonicalize(
+                _finallyClones.Rewrite(_emptyFinallies.Rewrite(_objects.Rewrite(_allocations.Rewrite(optimized))))))))))))))))))))))))))))))))))))))));
     }
 }

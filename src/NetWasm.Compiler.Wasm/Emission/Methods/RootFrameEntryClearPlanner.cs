@@ -51,7 +51,6 @@ internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears
         IReadOnlyDictionary<(int Offset, bool ConstructorCall), RootSlotSet> elisions)
     {
         var roots = context.RootMap;
-        var all = RootSlotSet.All(roots.SlotCount);
         var stores = 0;
         foreach (var (offset, point) in roots.Safepoints)
         {
@@ -65,7 +64,9 @@ internal sealed class RootFrameEntryClearPlanner(IRootClearElisionPlanner clears
 
         int Inactive(ImmutableArray<RootSource> live, (int, bool) site)
         {
-            var inactive = all.Except(RootSlotSet.Of(roots.SlotCount, live.Select(source => roots.Slots[source])));
+            var building = RootSlotSet.AllBut(roots.SlotCount);
+            foreach (var source in live) building.Remove(roots.Slots[source]);
+            var inactive = building.ToSet();
             return (elisions.TryGetValue(site, out var knownNull) ? inactive.Except(knownNull) : inactive).Count;
         }
     }

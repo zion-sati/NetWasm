@@ -190,6 +190,11 @@
     <NetWasmManagedConditionalSelects Condition="'$(NetWasmManagedConditionalSelects)' == ''">Auto</NetWasmManagedConditionalSelects>
     <NetWasmManagedByRefNullCheckElimination Condition="'$(NetWasmManagedByRefNullCheckElimination)' == ''">Auto</NetWasmManagedByRefNullCheckElimination>
     <NetWasmManagedKnownArgumentSpecialization Condition="'$(NetWasmManagedKnownArgumentSpecialization)' == ''">Auto</NetWasmManagedKnownArgumentSpecialization>
+    <NetWasmManagedDeadLoopDeletion Condition="'$(NetWasmManagedDeadLoopDeletion)' == ''">Auto</NetWasmManagedDeadLoopDeletion>
+    <NetWasmManagedTailRecursionElimination Condition="'$(NetWasmManagedTailRecursionElimination)' == ''">Auto</NetWasmManagedTailRecursionElimination>
+    <NetWasmManagedDeadValueElimination Condition="'$(NetWasmManagedDeadValueElimination)' == ''">Auto</NetWasmManagedDeadValueElimination>
+    <NetWasmManagedStaticPreinitialization Condition="'$(NetWasmManagedStaticPreinitialization)' == ''">Auto</NetWasmManagedStaticPreinitialization>
+    <NetWasmManagedConstantMathFolding Condition="'$(NetWasmManagedConstantMathFolding)' == ''">Auto</NetWasmManagedConstantMathFolding>
     <_NetWasmCanonicalOptimization Condition="'$(_NetWasmCanonicalOptimization)' == ''">$(NetWasmOptimization)</_NetWasmCanonicalOptimization>
     <NetWasmTarget Condition="'$(NetWasmTarget)' == ''">wasm32</NetWasmTarget>
     <NetWasmIntermediateOutputPath Condition="'$(NetWasmIntermediateOutputPath)' == ''">$(IntermediateOutputPath)netwasm\$(NetWasmTarget)\</NetWasmIntermediateOutputPath>
@@ -390,6 +395,11 @@
       <_NetWasmCompilationIdentityLine Include="managedConditionalSelects=$(NetWasmManagedConditionalSelects)" />
       <_NetWasmCompilationIdentityLine Include="managedByRefNullCheckElimination=$(NetWasmManagedByRefNullCheckElimination)" />
       <_NetWasmCompilationIdentityLine Include="managedKnownArgumentSpecialization=$(NetWasmManagedKnownArgumentSpecialization)" />
+      <_NetWasmCompilationIdentityLine Include="managedDeadLoopDeletion=$(NetWasmManagedDeadLoopDeletion)" />
+      <_NetWasmCompilationIdentityLine Include="managedTailRecursionElimination=$(NetWasmManagedTailRecursionElimination)" />
+      <_NetWasmCompilationIdentityLine Include="managedDeadValueElimination=$(NetWasmManagedDeadValueElimination)" />
+      <_NetWasmCompilationIdentityLine Include="managedStaticPreinitialization=$(NetWasmManagedStaticPreinitialization)" />
+      <_NetWasmCompilationIdentityLine Include="managedConstantMathFolding=$(NetWasmManagedConstantMathFolding)" />
       <_NetWasmCompilationIdentityLine Include="pathMap=$(PathMap)" />
       <!-- Modules the project's native archives may import from: each declared
            NetWasmImportModule and each registered JavaScript module. -->
@@ -575,6 +585,11 @@
                         ManagedConditionalSelects="$(NetWasmManagedConditionalSelects)"
                         ManagedByRefNullCheckElimination="$(NetWasmManagedByRefNullCheckElimination)"
                         ManagedKnownArgumentSpecialization="$(NetWasmManagedKnownArgumentSpecialization)"
+                        ManagedDeadLoopDeletion="$(NetWasmManagedDeadLoopDeletion)"
+                        ManagedTailRecursionElimination="$(NetWasmManagedTailRecursionElimination)"
+                        ManagedDeadValueElimination="$(NetWasmManagedDeadValueElimination)"
+                        ManagedStaticPreinitialization="$(NetWasmManagedStaticPreinitialization)"
+                        ManagedConstantMathFolding="$(NetWasmManagedConstantMathFolding)"
                         NoLogo="$(NoLogo)"
                         TypeSymbolsPath="$(NetWasmTypeSymbolsPath)"
                         MethodSymbolsPath="$(NetWasmMethodSymbolsPath)" />

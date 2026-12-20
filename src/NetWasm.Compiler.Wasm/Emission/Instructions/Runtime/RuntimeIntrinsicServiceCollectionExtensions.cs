@@ -83,6 +83,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<GcCollectWhenQuietIntrinsicEmitter>();
         services.AddSingleton<IValueTypeEqualityFieldPlanner,
             ValueTypeEqualityFieldPlanner>();
+        services.AddSingleton<ICoreLibraryMethods, CoreLibraryMethods>();
         services.AddSingleton<IValueTypeEqualsEmitter, ValueTypeEqualsEmitter>();
         services.AddSingleton<IValueTypeHashCodeEmitter, ValueTypeHashCodeEmitter>();
         services.AddSingleton<ValueTypeEqualsIntrinsicEmitter>();
@@ -107,6 +108,7 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<UnsafeAsRefIntrinsicEmitter>();
         services.AddSingleton<UnsafeAsRefManagedIntrinsicEmitter>();
         services.AddSingleton<NonZeroAddressIntrinsicEmitter>();
+        services.AddSingleton<InBoundsIndexIntrinsicEmitter>();
         services.AddSingleton<UnsafeNullRefIntrinsicEmitter>();
         services.AddSingleton<UnsafeIsAddressGreaterThanIntrinsicEmitter>();
         services.AddSingleton<UnsafeSizeOfIntrinsicEmitter>();
@@ -360,6 +362,8 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
             services, RuntimeIntrinsic.UnsafeAsRefManaged);
         AddRegistration<NonZeroAddressIntrinsicEmitter>(
             services, RuntimeIntrinsic.NonZeroAddress);
+        AddRegistration<InBoundsIndexIntrinsicEmitter>(
+            services, RuntimeIntrinsic.InBoundsIndex);
         AddRegistration<UnsafeNullRefIntrinsicEmitter>(
             services, RuntimeIntrinsic.UnsafeNullRef);
         AddRegistration<UnsafeIsAddressGreaterThanIntrinsicEmitter>(

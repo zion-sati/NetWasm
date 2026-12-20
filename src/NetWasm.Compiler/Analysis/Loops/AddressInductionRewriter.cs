@@ -38,35 +38,21 @@ internal interface IAddressInductionRewriter
 internal sealed class AddressInductionRewriter(
     ICalledMethodResolver calledMethods,
     IRuntimeIntrinsicRegistry intrinsics,
+    IMethodBranchLayoutReader layouts,
+    IAddressTakenVariableFinder addressedVariables,
+    ICountedLoopFinder loops,
     bool enabled) : IAddressInductionRewriter
 {
-    // Intrinsics that compute addresses and sizes, or Vector128 values, and allocate nothing.
-    private static readonly ImmutableHashSet<RuntimeIntrinsic> AddressIntrinsics =
-    [
-        RuntimeIntrinsic.UnsafeAdd, RuntimeIntrinsic.UnsafeAs, RuntimeIntrinsic.UnsafeAsRef,
-        RuntimeIntrinsic.UnsafeAsRefManaged, RuntimeIntrinsic.UnsafeNullRef, RuntimeIntrinsic.UnsafeIsAddressGreaterThan,
-        RuntimeIntrinsic.UnsafeSizeOf, RuntimeIntrinsic.UnsafeByteOffset, RuntimeIntrinsic.UnsafeAddByteOffset,
-        RuntimeIntrinsic.NonZeroAddress,
-    ];
-
-    // Instructions that call code or allocate, either of which may collect.
-    private static readonly ImmutableHashSet<CilOperation> Collecting =
-    [
-        CilOperation.Call, CilOperation.CallVirtual, CilOperation.CallIndirect, CilOperation.NewObject, CilOperation.Box,
-        CilOperation.NewArray, CilOperation.NewRectangularArray, CilOperation.NewBoundedRectangularArray,
-        CilOperation.LoadString, CilOperation.MaterializeType, CilOperation.MaterializeMethod, CilOperation.MaterializeField,
-        CilOperation.GetObjectType, CilOperation.LoadFunction, CilOperation.LoadVirtualFunction,
-    ];
-
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IMethodBranchLayoutReader _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
+    private readonly IAddressTakenVariableFinder _addressedVariables = addressedVariables ??
+        throw new ArgumentNullException(nameof(addressedVariables));
+    private readonly ICountedLoopFinder _loops = loops ?? throw new ArgumentNullException(nameof(loops));
 
     // A read of base plus the counter and Offset: Base loads the reference and
     // Add is the call; the instructions between compute the index.
     private sealed record Read(int Base, int Add, int Offset);
-
-    // The counter's update: Local is the counter, Load starts the update and Step is c.
-    private sealed record Increment(int Local, int Load, int Step);
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -77,31 +63,19 @@ internal sealed class AddressInductionRewriter(
         {
             return body;
         }
-        var indices = Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset);
-        var targets = instructions.SelectMany(static instruction => Destinations(instruction)).ToHashSet();
-        var addressed = instructions
-            .Where(static instruction => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
-            .Select(static instruction => (instruction.Operation == CilOperation.LoadArgumentAddress, ((CilOperand.Index)instruction.Operand).Value))
-            .ToHashSet();
+        var layout = _layouts.Read(body);
+        var addressed = _addressedVariables.Find(instructions);
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         List<CilInstruction>[]? replacements = null;
         // The instructions earlier loops' rewrites replace.
         var claimed = new HashSet<int>();
-        for (var back = 1; back < instructions.Length; back++)
+        foreach (var counted in _loops.Find(body, layout, addressed))
         {
-            if (instructions[back] is not { Operand: CilOperand.BranchTarget { Offset: var headOffset } } candidate ||
-                !IsConditionalBranch(candidate) ||
-                indices[headOffset] is not (> 0 and var head) || head >= back ||
-                Entry(instructions, indices, head, back) is not { } entry ||
-                Entries(instructions, indices, head, back, entry) is not { } redirects ||
-                !Quiet(instructions, head, back))
+            var (head, back, entry, redirects) = counted.Loop;
+            foreach (var increment in counted.Counters)
             {
-                continue;
-            }
-            foreach (var increment in Increments(body, head, back, addressed, targets))
-            {
-                var reads = Reads(body, head, back, increment.Local, addressed, targets);
+                var reads = Reads(body, layout, head, back, increment.Local, addressed);
                 if (reads.Count == 0) continue;
                 // A jump to an earlier loop's condition can be the instruction that falls into this one.
                 int[] replaced =
@@ -179,115 +153,15 @@ internal sealed class AddressInductionRewriter(
             };
     }
 
-    // Where the loop is entered: its condition, which an unconditional jump just
-    // before the head reaches, or else its head; null for a jump elsewhere. A head
-    // the instruction before cannot fall into, and nothing outside branches to,
-    // is never reached, so its rewrite changes nothing.
-    private static int? Entry(ImmutableArray<CilInstruction> instructions, Dictionary<int, int> indices, int head, int back) =>
-        instructions[head - 1] is { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var condition } }
-            ? indices[condition] is var index && index > head && index <= back ? index : null
-            : head;
-
-    // The branches outside the loop, other than the jump before its head, that
-    // enter it at its condition, when nothing else outside branches into it
-    // and nothing inside it branches back short of the head, so the loop is
-    // innermost; null otherwise. Nothing outside may branch into a loop entered
-    // at its head, which the prologue after the instruction before it would miss.
-    private static List<int>? Entries(
-        ImmutableArray<CilInstruction> instructions, Dictionary<int, int> indices, int head, int back, int entry)
-    {
-        var redirects = new List<int>();
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            var inside = index >= head && index <= back;
-            foreach (var destination in Destinations(instructions[index]))
-            {
-                var target = indices[destination];
-                if (inside ? target < index && target >= head && (target != head || index != back) : target >= head && target <= back)
-                {
-                    if (inside || entry == head || target != entry)
-                    {
-                        return null;
-                    }
-                    if (index != head - 1) redirects.Add(index);
-                }
-            }
-        }
-        return redirects;
-    }
-
-    // No instruction in the loop can start a collection, except on its way to a throw.
-    private bool Quiet(ImmutableArray<CilInstruction> instructions, int head, int back)
-    {
-        for (var index = head; index < back; index++)
-        {
-            var instruction = instructions[index];
-            if (Collecting.Contains(instruction.Operation) &&
-                !(Intrinsic(instruction) is { } intrinsic &&
-                    (AddressIntrinsics.Contains(intrinsic) || RuntimeIntrinsicKinds.IsSimdVector(intrinsic))) &&
-                !Throws(instructions, index + 1, back))
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    // A throw follows, after a null at most.
-    private static bool Throws(ImmutableArray<CilInstruction> instructions, int index, int back)
-    {
-        if (index < back && instructions[index].Operation == CilOperation.LoadNull) index++;
-        return index < back && instructions[index].Operation == CilOperation.Throw;
-    }
-
-    // Counters the loop writes once, as `i = i + c` or `i - c` with a constant c
-    // that no branch enters after the counter's load.
-    private static IEnumerable<Increment> Increments(
-        CilMethodBody body, int head, int back, HashSet<(bool Argument, int Index)> addressed, HashSet<int> targets)
-    {
-        var instructions = body.Instructions;
-        var writes = Enumerable.Range(head, back - head)
-            .Where(index => instructions[index].Operation == CilOperation.StoreLocal)
-            .GroupBy(index => ((CilOperand.Index)instructions[index].Operand).Value);
-        foreach (var write in writes)
-        {
-            var local = write.Key;
-            if (write.Count() != 1 || addressed.Contains((false, local)) ||
-                body.Locals[local] is not (CliValueKind.I4 or CliValueKind.NativeInt))
-            {
-                continue;
-            }
-            var store = write.Single();
-            var operation = Previous(instructions, store, head);
-            var constant = Previous(instructions, operation, head);
-            if (constant >= head && instructions[constant].Operation is CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt &&
-                body.Locals[local] == CliValueKind.NativeInt)
-            {
-                constant = Previous(instructions, constant, head);
-            }
-            var load = Previous(instructions, constant, head);
-            if (load >= head &&
-                instructions[operation].Operation is CilOperation.Add or CilOperation.Subtract &&
-                instructions[constant] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var step } } &&
-                step is > int.MinValue and not 0 &&
-                instructions[load] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } } &&
-                read == local &&
-                !Enumerable.Range(load + 1, store - load).Any(next => targets.Contains(instructions[next].Offset)))
-            {
-                yield return new(local, load, instructions[operation].Operation == CilOperation.Add ? step : -step);
-            }
-        }
-    }
-
     // Unsafe.Add of the counter to a reference the loop does not write, which
     // no branch enters part way through.
     private List<Read> Reads(
         CilMethodBody body,
+        MethodBranchLayout layout,
         int head,
         int back,
         int counter,
-        HashSet<(bool Argument, int Index)> addressed,
-        HashSet<int> targets)
+        ImmutableHashSet<(bool Argument, int Index)> addressed)
     {
         var instructions = body.Instructions;
         var written = Enumerable.Range(head, back - head)
@@ -321,7 +195,7 @@ internal sealed class AddressInductionRewriter(
                 Key(instructions[reference]) is not { } variable ||
                 written.Contains(variable) || addressed.Contains(variable) ||
                 !IsReference(body, variable) ||
-                Enumerable.Range(reference + 1, add - reference).Any(next => targets.Contains(instructions[next].Offset)))
+                Enumerable.Range(reference + 1, add - reference).Any(next => layout.Sources.ContainsKey(next)))
             {
                 continue;
             }
@@ -363,9 +237,6 @@ internal sealed class AddressInductionRewriter(
         return index;
     }
 
-    private static ImmutableArray<int> Destinations(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.BranchTarget target ? [target.Offset] : [];
-
     private static (bool Argument, int Index)? Key(CilInstruction instruction) => instruction switch
     {
         { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } } => (false, local),
@@ -379,10 +250,6 @@ internal sealed class AddressInductionRewriter(
         var parameter = body.Method.IsStatic ? variable.Index : variable.Index - 1;
         return parameter >= 0 && body.Method.Signature.ParameterTypes[parameter] == CliValueKind.ManagedAddress;
     }
-
-    // brtrue to ble.un, which CilOperation lists in a row.
-    private static bool IsConditionalBranch(CilInstruction instruction) =>
-        instruction.Operation is >= CilOperation.BranchIfTrue and <= CilOperation.BranchIfLessThanOrEqualUnsigned;
 
     private RuntimeIntrinsic? Intrinsic(CilInstruction instruction) =>
         instruction is { Operation: CilOperation.Call, Operand: CilOperand.MethodInstance } &&

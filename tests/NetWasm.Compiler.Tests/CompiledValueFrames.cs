@@ -34,7 +34,9 @@ internal static class CompiledValueFrames
             fields, methods, layouts, values,
             new CilTypeOperandResolver(identities), identities,
             new ArgumentTypeResolver(types), new ArgumentSignatureTypeResolver(identities),
-            new DirectValueLoadSelector(),
+            new DirectValueLoadSelector(
+                new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+                new PendingWriteFinder()),
             new TransientAggregatePromotionPlanner(
                 methods, new RuntimeIntrinsicRegistry(
                     MetadataCompilationTestActors.Symbols(snapshot), snapshot.Methods),

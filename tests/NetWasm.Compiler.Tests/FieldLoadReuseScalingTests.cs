@@ -29,7 +29,7 @@ public sealed class FieldLoadReuseScalingTests
     private static long Allocated(int statics)
     {
         var (body, fields) = TestedAndReadAgain(statics);
-        var reuser = new FieldLoadReuser(new ControlFlowGraphBuilderFactory().Create(), new NoCalls(), fields,
+        var reuser = new FieldLoadReuser(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running), new FieldContainers(new NoTypes(), fields), fields,
             new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
             new ExceptionalFlowFinder(), true);
         reuser.Rewrite(TestedAndReadAgain(2).Body);
@@ -67,6 +67,12 @@ public sealed class FieldLoadReuseScalingTests
     private sealed class NoCalls : ICalledMethodResolver
     {
         public MethodInstanceModel? Resolve(CilInstruction instruction) => null;
+    }
+
+    // Statics only: no slot's field asks for its declaring type.
+    private sealed class NoTypes : ITypeRepository
+    {
+        public TypeDefinitionModel GetTypeDefinition(EntityKey key) => throw new KeyNotFoundException();
     }
 
     private sealed class Fields(int count) : IFieldRepository

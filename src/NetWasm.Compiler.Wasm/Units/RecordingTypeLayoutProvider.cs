@@ -11,7 +11,9 @@ namespace NetWasm.Compiler.Wasm.Units;
 /// <remarks>
 /// The layouts a compile gives types do not change, so each type's answer and its fingerprint are kept once asked: a
 /// type test site asks for the layout of every type it matches, which looked up and fingerprinted each again for every
-/// site. A provider serves one emission worker, so its answers are kept unlocked.
+/// site. A provider serves one emission worker, so its answers are kept unlocked. Each answer is also kept boxed, as
+/// the recorder takes it: boxing it again for every query allocated about 1.5 GB over the issue-253 SampleApp's
+/// emission.
 /// </remarks>
 internal sealed class RecordingTypeLayoutProvider(
     ITypeLayoutProvider inner,
@@ -20,8 +22,9 @@ internal sealed class RecordingTypeLayoutProvider(
     private readonly ITypeLayoutProvider _inner = inner ?? throw new ArgumentNullException(nameof(inner));
     private readonly IUnitDependencyRecorder _recorder = recorder ??
         throw new ArgumentNullException(nameof(recorder));
-    private readonly Dictionary<CliTypeIdentity, (ObjectLayout Layout, UnitFingerprint Answer)> _layouts = [];
-    private readonly Dictionary<CliTypeIdentity, (UnitLookup<ObjectLayout> Lookup, UnitFingerprint Answer)> _lookups = [];
+    private readonly Dictionary<CliTypeIdentity, (ObjectLayout Layout, object Recorded, UnitFingerprint Answer)> _layouts = [];
+    private readonly Dictionary<CliTypeIdentity, (UnitLookup<ObjectLayout> Lookup, object Recorded, UnitFingerprint Answer)>
+        _lookups = [];
 
     public int StringTypeId => Recorded(UnitQueryKind.StringTypeId, _inner.StringTypeId);
 
@@ -35,9 +38,9 @@ internal sealed class RecordingTypeLayoutProvider(
             var layout = _inner.GetObjectLayout(type);
             var answer = new UnitFingerprintBuilder();
             answer.Add(layout);
-            _layouts.Add(type, known = (layout, answer.Finish()));
+            _layouts.Add(type, known = (layout, layout, answer.Finish()));
         }
-        _recorder.Record(UnitQueryKind.ObjectLayout, type.CanonicalName, known.Answer, known.Layout);
+        _recorder.Record(UnitQueryKind.ObjectLayout, type.CanonicalName, known.Answer, known.Recorded);
         return known.Layout;
     }
 
@@ -50,9 +53,10 @@ internal sealed class RecordingTypeLayoutProvider(
             var answer = new UnitFingerprintBuilder();
             answer.Add(found);
             if (found) answer.Add(answered);
-            _lookups.Add(type, known = (new UnitLookup<ObjectLayout>(found, answered), answer.Finish()));
+            var lookup = new UnitLookup<ObjectLayout>(found, answered);
+            _lookups.Add(type, known = (lookup, lookup, answer.Finish()));
         }
-        _recorder.Record(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, known.Answer, known.Lookup);
+        _recorder.Record(UnitQueryKind.ObjectLayoutLookup, type.CanonicalName, known.Answer, known.Recorded);
         layout = known.Lookup.Value;
         return known.Lookup.Found;
     }

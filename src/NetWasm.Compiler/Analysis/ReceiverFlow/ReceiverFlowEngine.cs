@@ -85,6 +85,10 @@ internal sealed class ReceiverFlowEngine
 
         public HashSet<string> Connected { get; } = new(StringComparer.Ordinal);
 
+        // The target instances Connected has seen, by reference: a dispatch to a list's target from each of its calls
+        // finds the target here without reading its name. An instance seen once has its name in Connected.
+        public HashSet<MethodInstanceModel> ConnectedInstances { get; } = new(ReferenceEqualityComparer.Instance);
+
         // A list with this many receiver types shares its calls' arguments and results through hub nodes, as the
         // emitter shares their dispatch (SharedDispatchPolicy): each target connects once, not once per call.
         public bool Shared => ByReceiver.Count >= SharedDispatchPolicy.MinimumTargets;
@@ -114,20 +118,27 @@ internal sealed class ReceiverFlowEngine
         }
     }
 
-    private sealed class SiteState(FlowSite site, string caller, TargetIndex? index)
+    private sealed class SiteState(FlowSite site, string caller, TargetIndex? index, bool recordsTargets)
     {
         public FlowSite Site { get; } = site;
         public string Caller { get; } = caller;
         public TargetIndex? Index { get; } = index;
         // The call's place among its index's sites.
         public int Position { get; set; }
-        public HashSet<string> Targets { get; } = [];
+        // The targets the call reached, by name, for the report only (recordsSiteTargets); null when not recorded.
+        public HashSet<string>? Targets { get; } = recordsTargets ? [] : null;
         // The receiver types dispatched for, those that arrived (with a target or not yet), and the bounds of what
         // arrived unfollowed.
         public HashSet<CliTypeIdentity> Dispatched { get; } = [];
         public HashSet<CliTypeIdentity> Arrived { get; } = [];
         public List<FlowBound> Bounds { get; } = [];
-        public HashSet<string> SharesHubs { get; } = new(StringComparer.Ordinal);
+        // What the call gained since a release last took it (TakeGrowth): the types that arrived since, in the order
+        // they arrived, and how many of Bounds it took; Grown while it waits among the engine's grown calls.
+        public List<CliTypeIdentity>? NewlyArrived { get; set; }
+        public int BoundsTaken { get; set; }
+        public bool Grown { get; set; }
+        // Whether the call goes through its own list's hubs (Share); a call shares no other list's.
+        public bool SharesHub { get; set; }
         public HashSet<string> TopBounds { get; } = [];
         public string? TopCause { get; set; }
         public bool IsGenericVirtual => Site.Kind == FlowSiteKind.Dispatch && !Site.Declaration.MethodArguments.IsDefaultOrEmpty;
@@ -163,6 +174,8 @@ internal sealed class ReceiverFlowEngine
     private readonly Dictionary<string, TopInvokeGroup> _topInvokes = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FlowBound> _escapedBounds = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SiteState> _sites = new(StringComparer.Ordinal);
+    // The dispatched calls that registered or gained receivers or bounds since a release last took them (TakeGrowth).
+    private readonly List<SiteState> _grown = [];
     private readonly HashSet<(string Site, string Target)> _connected = [];
     private readonly Dictionary<object, TargetIndex> _indexes = [];
     // Re-typings of references (Unsafe.As<T>(object), As<TFrom, TTo> of two reference types, data read as a
@@ -188,12 +201,18 @@ internal sealed class ReceiverFlowEngine
     private readonly HashSet<CliTypeIdentity> _constructed = [];
     private readonly Dictionary<CliTypeIdentity, List<CliTypeIdentity>> _constructedByBase = [];
     private readonly DataReferenceBridges _bridges;
+    private readonly bool _recordsSiteTargets;
+    private readonly Dictionary<MethodInstanceModel, int> _receiverParameters = new(ReferenceEqualityComparer.Instance);
 
     // summaries: told each summary the engine makes as it applies the body. memo: the summaries the last full flow made,
     // which this one takes where they still hold and adds its own to; the observer was told those already.
+    // recordsSiteTargets: whether each call keeps the names of the targets it reached, which only the report reads
+    // (Precision, ListedSites). A closure's flow does not keep them: it adds a name per target per dispatched
+    // receiver, and on the #253 SampleApp that was about 2.8 s of the closure's main thread.
     public ReceiverFlowEngine(ReceiverFlowServices services, IReceiverFlowProgramView view,
-        IReceiverFlowSummaryObserver summaries, IReceiverFlowSummaryMemo memo)
+        IReceiverFlowSummaryObserver summaries, IReceiverFlowSummaryMemo memo, bool recordsSiteTargets = false)
     {
+        _recordsSiteTargets = recordsSiteTargets;
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _view = view ?? throw new ArgumentNullException(nameof(view));
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
@@ -213,7 +232,8 @@ internal sealed class ReceiverFlowEngine
 
     public int ReachedCount => _reached.Count(name => _view.MethodBodies.TryGetValue(name, out _));
 
-    // The view's boundaries and entries, again at each settle: a closure's ledger has more each time.
+    // The view's boundaries and entries, again at each settle: a closure's ledger has more each time (a body's roots
+    // once, ReceiverFlowBodyRoots).
     internal void ReachRoots()
     {
         foreach (var method in _view.Boundaries) Boundary(method);
@@ -303,16 +323,16 @@ internal sealed class ReceiverFlowEngine
                     compatible = _delegateObjects.Count(item => Graph.Passes(item.DelegateType, invoked));
                     compatibleByType.Add(invoked.CanonicalName, compatible);
                 }
-                invokes.Add(state.TopCause is null, compatible, state.Targets.Count, compatible, state.Targets.Count);
+                invokes.Add(state.TopCause is null, compatible, TargetsOf(state).Count, compatible, TargetsOf(state).Count);
                 continue;
             }
             var index = state.Index!;
             var totals = state.IsGenericVirtual ? genericVirtual : virtualCalls;
             totals.Add(state.TopCause is null, index.ByReceiver.Count, state.Dispatched.Count, index.Methods.Count,
-                state.Targets.Count);
+                TargetsOf(state).Count);
             if (!state.IsGenericVirtual) continue;
             targetsToday.UnionWith(index.Methods);
-            targetsByFlow.UnionWith(state.Targets);
+            targetsByFlow.UnionWith(TargetsOf(state));
             if (state.TopCause is { } cause) causes[cause] = causes.GetValueOrDefault(cause) + 1;
         }
         return new ReceiverFlowPrecision(genericVirtual.Build(), virtualCalls.Build(), invokes.Build(),
@@ -321,11 +341,41 @@ internal sealed class ReceiverFlowEngine
                     .Select(static pair => new ReceiverFlowCause(pair.Key, pair.Value))]);
     }
 
-    // For each dispatched call, the receiver types that reached it and the bounds of what reached it unfollowed.
-    internal IEnumerable<(string Site, MethodInstanceModel Declaration, IReadOnlySet<CliTypeIdentity> Arrived,
-        IReadOnlyList<FlowBound> Bounds)> Admissions() =>
+    // The dispatched calls that registered, or gained receiver types or bounds, since this was last asked, each with
+    // what it gained: a release passes on only that, where passing every call's whole admission again took each
+    // settle as long as all the calls, at every round of every closure (a quarter of a large program's receiver flow,
+    // most of it in rounds that found nothing new). A call registers with nothing gained, so it is taken once even
+    // if nothing ever reaches it.
+    internal List<(FlowSite Site, IReadOnlyList<CliTypeIdentity> Arrived, IReadOnlyList<FlowBound> Bounds)> TakeGrowth()
+    {
+        var taken = new List<(FlowSite, IReadOnlyList<CliTypeIdentity>, IReadOnlyList<FlowBound>)>(_grown.Count);
+        foreach (var state in _grown)
+        {
+            IReadOnlyList<FlowBound> bounds = state.BoundsTaken == state.Bounds.Count
+                ? []
+                : state.Bounds.GetRange(state.BoundsTaken, state.Bounds.Count - state.BoundsTaken);
+            taken.Add((state.Site, (IReadOnlyList<CliTypeIdentity>?)state.NewlyArrived ?? [], bounds));
+            state.NewlyArrived = null;
+            state.BoundsTaken = state.Bounds.Count;
+            state.Grown = false;
+        }
+        _grown.Clear();
+        return taken;
+    }
+
+    private void Grew(SiteState state)
+    {
+        if (state.Grown) return;
+        state.Grown = true;
+        _grown.Add(state);
+    }
+
+    // For each dispatched call, the receiver types that reached it and the bounds of what reached it unfollowed. A
+    // call's site is the same object for the engine's life.
+    internal IEnumerable<(FlowSite Site, IReadOnlySet<CliTypeIdentity> Arrived, IReadOnlyList<FlowBound> Bounds)>
+        Admissions() =>
         _sites.Values.Where(static state => state.Site.Kind == FlowSiteKind.Dispatch)
-            .Select(static state => (state.Site.Key, state.Site.Declaration, (IReadOnlySet<CliTypeIdentity>)state.Arrived,
+            .Select(static state => (state.Site, (IReadOnlySet<CliTypeIdentity>)state.Arrived,
                 (IReadOnlyList<FlowBound>)state.Bounds));
 
     internal ImmutableDictionary<string, ImmutableArray<CliTypeIdentity>> PreciseReceivers() =>
@@ -333,6 +383,9 @@ internal sealed class ReceiverFlowEngine
             .ToImmutableDictionary(static state => state.Site.Key,
                 static state => state.Dispatched.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)
                     .ToImmutableArray(), StringComparer.Ordinal);
+
+    // Only the report reads a call's targets, and its engine records them (ReceiverFlowAnalyzer).
+    private static HashSet<string> TargetsOf(SiteState state) => state.Targets!;
 
     internal ImmutableArray<ReceiverFlowBoundedSite> BoundedSites() =>
     [
@@ -348,7 +401,7 @@ internal sealed class ReceiverFlowEngine
     [
         .. _sites.Values.Where(static state => state.IsGenericVirtual)
                 .Select(static state => new ReceiverFlowSite(state.Site.Key, state.Site.Declaration.CanonicalName,
-                    state.Index!.Methods.Count, state.Targets.Count, state.TopCause is null, state.TopCause,
+                    state.Index!.Methods.Count, TargetsOf(state).Count, state.TopCause is null, state.TopCause,
                     [.. state.Dispatched.Select(static type => type.CanonicalName).Order(StringComparer.Ordinal)
                         .Take(MaximumListedReceivers)]))
                 .OrderByDescending(static site => site.TargetsToday - site.TargetsByFlow)
@@ -392,7 +445,7 @@ internal sealed class ReceiverFlowEngine
     // for the report. Those that offset an address, or turn it into a pointer, may reach its location's neighbors.
     private void UnsafeAccess(MethodInstanceModel method)
     {
-        if (method.DeclaringType.FullName != "System.Runtime.CompilerServices.Unsafe" ||
+        if (method.DeclaringType.CoreLibFullName != "System.Runtime.CompilerServices.Unsafe" ||
             method.MethodArguments.IsDefaultOrEmpty)
         {
             return;
@@ -707,7 +760,7 @@ internal sealed class ReceiverFlowEngine
                 index.Seen[list] = targets.Count;
             }
         }
-        var state = new SiteState(site, caller, index);
+        var state = new SiteState(site, caller, index, _recordsSiteTargets);
         _sites.Add(site.Key, state);
         var receiver = Graph.Id(new FlowNodeKey(FlowNodeKind.Receiver, site.Key), site.Declaration.DeclaringType);
         if (site.Kind == FlowSiteKind.Dispatch)
@@ -715,16 +768,23 @@ internal sealed class ReceiverFlowEngine
             state.Position = index!.Sites.Count;
             index.Sites.Add(state);
             if (index.Shared) Share(index, state);
+            Grew(state);
             Graph.Watch(receiver, (item, bound) =>
             {
                 if (item is not null)
                 {
-                    if (state.Arrived.Add(item.Type)) index.Calls.Arrived(state.Position, item.Type);
+                    if (state.Arrived.Add(item.Type))
+                    {
+                        index.Calls.Arrived(state.Position, item.Type);
+                        (state.NewlyArrived ??= []).Add(item.Type);
+                        Grew(state);
+                    }
                     if (index.ByReceiver.TryGetValue(item.Type, out var targets)) Dispatch(state, item.Type, targets);
                 }
                 if (bound is null) return;
                 state.TopCause ??= bound.Cause;
                 state.Bounds.Add(bound);
+                Grew(state);
                 // The list's receivers within the bound, in the order the list gained them.
                 foreach (var type in index.Calls.Bounded(state.Position, bound))
                 {
@@ -854,7 +914,7 @@ internal sealed class ReceiverFlowEngine
     private void Share(TargetIndex index, SiteState state)
     {
         index.HubsMade = true;
-        state.SharesHubs.Add(index.Hub);
+        state.SharesHub = true;
         for (var argument = 0; argument < state.Site.ArgumentCount; argument++)
         {
             Graph.AddEdge(Graph.Id(new FlowNodeKey(FlowNodeKind.Argument, state.Site.Key, argument)),
@@ -876,12 +936,13 @@ internal sealed class ReceiverFlowEngine
         foreach (var target in targets)
         {
             var method = target.Method;
-            state.Targets.Add(method.CanonicalName);
+            state.Targets?.Add(method.CanonicalName);
             if (!method.Definition.IsStatic && !method.DeclaringType.IsValueType)
-                Graph.AddObject(Parameter(method, 0, method.DeclaringType), new FlowObject.Exact(receiver));
-            if (state.Index is { Shared: true } index && state.SharesHubs.Contains(index.Hub))
+                Graph.AddObject(ReceiverParameter(method), new FlowObject.Exact(receiver));
+            if (state.Index is { Shared: true } index && state.SharesHub)
             {
-                if (index.Connected.Add(method.CanonicalName)) ConnectHub(index, state.Site, method);
+                if (index.ConnectedInstances.Add(method) && index.Connected.Add(method.CanonicalName))
+                    ConnectHub(index, state.Site, method);
             }
             else if (_connected.Add((state.Site.Key, method.CanonicalName)))
             {
@@ -892,7 +953,7 @@ internal sealed class ReceiverFlowEngine
 
     private void Invoke(SiteState state, MethodInstanceModel target)
     {
-        state.Targets.Add(target.CanonicalName);
+        state.Targets?.Add(target.CanonicalName);
         if (!_connected.Add((state.Site.Key, target.CanonicalName))) return;
         // An instance target or a closed static takes the delegate's bound object first.
         var shift = !target.Definition.IsStatic ||
@@ -1054,6 +1115,17 @@ internal sealed class ReceiverFlowEngine
 
     private int Parameter(MethodInstanceModel method, int argument, CliTypeIdentity type) =>
         Graph.Id(new FlowNodeKey(FlowNodeKind.Parameter, method.CanonicalName, argument), type);
+
+    // A dispatched target's receiver parameter, which each call that dispatches a receiver type to the target adds
+    // that type to: found by the method's instance, by reference, without hashing its name into a node key. The first
+    // lookup goes through Graph.Id, which makes the node and sets its declared type; for the same key and type it does
+    // nothing again, and an instance equal to another but not the same one finds the same node there.
+    private int ReceiverParameter(MethodInstanceModel method)
+    {
+        if (!_receiverParameters.TryGetValue(method, out var node))
+            _receiverParameters.Add(method, node = Parameter(method, 0, method.DeclaringType));
+        return node;
+    }
 
     private int Referent(FlowNodeKey key, CliTypeIdentity element) => Graph.Id(key, element);
 

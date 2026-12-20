@@ -388,12 +388,13 @@ public sealed class ManagedMethodBodyEmitterTests
                 frameEntry,
                 new GeneratedFunctionWriterFactory(),
                 new InstructionCountingWriterFactory(), new TerminalBranchValueFramePlanner(CreateArgumentSignatureTypes(program)),
-                new ArrayMetadataCachingPlanner(types),
-                new ArrayLengthRunPlanner(types),
-                new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses, new ImplicitExceptionEmitter(layouts)),
+                new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
+                new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
+                new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses),
                 new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysis(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
                 new ScalarCallLifetimePlanner(new ControlFlowGraphBuilderFactory().Create(),
-                    new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()))),
+                    new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
+                    CallingInstructionClassifier.Instance),
                 new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(), new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
                 new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), layouts),
                 new LazyRootFramePlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
@@ -402,7 +403,7 @@ public sealed class ManagedMethodBodyEmitterTests
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
                 new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
                 TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
-                new EmittedCallSiteReader(new WasmIndexOperandScanner())),
+                new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal()),
             new ManagedMethodSequenceEmitter(
                 layouts,
                 new ExceptionRegionEmitter(
@@ -415,7 +416,7 @@ public sealed class ManagedMethodBodyEmitterTests
                     new StructuredConditionValueEmitter(layouts),
                     new ControlFlowDispatcherEmitter(
                         new DispatcherBranchTablePlanner()),
-                    new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses, new ImplicitExceptionEmitter(layouts)),
+                    new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts)),
                     new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())),
                 new StructuredLeaveEmitter(),
                 new BranchComparisonEmitter(

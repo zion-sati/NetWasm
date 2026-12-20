@@ -422,6 +422,64 @@ public sealed class DispatchCandidateIndexTests
 
     private static string Method(DispatchCandidate candidate) => candidate.Declaration.Declaration.Definition.Name;
 
+    // A pair the classifier remembers is recalled on the indexing thread: with every pair remembered, a contract over
+    // more receivers than run side by side classifies none of them again, and a receiver's groups none either. A pair
+    // not remembered is still classified. The factory hands the index what it recalls from.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void RecallsRememberedPairsWithoutClassifyingThemAgain(bool throughFactory)
+    {
+        var contract = Type("Contract");
+        var other = Type("Other");
+        var receivers = Enumerable.Range(0, 200).Select(number => Type($"Receiver{number}")).ToArray();
+        var late = Type("Late");
+        var relationships = new RememberingRelationshipClassifier(
+            [.. receivers.Select(receiver => (receiver, contract)), (late, contract)]);
+        var index = throughFactory
+            ? new DispatchCandidateIndexFactory(relationships, UnboundedTypeRelationshipKeys.Instance, relationships).Create()
+            : new DispatchCandidateIndex(relationships, UnboundedTypeRelationshipKeys.Instance, relationships);
+        foreach (var receiver in receivers)
+        {
+            index.Index(new DispatchReceiverCandidate(receiver));
+        }
+
+        var candidates = index.Index(new DispatchDeclarationCandidate("run", Declaration("Run", 1, contract)));
+        var lateCandidates = index.Index(new DispatchReceiverCandidate(late));
+        var otherCandidates = index.Index(new DispatchDeclarationCandidate("other", Declaration("Other", 2, other)));
+
+        Assert.Equal(receivers, candidates.Select(static candidate => candidate.Receiver));
+        Assert.Equal([late], lateCandidates.Select(static candidate => candidate.Receiver));
+        Assert.Empty(otherCandidates);
+        Assert.Equal(201, relationships.Classified.Count(pair => pair.Target == other));
+        Assert.DoesNotContain(relationships.Classified, pair => pair.Target == contract);
+    }
+
+    private sealed class RememberingRelationshipClassifier(
+        IEnumerable<(CliTypeIdentity Candidate, CliTypeIdentity Target)> remembered) :
+        ITypeRelationshipClassifier, IRememberedTypeRelationships
+    {
+        private readonly HashSet<(CliTypeIdentity Candidate, CliTypeIdentity Target)> _remembered = [.. remembered];
+
+        public System.Collections.Concurrent.ConcurrentBag<(CliTypeIdentity Candidate, CliTypeIdentity Target)> Classified
+        {
+            get;
+        } = [];
+
+        public TypeRelationship Classify(CliTypeIdentity candidate, CliTypeIdentity target)
+        {
+            Classified.Add((candidate, target));
+            return new(TypeRelationshipCharacteristics.None);
+        }
+
+        public bool TryRecall(CliTypeIdentity candidate, CliTypeIdentity target, out TypeRelationship relationship)
+        {
+            var known = _remembered.Contains((candidate, target));
+            relationship = new(known ? TypeRelationshipCharacteristics.Hierarchy : TypeRelationshipCharacteristics.None);
+            return known;
+        }
+    }
+
     private sealed class KeyTable(Dictionary<CliTypeIdentity, TypeRelationshipKeys> keys) : ITypeRelationshipKeyResolver
     {
         public TypeRelationshipKeys Resolve(CliTypeIdentity type) => keys[type];

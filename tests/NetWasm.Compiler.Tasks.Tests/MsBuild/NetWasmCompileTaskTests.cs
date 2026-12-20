@@ -70,6 +70,7 @@ public sealed class NetWasmCompileTaskTests
         task.ManagedLoopStrengthReduction = "Disabled";
         task.ManagedRangeBranchFolding = "Enabled";
         task.ManagedUnwrittenStaticFieldFolding = "Disabled";
+        task.ManagedConstantMathFolding = "Enabled";
 
         Assert.Equal(
             [
@@ -101,6 +102,7 @@ public sealed class NetWasmCompileTaskTests
                 "-managedloopstrengthreduction:Disabled",
                 "-managedrangebranchfolding:Enabled",
                 "-managedunwrittenstaticfieldfolding:Disabled",
+                "-managedconstantmathfolding:Enabled",
             ],
             Lines(task.ResponseFileCommands));
     }

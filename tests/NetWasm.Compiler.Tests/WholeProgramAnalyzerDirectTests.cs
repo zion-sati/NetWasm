@@ -1803,7 +1803,7 @@ public sealed class WholeProgramAnalyzerDirectTests
             Snapshot = state;
             return new(
                 entryPoint,
-                [],
+                ProgramCollections.EmptyDictionary<EntityKey, ManagedMethodBody>(),
                 [],
                 [],
                 [],

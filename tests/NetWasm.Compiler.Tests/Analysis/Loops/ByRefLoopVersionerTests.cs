@@ -337,7 +337,7 @@ public sealed class ByRefLoopVersionerTests
         new(new Intrinsics(), new Methods(), Readers(), fallback ?? InFunctionLoopVersionFallback.Instance, enabled);
 
     private static ByRefLoopConditionReaders Readers() =>
-        new(new BoundedCounterConditionReader(), new RemainingCountConditionReader(), new FallingCounterConditionReader());
+        new(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()), new RemainingCountConditionReader(), new FallingCounterConditionReader());
 
     private static MethodInstanceModel Method(
         int token, string name, CliTypeIdentity returns, CliTypeIdentity[] parameters, CliTypeIdentity[] arguments)

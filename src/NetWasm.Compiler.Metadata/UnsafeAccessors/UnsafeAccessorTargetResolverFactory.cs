@@ -19,7 +19,7 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
     public IUnsafeAccessorTargetResolver Create()
     {
         var availability = new MetadataAvailabilityValidator(new MetadataLifetime());
-        var finder = new MetadataTypeFinder([.. metadata.Types.Values], availability);
+        var finder = new MetadataTypeFinder([.. metadata.Types.Values], availability, new TypeNamesakeResolver());
         var objectType = CliTypeIdentity.FromDefinition(finder.FindType("System.Object"));
         var valueType = CliTypeIdentity.FromDefinition(finder.FindType("System.ValueType"));
         var signatures = new UnsafeAccessorSignatureReader(metadata.MetadataAssemblies);

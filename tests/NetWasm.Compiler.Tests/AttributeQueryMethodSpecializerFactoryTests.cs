@@ -27,6 +27,11 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
     }
 
     [Fact]
+    public void ConstructorRejectsAMissingNamesakeResolver() =>
+        Assert.Equal("namesakes", Assert.Throws<ArgumentNullException>(() =>
+            new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), null!)).ParamName);
+
+    [Fact]
     public void AnAssemblyWithoutAttributeContractsKeepsItsOriginalSpecializer()
     {
         using var fixture = new Fixture();
@@ -225,7 +230,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
         internal IMethodSpecializer Create(bool includeContracts = true) => Services(includeContracts).Specializer;
 
         internal AttributeQueryServices Services(bool includeContracts = true) =>
-            ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory())).Create(this,
+            ((IAttributeQueryMethodSpecializerFactory)new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver())).Create(this,
                 includeContracts ? _metadata : _metadata with { Types = [FindType("System.Object")] },
                 this, this, this, this, this, this, this, this, this, this, this, this);
 

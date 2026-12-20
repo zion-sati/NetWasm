@@ -88,7 +88,7 @@ internal static class CountedWalks
             ] && from == to &&
             calledMethods.Resolve(call) is
             {
-                DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+                DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
                 Definition.Name: "Add",
                 MethodArguments: [var type],
                 Signature.ParameterSignatureTypes: [_, { CanonicalName: "primitive:i4" }],

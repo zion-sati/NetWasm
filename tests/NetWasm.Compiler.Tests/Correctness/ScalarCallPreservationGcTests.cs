@@ -58,11 +58,15 @@ public sealed class ScalarCallPreservationGcTests(CorrectnessTestRunner runner)
                     number += 0.25;
                     integer = unchecked(integer + 3);
                 }
+                // Allocations after the loop call too: the loop values are stored before them, beside live roots.
+                object boxed = count;
+                var extra = new Payload { Value = count };
                 var collected = Collect(fail);
                 if (!collected || single != -0.5f + count * 0.5f ||
                     number != 1.25 + count * 0.25 ||
                     integer != unchecked(long.MaxValue - 1 + count * 3L)) return 4;
                 if (!s_weak.TryGetTarget(out var target) || !ReferenceEquals(target, live)) return 5;
+                if ((int)boxed != count || extra.Value != count) return 7;
                 return live.Value == 37 ? 42 : 6;
             }
 

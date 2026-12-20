@@ -244,7 +244,7 @@ internal sealed class WholeProgramAnalyzerFactory(
             var nonNullValues = new NonNullValueFlow(calls, effects);
             reducers.Add(new ConstantArgumentProgramReducer(
                 new CallArgumentConstantCollector(calls, nonNullValues, new ConstantValueFlow(effects), effects),
-                new NonNullReturnFinder(nonNullValues, intrinsics, factQueries),
+                new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries)),
                 new MethodSpecializer(
                 [
                     ConstantCalls(),
@@ -254,10 +254,36 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new MemoizingReachableMethodAnalyzer(parts.CreateAnalyzer(), reducerMemo),
                 calls,
                 new ReachingStores(StoredSlots.Arguments)));
+            // The fields every store fills with a reference that is not null, whose loads then need no null check
+            // (List<T>._items in a loop over a list), from the same value flow as the calls that return no null.
+            var runtimeFields = new ReceiverFlow.RuntimeWrittenFields(typeRepository);
+            var constructorWalk = new ConstructorFieldWalk(effects, calls);
+            var instanceConstructorFlow =
+                new InstanceConstructorFieldFlow(constructorWalk, new InstanceConstructorStepFactory(fieldRepository));
+            var chains = new BaseTypeChainReader(baseTypes, typeDefinitions);
+            reducers.Add(new NeverNullFieldProgramReducer(new NeverNullFieldFinder(
+                new NeverNullFieldCandidateFinder(
+                    fieldRepository,
+                    new InstanceFieldDefaults(typeIdentities, typeDefinitions, baseTypes, runtimeFields),
+                    runtimeFields,
+                    new BuiltWithoutILBaseTypes(typeFinder, typeIdentities, chains),
+                    chains),
+                new InitializedFieldFinder(
+                    new InstanceConstructorFieldStores(instanceConstructorFlow),
+                    new ConstructorObjectKeeping(instanceConstructorFlow),
+                    new ClassConstructorFieldStores(constructorWalk, new ClassConstructorStep(fieldRepository)),
+                    chains),
+                new NonNullStoredFieldFinder(nonNullValues,
+                    new NonNullReturnFinder(nonNullValues, new RunningBodyClassifier(intrinsics, factQueries))))));
         }
         if (constantCallFolding is not null)
         {
             reducers.Add(new ConstantCallProgramReducer(constantCallFolding));
+        }
+        // The calls of constants that the last inlining round exposed in each body.
+        if (parts.ConstantMathFolding is not null)
+        {
+            reducers.Add(new ConstantCallProgramReducer(parts.ConstantMathFolding));
         }
         if (optimizationSettings.StaticArrayPopulationElimination == StaticArrayPopulationEliminationPolicy.Conservative)
         {
@@ -316,7 +342,8 @@ internal sealed class WholeProgramAnalyzerFactory(
             {
                 reducers.Add(new ConstantReturnProgramReducer(
                     new ConstantReturnFinder(graphBuilders.Create(),
-                        new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)), intrinsics, factQueries),
+                        new ConstantValueFlow(new StackEffectResolver(OperandCalledMethodResolver.Instance)),
+                        new RunningBodyClassifier(intrinsics, factQueries)),
                     new MethodSpecializer(
                     [
                         ConstantCalls(),
@@ -367,6 +394,21 @@ internal sealed class WholeProgramAnalyzerFactory(
                     new CompilerHandledCallClassifier(intrinsics)));
             }
         }
+        // The methods whose calls do nothing but return, which the dead value and dead loop passes may then drop where
+        // nothing reads the result, with the levels that drop effect-free values.
+        if (optimizationSettings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues)
+        {
+            var directCalls = new DirectCallReader();
+            reducers.Add(new DeadValues.EffectFreeCallProgramReducer(new DeadValues.EffectFreeMethodFinder(
+                new DeadValues.EffectFreeBodyReader(
+                    new InstructionEffectClassifier(intrinsics, new PureMathCallClassifier(), new VersionMarkReader(intrinsics),
+                        new IntegerConstantReader()),
+                    new RunningBodyClassifier(intrinsics, factQueries),
+                    new MethodInitializationTriggerClassifier(typeRepository, new PreciseStaticConstructorClassifier(methodRepository)),
+                    new Loops.FiniteBodyProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new Loops.LoopNestForestBuilder(),
+                        new Loops.LoopFinishReaderFactory().Create(calls)),
+                    directCalls)), directCalls));
+        }
         // Only optimizations analyze bodies again so often that every analysis is worth keeping: a compile without one
         // keeps no memo, as before, and analyzes again only if a run-time Type query needs another round.
         var optimizations = reducers.Count + choosing.Count;
@@ -383,7 +425,7 @@ internal sealed class WholeProgramAnalyzerFactory(
         var methodAnalyzerBatch = methodAnalyzerWorkers.ToImmutable();
         var methodBatchAnalyzer = CreateMethodAnalysisSessions(
             concurrency.Synchronous, methodAnalyzerBatch,
-            reachableMethodBatchObserver);
+            reachableMethodBatchObserver, memo is null ? null : new ReachableMethodAnalysisLookup(memo));
         var asyncBindingResolver = new DelegateJavaScriptAsyncBindingResolver(
             javaScriptAsyncBindings);
         var genericConstraints = new ClosedGenericConstraintValidator(
@@ -403,18 +445,21 @@ internal sealed class WholeProgramAnalyzerFactory(
         var objectDispatchSharing = new ObjectDispatchSharing(optimizationSettings.ObjectDispatch);
         var exportFailureRooter = new JavaScriptExportFailureRooter(
             new JavaScriptConversionResolver(typeFinder, methodRepository, methodInstances, symbols));
-        var programBuilder = new RequiredTypeDependencyProgramBuilder(programBuilders.Create(
-            allocationCapabilities.Create(
-                typeRepository,
-                fieldRepository,
-                methodRepository,
-                intrinsics,
-                typeClassifiers.Create(metadata)),
-            byRefEffects.Create(methodRepository, intrinsics),
-            delegateBindingPlanners.Create(relationships),
-            objectDispatchSharing,
-            new DispatchSiteTargetSelector(relationships, relationshipKeys),
-            verifiesRoundReuse),
+        var programBuilder = new RequiredTypeDependencyProgramBuilder(new StaticAccessInitializerAgreementProgramBuilder(
+            programBuilders.Create(
+                allocationCapabilities.Create(
+                    typeRepository,
+                    fieldRepository,
+                    methodRepository,
+                    intrinsics,
+                    typeClassifiers.Create(metadata)),
+                byRefEffects.Create(methodRepository, intrinsics),
+                delegateBindingPlanners.Create(relationships),
+                objectDispatchSharing,
+                new DispatchSiteTargetSelector(relationships, relationshipKeys),
+                parts.PreinitializedTypes,
+                verifiesRoundReuse),
+            methodRepository, parts.StaticAccessInitializers),
             new RequiredTypeDependencyValidator(typeDefinitions, baseTypeIdentities, implementedInterfaces, genericConstraints),
             typeIdentities, new CompilerDiagnosticDependencyPathBinder());
         var memberExecutionDemands = new MemberExecutionDemandClassifier(intrinsics);
@@ -450,7 +495,7 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new GenericCycleSessionFactory(typeFinder, methodRepository, methodInstances, symbols,
                     new CalleeMethodBodyReader(methodBodies)),
                 methodBatchAnalyzer,
-                new DispatchCandidateIndexFactory(relationships, relationshipKeys),
+                new DispatchCandidateIndexFactory(relationships, relationshipKeys, parts.RememberedRelationships),
                 delegateTypeRecognizer,
                 fieldRepository,
                 new CachingFinalizerResolver(new FinalizerResolver(
@@ -464,17 +509,14 @@ internal sealed class WholeProgramAnalyzerFactory(
                 new IntrinsicAddressBodyPlanner(intrinsics),
                 methodInstances,
                 methodRepository,
-                new ModuleInitializerResolver(
-                    metadata.Types,
-                    metadata.Methods),
+                parts.ModuleInitializers,
                 nullableTypes,
                 symbols,
                 typeDefinitions,
                 typeFinder,
                 typeIdentities,
                 typeRepository,
-                new TypeInitializerResolver(methodRepository,
-                    new EffectFreeTypeInitializerClassifier(new CalleeMethodBodyReader(methodBodies), fieldRepository))),
+                parts.TypeInitializers),
             new ReachabilityRootSeeder(methodRepository, typeDefinitions, typeIdentities, typeFinder),
             new ReachabilityQueueDrainer(
                 new ReachableMethodApplier(instructionApplier,
@@ -593,9 +635,10 @@ internal sealed class WholeProgramAnalyzerFactory(
     internal static IReachableMethodAnalysisSessionFactory CreateMethodAnalysisSessions(
         bool synchronous,
         ImmutableArray<IReachableMethodAnalyzer> analyzers,
-        IReachableMethodBatchObserver observer) => synchronous || analyzers.Length == 1
+        IReachableMethodBatchObserver observer,
+        IReachableMethodAnalysisLookup? known = null) => synchronous || analyzers.Length == 1
         ? new SynchronousReachableMethodAnalysisSessionFactory(analyzers[0], observer)
-        : new PooledReachableMethodAnalysisSessionFactory(analyzers[..^1], analyzers[^1], observer);
+        : new PooledReachableMethodAnalysisSessionFactory(analyzers[..^1], analyzers[^1], observer, known);
 
     private static Dictionary<AssemblyIdentity, IReadOnlyList<AssemblyIdentity>>
         BuildModuleDependencies(MetadataCompilationSnapshot metadata)

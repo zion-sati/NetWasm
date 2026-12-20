@@ -172,6 +172,7 @@ internal sealed class LoopStoreForwarder(
                 {
                     OriginalOffset = source,
                     CallSite = instruction.CallSite,
+                    InlinedFrom = instruction.InlinedFrom,
                     Suspends = instruction.Suspends,
                 });
             }
@@ -192,7 +193,7 @@ internal sealed class LoopStoreForwarder(
 
     // What a load of the type does to the stored value beyond reading it.
     private static ImmutableArray<CilInstruction> Extension(CliTypeIdentity type) =>
-        LocalAddressDereferenceFolder.Width(type) switch
+        PrimitiveStorageWidths.Of(type) switch
         {
             "u1" => [Conversion(8, true)],
             "i1" => [Conversion(8, false)],
@@ -218,7 +219,7 @@ internal sealed class LoopStoreForwarder(
             RuntimeIntrinsic.UnsafeAdd, RuntimeIntrinsic.UnsafeAs, RuntimeIntrinsic.UnsafeAsRef,
             RuntimeIntrinsic.UnsafeAsRefManaged, RuntimeIntrinsic.UnsafeNullRef, RuntimeIntrinsic.UnsafeIsAddressGreaterThan,
             RuntimeIntrinsic.UnsafeSizeOf, RuntimeIntrinsic.UnsafeByteOffset, RuntimeIntrinsic.UnsafeAddByteOffset,
-            RuntimeIntrinsic.NonZeroAddress,
+            RuntimeIntrinsic.NonZeroAddress, RuntimeIntrinsic.InBoundsIndex,
         ];
 
         private readonly ImmutableArray<CilInstruction> _instructions;
@@ -459,7 +460,22 @@ internal sealed class LoopStoreForwarder(
             _ => null,
         };
 
-        private Value? Index(int? producer) => producer is not { } index ? null : _instructions[index] switch
+        private Value? Index(int? producer)
+        {
+            if (producer is not { } index) return null;
+            // An InBoundsIndex mark returns the index it marks (a versioned loop's copy marks its indexes): the access
+            // reaches the element that index does.
+            while (_instructions[index] is { Operation: CilOperation.Call, Operand: CilOperand.MethodInstance } &&
+                Intrinsic(_instructions[index]) == RuntimeIntrinsic.InBoundsIndex)
+            {
+                // The call's index is the operand below its array; a call the walk reached has a known entry stack.
+                if (_producers.Find(index, _stacks[_instructions[index].Offset].Length - 2) is not { } marked) return null;
+                index = marked;
+            }
+            return Unmarked(index);
+        }
+
+        private Value? Unmarked(int index) => _instructions[index] switch
         {
             { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var value } } => new(ValueKind.Constant, value),
             { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } }
@@ -492,7 +508,7 @@ internal sealed class LoopStoreForwarder(
     private sealed record Storage(string Name, CliValueKind StackKind)
     {
         public static Storage? Of(CliTypeIdentity type) =>
-            type.Shape != CliTypeShape.Primitive ? null : LocalAddressDereferenceFolder.Width(type) switch
+            type.Shape != CliTypeShape.Primitive ? null : PrimitiveStorageWidths.Of(type) switch
             {
                 "u1" or "i1" => new("8", CliValueKind.I4),
                 "u2" or "i2" => new("16", CliValueKind.I4),

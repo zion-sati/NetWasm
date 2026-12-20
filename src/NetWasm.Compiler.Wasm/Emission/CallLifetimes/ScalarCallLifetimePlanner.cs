@@ -13,12 +13,15 @@ namespace NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 
 internal sealed class ScalarCallLifetimePlanner(
     IControlFlowGraphBuilder graphs,
-    IControlFlowNaturalLoopAnalyzer loops) : IScalarCallLifetimePlanner
+    IControlFlowNaturalLoopAnalyzer loops,
+    ICallingInstructionClassifier calls) : IScalarCallLifetimePlanner
 {
     private readonly IControlFlowGraphBuilder _graphs =
         graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly IControlFlowNaturalLoopAnalyzer _loops =
         loops ?? throw new ArgumentNullException(nameof(loops));
+    private readonly ICallingInstructionClassifier _calls =
+        calls ?? throw new ArgumentNullException(nameof(calls));
 
     public ScalarCallLifetimePlan Plan(StructuredMethod method, bool enabled)
     {
@@ -121,9 +124,12 @@ internal sealed class ScalarCallLifetimePlanner(
             var block = graph.GetBlock(index);
             var live = new HashSet<int>(liveOut[index]);
             var liveAtCalls = new Dictionary<int, HashSet<int>>();
+            // Every instruction that calls is a point to preserve at, allocations included: the first call after the
+            // loop must find the value already stored, or the value is live across that call and the engine keeps it
+            // on the stack inside the loop.
             foreach (var instruction in block.Instructions.Reverse())
             {
-                if (instruction.Operation is CilOperation.Call or CilOperation.CallVirtual)
+                if (_calls.Calls(instruction))
                 {
                     liveAtCalls.Add(instruction.Offset, new(live));
                 }

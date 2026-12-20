@@ -7,8 +7,8 @@ using NetWasm.Compiler.Core;
 namespace NetWasm.Compiler.Analysis.Loops;
 
 // A counted loop's one update of its counter, which no branch enters part way through: `i = i + c` just before the
-// condition (a counter that rises), or `i = i - c` as the body's first statement (one that falls, as upstream's
-// searches count down what is left), with c > 0 (a native int counter's constant widened). Load is the update's first
+// condition (a counter that rises), `i = i - c` just before it (one that counts down), or `i = i - c` as the body's
+// first statement (one that falls, as upstream's searches count down what is left), with c > 0 (a native int counter's constant widened). Load is the update's first
 // instruction and Store its store.
 internal static class CounterUpdates
 {
@@ -17,6 +17,16 @@ internal static class CounterUpdates
         var instructions = loop.Body.Instructions;
         var store = Previous(instructions, loop.Condition, loop.Head);
         return store >= loop.Head && Parsed(loop, counter, store, CilOperation.Add) is { } update && update.Load >= loop.Head
+            ? update
+            : null;
+    }
+
+    // `i = i - c` just before the condition, as a for loop that counts down compiles.
+    public static (int Load, int Store, int Step)? FallingBeforeCondition(ByRefLoop loop, int counter)
+    {
+        var instructions = loop.Body.Instructions;
+        var store = Previous(instructions, loop.Condition, loop.Head);
+        return store >= loop.Head && Parsed(loop, counter, store, CilOperation.Subtract) is { } update && update.Load >= loop.Head
             ? update
             : null;
     }

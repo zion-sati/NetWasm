@@ -575,7 +575,8 @@ public sealed class MethodSpecializerTests
         var target = Target(
             "InitializeArray",
             125,
-            "System.Runtime.CompilerServices.RuntimeHelpers");
+            "System.Runtime.CompilerServices.RuntimeHelpers",
+            owner: new AssemblyIdentity(CoreLibrary.Name));
         var fieldKey = new EntityKey(new AssemblyIdentity("in-memory"), 126);
         var field = new FieldDefinitionModel(
             fieldKey,
@@ -598,8 +599,7 @@ public sealed class MethodSpecializerTests
         };
         var error = Assert.Throws<CompilerException>(() => Rewrite(
             new InitializeArrayCallRewriter(
-                new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Runtime.CompilerServices.RuntimeHelpers")),
+                new FixedCalledMethodResolver(target)),
             Body(
                 new CilInstruction(
                     0,
@@ -705,8 +705,7 @@ public sealed class MethodSpecializerTests
         var fieldKey = new EntityKey(new AssemblyIdentity("in-memory"), 131);
         var rewritten = Rewrite(
             new InitializeArrayCallRewriter(
-                new FixedCalledMethodResolver(null!),
-                new FixedSymbolFormatter("System.Runtime.CompilerServices.RuntimeHelpers")),
+                new FixedCalledMethodResolver(null!)),
             Body(
                 new CilInstruction(
                     0,
@@ -800,7 +799,8 @@ public sealed class MethodSpecializerTests
         var target = Target(
             "InitializeArray",
             14,
-            "System.Runtime.CompilerServices.RuntimeHelpers");
+            "System.Runtime.CompilerServices.RuntimeHelpers",
+            owner: new AssemblyIdentity(CoreLibrary.Name));
         var fieldKey = new EntityKey(new AssemblyIdentity("in-memory"), 30);
         var field = new FieldDefinitionModel(
             fieldKey,
@@ -822,8 +822,7 @@ public sealed class MethodSpecializerTests
         var operand = new CilOperand.FieldInstance(instance);
         var rewritten = Rewrite(
             new InitializeArrayCallRewriter(
-                new FixedCalledMethodResolver(target),
-                new FixedSymbolFormatter("System.Runtime.CompilerServices.RuntimeHelpers")),
+                new FixedCalledMethodResolver(target)),
             Body(
                 new CilInstruction(
                     0,
@@ -2013,7 +2012,8 @@ public sealed class MethodSpecializerTests
         int token,
         string declaringType,
         System.Collections.Immutable.ImmutableArray<CliTypeIdentity> arguments = default,
-        int genericArity = 0)
+        int genericArity = 0,
+        AssemblyIdentity? owner = null)
     {
         var assembly = new AssemblyIdentity("in-memory");
         var declaringKey = new EntityKey(assembly, token + 100);
@@ -2031,7 +2031,7 @@ public sealed class MethodSpecializerTests
         return new MethodInstanceModel(
             definition,
             CliTypeIdentity.Named(
-                assembly,
+                owner ?? assembly,
                 declaringType[..separator],
                 declaringType[(separator + 1)..],
                 false),

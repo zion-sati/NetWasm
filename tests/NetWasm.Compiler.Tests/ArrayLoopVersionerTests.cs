@@ -345,7 +345,7 @@ public sealed class ArrayLoopVersionerTests
             LoopUnrolling = LoopUnrollingPolicy.Bounded,
         };
         var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), settings);
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings);
         var body = Body(new() { Fixed = [50, 25] });
 
         var result = eliminator.Rewrite(body);
@@ -530,7 +530,7 @@ public sealed class ArrayLoopVersionerTests
             LoopUnrolling = unrolling,
         };
         var eliminator = new ArrayBoundsCheckEliminatorFactory().Create(graphs, stacks,
-            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), settings);
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), NoRuntimeIntrinsics.Instance, settings);
 
         var result = eliminator.Rewrite(Body(new()));
 

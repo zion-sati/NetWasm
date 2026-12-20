@@ -134,7 +134,7 @@ internal sealed class ByRefLoopVersioner(
         if (candidates.Count == 0) return body;
 
         // A copy counts with a counter of its own, which it hands back to the loop's on the way to an exit that reads it.
-        var liveness = CilLocalLiveness.Compute(instructions, indices, candidates.Select(static candidate => candidate.Counter.Counter));
+        var liveness = CilSlotLiveness.Compute(instructions, indices, candidates.Select(static candidate => (false, candidate.Counter.Counter)));
         var replacements = instructions.Select(static instruction => new List<CilInstruction> { instruction }).ToArray();
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
@@ -144,7 +144,7 @@ internal sealed class ByRefLoopVersioner(
             locals.Add(body.Locals[candidate.Counter.Counter]);
             localTypes.Add(body.LocalSignatureTypes[candidate.Counter.Counter]);
             var live = Exits(instructions, indices, candidate.Head, candidate.Back)
-                .Where(exit => liveness.IsLive(candidate.Counter.Counter, exit))
+                .Where(exit => liveness.IsLive((false, candidate.Counter.Counter), exit))
                 .ToHashSet();
             replacements[candidate.Head - 1] = Versioned(body, candidate, copyCounter, live, indices, targets);
             // Other ways into the condition reach the tests too, where the jump before the head did.
@@ -350,6 +350,7 @@ internal sealed class ByRefLoopVersioner(
             {
                 SequencePointOffset = instruction.LineOffset,
                 CallSite = instruction.CallSite,
+                InlinedFrom = instruction.InlinedFrom,
                 Suspends = instruction.Suspends,
             });
             if (marked.Contains(index))

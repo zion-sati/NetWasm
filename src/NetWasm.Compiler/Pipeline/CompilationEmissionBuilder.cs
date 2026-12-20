@@ -177,7 +177,9 @@ internal sealed class CompilationEmissionBuilder(
             preparation.Entry.EntryPoint,
             lowering.Methods,
             analysis.Program.RootMaps,
-            analysis.Program.StaticInitializers,
+            // A type whose starting values the static data holds needs no run of its initializer and no check of it.
+            [.. analysis.Program.StaticInitializers.Where(initializer =>
+                !layouts.Snapshot.StaticData.PreinitializedInitializers.Contains(initializer))],
             preparation.Exports.ToImmutableDictionary(
                 export => export.Name,
                 export => export.Method),

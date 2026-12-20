@@ -20,9 +20,9 @@ public sealed partial class ReceiverFlowSummarizerTests
     private static readonly CliTypeIdentity Object = CliTypeIdentity.Primitive("object", CliValueKind.ManagedReference, isValueType: false);
     private static readonly CliTypeIdentity ObjectReference = CliTypeIdentity.ManagedByReference(Object);
     private static readonly CliTypeIdentity Owner = CliTypeIdentity.Named(Assembly, "Fixtures", "Owner", false);
-    private static readonly CliTypeIdentity SystemObject = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System", "Object", false);
+    private static readonly CliTypeIdentity SystemObject = CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Object", false);
     private static readonly CliTypeIdentity Helpers =
-        CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Runtime.CompilerServices", "AsyncHelpers", false);
+        CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Runtime.CompilerServices", "AsyncHelpers", false);
 
     // A copy from a local's address, and from a by-reference parameter's, flows from what those locations hold; a copy
     // from an array element's address, which has no node, is bounded.
@@ -112,10 +112,53 @@ public sealed partial class ReceiverFlowSummarizerTests
             edge.Target.Kind is FlowNodeKind.Result or FlowNodeKind.Return);
     }
 
+    // Unsafe.As<T>(object) is its argument, which the caller claims is a T: the result is the argument's node, recorded as
+    // reinterpreted. A program's own Unsafe, such as a polyfill, is an ordinary call whose As does whatever it wrote.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnsafeAsOfAnObjectIsItsArgumentReinterpreted(bool coreLib)
+    {
+        var signature = new MethodSignatureModel(Object, [Object]);
+        var asObject = new MethodInstanceModel(new(new(Assembly, 2), new(Assembly, 0x02000003), "As", true, signature, 1),
+            UnsafeIn(coreLib), [Owner], signature);
+        var summary = Summarize(Method("View", 1, true, Object, Object), [], instruction => instruction.Offset == 1 ? asObject : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.Call, new CilOperand.MethodInstance(asObject)), [Reference]),
+            (I(2, CilOperation.Return), [Reference]));
+
+        Assert.Equal(coreLib, summary.Reinterpretations.Any(reinterpretation => reinterpretation.Item1 == Owner));
+    }
+
+    // Unsafe's results are what the caller claims, not what was stored, so an array one of its methods returns bounds its
+    // elements by nothing; a program's own Unsafe, such as a polyfill, returns what it stored, so the array's declared
+    // element type bounds them.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnArrayUnsafeReturnsBoundsItsElementsOnlyWhenTheProgramWroteUnsafe(bool coreLib)
+    {
+        var items = CliTypeIdentity.SzArray(Owner);
+        var signature = new MethodSignatureModel(items, []);
+        var made = new MethodInstanceModel(new(new(Assembly, 2), new(Assembly, 0x02000003), "Items", true, signature, 0),
+            UnsafeIn(coreLib), [], signature);
+        var summary = Summarize(Method("Read", 1, true, Object), [], instruction => instruction.Offset == 0 ? made : null,
+            (I(0, CilOperation.Call, new CilOperand.MethodInstance(made)), []),
+            (I(1, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)), [Reference]),
+            (I(2, CilOperation.LoadArrayElementReference), [Reference, CliValueKind.I4]),
+            (I(3, CilOperation.Return), [Reference]));
+
+        var element = Assert.Single(summary.Edges, edge => Cause(edge) == "array element");
+        Assert.Equal(coreLib ? [] : [Owner], ((FlowSource.Top)element.Source).Bound.Types);
+    }
+
+    private static CliTypeIdentity UnsafeIn(bool coreLib) => CliTypeIdentity.Named(
+        coreLib ? new AssemblyIdentity(CoreLibrary.Name) : Assembly, "System.Runtime.CompilerServices", "Unsafe", false);
+
     [Fact]
     public void AnAwaitOfARuntimeAsyncCallIsThatMethodsReturnedValue()
     {
-        var task = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Threading.Tasks", "Task`1", false);
+        var task = CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Threading.Tasks", "Task`1", false);
         var callee = Method("Callee", 2, true, task);
         callee = callee with { Definition = callee.Definition with { IsRuntimeAsync = true } };
         var await = Method("Await", 3, true, Object, [task], Helpers);
@@ -137,7 +180,7 @@ public sealed partial class ReceiverFlowSummarizerTests
     [Fact]
     public void AnAwaitOfAnotherTaskIsBounded()
     {
-        var task = CliTypeIdentity.Named(new("System.Private.CoreLib"), "System.Threading.Tasks", "Task`1", false);
+        var task = CliTypeIdentity.Named(new(CoreLibrary.Name), "System.Threading.Tasks", "Task`1", false);
         var await = Method("Await", 3, true, Object, [task], Helpers);
         var summary = Summarize(Method("Caller", 1, true, Object, task), [], instruction => instruction.Offset == 1 ? await : null,
             (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),

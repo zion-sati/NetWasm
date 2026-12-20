@@ -162,11 +162,13 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
             // The loop stays an ordinary element loop: unrolled, folded as a
-            // reduction or vectorized, it has no single load to prove.
+            // reduction, vectorized or read through a reference the loop
+            // moves, it has no single load to prove.
             OptimizationOverrides: new(
                 LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
                 ArrayLoopIdioms: NetWasm.Compiler.ComponentModel.Optimization.ManagedArrayLoopIdioms.Disabled,
-                LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled)));
+                LoopVectorization: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopVectorization.Disabled,
+                LoopStrengthReduction: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopStrengthReduction.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
@@ -183,6 +185,8 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
     // A guard on index + 1 proves the element at index and the one after it.
     [InlineData("for (var i = 0; i + 1 < values.Length; i++) result += values[i] * 3 + values[i + 1];", 2)]
     [InlineData("for (var i = 0; i + 2 < values.Length; i++) result += values[i + 1] + values[i + 2];", 2)]
+    // The guard does not prove these two, and element range versioning does not read a guard on the counter plus an
+    // offset as the counter's range: what follows the counter's load is not its bound alone.
     [InlineData("for (var i = 0; i + 1 < values.Length; i++) result += values[i + 2];", 0)]
     [InlineData("for (var i = 1; i + 1 < values.Length; i++) result += values[i - 1];", 0)]
     // Offsets that leave the int32 range lose their origin.
@@ -219,10 +223,43 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Optimization: FinalWasmOptimization.O3,
-            OptimizationOverrides: new(LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled)));
+            // Strength reduction off: the loops would read their proven elements through a reference the loop moves.
+            OptimizationOverrides: new(
+                LoopUnrolling: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopUnrolling.Disabled,
+                LoopStrengthReduction: NetWasm.Compiler.ComponentModel.Optimization.ManagedLoopStrengthReduction.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
 
         Assert.Equal(proven, method.Body.ArrayBoundsProof?.AccessOffsets.Count ?? 0);
+    }
+
+    // The guard on i + 1 alone proves neither read: planned over the loop as written, with no copy behind a range test.
+    [Theory]
+    [InlineData("for (var i = 0; i + 1 < values.Length; i++) result += values[i + 2];")]
+    [InlineData("for (var i = 1; i + 1 < values.Length; i++) result += values[i - 1];")]
+    public void TheGuardAloneProvesNoReadPastItOrBeforeTheStart(string statement)
+    {
+        using var assets = TestAssets.Create();
+        var assembly = assets.CompileOptimizedSource("ArrayGuardAlone", $$"""
+            public static class EntryPoint
+            {
+                public static int Run(int count)
+                {
+                    var values = new int[count];
+                    var result = 0;
+                    {{statement}}
+                    return result;
+                }
+            }
+            """);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0));
+        var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
+        var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var planner = new ArrayBoundsCheckEliminationPlanner(
+            new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
+
+        Assert.Single(method.Body.Instructions, instruction => instruction.Operation == CilOperation.LoadArrayElement);
+        Assert.Empty(planner.Plan(method.ControlFlow));
     }
 
     [Fact]

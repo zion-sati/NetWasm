@@ -204,10 +204,10 @@ public sealed class ConstantReturnTests
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var flow = Flow();
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(null!, flow, new Registry(null), new Queries(null)));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, null!, new Registry(null), new Queries(null)));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, null!, new Queries(null)));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, new Registry(null), null!));
+        var running = new RunningBodyClassifier(new Registry(null), new Queries(null));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(null!, flow, running));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, null!, running));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
         Assert.Throws<ArgumentNullException>(() => new ConstantReturnProgramReducer(null!, new Recording()));
         Assert.Throws<ArgumentNullException>(() => new ConstantReturnProgramReducer(Finder(), null!));
@@ -296,13 +296,14 @@ public sealed class ConstantReturnTests
     private static CilOperand.MethodInstance Operand(CilMethodBody callee) => new(callee.MethodInstance!);
 
     private static ReachableProgram Program(params CilMethodBody[] bodies) => new(null,
-        bodies.ToImmutableDictionary(body => body.Method.Key, body => Managed(body)), [], [], [], [], [], [],
+        bodies.ToImmutableDictionary(body => body.Method.Key, body => Managed(body)).ToProgramDictionary(), [], [], [], [], [], [],
         ImmutableDictionary<EntityKey, MethodRootMap>.Empty, ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 
     private static ConstantValueFlow Flow() => new(new StackEffectResolver(OperandCalledMethodResolver.Instance));
 
     private static ConstantReturnFinder Finder(Registry? registry = null, Queries? queries = null) =>
-        new(new ControlFlowGraphBuilderFactory().Create(), Flow(), registry ?? new Registry(null), queries ?? new Queries(null));
+        new(new ControlFlowGraphBuilderFactory().Create(), Flow(),
+            new RunningBodyClassifier(registry ?? new Registry(null), queries ?? new Queries(null)));
 
     private sealed class Queries(EntityKey? query) : IProgramFactQueries
     {

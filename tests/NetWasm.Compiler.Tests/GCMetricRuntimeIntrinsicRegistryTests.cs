@@ -19,7 +19,7 @@ public sealed class GCMetricRuntimeIntrinsicRegistryTests
         string methodName,
         RuntimeIntrinsic expected)
     {
-        var assembly = new AssemblyIdentity("GCMetricIntrinsicTests");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var declaringType = new EntityKey(assembly, 1);
         var method = new MethodDefinitionModel(
             new EntityKey(assembly, 2),

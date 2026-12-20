@@ -502,6 +502,7 @@ internal sealed class NonEscapingAllocationReplacer(
                 {
                     OriginalOffset = instruction.SourceOffset,
                     CallSite = kept ? instruction.CallSite : 0,
+                    InlinedFrom = instruction.InlinedFrom,
                     Suspends = kept && instruction.Suspends,
                 });
             }

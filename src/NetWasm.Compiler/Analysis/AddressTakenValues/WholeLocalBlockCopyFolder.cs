@@ -199,7 +199,7 @@ internal sealed class WholeLocalBlockCopyFolder(
     // AsPointer<T>(ref readonly T): the address they are given, as another type.
     private bool IsView(CilInstruction instruction) => _calledMethods.Resolve(instruction) is
     {
-        DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+        DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
         Definition: { IsStatic: true, Name: "As" or "AsRef" or "AsPointer" } definition,
         Signature.ParameterTypes: [CliValueKind.ManagedAddress],
     } && (definition.Name != "As" || definition.GenericArity == 2);
@@ -228,7 +228,7 @@ internal sealed class WholeLocalBlockCopyFolder(
                 case { Operation: CilOperation.Call } when _calledMethods.Resolve(instructions[index]) is
                 {
                     Definition: { Name: "SizeOf", IsStatic: true },
-                    DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+                    DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
                     MethodArguments: [var argument],
                 }:
                     chain.Add(index);

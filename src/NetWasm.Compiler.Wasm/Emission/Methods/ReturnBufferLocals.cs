@@ -21,72 +21,10 @@ internal sealed record ReturnLanePlan(ImmutableHashSet<int> Locals, ImmutableHas
     ImmutableHashSet<int> Addresses, ImmutableDictionary<int, int> Stores, ImmutableDictionary<int, int> Loads,
     ImmutableHashSet<int> Clears);
 
-// A method returning a value type writes it through the buffer its caller passes first. An inlined constructor builds the
-// value in a local (`ldloca V; initobj`, then field stores through `ldloca V`) that `ldloc V; ret` copies out, so the
-// local needs a value frame, zeroed on entry, then zeroed again by initobj. Where every reference to V lies in the
-// returning block, the first is that initobj, every other `ldloca V` reaches only a field store or load or initobj, the
-// only load of V is the one the ret takes, and no safepoint holds V (a collection never reads it), V lives in the buffer:
-// its address is the function's first parameter, it needs no frame, and the ret copies nothing.
+// The returned locals kept in the return shape's lanes (FindLanes); the one kept in the caller's buffer is
+// ReturnBufferLocalFinder's.
 internal static class ReturnBufferLocals
 {
-    public static ReturnBufferLocal? Find(StructuredMethod method, MethodRootMap roots)
-    {
-        ArgumentNullException.ThrowIfNull(roots);
-        if (FindShape(method) is not { } found) return null;
-        // A collection never reads V.
-        if (roots.Safepoints.Values.Any(point => point.Roots.Concat(point.ConstructorCallRoots)
-                .Any(source => source.Kind == RootSourceKind.Local && source.Index == found.Local)))
-        {
-            return null;
-        }
-        return found;
-    }
-
-    // The local's shape alone, without asking whether a collection reads it.
-    private static ReturnBufferLocal? FindShape(StructuredMethod method)
-    {
-        ArgumentNullException.ThrowIfNull(method);
-        var signature = method.Header.MethodInstance?.Signature ?? method.Header.Method.Signature;
-        if (signature.ReturnSignatureType.StackKind != CliValueKind.ValueType) return null;
-        ReturnBufferLocal? found = null;
-        foreach (var block in method.Blocks.Values)
-        {
-            if (block.Exit is not StructuredTerminalExit { Instruction: { Operation: CilOperation.Return } ret }) continue;
-            if (found is not null || block.Instructions.IsEmpty ||
-                block.Instructions[^1] is not { Operation: CilOperation.LoadLocal } load ||
-                !method.InstructionEntryStacks.TryGetValue(ret.Offset, out var stack) || stack is not [CliValueKind.ValueType])
-            {
-                return null;
-            }
-            // The ret's stack holds a value type, so the local the load pushes is one.
-            found = new(CilOperandReader.GetIndex(load), load.Offset, ret.Offset);
-        }
-        if (found is null) return null;
-        var home = method.Blocks.Values.Single(block => block.Exit is StructuredTerminalExit { Instruction.Offset: var at } &&
-            at == found.Return);
-        if (method.Blocks.Values.Any(block => block != home && block.Instructions.Any(instruction => Refers(instruction, found.Local))))
-            return null;
-        var instructions = home.Instructions;
-        var first = instructions.IndexOf(instructions.First(instruction => Refers(instruction, found.Local)));
-        if (instructions[first].Operation != CilOperation.LoadLocalAddress ||
-            first + 1 >= instructions.Length || instructions[first + 1].Operation != CilOperation.InitializeObject)
-        {
-            return null;
-        }
-        for (var index = first; index < instructions.Length - 1; index++)
-        {
-            var instruction = instructions[index];
-            if (!Refers(instruction, found.Local)) continue;
-            if (instruction.Operation != CilOperation.LoadLocalAddress ||
-                Consumer(method, instructions, index) is not (CilOperation.StoreField or CilOperation.LoadField or
-                    CilOperation.InitializeObject))
-            {
-                return null;
-            }
-        }
-        return found;
-    }
-
     // Where the method returns the value in results, each returned local of that shape lives in the return
     // shape's scratch locals (lanes): its address pushes push nothing, its field stores and loads use the lanes, its
     // initobj clears them, and the ret returns them. Each returning block is taken alone: its local is referenced only
@@ -182,17 +120,7 @@ internal static class ReturnBufferLocals
             addresses.ToImmutable(), stores.ToImmutable(), loads.ToImmutable(), clears.ToImmutable());
     }
 
-    private static bool Refers(CilInstruction instruction, int local) =>
+    internal static bool Refers(CilInstruction instruction, int local) =>
         instruction.Operation is CilOperation.LoadLocal or CilOperation.StoreLocal or CilOperation.LoadLocalAddress &&
         CilOperandReader.GetIndex(instruction) == local;
-
-    // The instruction that pops what the one at index pushed: the first after it whose exit height falls to its entry's.
-    // The block ends with `ldloc V` on an empty stack (the ret takes only V), so one before that load always does.
-    private static CilOperation Consumer(StructuredMethod method, ImmutableArray<CilInstruction> instructions, int index)
-    {
-        var entry = method.InstructionEntryStacks[instructions[index].Offset].Length;
-        var next = index + 1;
-        while (method.InstructionEntryStacks[instructions[next + 1].Offset].Length > entry) next++;
-        return instructions[next].Operation;
-    }
 }

@@ -59,6 +59,9 @@ listed after the table.
 | `NetWasmManagedConditionalStoreMerging` | Stores once to a field that both arms of an `if` store to. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantArgumentPropagation` | Specializes a method for constant arguments every caller passes. | `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedConstantCallFolding` | Folds string and UTF-8 comparisons of constants at compile time. | `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedConstantMathFolding` | Computes `MathF.Sin`, `MathF.Cos` and `MathF.Tan` of a constant while compiling, bit for bit as the runtime's C library computes them, for any constant below 2^28·π/2 (about 4.2e8) in magnitude. A rotation of a constant (`Matrix4x4.CreateRotationX`, `Quaternion` and the others) folds too where `MathF.SinCos` is inlined into it. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedDeadLoopDeletion` | Removes a loop that always finishes and whose work nothing reads: one that cannot throw, writes only its method's locals, calls only methods without effects, and leaves no value used after it. A loop that might run forever, throw or start a type's static constructor stays. A loop that ends only once its counter wraps around, as `for (long i = 0; i != n; i++) { }` does for a negative `n`, ends in a known number of iterations and goes, as it does under LLVM's loop deletion; see [When levels behave differently](#when-levels-behave-differently). | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedDeadValueElimination` | Removes a value nothing reads, and a store to a local that no later code reads, when computing the value cannot throw or have another effect: arithmetic that cannot overflow or divide by zero, pure `Math` calls, and reads of locals, arguments and constants. A division that may throw, checked arithmetic, an array element or field read, a static field read (which may run a static constructor) and a call with effects stay; such a call's unread result is dropped. A call whose result nothing reads goes when its method only computes and returns: it cannot throw, writes only its own locals, starts no static constructor, has no `try` block, holds no lock, ends every loop it runs and calls only such methods. Such a method counts only when it is static and takes only numbers, `NoInlining` or not: a call that passes `this`, an object, a reference or a struct stays, as desktop .NET keeps such an argument alive until the call. A method with a `try` block is left as written. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDevirtualization` | Calls the implementation directly when the object's exact type is known. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedDispatcherElimination` | Structures reducible control flow without a dispatch loop. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedEmptyFinallyRemoval` | Removes `finally` handlers left with nothing to run. | `O1`, `O2`, `O3`, `Os`, `Oz` |
@@ -83,8 +86,10 @@ listed after the table.
 | `NetWasmManagedScalarCallPreservation` | Plans how long numeric values in a method stay live across calls, so the engine spills fewer registers around them. | `O3` |
 | `NetWasmManagedStaticArrayPopulationElimination` | Builds a static array of constant elements as data instead of running the code that fills it. | `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedStaticDataViewElimination` | Reads a `ReadOnlySpan<T>` over constant data directly, without building the span. | `O2`, `O3`, `Oz` |
+| `NetWasmManagedStaticPreinitialization` | Starts a type whose static constructor only stores constants in its own static fields (numbers, `bool`, `char`, enums, `null` and string literals) with those values in the static data, as Native AOT preinitializes it: the constructor never runs and nothing checks that it ran. A generic type, a field with data of its own, a native-sized integer and a constructor that does anything else keep the constructor and its checks. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedStructScalarReplacement` | Splits a struct local used field by field into a local per field. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedSwitchBitTests` | Tests a bit mask for a `switch` with one or two targets. | `O1`, `O2`, `O3`, `Os`, `Oz` |
+| `NetWasmManagedTailRecursionElimination` | Turns a static method's call of itself just before it returns into a branch back to its start, so recursion of that form needs no stack. | `O1`, `O2`, `O3`, `Os`, `Oz` |
 | `NetWasmManagedUnwrittenStaticFieldFolding` | Reads a static field no code writes as its default value. | Every level |
 
 `None` and `O0` turn every one of them off except
@@ -107,17 +112,26 @@ does.
 
 ## When levels behave differently
 
-A correct program computes the same result at every level, with two kinds of
+A correct program computes the same result at every level, with four kinds of
 exception. Where desktop .NET's own Debug and Release builds behave
 differently, `O0` behaves as a Debug build does and `O1` and above as an
-optimized Release build does. And code that an API documents as undefined may
-give different results at different levels. Each case is listed here with the
+optimized Release build does. Code that an API documents as undefined may
+give different results at different levels. And a loop whose work nothing
+reads is removed at `O1` and above even when it would end only after its
+counter wraps around, so a program that takes 2^32 or 2^64 iterations to get
+past it at `O0` and on desktop .NET gets past it at once. A call to a `NoInlining`
+method that only computes, whose result nothing reads, is removed at `O1` and above, as Mono AOT's LLVM
+removes it, where desktop .NET makes the call; code that times such a call measures nothing.
+Each case is listed here with the
 tests that hold it in place; anything else that differs between levels is a
 bug.
 
 | Case | `O0` | `O1` and above | Desktop .NET | Tests |
 | --- | --- | --- | --- | --- |
 | Frames of inlined methods. An inlined method runs in its caller's frame, so a stack trace leaves it out, and the depth at which the stack runs out changes. | Only `AggressiveInlining` methods are inlined | The optimizer also inlines other methods | Debug inlines only `AggressiveInlining` methods; Release inlines others too | `StackTraceCompilationTests.AnInlinedMethodHasNoFrameOfItsOwn` |
+| A loop whose work nothing reads that ends only once its counter wraps around, such as `for (long i = 0; i != n; i++) { }` with a negative `n` | Runs every iteration | Removed, as LLVM's loop deletion removes it | Runs every iteration | `DeadLoopEliminatorTests.DeadLoopGoes` ("counter that wraps to its bound") |
+| Tail calls of a method to itself. A static method that returns what a call of itself returns, such as `Sum(n - 1, total + n)`, runs as a loop, so the depth at which the stack runs out changes. Some keep their calls at every level: a `NoInlining` method, one with an exception handler or a `fixed` or `stackalloc` local, one whose compiled code can read a local before writing it (each call starts its locals at zero, a loop would not), and one that passes the address of one of its own arguments or locals to a call, such as an `out` or `ref` argument, a struct local whose instance method it calls, or the span over a local that `string + char` makes. | Each call has a frame of its own, and deep recursion runs out of stack | The call becomes a branch back to the method's start, so the recursion runs in one frame | A Debug build keeps every call; optimized Release code loops once tiered compilation has optimized the method, and also keeps the calls of a `NoInlining` method and of one that passes such an address | `SelfTailCallCompilationTests` |
+| A call to a `NoInlining` static method that takes only numbers and only computes and returns, whose result nothing reads | Called | Removed, as LLVM removes it for Mono AOT | Called: the JIT neither inlines nor removes a `NoInlining` call | `LiveInstructionMarkerTests.MarksWhatStays` ("call to an effect-free method only a removed sum reads"), `EffectFreeCallCorpusTests` |
 | [Unsafe code outside its documented contract](spec-deviations.md#unsafe-code-outside-its-documented-contract) | Undefined | Undefined, and may differ from `O0` | Undefined, by the API's documentation | `AliasingMatrixTests`, `FieldFlowSoundnessCorpusTests` |
 
 ## Checking a result

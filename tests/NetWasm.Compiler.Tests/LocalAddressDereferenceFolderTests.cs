@@ -10,7 +10,7 @@ using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Tests;
 
-// The accesses through a primitive or vector local's address that the folder
+// The accesses through a primitive, vector or reference local's address that the folder
 // turns into the local's own load or store, and those it leaves alone.
 // Compilation tests reach it through inlined receivers and out parameters.
 public sealed class LocalAddressDereferenceFolderTests
@@ -21,6 +21,8 @@ public sealed class LocalAddressDereferenceFolderTests
     private static readonly CliTypeIdentity Vector = CliTypeIdentity.GenericInstantiation(
         CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Int32]);
     private static readonly CliTypeIdentity Other = CliTypeIdentity.Named(Assembly, "Fixture", "Other", isValueType: true);
+    private static readonly CliTypeIdentity Shape = CliTypeIdentity.Named(Assembly, "Fixture", "Shape", isValueType: false);
+    private static readonly CliTypeIdentity Text = CliTypeIdentity.Named(Assembly, "Fixture", "Text", isValueType: false);
     private static readonly CliTypeIdentity Single = CliTypeIdentity.Primitive("f4", CliValueKind.F4);
     private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
     private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
@@ -214,6 +216,142 @@ public sealed class LocalAddressDereferenceFolderTests
         Assert.Same(body, Folder().Rewrite(body));
     }
 
+    // A reference variable cleared through its address, as an inlined enumerator's `_current = default` or an out
+    // parameter's clear leaves it, stores null to the variable.
+    [Theory]
+    [InlineData(CilOperation.LoadLocalAddress)]
+    [InlineData(CilOperation.LoadArgumentAddress)]
+    public void ClearingAReferenceVariableStoresNull(CilOperation load)
+    {
+        var argument = load == CilOperation.LoadArgumentAddress;
+        // The argument's method returns an int.
+        Func<CilBuilder, CilBuilder> write = code =>
+        {
+            code.Local(load, 0).Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Shape));
+            return (argument ? code.Op(CilOperation.LoadInt32, 0) : code).Return();
+        };
+        var body = argument
+            ? ArgumentBody(new MethodDefinitionModel(new(Assembly, 0x06000009), new(Assembly, 0x02000100), "Clear", true,
+                new MethodSignatureModel(Int32, [Shape]), 1), null, write)
+            : Body([Shape], write);
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.LoadNull, argument ? CilOperation.StoreArgument : CilOperation.StoreLocal,
+                .. argument ? [CilOperation.LoadInt32] : Array.Empty<CilOperation>(), CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+        Assert.Equal(new CilOperand.Index(0), rewritten.Instructions[1].Operand);
+    }
+
+    // A generic out parameter's `value = found`, instantiated over a reference type and inlined, is a stobj of the
+    // variable's own type through its address: it becomes the variable's store, and a read its load.
+    [Fact]
+    public void AReferenceVariablesOwnTypeLoadAndStoreFold()
+    {
+        var body = Body([Shape], code => code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadNull)
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Shape))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Shape))
+            .Op(CilOperation.Pop).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadNull, CilOperation.StoreLocal, CilOperation.Nop, CilOperation.LoadLocal,
+                CilOperation.Pop, CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+    }
+
+    // A reference's load naming another type stays; so does a clear of a struct local, whose kind no matcher takes.
+    [Theory]
+    [InlineData(CilOperation.LoadObject)]
+    [InlineData(CilOperation.InitializeObject)]
+    public void OtherAccessesOfAReferenceOrStructStay(CilOperation access)
+    {
+        var local = access == CilOperation.InitializeObject ? Other : Shape;
+        var body = Body([local], code => access == CilOperation.LoadObject
+            ? code.Local(CilOperation.LoadLocalAddress, 0).Op(access, new CilOperand.TypeIdentity(Text)).Op(CilOperation.Pop).Return()
+            : code.Local(CilOperation.LoadLocalAddress, 0).Op(access, new CilOperand.TypeIdentity(local)).Return());
+
+        Assert.Same(body, Folder().Rewrite(body));
+    }
+
+    // In a method with a local that folds, a struct local's clear, whose kind no matcher takes, stays.
+    [Fact]
+    public void AStructsClearStaysBesideALocalThatFolds()
+    {
+        var body = Body([Int32, Other], code => code
+            .Local(CilOperation.LoadLocalAddress, 1).Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Other))
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32))
+            .Op(CilOperation.Pop).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.LoadLocalAddress, CilOperation.InitializeObject, CilOperation.Nop, CilOperation.LoadLocal, CilOperation.Pop,
+                CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+    }
+
+    // A narrow local read twice folds both reads.
+    [Fact]
+    public void BothReadsOfANarrowLocalFold()
+    {
+        var narrow = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
+        var body = Body([narrow], code => code
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(narrow)).Op(CilOperation.Pop)
+            .Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(narrow)).Op(CilOperation.Pop)
+            .Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(
+            [CilOperation.Nop, CilOperation.LoadLocal, CilOperation.Pop, CilOperation.Nop, CilOperation.LoadLocal, CilOperation.Pop,
+                CilOperation.Return],
+            rewritten.Instructions.Select(static instruction => instruction.Operation));
+    }
+
+    // Only a whole access through an Unsafe.As view is the variable's: a field read through the view stays, and so does
+    // a whole access through a view of a duplicated address, which the view's producer does not name.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AViewsFieldReadOrADuplicatedViewStays(bool duplicated)
+    {
+        var owner = CliTypeIdentity.Named(new AssemblyIdentity(CoreLibrary.Name), "System.Runtime.CompilerServices", "Unsafe",
+            isValueType: false);
+        var signature = new MethodSignatureModel(CliTypeIdentity.ManagedByReference(Vector),
+            [CliTypeIdentity.ManagedByReference(Vector4)]);
+        var view = new MethodInstanceModel(
+            new MethodDefinitionModel(new(Assembly, 0x06000009), new(Assembly, 0x02000101), "As", true, signature, 1)
+            {
+                GenericArity = 2,
+            },
+            owner, [Vector4, Vector], signature);
+        var body = Body([Vector4], code => duplicated
+            ? code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Duplicate)
+                .Op(CilOperation.Call, new CilOperand.MethodInstance(view))
+                .Op(CilOperation.LoadObject, new CilOperand.TypeIdentity(Vector)).Op(CilOperation.Pop).Op(CilOperation.Pop).Return()
+            : code.Local(CilOperation.LoadLocalAddress, 0).Op(CilOperation.Call, new CilOperand.MethodInstance(view))
+                .Op(CilOperation.LoadField, ValueField(Vector, UInt64)).Op(CilOperation.Pop).Return());
+
+        Assert.Same(body, Folder().Rewrite(body));
+    }
+
+    // A matcher that takes an initobj must give the zero it stores: one that gives none is a matcher's fault, which
+    // fails rather than folding the clear into nothing.
+    [Fact]
+    public void AnInitobjMatchedWithoutAZeroFails()
+    {
+        var body = Body([Int32], code => code.Local(CilOperation.LoadLocalAddress, 0)
+            .Op(CilOperation.InitializeObject, new CilOperand.TypeIdentity(Int32)).Return());
+
+        var failure = Assert.Throws<InvalidOperationException>(() =>
+            Folder(new AddressedVariableAccessMatcherRegistry([new ValueOnlyMatcher()])).Rewrite(body));
+
+        Assert.Equal("An initobj through the address of a I4 variable matched with no zero to store.", failure.Message);
+    }
+
     // An inlined Int32 method reads the receiver's m_value through its address.
     [Fact]
     public void ReadingAPrimitivesValueFieldLoadsTheLocal()
@@ -330,6 +468,34 @@ public sealed class LocalAddressDereferenceFolderTests
         var rewritten = Folder().Rewrite(body);
 
         Assert.Equal(folds ? CilOperation.StoreLocal : CilOperation.StoreObject, rewritten.Instructions[2].Operation);
+    }
+
+    // Unsafe.As over a vector local's address views it as another vector of the same width, so a whole store through
+    // the view is the local's store. A program's own Unsafe, such as a polyfill, returns whatever address it wrote: the
+    // store stays a store through that address.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OnlyCoreLibsUnsafeAsViewsTheLocal(bool coreLib)
+    {
+        var owner = CliTypeIdentity.Named(coreLib ? new AssemblyIdentity(CoreLibrary.Name) : Assembly,
+            "System.Runtime.CompilerServices", "Unsafe", isValueType: false);
+        var signature = new MethodSignatureModel(CliTypeIdentity.ManagedByReference(Vector),
+            [CliTypeIdentity.ManagedByReference(Vector4)]);
+        var view = new MethodInstanceModel(
+            new MethodDefinitionModel(new(Assembly, 0x06000009), new(Assembly, 0x02000101), "As", true, signature, 1)
+            {
+                GenericArity = 2,
+            },
+            owner, [Vector4, Vector], signature);
+        var body = Body([Vector4], code => code.Local(CilOperation.LoadLocalAddress, 0)
+            .Op(CilOperation.Call, new CilOperand.MethodInstance(view))
+            .Op(CilOperation.DefaultValue, new CilOperand.TypeIdentity(Vector))
+            .Op(CilOperation.StoreObject, new CilOperand.TypeIdentity(Vector)).Return());
+
+        var rewritten = Folder().Rewrite(body);
+
+        Assert.Equal(coreLib ? CilOperation.StoreLocal : CilOperation.StoreObject, rewritten.Instructions[3].Operation);
     }
 
     // A Vector3 local is 12 bytes wide: its own view folds, and a Vector3
@@ -566,22 +732,28 @@ public sealed class LocalAddressDereferenceFolderTests
         var program = new Program();
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
-        var lanes = new VectorLaneFields(program, program);
+        var matchers = Matchers(program);
         var origins = new StackValueOriginAnalysis();
 
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(null!, stacks, lanes, origins, true));
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, null!, lanes, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(null!, stacks, matchers, origins, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, null!, matchers, origins, true));
         Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, null!, origins, true));
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, lanes, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, matchers, null!, true));
     }
 
-    private static LocalAddressDereferenceFolder Folder()
+    private static LocalAddressDereferenceFolder Folder() => Folder(Matchers(new Program()));
+
+    private static LocalAddressDereferenceFolder Folder(IAddressedVariableAccessMatcherResolver matchers)
     {
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new VectorLaneFields(program, program), new StackValueOriginAnalysis(), enabled: true);
+            matchers, new StackValueOriginAnalysis(), enabled: true);
     }
+
+    private static AddressedVariableAccessMatcherRegistry Matchers(Program program) =>
+        new([new PrimitiveVariableAccessMatcher(), new VectorVariableAccessMatcher(new VectorLaneFields(program, program)),
+            new ReferenceVariableAccessMatcher()]);
 
     private static CilMethodBody Body(CliTypeIdentity[] locals, Func<CilBuilder, CilBuilder> write)
     {
@@ -591,6 +763,13 @@ public sealed class LocalAddressDereferenceFolderTests
         {
             LocalSignatureTypes = [.. locals],
         };
+    }
+
+    private sealed class ValueOnlyMatcher : IAddressedVariableAccessMatcher
+    {
+        public ImmutableArray<CliValueKind> Kinds { get; } = [CliValueKind.I4];
+
+        public WholeVariableAccess? Match(CilInstruction access, CliTypeIdentity variable) => WholeVariableAccess.Value;
     }
 
     private sealed class Program : ITypeDefinitionResolver, IFieldRepository, ITypeRepository, IMethodRepository

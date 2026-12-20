@@ -108,6 +108,7 @@ public sealed class ReadOnlySpanDataResolverTests
     [Theory]
     [InlineData(ResolverFault.NullTarget)]
     [InlineData(ResolverFault.DeclaringAssembly)]
+    [InlineData(ResolverFault.ProgramsOwnHelpers)]
     [InlineData(ResolverFault.DeclaringName)]
     [InlineData(ResolverFault.MethodName)]
     [InlineData(ResolverFault.Instance)]
@@ -147,6 +148,8 @@ public sealed class ReadOnlySpanDataResolverTests
         None,
         NullTarget,
         DeclaringAssembly,
+        // A program's own RuntimeHelpers, such as a polyfill, whose CreateSpan returns whatever it wrote.
+        ProgramsOwnHelpers,
         DeclaringName,
         MethodName,
         Instance,
@@ -231,16 +234,17 @@ public sealed class ReadOnlySpanDataResolverTests
                     ? "OtherHandle"
                     : "RuntimeFieldHandle",
                 isValueType: true);
+            var helpersAssembly = fault == ResolverFault.ProgramsOwnHelpers ? other : core;
             var runtimeHelpers = CliTypeIdentity.Named(
-                fault == ResolverFault.DeclaringAssembly ? other : core,
+                fault is ResolverFault.DeclaringAssembly or ResolverFault.ProgramsOwnHelpers ? other : core,
                 "System.Runtime.CompilerServices",
                 fault == ResolverFault.DeclaringName
                     ? "OtherHelpers"
                     : "RuntimeHelpers",
                 isValueType: false);
             var definition = new MethodDefinitionModel(
-                new(core, 1),
-                new(core, 2),
+                new(helpersAssembly, 1),
+                new(helpersAssembly, 2),
                 fault == ResolverFault.MethodName ? "Other" : "CreateSpan",
                 fault != ResolverFault.Instance,
                 MethodSignatureModel.Create(

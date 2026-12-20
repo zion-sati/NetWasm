@@ -87,6 +87,7 @@ internal static class RuntimeIntrinsicEmitterTestFactory
             RuntimeIntrinsic.RandomSeed => new RandomSeedIntrinsicEmitter(runtimeImports),
             RuntimeIntrinsic.ReportDispatchMiss => new ReportDispatchMissIntrinsicEmitter(runtimeImports),
             RuntimeIntrinsic.NativeMemoryClear => new NativeMemoryClearIntrinsicEmitter(),
+            RuntimeIntrinsic.InBoundsIndex => new InBoundsIndexIntrinsicEmitter(),
             RuntimeIntrinsic.NativeMemoryCopy => new NativeMemoryCopyIntrinsicEmitter(),
             RuntimeIntrinsic.NativeMemoryFill => new NativeMemoryFillIntrinsicEmitter(),
             _ => throw new ArgumentOutOfRangeException(nameof(intrinsic)),

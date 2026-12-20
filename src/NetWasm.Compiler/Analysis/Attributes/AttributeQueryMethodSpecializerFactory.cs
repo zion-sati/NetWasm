@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using System;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
@@ -13,8 +14,11 @@ namespace NetWasm.Compiler.Analysis.Attributes;
 // Abstract Factory: compose bounded attribute lowering for one compilation.
 // Metadata selection, provenance, construction and rewriting stay in their actors.
 internal sealed class AttributeQueryMethodSpecializerFactory(
-    IMetadataCompilationMaterializationFactory materializations) : IAttributeQueryMethodSpecializerFactory
+    IMetadataCompilationMaterializationFactory materializations,
+    ITypeNamesakeResolver namesakes) : IAttributeQueryMethodSpecializerFactory
 {
+    private readonly ITypeNamesakeResolver _namesakes = namesakes ?? throw new ArgumentNullException(nameof(namesakes));
+
     public AttributeQueryServices Create(
         IMethodSpecializer specializer,
         MetadataCompilationSnapshot metadata,
@@ -196,7 +200,9 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         Constants.IReachableProgramReducer ValidatedPropertyTables()
         {
             const string Namespace = "System.ComponentModel.DataAnnotations.";
-            var table = metadata.Types.SingleOrDefault(type => type.FullName == Namespace + "ValidatedPropertyTable");
+            var table = _namesakes.Resolve(
+                [.. metadata.Types.Where(type => type.FullName == Namespace + "ValidatedPropertyTable")],
+                "System.ComponentModel.Annotations");
             TypeDefinitionModel? Sibling(string name) => table is null ? null : metadata.Types.SingleOrDefault(type =>
                 type.Key.Assembly == table.Key.Assembly && type.FullName == Namespace + name);
             if (Sibling("ValidationAttribute") is not { } validation || Sibling("DisplayAttribute") is not { } display ||

@@ -189,7 +189,7 @@ public sealed class TypeRelationshipKeyResolverTests
         var unremembering = new UnrememberedTypeRelationshipClassifierFactory().Create(
             new Finder(), new Definitions(), new Identities(), new Interfaces(), bases);
         var remembering = new TypeRelationshipClassifierFactory().Create(
-            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(), new TypeNumbering());
+            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(), new TypePairMemo());
 
         var first = unremembering.Classify(Dog, Animal);
         var computed = bases.Calls;
@@ -200,6 +200,28 @@ public sealed class TypeRelationshipKeyResolverTests
         // An array pair classifies its elements on the way, and remembers them.
         Assert.True(unremembering.Classify(CliTypeIdentity.SzArray(Dog), CliTypeIdentity.SzArray(Animal))
             .IsAssignmentCompatible);
+    }
+
+    // The compile's classifier and its recall share one memo: what the classifier classified is recalled as it answered,
+    // the elements of an array pair too, and a pair it never classified is not.
+    [Fact]
+    public void ClassifiedPairsAreRecalledFromTheSharedMemo()
+    {
+        var memo = new TypePairMemo();
+        var classifier = new TypeRelationshipClassifierFactory().Create(
+            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(), memo);
+        var recall = new RememberedTypeRelationships(memo);
+
+        Assert.False(recall.TryRecall(Dog, Animal, out _));
+        var classified = classifier.Classify(CliTypeIdentity.SzArray(Dog), CliTypeIdentity.SzArray(Animal));
+
+        Assert.True(recall.TryRecall(CliTypeIdentity.SzArray(Dog), CliTypeIdentity.SzArray(Animal), out var recalled));
+        Assert.Equal(classified, recalled);
+        Assert.True(recall.TryRecall(Dog, Animal, out var element));
+        Assert.True(element.IsAssignmentCompatible);
+        Assert.False(recall.TryRecall(Animal, Dog, out _));
+        Assert.Throws<ArgumentNullException>(() => new TypeRelationshipClassifierFactory().Create(
+            new Finder(), new Definitions(), new Identities(), new Interfaces(), new Bases(), null!));
     }
 
     [Fact]

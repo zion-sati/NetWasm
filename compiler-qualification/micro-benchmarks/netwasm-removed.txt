@@ -1,0 +1,14 @@
+# Cases whose measured work NetWasm's optimizer removes at O1 and above, where desktop .NET does it: each times a loop
+# whose calls to static NoInlining methods that only compute (IfStatements' Consume and its *Inner methods) go, as
+# Mono AOT's LLVM removes them. They carry a double dagger and stay out of both means.
+# The Array cases keep their array reads and bounds checks; only the branches and calls they measure go.
+IfStatements.IfStatements.Single()
+IfStatements.IfStatements.And()
+IfStatements.IfStatements.AndAnd()
+IfStatements.IfStatements.AndAndAnd()
+IfStatements.IfStatements.Or()
+IfStatements.IfStatements.OrOr()
+IfStatements.IfStatements.AndOr()
+IfStatements.IfStatements.SingleArray()
+IfStatements.IfStatements.AndArray()
+IfStatements.IfStatements.OrArray()

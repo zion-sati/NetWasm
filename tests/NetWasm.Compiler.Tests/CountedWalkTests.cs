@@ -27,6 +27,12 @@ public sealed class CountedWalkTests
     public void AWalkIsOneTheInstructionBeforeItsHeadFallsInto(CilOperation before, bool found) =>
         Assert.Equal(found ? 1 : 0, CountedWalks.Find(Walk(before), new OperandMethods()).Count());
 
+    // A program's own System.Runtime.CompilerServices.Unsafe, such as a polyfill, steps the address however it wrote, so
+    // its Add makes no walk.
+    [Fact]
+    public void AProgramsOwnUnsafeAddMakesNoWalk() =>
+        Assert.Empty(CountedWalks.Find(Walk(CilOperation.Nop, Assembly), new OperandMethods()));
+
     [Fact]
     public void TheWalkUnrollerRequiresItsResolvers()
     {
@@ -51,7 +57,7 @@ public sealed class CountedWalkTests
 
     // before, then do { sum += *p; p = ref Unsafe.Add(ref p, 1); n--; } while (n != 0),
     // with p in local 0, sum in local 1 and n in local 2.
-    private static CilMethodBody Walk(CilOperation before)
+    private static CilMethodBody Walk(CilOperation before, AssemblyIdentity? unsafeOwner = null)
     {
         CilInstruction[] code =
         [
@@ -60,7 +66,7 @@ public sealed class CountedWalkTests
             I(CilOperation.LoadObject, new CilOperand.TypeIdentity(Int32)), I(CilOperation.Add),
             I(CilOperation.StoreLocal, new CilOperand.Index(1)),
             I(CilOperation.LoadLocal, new CilOperand.Index(0)), I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
-            I(CilOperation.Call, new CilOperand.MethodInstance(UnsafeAdd())), I(CilOperation.StoreLocal, new CilOperand.Index(0)),
+            I(CilOperation.Call, new CilOperand.MethodInstance(UnsafeAdd(unsafeOwner))), I(CilOperation.StoreLocal, new CilOperand.Index(0)),
             I(CilOperation.LoadLocal, new CilOperand.Index(2)), I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
             I(CilOperation.Subtract), I(CilOperation.StoreLocal, new CilOperand.Index(2)),
             I(CilOperation.LoadLocal, new CilOperand.Index(2)), I(CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
@@ -79,12 +85,12 @@ public sealed class CountedWalkTests
         new(0, 0, operation, operand ?? new CilOperand.None());
 
     // Unsafe.Add<int>(ref int, int).
-    private static MethodInstanceModel UnsafeAdd()
+    private static MethodInstanceModel UnsafeAdd(AssemblyIdentity? owner = null)
     {
         var signature = MethodSignatureModel.Create(Reference, Reference, Int32);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000002), new(Assembly, 0x02000002), "Add", true, signature, 1);
-        return new(definition, CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "Unsafe", isValueType: false),
-            ImmutableArray.Create(Int32), signature);
+        return new(definition, CliTypeIdentity.Named(owner ?? new AssemblyIdentity(CoreLibrary.Name), "System.Runtime.CompilerServices", "Unsafe",
+            isValueType: false), ImmutableArray.Create(Int32), signature);
     }
 
     private sealed class NoVectorMethods : IVectorLoopMethodResolver

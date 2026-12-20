@@ -42,7 +42,7 @@ internal sealed class BitCastCallRewriter(
                 calledMethods.Resolve(instruction) is not
                 {
                     Definition: { Name: "BitCast", IsStatic: true },
-                    DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+                    DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
                     MethodArguments: [var from, var to],
                 })
             {

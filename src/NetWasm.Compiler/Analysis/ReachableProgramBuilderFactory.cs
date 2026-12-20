@@ -18,6 +18,7 @@ internal sealed class ReachableProgramBuilderFactory(IAnalysisStepRecorder steps
         IDelegateBindingPlanner delegateBindings,
         IObjectDispatchSharing objectDispatchSharing,
         IDispatchSiteTargetSelector siteTargets,
+        Constants.IPreinitializedTypeResolver preinitializedTypes,
         bool verifiesRoundReuse = false) =>
         new ReachableProgramBuilder(
             allocationCapabilities,
@@ -26,5 +27,6 @@ internal sealed class ReachableProgramBuilderFactory(IAnalysisStepRecorder steps
             objectDispatchSharing,
             siteTargets,
             _steps,
+            preinitializedTypes,
             verifiesRoundReuse);
 }

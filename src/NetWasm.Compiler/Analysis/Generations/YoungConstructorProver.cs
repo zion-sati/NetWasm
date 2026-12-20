@@ -72,8 +72,8 @@ internal sealed class YoungConstructorProver(
                 if (disproven.Add(callee)) pending.Enqueue(callee);
             }
         }
-        var methods = program.Methods.ToBuilder();
-        var constructedMethods = program.ConstructedMethods.ToBuilder();
+        var methods = program.Methods.ToDictionary();
+        var constructedMethods = program.ConstructedMethods.ToDictionary();
         foreach (var method in bodies)
         {
             if (!ConstructorReceivers.IsInstanceConstructor(method.Method) ||
@@ -89,7 +89,11 @@ internal sealed class YoungConstructorProver(
                 constructedMethods[method.Method.CanonicalName] = proven;
             }
         }
-        return program with { Methods = methods.ToImmutable(), ConstructedMethods = constructedMethods.ToImmutable() };
+        return program with
+        {
+            Methods = ProgramCollections.Adopt(methods),
+            ConstructedMethods = ProgramCollections.Adopt(constructedMethods),
+        };
     }
 }
 

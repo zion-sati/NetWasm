@@ -232,6 +232,7 @@ public sealed class ManagedAssembly : IDisposable
         INativeImportBinder nativeBinding,
             INativeVariadicCallPlanner nativeVariadics)
     {
+        RejectEnumsWithoutOneValueField();
         // Sized from the metadata tables, so CoreLib's definitions never rehash.
         var types = new Dictionary<int, TypeDefinitionModel>(Reader.TypeDefinitions.Count);
         var fields = new Dictionary<int, FieldDefinitionModel>(Reader.FieldDefinitions.Count);
@@ -421,12 +422,12 @@ public sealed class ManagedAssembly : IDisposable
                         IsSynchronized = (method.ImplAttributes & MethodImplAttributes.Synchronized) != 0,
                         IsStackTraceHidden = stackTraceHidden,
                         // The JIT honors the attribute only in the core library, whose internal type it is.
-                        IsIntrinsic = Identity.Name == CoreLibraryName && HasIntrinsicAttribute(method),
+                        IsIntrinsic = Identity.Name == CoreLibrary.Name && HasIntrinsicAttribute(method),
                         // The core library's marker is internal to it, as IntrinsicAttribute is, and means something
                         // only where no JavaScript host runs the program.
                         RequiresJavaScriptHost = hostlessImport || unboundJSImport is not null ||
                             !_javaScriptBinding.BindsToHost &&
-                            Identity.Name == CoreLibraryName && HasJavaScriptHostOnlyAttribute(method),
+                            Identity.Name == CoreLibrary.Name && HasJavaScriptHostOnlyAttribute(method),
                         IsDelegateAsynchronousCall =
                             (method.ImplAttributes & MethodImplAttributes.CodeTypeMask) == MethodImplAttributes.Runtime &&
                             methodName is "BeginInvoke" or "EndInvoke",
@@ -1326,7 +1327,6 @@ public sealed class ManagedAssembly : IDisposable
         return ([.. Enumerable.Range(1, count).Select(NotNull)], NotNull(0));
     }
 
-    private const string CoreLibraryName = "NetWasm.CoreLib";
     private const string NullableAttributeName = "System.Runtime.CompilerServices.NullableAttribute";
     private const string NullableContextAttributeName = "System.Runtime.CompilerServices.NullableContextAttribute";
 
@@ -1490,6 +1490,30 @@ public sealed class ManagedAssembly : IDisposable
         isEnum ||
         (typeName is not ("ValueType" or "Enum") &&
          IsValueTypeBase(baseType));
+
+    // An enum keeps its value in its one field named value__. A type based on a type named System.Enum that declares
+    // no such field, or several, is not a valid enum, or its base is a namesake of CoreLib's System.Enum, such as the
+    // program's own; either way it fails here, before a signature naming it is decoded.
+    private void RejectEnumsWithoutOneValueField()
+    {
+        foreach (var handle in Reader.TypeDefinitions)
+        {
+            var definition = Reader.GetTypeDefinition(handle);
+            if (!IsEnumBase(definition.BaseType)) continue;
+            var valueFields = 0;
+            foreach (var field in definition.GetFields())
+            {
+                if (Reader.StringComparer.Equals(Reader.GetFieldDefinition(field).Name, "value__")) valueFields++;
+            }
+            if (valueFields == 1) continue;
+            (var typeNamespace, var typeName) = GetTypeName(handle);
+            throw new CompilerException(new CompilerDiagnostic(
+                DiagnosticCode.UnsupportedMetadata,
+                $"type '{(typeNamespace.Length == 0 ? typeName : typeNamespace + "." + typeName)}' in '{Path}' derives " +
+                $"from a type named System.Enum but declares {valueFields} 'value__' fields, not one: it is not a valid " +
+                "enum, or its base is a namesake of CoreLib's System.Enum, which is not supported"));
+        }
+    }
 
     private bool IsEnumBase(EntityHandle baseType)
     {

@@ -23,6 +23,7 @@ internal sealed class ManagedInliningResolver(
     IMethodInitializationTriggerClassifier initializationTriggers,
     IRuntimeIntrinsicRegistry intrinsics,
     IJoinedLocalAddressesFactory joinedAddresses,
+    IRecursiveInlineClassifier recursion,
     int smallBodyInstructionLimit,
     int leafBodyInstructionLimit,
     int loopBodyInstructionLimit,
@@ -41,6 +42,7 @@ internal sealed class ManagedInliningResolver(
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ??
         throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IRecursiveInlineClassifier _recursion = recursion ?? throw new ArgumentNullException(nameof(recursion));
     private readonly IJoinedLocalAddressesFactory _joinedAddresses = joinedAddresses ??
         throw new ArgumentNullException(nameof(joinedAddresses));
     private readonly CompilerHandledCallClassifier _handledCalls = new(intrinsics!);
@@ -250,7 +252,7 @@ internal sealed class ManagedInliningResolver(
         calls.Inlinable ??= calls.Calls.All(received =>
             MayInline(caller, received.Call, received.Method) &&
             _candidates.GetOrAdd(received.Method.CanonicalName, _ => Examine(received.Method)) is { Allocates: false } candidate &&
-            InstructionCount(candidate.Plan.Body) <= _leafBodyInstructionLimit &&
+            candidate.Plan.Body.NonNopInstructionCount <= _leafBodyInstructionLimit &&
             _receiversInPlace.GetOrAdd(received.Method.CanonicalName,
                 _ => InPlaceReceiver.Uses(candidate.Plan.Body, candidate.Plan.InstructionEntryStacks)));
 
@@ -263,7 +265,7 @@ internal sealed class ManagedInliningResolver(
         !method.Definition.RequiresJavaScriptHost &&
         !_handledCalls.Handles(method) &&
         !(_initializationTriggers.Classify(method.Definition) && !TriggeredByCaller(caller, method)) &&
-        method.CanonicalName != caller.CanonicalName &&
+        !_recursion.Classify(caller, call, method) &&
         HasSupportedCallMetadata(call, method);
 
     // A call that triggers its type's initialization stays a call, except a static method of the caller's own type:
@@ -448,7 +450,7 @@ internal sealed class ManagedInliningResolver(
     // construct a value, as an operator returning a new struct does, when the
     // next round inlines the constructor: that only initializes storage.
     private bool IsLeaf(CilMethodBody body, int ilBytes) =>
-        (InstructionCount(body) <= _leafBodyInstructionLimit ||
+        (body.NonNopInstructionCount <= _leafBodyInstructionLimit ||
             ilBytes <= _leafBodyILBytes) &&
         Enumerable.Range(0, body.Instructions.Length).All(index =>
             body.Instructions[index] is var instruction &&
@@ -463,7 +465,7 @@ internal sealed class ManagedInliningResolver(
     // callee or to a small one that does not allocate, which the next round
     // inlines.
     private bool IsLoopBody(CilMethodBody body) =>
-        InstructionCount(body) is var size &&
+        body.NonNopInstructionCount is var size &&
         size > _leafBodyInstructionLimit && size <= _loopBodyInstructionLimit &&
         body.Instructions.Count(static instruction => instruction.Operand is CilOperand.BranchTarget) <=
             LoopBodyBranchLimit &&
@@ -576,7 +578,7 @@ internal sealed class ManagedInliningResolver(
         {
             return false;
         }
-        var composed = InstructionCount(body);
+        var composed = body.NonNopInstructionCount;
         StackSlotProducers? producers = null;
         IJoinedLocalAddresses? joined = null;
         for (var index = 0; index < body.Instructions.Length; index++)
@@ -622,12 +624,12 @@ internal sealed class ManagedInliningResolver(
             {
                 return false;
             }
-            composed += InstructionCount(callee);
+            composed += callee.NonNopInstructionCount;
         }
         return composed <= limit;
     }
 
-    private bool CountsAsSmall(CilMethodBody body) => InstructionCount(body) <= _smallBodyInstructionLimit;
+    private bool CountsAsSmall(CilMethodBody body) => body.NonNopInstructionCount <= _smallBodyInstructionLimit;
 
     // The callee a static method's body only passes its arguments to, in order and unchanged, when that callee asks to
     // be inlined and has the same signature: `=> Callee(arguments)`, as float.SinCos is to MathF.SinCos. A call to the
@@ -662,9 +664,6 @@ internal sealed class ManagedInliningResolver(
             ? target
             : null;
     }
-
-    private static int InstructionCount(CilMethodBody body) =>
-        body.Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
 
     private bool Allocates(CilMethodBody body, int index) => body.Instructions[index].Operation switch
     {

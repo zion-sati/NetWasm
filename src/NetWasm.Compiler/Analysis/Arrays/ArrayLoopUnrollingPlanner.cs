@@ -104,6 +104,7 @@ internal sealed class ArrayLoopUnrollingPlanner(
 
     // A span element is read or written through the address Unsafe.Add
     // computes, which, as As and AsRef, reads and writes nothing itself.
+    // InBoundsIndex marks an index a versioned loop's test covered and returns it.
     private bool IsNumericBodyInstruction(CilInstruction instruction) => instruction.Operation switch
     {
         >= CilOperation.ConvertInt32 and <= CilOperation.ConvertNumeric => true,
@@ -111,7 +112,8 @@ internal sealed class ArrayLoopUnrollingPlanner(
             CilOperands.Type(instruction.Operand).Shape == CliTypeShape.Primitive,
         CilOperation.Call => _intrinsics.TryGetIntrinsic(CilOperands.MethodKey(instruction.Operand), out var intrinsic) &&
             intrinsic is RuntimeIntrinsic.UnsafeAdd or RuntimeIntrinsic.UnsafeAddByteOffset or RuntimeIntrinsic.UnsafeAs or
-                RuntimeIntrinsic.UnsafeAsRef or RuntimeIntrinsic.UnsafeAsRefManaged or RuntimeIntrinsic.NonZeroAddress,
+                RuntimeIntrinsic.UnsafeAsRef or RuntimeIntrinsic.UnsafeAsRefManaged or RuntimeIntrinsic.NonZeroAddress or
+                RuntimeIntrinsic.InBoundsIndex,
         _ => NumericBodyOperations.Contains(instruction.Operation),
     };
 }

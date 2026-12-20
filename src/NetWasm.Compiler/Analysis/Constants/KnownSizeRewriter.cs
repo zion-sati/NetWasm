@@ -33,7 +33,7 @@ internal sealed class KnownSizeRewriter(ICalledMethodResolver calledMethods, int
                 {
                     {
                         Definition: { Name: "SizeOf", IsStatic: true },
-                        DeclaringType.FullName: "System.Runtime.CompilerServices.Unsafe",
+                        DeclaringType.CoreLibFullName: "System.Runtime.CompilerServices.Unsafe",
                         MethodArguments: [var argument],
                     } => TargetSize(argument),
                     { Definition: { Name: "get_Size", IsStatic: true }, DeclaringType: var declaring }

@@ -52,7 +52,7 @@ public sealed class StructuredNestingStackTests
     [MemberData(nameof(Containers))]
     public void ArrayMetadataCachingPlanCostsNoFrameALevel(StructuredNesting container) =>
         AssertNoFrameALevel(container,
-            method => new ArrayMetadataCachingPlanner(new UnusedArguments()).Plan(method, enabled: true));
+            method => new ArrayMetadataCachingPlanner(new UnusedArguments(), UnmarkedOrigins.Instance).Plan(method, enabled: true));
 
     [Theory]
     [MemberData(nameof(Containers))]

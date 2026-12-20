@@ -32,7 +32,7 @@ internal static class TypeSwitchFoldTestSupport
     }
 
     internal static ReachableProgram ProgramOf(params ManagedMethodBody[] methods) => new(null,
-        methods.ToImmutableDictionary(method => method.Method.Definition.Key),
+        methods.ToImmutableDictionary(method => method.Method.Definition.Key).ToProgramDictionary(),
         [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
         ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, []);
 

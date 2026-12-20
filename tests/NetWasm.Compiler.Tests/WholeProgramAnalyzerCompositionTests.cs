@@ -177,7 +177,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new NetWasm.Compiler.Analysis.NullChecks.ObjectNullCheckEliminatorFactory(),
                 new NetWasm.Compiler.Analysis.NullChecks.ByRefNullCheckEliminatorFactory(),
                 new IntegerCheckEliminatorFactory()),
-            new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory()),
+            new AttributeQueryMethodSpecializerFactory(new MetadataCompilationMaterializationFactory(), new TypeNamesakeResolver()),
             dispatchTargets,
             relationships,
             new TypeRelationshipKeyResolverFactory(),
@@ -501,7 +501,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             ITypeIdentityResolver identities,
             IImplementedInterfaceResolver interfaces,
             IBaseTypeResolver baseTypes,
-            TypeNumbering numbering)
+            TypePairMemo relationships)
         {
             Called = true;
             return new TestTypeRelationshipClassifier();
@@ -582,6 +582,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             IDelegateBindingPlanner delegateBindings,
             IObjectDispatchSharing objectDispatchSharing,
             IDispatchSiteTargetSelector siteTargets,
+            NetWasm.Compiler.Analysis.Constants.IPreinitializedTypeResolver preinitializedTypes,
             bool verifiesRoundReuse = false)
         {
             Called = true;
@@ -592,6 +593,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 objectDispatchSharing,
                 siteTargets,
                 UnrecordedAnalysisSteps.Instance,
+                preinitializedTypes,
                 verifiesRoundReuse);
         }
     }

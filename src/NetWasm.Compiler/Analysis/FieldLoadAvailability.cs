@@ -48,6 +48,11 @@ internal sealed class FieldLoadAvailability
     internal FieldLoadAvailability WithoutSlotFieldsOf(EntityKey definition) =>
         WithoutFirst(_keys.SlotFieldsOf(definition));
 
+    // Without the slots' fields living in that kind of value or a later one, which a store of a whole value may change
+    // through a managed pointer into the memory it writes.
+    internal FieldLoadAvailability WithoutSlotFieldsFrom(FieldContainer container) =>
+        WithoutFirst(_keys.SlotFieldsFrom(container));
+
     // Without the fields of the slot, which a store to the slot changes.
     internal FieldLoadAvailability WithoutFieldsOf(Slot slot) => WithoutSecond(_keys.FieldsOf(slot));
 

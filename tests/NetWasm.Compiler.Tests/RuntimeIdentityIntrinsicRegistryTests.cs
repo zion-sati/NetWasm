@@ -12,7 +12,7 @@ public sealed class RuntimeIdentityIntrinsicRegistryTests
     [Fact]
     public void MapsTheHostFlavorGetterToItsIntrinsic()
     {
-        var assembly = new AssemblyIdentity("CoreLib");
+        var assembly = new AssemblyIdentity(CoreLibrary.Name);
         var typeKey = new EntityKey(assembly, 1);
         var methodKey = new EntityKey(assembly, 2);
         var method = new MethodDefinitionModel(

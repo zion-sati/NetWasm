@@ -859,7 +859,7 @@ internal sealed class ReceiverFlowSummarizer(
                     Origins = returnedOrigins ?? Declared(returned),
                 };
             // Unsafe's results are what the caller claims (Unsafe.As, AsRef), not what was stored: no declared type.
-            Push(Pointing(RawIf(callee.DeclaringType.FullName == "System.Runtime.CompilerServices.Unsafe" ? pushed
+            Push(Pointing(RawIf(callee.DeclaringType.CoreLibFullName == "System.Runtime.CompilerServices.Unsafe" ? pushed
                 : WithDeclared(pushed, returned), returned), returned));
         }
 
@@ -870,7 +870,8 @@ internal sealed class ReceiverFlowSummarizer(
             CliTypeIdentity returned)
         {
             // Object's identity is the primitive one, which has no full name.
-            var declaring = callee.DeclaringType.CanonicalName == "primitive:object" ? "System.Object" : callee.DeclaringType.FullName;
+            var declaring = callee.DeclaringType.CanonicalName == "primitive:object" ? "System.Object"
+                : callee.DeclaringType.CoreLibFullName;
             var name = callee.Definition.Name;
             switch (declaring, name, arguments.Length)
             {

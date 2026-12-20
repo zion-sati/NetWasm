@@ -62,11 +62,16 @@ public sealed class CilExceptionRegionZoneTreeTests
     {
         var validator = new CilExceptionRegionValidator();
         Allocated(validator, kind, 16);
-        var shallow = Allocated(validator, kind, 400);
-        var deep = Allocated(validator, kind, 800);
+        var shallow = Least(validator, kind, 400);
+        var deep = Least(validator, kind, 800);
 
         Assert.InRange((double)deep / shallow, 1.5, 2.5);
     }
+
+    // The least of three validations at the depth: whatever else allocates on the thread while one runs only adds to
+    // its count, so the least is the validator's own.
+    private static long Least(CilExceptionRegionValidator validator, CilExceptionRegionKind kind, int depth) =>
+        Enumerable.Range(0, 3).Min(_ => Allocated(validator, kind, depth));
 
     private static long Allocated(CilExceptionRegionValidator validator, CilExceptionRegionKind kind, int depth)
     {

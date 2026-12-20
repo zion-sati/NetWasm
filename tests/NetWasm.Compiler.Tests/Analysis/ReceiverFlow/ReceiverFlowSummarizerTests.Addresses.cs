@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
 // than as a typed move's side, and memory read, written or moved as another type is re-typed.
 public sealed partial class ReceiverFlowSummarizerTests
 {
-    private static readonly AssemblyIdentity CoreLib = new("System.Private.CoreLib");
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
     private static readonly CliTypeIdentity Unsafe = CliTypeIdentity.Named(CoreLib, "System.Runtime.CompilerServices", "Unsafe", false);
     private static readonly CliTypeIdentity SpanHelpers = CliTypeIdentity.Named(CoreLib, "System", "SpanHelpers", false);
     private static readonly CliTypeIdentity Byte = CliTypeIdentity.Primitive("u1", CliValueKind.I4, isValueType: true);

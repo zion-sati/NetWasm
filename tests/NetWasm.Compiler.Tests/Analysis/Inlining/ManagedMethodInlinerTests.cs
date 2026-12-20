@@ -436,6 +436,55 @@ public sealed class ManagedMethodInlinerTests
         Assert.Equal(3, result.Instructions.Count(static instruction => instruction.CallSite != 0));
     }
 
+    // Every instruction copied in carries the methods it was inlined through: those its callee's body had inlined it
+    // through, innermost, then the callee, then the call's own chain. The caller's own calls keep theirs.
+    [Fact]
+    public void AnInlinedCallCarriesTheMethodsItWasInlinedThrough()
+    {
+        var caller = Method("Caller", MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var callee = Method("Forward", MethodSignatureModel.Create(Void, Int32), 2);
+        var leaf = Method("Leaf", MethodSignatureModel.Create(Void, Int32), 3);
+        var brought = new InlineChain("Inner", null);
+        var calleeBody = Body(
+            callee.Definition,
+            [
+                new(0, 2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(2, 7, CilOperation.Call, new CilOperand.MethodInstance(leaf)) { InlinedFrom = brought },
+                new(7, 8, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var outer = new InlineChain("Outer", null);
+        var callerBody = Body(
+            caller.Definition,
+            [
+                new(0, 1, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+                new(1, 6, CilOperation.Call, new CilOperand.MethodInstance(callee)) { InlinedFrom = outer },
+                new(6, 7, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
+                new(7, 12, CilOperation.Call, new CilOperand.MethodInstance(callee)),
+                new(12, 13, CilOperation.LoadInt32, new CilOperand.ConstantI4(3)),
+                new(13, 18, CilOperation.Call, new CilOperand.MethodInstance(leaf)) { InlinedFrom = outer },
+                new(18, 19, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var plan = Plan(callee, calleeBody);
+        var inliner = new ManagedMethodInliner(
+            new MultipleResolver(new Dictionary<int, ManagedInliningPlan> { [1] = plan, [7] = plan }),
+            new TerminalContinuationInliningPlanner(),
+            NoAddresses);
+
+        var result = Inline(inliner, caller, callerBody);
+
+        Assert.Equal(
+            [
+                new InlineChain("Inner", new InlineChain(callee.CanonicalName, outer)),
+                new InlineChain("Inner", new InlineChain(callee.CanonicalName, null)),
+                outer,
+            ],
+            result.Instructions.Where(static instruction => instruction.Operation == CilOperation.Call)
+                .Select(static instruction => instruction.InlinedFrom));
+        // The callee's own instructions take the callee and the call's chain as they are.
+        Assert.Contains(result.Instructions, instruction => instruction.Operation == CilOperation.LoadLocal &&
+            Equals(instruction.InlinedFrom, new InlineChain(callee.CanonicalName, outer)));
+    }
+
     [Fact]
     public void DuplicatesTerminalCallerSuffixAtVoidCalleeReturns()
     {
@@ -545,6 +594,45 @@ public sealed class ManagedMethodInlinerTests
         Assert.Equal(2, result.Instructions.Count(static instruction => instruction.Operation == CilOperation.Return));
         var inlined = Assert.Single(result.Instructions, static instruction => instruction.Operation == CilOperation.Call);
         Assert.Equal(CallSites.Inlined(CallSites.Decoded(1), CallSites.Decoded(2)), inlined.CallSite);
+    }
+
+    // So do those inlined where the caller's terminal suffix is copied to each return.
+    [Fact]
+    public void AnInlinedCallBeforeACopiedTerminalSuffixCarriesTheMethodsItWasInlinedThrough()
+    {
+        var caller = Method("Caller", MethodSignatureModel.Create(Int32, Int32), 1);
+        var callee = Method("BranchingLeaf", MethodSignatureModel.Create(Void, Int32), 2);
+        var leaf = Method("Leaf", MethodSignatureModel.Create(Void), 3);
+        var brought = new InlineChain("Inner", null);
+        var calleeBody = Body(
+            callee.Definition,
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(1, 2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(4)),
+                new(2, 3, CilOperation.Call, new CilOperand.MethodInstance(leaf)) { InlinedFrom = brought },
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+                new(4, 5, CilOperation.Nop, new CilOperand.None()),
+                new(5, 6, CilOperation.Return, new CilOperand.None()),
+            ]);
+        var outer = new InlineChain("Outer", null);
+        var call = new CilInstruction(1, 2, CilOperation.Call, new CilOperand.MethodInstance(callee)) { InlinedFrom = outer };
+        var callerBody = Body(
+            caller.Definition,
+            [
+                new(0, 1, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                call,
+                new(2, 3, CilOperation.LoadArgument, new CilOperand.Index(0)),
+                new(3, 4, CilOperation.Return, new CilOperand.None()),
+            ]);
+
+        var result = Create(call, callee, calleeBody).Inline(caller, callerBody,
+            new Dictionary<int, ImmutableArray<CliValueKind>> { [call.Offset] = [CliValueKind.I4], [3] = [CliValueKind.I4] });
+
+        Assert.Equal(2, result.Instructions.Count(static instruction => instruction.Operation == CilOperation.Return));
+        var inlined = Assert.Single(result.Instructions, static instruction => instruction.Operation == CilOperation.Call);
+        Assert.Equal(new InlineChain("Inner", new InlineChain(callee.CanonicalName, outer)), inlined.InlinedFrom);
+        Assert.Contains(result.Instructions, instruction => instruction.Operation == CilOperation.BranchIfFalse &&
+            Equals(instruction.InlinedFrom, new InlineChain(callee.CanonicalName, outer)));
     }
 
     [Fact]
@@ -838,7 +926,7 @@ public sealed class ManagedMethodInlinerTests
         Assert.DoesNotContain(result.Instructions, static instruction => instruction.Operation == CilOperation.StoreLocal);
         Assert.Equal(CilOperation.Nop, result.Instructions[3].Operation);
         Assert.Equal(new CilInstruction(-1, -1, address, new CilOperand.Index(0)),
-            result.Instructions[4] with { Offset = -1, NextOffset = -1, OriginalOffset = null });
+            result.Instructions[4] with { Offset = -1, NextOffset = -1, OriginalOffset = null, InlinedFrom = null });
         Assert.Equal(CilOperation.LoadField, result.Instructions[5].Operation);
     }
 

@@ -117,6 +117,7 @@ internal sealed class ManagedStaticDataBuilderFactory(
             new StructMarshallingDataBuilder(program, types, state),
             program.UninitializedObjectTypes,
             _steps,
-            new SharedArrayTargetDataBuilder(program, typeDefinitions, types, types.Target, state));
+            new SharedArrayTargetDataBuilder(program, typeDefinitions, types, types.Target, state),
+            new PreinitializedStaticDataBuilder(fields, program, types, state));
     }
 }

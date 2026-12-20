@@ -587,11 +587,11 @@ public sealed class RuntimeTypeAttributeQueryTests
             var body = new ManagedMethodBody(_caller, new(graph,
                 ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
                 ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty));
-            return new ReachableProgram(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(_caller.Definition.Key, body),
+            return new ReachableProgram(null, ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(_caller.Definition.Key, body).ToProgramDictionary(),
                 [], [], [], [], [], [], ImmutableDictionary<EntityKey, MethodRootMap>.Empty,
                 ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Empty, [])
             {
-                ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(Name, body),
+                ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(Name, body).ToProgramDictionary(),
                 RuntimeTypes = [Holder],
                 AllocatedTypes = [Plain, Holder],
             };

@@ -11,7 +11,7 @@ namespace NetWasm.Compiler.Tests;
 
 // The block copies the folder traces to two locals and a whole size, in bodies
 // built here: addresses and lengths behind conversions, Unsafe's views, Unsafe.SizeOf
-// and a temporary, and sizes a primitive or a field-less struct declares. Values
+// (CoreLib's Unsafe, the one the folder knows) and a temporary, and sizes a primitive or a field-less struct declares. Values
 // that two paths produce, other calls, a temporary seen more than once, an
 // instantiation's constant, a struct with instance fields, a volatile copy and a
 // copy between two types stay copies. A folded
@@ -29,7 +29,7 @@ public sealed class WholeLocalBlockCopyFolderBodyTests
     private static readonly CliTypeIdentity Pair = CliTypeIdentity.GenericInstantiation(
         CliTypeIdentity.Named(Assembly, "Fixture", "Pair`1", isValueType: true), [Int32]);
     private static readonly CliTypeIdentity UnsafeType =
-        CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "Unsafe", isValueType: false);
+        CliTypeIdentity.Named(new AssemblyIdentity(CoreLibrary.Name), "System.Runtime.CompilerServices", "Unsafe", isValueType: false);
     private static readonly EntityKey SizedKey = new(Assembly, 0x02000010);
     private static readonly EntityKey FieldedKey = new(Assembly, 0x02000011);
 

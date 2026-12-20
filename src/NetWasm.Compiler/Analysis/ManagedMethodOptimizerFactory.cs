@@ -12,6 +12,8 @@ using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Analysis.AddressTakenValues;
 using NetWasm.Compiler.Analysis.Inlining;
 using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.DeadValues;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.Loops.Elementwise;
 
@@ -56,6 +58,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         IArrayLoopMethodResolver arrayLoopMethods,
         ISpanLengthResolver spanLengths,
         IVectorLoopMethodResolver vectorLoopMethods,
+        IStaticAccessInitializerClassifier staticInitializers,
         WasmOptimizationSettings settings,
         int nativeIntegerSize,
         ImmutableHashSet<EntityKey>? inliningExcludedCallers = null,
@@ -75,6 +78,7 @@ internal sealed class ManagedMethodOptimizerFactory(
         ArgumentNullException.ThrowIfNull(arrayLoopMethods);
         ArgumentNullException.ThrowIfNull(spanLengths);
         ArgumentNullException.ThrowIfNull(vectorLoopMethods);
+        ArgumentNullException.ThrowIfNull(staticInitializers);
         ArgumentNullException.ThrowIfNull(settings);
         var graphBuilder = _graphBuilders.Create();
         var stackValidator = _stackValidators.Create(types, fields, methods);
@@ -89,7 +93,25 @@ internal sealed class ManagedMethodOptimizerFactory(
                 methods),
             settings.StaticDataViewElimination);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
+        var pureCalls = new PureMathCallClassifier();
+        var marks = new VersionMarkReader(intrinsics);
+        var fieldLoadEffects = new FieldLoadEffectsFactory(calledMethods, pureCalls, marks, fields, new OverwrittenContainerFinder(),
+            staticInitializers);
+        var handlerInstructions = new HandlerInstructionFinder();
+        var skippableInstructions = new SkippableLoopInstructionFinder();
+        var slotAccesses = new SlotAccessReader();
+        var loopWrites = new LoopWriteSummarizer(slotAccesses);
+        var integerConstants = new IntegerConstantReader();
+        // Each body's instruction effects, its calls to methods the whole program found do nothing and its reads that
+        // cannot throw taking none.
+        var effectClassifiers = new InstructionEffectClassifierFactory(
+            new InstructionEffectClassifier(intrinsics, pureCalls, marks, integerConstants), new DirectCallReader(),
+            NullChecks.ObjectNullCheckEliminatorFactory.Planner(dominance, calledMethods, intrinsics));
         var induction = new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance);
+        // The innermost loops a reference that moves with a counter can serve, for the address induction passes.
+        var countedLoops = new CountedLoopFinder(new InnermostLoopFinder(), new QuietLoopProver(intrinsics), new LoopCounterFinder());
+        var arrayBounds = _arrayBounds.Create(graphBuilder, stackValidator, dominance, intrinsics, settings,
+            new ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods));
         var initializationTriggers = new MethodInitializationTriggerClassifier(types,
             new PreciseStaticConstructorClassifier(methods));
         var accessors = new SimpleValueTypeAccessorCanonicalizer(
@@ -106,6 +128,13 @@ internal sealed class ManagedMethodOptimizerFactory(
         return new ManagedMethodOptimizationPipeline(
             staticDataViews,
             constantCallFolding,
+            new MethodSpecializer(
+            [
+                new ConstantCallFoldingRule(
+                    new UnfoldedKnownConstantRewriter(intrinsics,
+                        settings.ConstantCallFolding == ConstantCallFoldingPolicy.Conservative),
+                    new MethodSpecializer([ConstantBranchFoldingFactory.Create(graphBuilder)])),
+            ]),
             new ManagedMethodInliner(
                 InliningResolver(new ManagedInliningResolver(
                     calleeBodies,
@@ -118,6 +147,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     initializationTriggers,
                     intrinsics,
                     joinedAddresses,
+                    new InlineChainRecursionClassifier(),
                     ManagedInliningResolver.SmallBodyInstructionLimit,
                     ManagedInliningResolver.LeafBodyInstructionLimit,
                     ManagedInliningResolver.LoopBodyInstructionLimit,
@@ -128,14 +158,22 @@ internal sealed class ManagedMethodOptimizerFactory(
             graphBuilder,
             stackValidator,
             accessors,
-            _arrayBounds.Create(graphBuilder, stackValidator, dominance, settings,
-                new ArrayLoopNonZeroReadServices(calledMethods, intrinsics, vectorLoopMethods)),
+            arrayBounds,
             new ArrayLoopUnroller(graphBuilder, stackValidator,
                 // Bound expanded CIL work, not a presumed native cache capacity.
                 new ArrayLoopUnrollingPlanner(induction, intrinsics,
                     KindRanges(calledMethods), expandedBodyBudget: 128),
+                new Arrays.ElementIndexLocalFinder(new StackValueOriginAnalysis(), marks),
                 settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
-            _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, settings),
+            new ArrayAddressInductionRewriter(
+                new ArrayAddressInductionWriter(new MethodBranchLayoutReader(), new AddressTakenVariableFinder(), countedLoops,
+                    new ArrayElementAccessFinder(new StackEffectResolver(calledMethods), intrinsics), new HeadAdvanceProver(),
+                    new EntryLengthReadProver(), vectorLoopMethods),
+                new NullChecks.NonNullReferenceFinder(graphBuilder, stackValidator,
+                    NullChecks.ObjectNullCheckEliminatorFactory.Planner(dominance, calledMethods, intrinsics)),
+                arrayBounds,
+                settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),
+            _repeatedAccesses.Create(graphBuilder, stackValidator, dominance, calledMethods, fieldLoadEffects, marks, settings),
             new Devirtualization.ExactReceiverDevirtualizer(calledMethods, dispatchTargets, calleeBodies, fields, graphBuilder, stackValidator,
                 dominance, settings.Devirtualization == DevirtualizationPolicy.ExactType),
             new Allocations.UnusedAllocationEliminator(calleeBodies, calledMethods, finalizers,
@@ -148,20 +186,28 @@ internal sealed class ManagedMethodOptimizerFactory(
                     settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
                 new VectorLocalLaneStoreRewriter(graphBuilder, stackValidator, vectorLoopMethods, vectorLanes,
                     new StackValueOriginAnalysis(), settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
-                new LocalAddressDereferenceFolder(graphBuilder, stackValidator, vectorLanes, new StackValueOriginAnalysis(),
+                new LocalAddressDereferenceFolder(graphBuilder, stackValidator,
+                    new AddressedVariableAccessMatcherRegistry(
+                    [
+                        new PrimitiveVariableAccessMatcher(),
+                        new VectorVariableAccessMatcher(vectorLanes),
+                        new ReferenceVariableAccessMatcher(),
+                    ]),
+                    new StackValueOriginAnalysis(),
                     settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled)),
             new IdempotentLoopCollapser(graphBuilder, stackValidator, intrinsics,
                 settings.IdempotentLoopCollapse == IdempotentLoopCollapsePolicy.CountedLoops),
             new ArrayLoopIdiomRewriter(arrayLoopMethods, settings.ArrayLoopIdioms == ArrayLoopIdiomPolicy.Bulk),
             new ReductionLoopRewriter(calledMethods, arrayLoopMethods, spanLengths, settings.ArrayLoopIdioms == ArrayLoopIdiomPolicy.Bulk),
-            new PureCallReuser(calledMethods, depths, settings.PureCallReuse == PureCallReusePolicy.RepeatedArguments),
-            new LoopInvariantCallHoister(calledMethods, settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
-            CreateElementwiseLoopVectorizer(vectorLoopMethods, calledMethods,
+            new PureCallReuser(calledMethods, pureCalls, depths, settings.PureCallReuse == PureCallReusePolicy.RepeatedArguments),
+            new LoopInvariantCallHoister(calledMethods, pureCalls, new MethodBranchLayoutReader(), new RoslynLoopFinder(),
+                settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
+            CreateElementwiseLoopVectorizer(vectorLoopMethods, calledMethods, pureCalls,
                 settings.LoopVectorization == LoopVectorizationPolicy.CountedLoops),
             new LoopStoreForwarder(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance), intrinsics,
                 depths, settings.LoopStoreForwarding == LoopStoreForwardingPolicy.Elements),
             new ConditionalStoreMerger(fields, settings.ConditionalStoreMerging == ConditionalStoreMergingPolicy.SameFieldArms),
-            new FieldLoadReuser(graphBuilder, calledMethods, fields,
+            new FieldLoadReuser(graphBuilder, fieldLoadEffects, new FieldContainers(types, fields), fields,
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(calledMethods))),
                 new ExceptionalFlowFinder(),
                 settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
@@ -171,31 +217,46 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.StaticInitializationHoisting == StaticInitializationHoistingPolicy.MethodEntry),
             new EmptyFinallyRemover(settings.EmptyFinallyRemoval == EmptyFinallyRemovalPolicy.EmptyHandlers),
             new FinallyCloner(settings.FinallyCloningBudget, new RuntimeAsync.RuntimeAsyncInterruptedDropClassifier()),
-            new NullableUnboxSplitter(new NullableUnboxExpander(nullableTypes, structShapes),
-                new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
-                    structShapes, fields, nullableTypes, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
-                    new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
-                    settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals)),
+            new TemporaryForwardingStructLocalScalarReplacer(
+                new StructTemporaryForwarder(new StructTemporaryFinder(new LocalUseReader(), graphBuilder, stackValidator),
+                    settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
+                new ViewRetypingStructLocalScalarReplacer(
+                    new StructViewLocalRetyper(graphBuilder, stackValidator, new StackValueOriginAnalysis(), intrinsics,
+                        new StructViewLocalFinder(new StructViewUseReader(intrinsics), new PlainStructSizes(typeDefinitions, fields)),
+                        settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals),
+                    new NullableUnboxSplitter(new NullableUnboxExpander(nullableTypes, structShapes),
+                        new StructLocalScalarReplacer(graphBuilder, stackValidator, new ControlFlowNaturalLoopAnalyzer(dominance),
+                            structShapes, fields, nullableTypes, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
+                            new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
+                            settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals)))),
             new Allocations.NonEscapingAllocationReplacer(graphBuilder, stackValidator, calleeBodies, calledMethods, fields,
                 finalizers, initializationTriggers,
                 new StackValueConsumerFinder(new StackEffectResolver(calledMethods)),
                 settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects),
             new WalkLoopUnroller(calledMethods, vectorLoopMethods, settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new ConstantTripLoopUnroller(settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
-            new LoopInvariantExpressionHoister(calledMethods, intrinsics,
-                settings.LoopInvariantExpressionHoisting == LoopInvariantExpressionHoistingPolicy.BranchingExpressions),
+            new LoopInvariantHoisters(
+                new LoopInvariantReadHoister(fieldLoadEffects, new MethodBranchLayoutReader(), new RoslynLoopFinder(),
+                    handlerInstructions, skippableInstructions, new LoopReadEffectSummarizer(new LoopExitFinder()),
+                    new InvariantReadRunFinder(new FieldContainers(types, fields), fields, types, new StackEffectResolver(calledMethods)),
+                    new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(), fields),
+                    settings.FieldLoadReuse == FieldLoadReusePolicy.AvailableLoads),
+                new LoopInvariantExpressionHoister(calledMethods, intrinsics, pureCalls, new MethodBranchLayoutReader(),
+                    new RoslynLoopFinder(), handlerInstructions, skippableInstructions,
+                    settings.LoopInvariantExpressionHoisting == LoopInvariantExpressionHoistingPolicy.BranchingExpressions)),
             new ByRefLoopVersioners(
                 new ByRefLoopVersioner(intrinsics, vectorLoopMethods,
                     new ByRefLoopConditionReaders(
-                        new BoundedCounterConditionReader(), new RemainingCountConditionReader(), new FallingCounterConditionReader()),
+                        new BoundedCounterConditionReader(new StandaloneExpressionClassifier()), new RemainingCountConditionReader(),
+                        new FallingCounterConditionReader()),
                     settings.LoopVersionPlacement == LoopVersionPlacementPolicy.MethodTwin
                         ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(graphBuilder, intrinsics))
                         : InFunctionLoopVersionFallback.Instance,
                     settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
                 new PointerWalkVersioner(intrinsics, vectorLoopMethods,
                     settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops)),
-            new AddressInductionRewriter(calledMethods, intrinsics,
-                settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),
+            new AddressInductionRewriter(calledMethods, intrinsics, new MethodBranchLayoutReader(), new AddressTakenVariableFinder(),
+                countedLoops, settings.LoopStrengthReduction == LoopStrengthReductionPolicy.AddressInduction),
             new WholeLocalBlockCopyFolder(graphBuilder, stackValidator, calledMethods, typeDefinitions, fields,
                 settings.AddressTakenValuePromotion != AddressTakenValuePromotionPolicy.Disabled),
             _constructedObjects.Create(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, settings),
@@ -227,7 +288,18 @@ internal sealed class ManagedMethodOptimizerFactory(
                 settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops),
             InitializedStaticAccessProver.Create(graphBuilder, dominance, fields, settings),
             CreateLoopInvariantSlotVersioner(graphBuilder, stackValidator, dominance, calledMethods, intrinsics, vectorLoopMethods,
-                settings, nativeIntegerSize));
+                settings, nativeIntegerSize),
+            new DeadLoopEliminator(graphBuilder, stackValidator, dominance, new LoopNestForestBuilder(), effectClassifiers,
+                new LoopEffectSummarizer(types, methods, fields),
+                new LoopFinishReaderFactory().Create(calledMethods), new InitializedLoopFinder(fields), new UniqueExitBlockFinder(), loopWrites,
+                slotAccesses, settings.DeadLoopDeletion == DeadLoopDeletionPolicy.FiniteLoops),
+            new SelfTailCallLooper(graphBuilder, stackValidator, calledMethods,
+                new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(),
+                new UnchangedTailArgumentFinder(new StackEffectResolver(calledMethods)), intrinsics,
+                settings.TailRecursionElimination == TailRecursionEliminationPolicy.SelfTailCalls),
+            new DeadValueEliminator(graphBuilder, stackValidator, new StackValueOriginAnalysis(),
+                new LiveInstructionMarker(effectClassifiers, slotAccesses),
+                settings.DeadValueElimination == DeadValueEliminationPolicy.EffectFreeValues));
     }
 
     // Matching (the body parser, the lane selector), then rewriting (the prefixes).
@@ -256,8 +328,18 @@ internal sealed class ManagedMethodOptimizerFactory(
     {
         var objects = settings.NewObjectNullCheckElimination != NewObjectNullCheckEliminationPolicy.Disabled;
         var addresses = settings.ByRefNullCheckElimination == ByRefNullCheckEliminationPolicy.VersionedLoops;
+        // Element accesses at a counted loop's counter plus a constant, where the bounds proof runs: their ranges join the
+        // slots' test, with the count-down and inclusive conditions for loops over arrays besides the span readers'.
+        var ranges = settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative
+            ? new Arrays.LoopElementRangePlanner(new StackValueOriginAnalysis(), new Arrays.CountedElementAccessFinder(),
+                Arrays.ArrayBoundsCheckEliminatorFactory.Planner(dominance, intrinsics),
+                new ByRefLoopConditionReaders(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()),
+                    new InclusiveCounterConditionReader(new StandaloneExpressionClassifier()),
+                    new DescendingCounterConditionReader(new StandaloneExpressionClassifier()), new FallingCounterConditionReader()),
+                new Arrays.ElementRangeTestWriter(), new Arrays.ElementIndexMarker(vectorLoopMethods))
+            : null;
         return new LoopInvariantSlotVersioner(graphBuilder, stackValidator,
-            new LoopInvariantSlotPlanner(dominance, new StackValueOriginAnalysis(),
+            new HeldLoopPlanKeeper(new LoopInvariantSlotPlanner(dominance, new StackValueOriginAnalysis(),
                 new NullChecks.ObjectReferenceAccesses(calledMethods, intrinsics),
                 objects ? NullChecks.ObjectNullCheckEliminatorFactory.Planner(dominance, calledMethods, intrinsics) : null,
                 addresses
@@ -265,20 +347,22 @@ internal sealed class ManagedMethodOptimizerFactory(
                         KindRanges(calledMethods), new Arrays.ArrayIndexBoundsAnalysis(new StackEffectResolver(calledMethods)),
                         nativeIntegerSize)
                     : null,
-                ArrayLoopVersioner.LoopInstructionBudget),
+                ranges,
+                ArrayLoopVersioner.LoopInstructionBudget)),
             settings.LoopVersionPlacement == LoopVersionPlacementPolicy.MethodTwin
                 ? new LoopTwinVersionFallback(new EffectFreeEntryPaths(graphBuilder, intrinsics))
                 : InFunctionLoopVersionFallback.Instance,
             vectorLoopMethods,
-            objects || addresses);
+            objects || addresses || ranges is not null);
     }
 
     private static ElementwiseLoopVectorizer CreateElementwiseLoopVectorizer(
         IVectorLoopMethodResolver vectorLoopMethods,
         ICalledMethodResolver calledMethods,
+        IPureMathCallClassifier pureCalls,
         bool enabled)
     {
-        var parser = new ElementwiseBodyParser(calledMethods);
+        var parser = new ElementwiseBodyParser(calledMethods, pureCalls);
         return new ElementwiseLoopVectorizer(
             new ElementwiseLoopMatcher(parser, new ElementwiseLaneSelector()),
             new ElementwiseWalkMatcher(parser),

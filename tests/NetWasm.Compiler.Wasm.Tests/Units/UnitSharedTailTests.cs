@@ -29,6 +29,175 @@ public sealed class UnitSharedTailTests
         Assert.NotEqual(encoded, Encode(second));
     }
 
+    // Sites that test different targets against one matching-types array (a nullable target and its underlying type)
+    // each end in what a writer writes for the array after their own target, whichever was encoded first, and read
+    // back as they were. The first target is among the matching types, so its tail refers back to it.
+    [Fact]
+    public void ATailIsWhatTheMatchingTypesEncodeToAfterTheSitesOwnTarget()
+    {
+        var shared = ImmutableArray.Create(Matching.AsSpan(0, 8));
+        var outside = CliTypeIdentity.Named(new AssemblyIdentity("Program"), "Shapes", "Outside", isValueType: false);
+        foreach (var target in new[] { shared[3], outside, shared[3], outside })
+        {
+            var site = new TypeTestSiteModel("Program::Run", 4, target, shared);
+            var encoded = UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, site.Key,
+                new UnitLookup<TypeTestSiteModel>(true, site))!;
+            var alone = UnitModelWriter.Rent();
+            alone.Type(target);
+            var start = alone.Length;
+            alone.Types(shared);
+            var expected = alone.WrittenFrom(start).ToArray();
+            UnitModelWriter.Return(alone);
+            Assert.Equal(expected, encoded[UnitAnswerCodec.TailStart(UnitQueryKind.TypeTestSite, encoded)..]);
+            var decoded = (UnitLookup<TypeTestSiteModel>)UnitAnswerCodec.Decode(
+                UnitQueryKind.TypeTestSite, site.Key, encoded, null!, null!);
+            Assert.Equal(target, decoded.Value!.TargetType);
+            Assert.Equal(shared, decoded.Value.MatchingTypes);
+        }
+    }
+
+    // Two targets UnitTypeComparer takes as one, an instantiation over an enum with and without its storage type (an enum
+    // a TypeRef names lacks it), write different bytes: each site's tail is still what the matching types encode to after
+    // its own target, whichever was encoded first, so a segment's bytes do not depend on the order sites are encoded in.
+    [Fact]
+    public void TargetsWrittenDifferentlyKeepTheirOwnTailInEitherOrder()
+    {
+        var program = new AssemblyIdentity("Program");
+        var color = CliTypeIdentity.Named(program, "Shapes", "Color", isValueType: true);
+        var stored = color.WithStackStorageType(CliTypeIdentity.Primitive("Int32", CliValueKind.I4));
+        var holder = CliTypeIdentity.Named(program, "Shapes", "Holder`1", isValueType: false);
+        var bare = CliTypeIdentity.GenericInstantiation(holder, [color]);
+        var full = CliTypeIdentity.GenericInstantiation(holder, [stored]);
+        Assert.True(UnitTypeComparer.Instance.Equals(bare, full));
+        var pair = CliTypeIdentity.Named(program, "Shapes", "Pair`2", isValueType: false);
+        foreach (var order in new[] { new[] { bare, full }, [full, bare] })
+        {
+            // A new array for each order, so the codec has encoded neither target against it yet.
+            ImmutableArray<CliTypeIdentity> matching = [CliTypeIdentity.GenericInstantiation(pair, [Matching[0], stored])];
+            foreach (var target in order)
+            {
+                var site = new TypeTestSiteModel("Program::Run", 4, target, matching);
+                var encoded = UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, site.Key,
+                    new UnitLookup<TypeTestSiteModel>(true, site))!;
+                var alone = UnitModelWriter.Rent();
+                alone.Type(target);
+                var start = alone.Length;
+                alone.Types(matching);
+                var expected = alone.WrittenFrom(start).ToArray();
+                UnitModelWriter.Return(alone);
+                Assert.Equal(expected, encoded[UnitAnswerCodec.TailStart(UnitQueryKind.TypeTestSite, encoded)..]);
+                var decoded = (UnitLookup<TypeTestSiteModel>)UnitAnswerCodec.Decode(
+                    UnitQueryKind.TypeTestSite, site.Key, encoded, null!, null!);
+                Assert.Equal(stored.StackKind, decoded.Value!.MatchingTypes[0].TypeArguments[1].StackKind);
+            }
+        }
+    }
+
+    // A site without matching types (not an empty list) is a broken model, not an empty answer.
+    [Fact]
+    public void ASiteWithoutMatchingTypesIsRefused()
+    {
+        var site = new TypeTestSiteModel("Program::Run", 4, Matching[0], default);
+        Assert.Throws<ArgumentException>(() => UnitAnswerCodec.Encode(UnitQueryKind.TypeTestSite, site.Key,
+            new UnitLookup<TypeTestSiteModel>(true, site)));
+    }
+
+    // Dispatch sites whose declarations differ (one declared on a type its targets name, one not) but share one target
+    // array each end in what a writer writes for the targets after their own declaration, whichever was encoded first.
+    [Fact]
+    public void ADispatchTailIsWhatTheTargetsEncodeToAfterTheSitesOwnDeclaration()
+    {
+        var onProgram = UnitActorFixture.Method().Method;
+        var onPoint = new MethodInstanceModel(onProgram.Definition, UnitActorFixture.Point, [], onProgram.Signature);
+        ImmutableArray<DispatchTargetModel> targets =
+            [new(UnitActorFixture.Program, onProgram), new(Matching[1], onProgram), new(UnitActorFixture.Point, onPoint)];
+        foreach (var declaration in new[] { onProgram, onPoint, onProgram, onPoint })
+        {
+            var site = new DispatchCallSiteModel("Program::Run", 4, declaration, targets);
+            var encoded = UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite, $"Program::Run@{4:x8}",
+                new UnitLookup<DispatchCallSiteModel>(true, site))!;
+            var alone = UnitModelWriter.Rent();
+            alone.Method(declaration);
+            var start = alone.Length;
+            alone.Int(targets.Length);
+            foreach (var target in targets)
+            {
+                alone.Type(target.ReceiverType);
+                alone.Method(target.Method);
+            }
+            var expected = alone.WrittenFrom(start).ToArray();
+            UnitModelWriter.Return(alone);
+            Assert.Equal(expected, encoded[UnitAnswerCodec.TailStart(UnitQueryKind.DispatchCallSite, encoded)..]);
+        }
+    }
+
+    // A dispatch site without targets (not an empty list) is a broken model, not an empty answer.
+    [Fact]
+    public void ADispatchSiteWithoutTargetsIsRefused()
+    {
+        var site = new DispatchCallSiteModel("Program::Run", 4, UnitActorFixture.Method().Method, default);
+        Assert.Throws<ArgumentException>(() => UnitAnswerCodec.Encode(UnitQueryKind.DispatchCallSite,
+            $"Program::Run@{4:x8}", new UnitLookup<DispatchCallSiteModel>(true, site)));
+    }
+
+    // A site adds its shared list's own fingerprint, the list's length and members added one by one, whether the list
+    // was fingerprinted before (the same array again) or is now, for type test sites and dispatch sites alike; two
+    // lists that differ give two site fingerprints.
+    [Fact]
+    public void ASitesFingerprintAddsItsListsFingerprint()
+    {
+        var method = UnitActorFixture.Method().Method;
+        ImmutableArray<DispatchTargetModel> targets = [.. Matching.Select(type => new DispatchTargetModel(type, method))];
+        // One name longer than the builder's stage goes past it in one write.
+        ImmutableArray<CliTypeIdentity> withLongName = [.. Matching, CliTypeIdentity.Named(
+            new AssemblyIdentity("Program"), "Shapes", new string('L', 300), isValueType: false)];
+        var prints = new HashSet<UnitFingerprint>();
+        foreach (var (target, matching) in new[] { (Matching[2], Matching), (Matching[5], Matching), (Matching[2], withLongName) })
+        {
+            var site = new TypeTestSiteModel("Program::Run", 4, target, matching);
+            var shared = new UnitFingerprintBuilder();
+            shared.Add(site);
+            var list = new UnitFingerprintBuilder();
+            list.Add(matching.Length);
+            foreach (var type in matching) list.Add(type);
+            var listPrint = list.Finish();
+            var alone = new UnitFingerprintBuilder();
+            alone.Add(site.Caller);
+            alone.Add(site.IlOffset);
+            alone.Add(site.TargetType);
+            alone.Add((long)listPrint.First);
+            alone.Add((long)listPrint.Second);
+            Assert.Equal(alone.Finish(), shared.Finish());
+            Assert.True(prints.Add(shared.Finish()));
+        }
+        foreach (var offset in new[] { 4, 8, 4 })
+        {
+            var site = new DispatchCallSiteModel("Program::Run", offset, method, targets);
+            var shared = new UnitFingerprintBuilder();
+            shared.Add(site);
+            var list = new UnitFingerprintBuilder();
+            list.Add(targets.Length);
+            foreach (var target in targets)
+            {
+                list.Add(target.ReceiverType);
+                list.Add(target.Method.CanonicalName);
+            }
+            var listPrint = list.Finish();
+            var alone = new UnitFingerprintBuilder();
+            alone.Add(site.Caller);
+            alone.Add(site.IlOffset);
+            alone.Add(site.Declaration.CanonicalName);
+            alone.Add(site.SharesObjectDispatch);
+            alone.Add(site.PreciseTargets);
+            alone.Add((long)listPrint.First);
+            alone.Add((long)listPrint.Second);
+            alone.Add(-1);
+            Assert.Equal(alone.Finish(), shared.Finish());
+        }
+        Assert.Throws<ArgumentException>(() => new UnitFingerprintBuilder().Add(new TypeTestSiteModel("Program::Run", 4, Matching[0], default)));
+        Assert.Throws<ArgumentException>(() => new UnitFingerprintBuilder().Add(new DispatchCallSiteModel("Program::Run", 4, method, default)));
+    }
+
     // A tail is looked up by its bytes in place, and the held copy is what was asked for.
     [Fact]
     public void TailsCompareByTheirBytesHeldOrInPlace()

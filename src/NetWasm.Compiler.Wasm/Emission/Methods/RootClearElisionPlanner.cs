@@ -52,45 +52,51 @@ internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader 
 
         RootSlotSet Transfer(StructuredBlockDefinition block, RootSlotSet zero, bool record)
         {
-            var instructions = block.Exit is StructuredTerminalExit terminal
-                ? block.Instructions.Add(terminal.Instruction) : block.Instructions;
-            foreach (var instruction in instructions)
+            foreach (var instruction in block.Instructions) zero = Step(instruction, zero, record);
+            // A terminal exit's instruction comes last, without a copy of the block's instructions.
+            return block.Exit is StructuredTerminalExit terminal ? Step(terminal.Instruction, zero, record) : zero;
+        }
+
+        RootSlotSet Step(CilInstruction instruction, RootSlotSet zero, bool record)
+        {
+            // This path bypasses the ordinary instruction dispatcher.
+            if (context.ManagedAggregateValues.Plan.Accesses.ContainsKey(instruction.Offset)) return zero;
+            if (roots.Safepoints.TryGetValue(instruction.Offset, out var point))
             {
-                // This path bypasses the ordinary instruction dispatcher.
-                if (context.ManagedAggregateValues.Plan.Accesses.ContainsKey(instruction.Offset)) continue;
-                if (roots.Safepoints.TryGetValue(instruction.Offset, out var point))
+                // A deferrable root whose slot holds null is left unpublished, so its slot stays null.
+                var deferred = DeferredRoots.Of(roots, point, zero);
+                // A repeated publication inside the same instruction may
+                // follow either phase. Never assume its active slots stayed zero.
+                var inactive = RootSlotSet.AllBut(count);
+                foreach (var live in point.Roots)
                 {
-                    // A deferrable root whose slot holds null is left unpublished, so its slot stays null.
-                    var deferred = DeferredRoots.Of(roots, point, zero);
-                    var normalLive = RootSlotSet.Of(count, point.Roots.Where(source => !deferred.Contains(source))
-                        .Select(source => roots.Slots[source]));
-                    var constructorLive = RootSlotSet.Of(count, point.ConstructorCallRoots.Select(source => roots.Slots[source]));
-                    // A repeated publication inside the same instruction may
-                    // follow either phase. Never assume its active slots stayed zero.
-                    var inactive = all.Except(normalLive).Except(constructorLive);
-                    if (record) Record((instruction.Offset, false), zero.Intersect(inactive));
-                    // An allocation that bumps its run inline publishes only when it
-                    // calls the collector: a slot is zero afterwards only if it was
-                    // before. The constructor call's publication runs either way.
-                    var conditional = context.ConditionalAllocationRoots &&
-                        instruction.Operation == CilOperation.NewObject;
-                    if (record && !point.ConstructorCallRoots.IsEmpty)
-                        Record((instruction.Offset, true), conditional ? zero.Intersect(inactive) : inactive);
-                    zero = conditional && point.ConstructorCallRoots.IsEmpty ? zero.Intersect(inactive) : inactive;
+                    if (!deferred.Contains(live)) inactive.Remove(roots.Slots[live]);
                 }
-                RootSource? assigned = instruction.Operation switch
-                {
-                    CilOperation.StoreLocal => new(RootSourceKind.Local, CilOperandReader.GetIndex(instruction)),
-                    CilOperation.StoreArgument => new(RootSourceKind.Argument, CilOperandReader.GetIndex(instruction)),
-                    _ => null,
-                };
-                if (assigned is { } source && context.AuthoritativeRootSlots.TryGetValue(source, out var slot))
-                    zero = zero.Remove(slot);
-                // A stored byref argument's slot is written too.
-                if (assigned is { Kind: RootSourceKind.Argument } argument && context.AuthoritativeRootSlots.TryGetValue(
-                        argument with { Kind = RootSourceKind.ManagedAddressArgument }, out var byrefSlot))
-                    zero = zero.Remove(byrefSlot);
+                foreach (var live in point.ConstructorCallRoots) inactive.Remove(roots.Slots[live]);
+                var made = inactive.ToSet();
+                // An allocation that bumps its run inline publishes only when it
+                // calls the collector: a slot is zero afterwards only if it was
+                // before. The constructor call's publication runs either way.
+                var conditional = context.ConditionalAllocationRoots &&
+                    instruction.Operation == CilOperation.NewObject;
+                var stillZero = record || conditional ? zero.Intersect(made) : null;
+                if (record) Record((instruction.Offset, false), stillZero!);
+                if (record && !point.ConstructorCallRoots.IsEmpty)
+                    Record((instruction.Offset, true), conditional ? stillZero! : made);
+                zero = conditional && point.ConstructorCallRoots.IsEmpty ? stillZero! : made;
             }
+            RootSource? assigned = instruction.Operation switch
+            {
+                CilOperation.StoreLocal => new(RootSourceKind.Local, CilOperandReader.GetIndex(instruction)),
+                CilOperation.StoreArgument => new(RootSourceKind.Argument, CilOperandReader.GetIndex(instruction)),
+                _ => null,
+            };
+            if (assigned is { } source && context.AuthoritativeRootSlots.TryGetValue(source, out var slot))
+                zero = zero.Remove(slot);
+            // A stored byref argument's slot is written too.
+            if (assigned is { Kind: RootSourceKind.Argument } argument && context.AuthoritativeRootSlots.TryGetValue(
+                    argument with { Kind = RootSourceKind.ManagedAddressArgument }, out var byrefSlot))
+                zero = zero.Remove(byrefSlot);
             return zero;
         }
 

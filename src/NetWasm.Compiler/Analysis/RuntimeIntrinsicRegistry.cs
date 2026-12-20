@@ -28,6 +28,9 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
         var intrinsics = new Dictionary<EntityKey, RuntimeIntrinsic>();
         foreach (var method in methods)
         {
+            // Only CoreLib's own methods are the runtime's: a program or library may declare a type of the same name,
+            // such as its own System.Math, whose methods do whatever it wrote.
+            if (!CoreLibrary.Declares(method.DeclaringType)) continue;
             var typeName = symbols.Format(method.DeclaringType);
             RuntimeIntrinsic? intrinsic = (typeName, method.Name) switch
             {
@@ -166,6 +169,8 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                     RuntimeIntrinsic.UnsafeNullRef,
                 ("System.Runtime.CompilerServices.NonZeroAddress", "Of") =>
                     RuntimeIntrinsic.NonZeroAddress,
+                ("System.Runtime.CompilerServices.InBoundsIndex", "Of") =>
+                    RuntimeIntrinsic.InBoundsIndex,
                 ("System.Runtime.CompilerServices.Unsafe", "IsAddressGreaterThan") =>
                     RuntimeIntrinsic.UnsafeIsAddressGreaterThan,
                 ("System.Runtime.CompilerServices.Unsafe", "SizeOf") =>

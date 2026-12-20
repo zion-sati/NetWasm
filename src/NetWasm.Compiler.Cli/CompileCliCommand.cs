@@ -87,7 +87,12 @@ internal sealed class CompileCliCommand(
             options.ManagedUnwrittenStaticFieldFolding,
             options.ManagedConditionalSelects,
             options.ManagedByRefNullCheckElimination,
-            options.ManagedKnownArgumentSpecialization);
+            options.ManagedKnownArgumentSpecialization,
+            options.ManagedDeadLoopDeletion,
+            options.ManagedTailRecursionElimination,
+            options.ManagedDeadValueElimination,
+            options.ManagedStaticPreinitialization,
+            options.ManagedConstantMathFolding);
         if (options.TypeNames == TypeNameScope.None && options.TypeSymbols is not null)
         {
             throw CliOptionException.Create("-typenames:None writes no type-symbols sidecar; remove -typesymbols");

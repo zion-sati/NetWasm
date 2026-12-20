@@ -16,9 +16,62 @@ namespace NetWasm.Compiler.Tests;
 
 public sealed class ReachableProgramBuilderTests
 {
+    private sealed class PreinitializedTypes(EntityKey initializer, NetWasm.Compiler.Analysis.Constants.PreinitializedType type)
+        : NetWasm.Compiler.Analysis.Constants.IPreinitializedTypeResolver
+    {
+        public System.Collections.Concurrent.ConcurrentBag<EntityKey> Asked { get; } = [];
+
+        public NetWasm.Compiler.Analysis.Constants.PreinitializedType? Resolve(EntityKey key)
+        {
+            Asked.Add(key);
+            return key == initializer ? type : null;
+        }
+    }
+
     private static readonly ObjectDispatchSharing SizeSharing = new(ObjectDispatchPolicy.Shared);
     private static readonly DispatchSiteTargetSelector SiteTargets =
         new(new TestTypeRelationshipClassifier(), UnboundedTypeRelationshipKeys.Instance);
+
+    // Each listed initializer but a module initializer is offered to the preinitialization resolver; the program keeps
+    // the types it resolves, by initializer. Where preinitialization is off, the empty resolver resolves none.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ListedInitializersButModuleInitializersArePreinitializedWhereResolved(bool resolving)
+    {
+        var assembly = new AssemblyIdentity("in-memory");
+        var entry = new MethodDefinitionModel(new EntityKey(assembly, 1), new EntityKey(assembly, 2), "Run", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var constants = new EntityKey(assembly, 8);
+        var effects = new EntityKey(assembly, 9);
+        var module = new EntityKey(assembly, 10);
+        var ledger = new ReachabilityLedgerFactory().Create();
+        ledger.StaticInitializers.UnionWith([constants, effects, module]);
+        ledger.ModuleInitializers.Add(module);
+        var resolved = new NetWasm.Compiler.Analysis.Constants.PreinitializedType(new EntityKey(assembly, 3), []);
+        var resolver = new PreinitializedTypes(constants, resolved);
+
+        var program = new ReachableProgramBuilder(
+            new EmptyAllocationAnalyzer(),
+            new EmptyByRefEffectAnalyzer(),
+            new EmptyDelegateBindingPlanner(),
+            SizeSharing,
+            SiteTargets,
+            UnrecordedAnalysisSteps.Instance,
+            resolving ? resolver : NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
+                entry, [], ReachabilityLedgerSnapshot.From(ledger), new NoDelegateTypeRecognizer(), new EmptyTypeTestPlanner());
+
+        if (resolving)
+        {
+            Assert.Equal([constants], program.PreinitializedTypes.Keys);
+            Assert.Same(resolved, program.PreinitializedTypes[constants]);
+            Assert.Equal([constants, effects], resolver.Asked.OrderBy(static key => key.MetadataToken));
+        }
+        else
+        {
+            Assert.Empty(program.PreinitializedTypes);
+        }
+    }
 
     [Fact]
     public void BuilderMaterializesAnEmptyReachabilitySnapshot()
@@ -40,7 +93,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            steps);
+            steps,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
 
         var program = builder.Build(
             entry,
@@ -49,10 +103,18 @@ public sealed class ReachableProgramBuilderTests
             new NoDelegateTypeRecognizer(),
             new EmptyTypeTestPlanner());
 
+        // Root maps and delegate bindings run beside the call sites and what reads them, so only these places are
+        // fixed: the analyses of the call sites come after them, and the program model, which waits for every lane,
+        // last.
         Assert.Equal(
-            ["dispatch call sites", "type test sites", "allocation capabilities", "by-ref effects", "root maps",
-                "delegate bindings", "program model"],
-            steps.Steps);
+            ["allocation capabilities", "by-ref effects", "delegate bindings", "dispatch call sites", "program model",
+                "root maps", "type test sites"],
+            steps.Steps.Order(StringComparer.Ordinal));
+        var callSites = steps.Steps.IndexOf("dispatch call sites");
+        Assert.All(
+            ["type test sites", "allocation capabilities", "by-ref effects"],
+            step => Assert.True(steps.Steps.IndexOf(step) > callSites, step));
+        Assert.Equal("program model", steps.Steps[^1]);
         Assert.Same(entry, program.EntryPoint);
         Assert.Empty(program.Methods);
         Assert.Empty(program.DispatchCallSites);
@@ -87,7 +149,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyAllocationAnalyzer(), new EmptyByRefEffectAnalyzer(), new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance);
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
 
         var program = builder.Build(entry, [], ReachabilityLedgerSnapshot.From(ledger), new NoDelegateTypeRecognizer(),
             new EmptyTypeTestPlanner());
@@ -118,7 +181,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance);
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
 
         var program = builder.Build(
             entry,
@@ -175,7 +239,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance).Build(
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
                 entry,
                 [],
                 snapshot,
@@ -211,7 +276,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance);
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
 
         var program = builder.Build(entry, [], snapshot,
             new NoDelegateTypeRecognizer(), new EmptyTypeTestPlanner());
@@ -256,7 +322,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance);
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
 
         var program = builder.Build(
             entry,
@@ -346,7 +413,8 @@ public sealed class ReachableProgramBuilderTests
             planner,
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance);
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance);
 
         var program = builder.Build(
             targetDefinition,
@@ -392,7 +460,8 @@ public sealed class ReachableProgramBuilderTests
         _ = new ReachableProgramBuilder(new EmptyAllocationAnalyzer(), new EmptyByRefEffectAnalyzer(), planner,
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance).Build(
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
             invokeDefinition, [], ReachabilityLedgerSnapshot.From(ledger), new RecognizingDelegateType(delegateType),
             new EmptyTypeTestPlanner());
 
@@ -475,7 +544,8 @@ public sealed class ReachableProgramBuilderTests
             new EmptyDelegateBindingPlanner(),
             SizeSharing,
             SiteTargets,
-            UnrecordedAnalysisSteps.Instance).Build(
+            UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
                 entry,
                 [],
                 ReachabilityLedgerSnapshot.From(ledger),
@@ -536,7 +606,8 @@ public sealed class ReachableProgramBuilderTests
             new AdmittingRelationshipClassifier(admitted, bound), UnboundedTypeRelationshipKeys.Instance);
 
         var sites = new ReachableProgramBuilder(new EmptyAllocationAnalyzer(), new EmptyByRefEffectAnalyzer(),
-            new EmptyDelegateBindingPlanner(), SizeSharing, selector, UnrecordedAnalysisSteps.Instance).Build(
+            new EmptyDelegateBindingPlanner(), SizeSharing, selector, UnrecordedAnalysisSteps.Instance,
+            NetWasm.Compiler.Analysis.Constants.EmptyPreinitializedTypeResolver.Instance).Build(
                 null, [], ReachabilityLedgerSnapshot.From(ledger), new NoDelegateTypeRecognizer(),
                 new EmptyTypeTestPlanner())
             .DispatchCallSites;

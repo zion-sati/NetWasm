@@ -60,6 +60,7 @@ internal sealed class ManagedMethodEmitter(
     IExceptionFrameStrategySelector frameStrategies,
     ILandingPadRestorePlanner landingPadRestores,
     IEmittedCallSiteReader callSites,
+    IReturnBufferLocalFinder returnBufferLocals,
     IStructResultScratchPlanner? structResultScratch = null,
     IStructResultClassifier? structResults = null,
     IFieldArgumentPlanner? fieldArgumentPlanner = null,
@@ -146,7 +147,7 @@ internal sealed class ManagedMethodEmitter(
             scalarCallLifetimes.Plan(emissionStructure, enableScalarCallPreservation),
             // A value returned in results has no buffer to live in; its lanes keep it out of the frame too.
             returnShape is null
-                ? ReturnBufferLocals.Find(emissionStructure, rootMap)
+                ? returnBufferLocals.Find(emissionStructure, rootMap)
                 : null,
             new StructConventionStorage(lanes.Locals, callResultLanes.Calls.Keys.ToHashSet(),
                 argumentLanes.WholeLoads.Keys.Concat(forwardedLoads).ToHashSet(), fieldArguments.Keys.ToHashSet(),

@@ -288,6 +288,7 @@ internal sealed class ManagedMethodInliner(
             plan.Body,
             expanded.Count,
             continuation.Suffix.Length);
+        var outer = new InlineChain(plan.Method.CanonicalName, call.InlinedFrom);
         foreach (var instruction in plan.Body.Instructions)
         {
             if (instruction.Operation == CilOperation.Return)
@@ -313,6 +314,7 @@ internal sealed class ManagedMethodInliner(
                 {
                     Operand = Remap(rewritten.Operand, calleeOffsets),
                     CallSite = CallSites.Inlined(call.CallSite, rewritten.CallSite),
+                    InlinedFrom = InlineChain.Behind(instruction.InlinedFrom, outer),
                 },
                 RemapCallerBranch: false));
         }
@@ -352,6 +354,7 @@ internal sealed class ManagedMethodInliner(
         }
 
         var calleeOffsets = CreateCalleeOffsets(plan.Body, expanded.Count);
+        var outer = new InlineChain(plan.Method.CanonicalName, call.InlinedFrom);
         var continuation = calleeOffsets[plan.Body.Instructions[^1].NextOffset];
         foreach (var instruction in plan.Body.Instructions[..^1])
         {
@@ -377,6 +380,7 @@ internal sealed class ManagedMethodInliner(
                 {
                     Operand = Remap(rewritten.Operand, calleeOffsets),
                     CallSite = CallSites.Inlined(call.CallSite, rewritten.CallSite),
+                    InlinedFrom = InlineChain.Behind(instruction.InlinedFrom, outer),
                 },
                 RemapCallerBranch: false));
         }

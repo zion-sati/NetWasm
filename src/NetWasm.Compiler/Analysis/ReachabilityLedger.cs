@@ -28,20 +28,31 @@ internal sealed class ReachabilityLedger
     // What each analyzed method adds to the whole program, by canonical name.
     internal Dictionary<string, MethodContribution> Contributions { get; } = new(StringComparer.Ordinal);
 
-    internal ImmutableDictionary<EntityKey, ManagedMethodBody>.Builder Methods { get; } =
-        ImmutableDictionary.CreateBuilder<EntityKey, ManagedMethodBody>();
-    internal ImmutableDictionary<string, ManagedMethodBody>.Builder ConstructedMethods { get; } =
-        ImmutableDictionary.CreateBuilder<string, ManagedMethodBody>(StringComparer.Ordinal);
-    internal ImmutableDictionary<string, MethodInstanceModel>.Builder MethodInstances { get; } =
-        ImmutableDictionary.CreateBuilder<string, MethodInstanceModel>(StringComparer.Ordinal);
+    internal Dictionary<EntityKey, ManagedMethodBody> Methods { get; } = [];
+    internal Dictionary<string, ManagedMethodBody> ConstructedMethods { get; } = new(StringComparer.Ordinal);
+    // The methods of Methods and ConstructedMethods in the order their bodies were added (AddBody), so a reader that
+    // has taken in some of them reads only those added since; a body a fold replaced is read from the map.
+    internal List<MethodInstanceModel> BodyOrder { get; } = [];
+
+    // Adds a reached method's body: to ConstructedMethods by name or Methods by definition, and to BodyOrder.
+    internal void AddBody(MethodInstanceModel method, ManagedMethodBody body)
+    {
+        if (method.IsConstructed) ConstructedMethods.Add(method.CanonicalName, body);
+        else Methods.Add(method.Definition.Key, body);
+        BodyOrder.Add(method);
+    }
+
+    // The body Methods or ConstructedMethods now holds for a method BodyOrder names.
+    internal ManagedMethodBody Body(MethodInstanceModel method) =>
+        method.IsConstructed ? ConstructedMethods[method.CanonicalName] : Methods[method.Definition.Key];
+
+    internal Dictionary<string, MethodInstanceModel> MethodInstances { get; } = new(StringComparer.Ordinal);
     // MethodInstances' values in the order they were reached.
     internal List<MethodInstanceModel> MethodInstanceOrder { get; } = [];
-    internal ImmutableHashSet<CliTypeIdentity>.Builder ConstructedTypes { get; } =
-        ImmutableHashSet.CreateBuilder<CliTypeIdentity>();
+    internal HashSet<CliTypeIdentity> ConstructedTypes { get; } = [];
     internal ImmutableHashSet<EntityKey>.Builder RuntimeTypeDefinitions { get; } =
         ImmutableHashSet.CreateBuilder<EntityKey>();
-    internal ImmutableDictionary<string, FieldInstanceModel>.Builder ConstructedFields { get; } =
-        ImmutableDictionary.CreateBuilder<string, FieldInstanceModel>(StringComparer.Ordinal);
+    internal Dictionary<string, FieldInstanceModel> ConstructedFields { get; } = new(StringComparer.Ordinal);
     internal ImmutableDictionary<string, MethodInstanceModel>.Builder MethodDescriptors { get; } =
         ImmutableDictionary.CreateBuilder<string, MethodInstanceModel>(StringComparer.Ordinal);
     internal ImmutableDictionary<string, FieldInstanceModel>.Builder FieldDescriptors { get; } =
@@ -70,22 +81,17 @@ internal sealed class ReachabilityLedger
     internal bool RequiresManifestResources { get; set; }
     internal bool RequiresAssemblyNames { get; set; }
     internal bool RequiresAssemblyEnumeration { get; set; }
-    internal ImmutableHashSet<EntityKey>.Builder Types { get; } =
-        ImmutableHashSet.CreateBuilder<EntityKey>();
-    internal ImmutableHashSet<EntityKey>.Builder Fields { get; } =
-        ImmutableHashSet.CreateBuilder<EntityKey>();
+    internal HashSet<EntityKey> Types { get; } = [];
+    internal HashSet<EntityKey> Fields { get; } = [];
     internal ImmutableHashSet<string>.Builder Strings { get; } =
         ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
-    internal ImmutableHashSet<EntityKey>.Builder StaticInitializers { get; } =
-        ImmutableHashSet.CreateBuilder<EntityKey>();
+    internal HashSet<EntityKey> StaticInitializers { get; } = [];
     internal ImmutableHashSet<EntityKey>.Builder ModuleInitializers { get; } =
         ImmutableHashSet.CreateBuilder<EntityKey>();
-    internal ImmutableHashSet<string>.Builder ConstructedStaticInitializers { get; } =
-        ImmutableHashSet.CreateBuilder<string>(StringComparer.Ordinal);
+    internal HashSet<string> ConstructedStaticInitializers { get; } = new(StringComparer.Ordinal);
     internal ImmutableDictionary<CliTypeIdentity, MethodInstanceModel>.Builder Finalizers
     { get; } = ImmutableDictionary.CreateBuilder<CliTypeIdentity, MethodInstanceModel>();
-    internal ImmutableHashSet<ManagedExceptionKind>.Builder ImplicitExceptions { get; } =
-        ImmutableHashSet.CreateBuilder<ManagedExceptionKind>();
+    internal HashSet<ManagedExceptionKind> ImplicitExceptions { get; } = [];
     internal Dictionary<string, ImmutableStack<CompilerDependencyStep>> MethodDependencyPaths { get; } =
         new(StringComparer.Ordinal);
     // Each slot use's dependency path: its first site's.

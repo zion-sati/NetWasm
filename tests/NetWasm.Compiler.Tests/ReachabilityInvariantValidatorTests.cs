@@ -113,7 +113,7 @@ public sealed class ReachabilityInvariantValidatorTests
         AssertInvariant(program with
         {
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty
-                .Add("missing", program.Methods[program.EntryPoint!.Key]),
+                .Add("missing", program.Methods[program.EntryPoint!.Key]).ToProgramDictionary(),
         });
         AssertInvariant(program with
         {
@@ -232,11 +232,38 @@ public sealed class ReachabilityInvariantValidatorTests
             program with
             {
                 DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                    .Add(dispatch.Key, dispatch),
+                    .Add(dispatch.Key, dispatch).ToProgramDictionary(),
             },
             new EmptyIntrinsicRegistry()));
 
         Assert.Contains("targets an unreachable method", exception.Message);
+    }
+
+    // Sites are checked side by side, and the first failing one in the program's order is the one reported.
+    [Fact]
+    public void ReportsTheFirstOfManyDispatchSitesWithUnreachableTargets()
+    {
+        var program = ValidationTestData.Program();
+        var target = CreateTarget("DispatchTarget", 0x06000002);
+        var caller = program.MethodInstances.Values.Single().CanonicalName;
+        var sites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty;
+        for (var offset = 0; offset < 500; offset++)
+        {
+            var dispatch = new DispatchCallSiteModel(
+                caller,
+                offset,
+                target,
+                [new DispatchTargetModel(target.DeclaringType, target)]);
+            sites = sites.Add(dispatch.Key, dispatch);
+        }
+
+        var exception = Assert.Throws<CompilerException>(() => CreateValidator().Validate(
+            ValidationTestData.MethodInstances(),
+            ValidationTestData.TypeClassifier(),
+            program with { DispatchCallSites = sites.ToProgramDictionary() },
+            new EmptyIntrinsicRegistry()));
+
+        Assert.Contains($"dispatch site '{sites.First().Key}' targets an unreachable method", exception.Message);
     }
 
     [Fact]
@@ -256,7 +283,7 @@ public sealed class ReachabilityInvariantValidatorTests
             program with
             {
                 DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                    .Add(dispatch.Key, dispatch),
+                    .Add(dispatch.Key, dispatch).ToProgramDictionary(),
             },
             new EmptyIntrinsicRegistry()));
 
@@ -406,7 +433,7 @@ public sealed class ReachabilityInvariantValidatorTests
             AllocatingMethods = [caller.Definition.Key],
             ConstructedMethods = ImmutableDictionary<string, ManagedMethodBody>.Empty.Add(
                 constructed.CanonicalName,
-                structured),
+                structured).ToProgramDictionary(),
             ConstructedAllocatingMethods = [constructed.CanonicalName],
             ConstructedStaticInitializers = [constructed.CanonicalName],
             StaticInitializers = [caller.Definition.Key],
@@ -415,7 +442,7 @@ public sealed class ReachabilityInvariantValidatorTests
                 caller),
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
                 .Add(dispatch.Key, dispatch)
-                .Add(constructedDispatch.Key, constructedDispatch),
+                .Add(constructedDispatch.Key, constructedDispatch).ToProgramDictionary(),
             TypeTestSites = ImmutableDictionary<string, TypeTestSiteModel>.Empty.Add(
                 new TypeTestSiteModel(caller.CanonicalName, 0, caller.DeclaringType, []).Key,
                 new TypeTestSiteModel(caller.CanonicalName, 0, caller.DeclaringType, []))
@@ -463,7 +490,7 @@ public sealed class ReachabilityInvariantValidatorTests
                         caller.CanonicalName,
                         0,
                         caller,
-                        [new DispatchTargetModel(caller.DeclaringType, caller)])),
+                        [new DispatchTargetModel(caller.DeclaringType, caller)])).ToProgramDictionary(),
         };
         CreateValidator().Validate(
             ValidationTestData.MethodInstances(),
@@ -514,11 +541,11 @@ public sealed class ReachabilityInvariantValidatorTests
         var valid = ValidationTestData.Program() with
         {
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                .Add(dispatch.Key, dispatch),
+                .Add(dispatch.Key, dispatch).ToProgramDictionary(),
             TypeTestSites = ImmutableDictionary<string, TypeTestSiteModel>.Empty
                 .Add(typeTest.Key, typeTest),
             MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty
-                .Add(caller.CanonicalName, caller),
+                .Add(caller.CanonicalName, caller).ToProgramDictionary(),
         };
 
         valid = valid with
@@ -622,7 +649,7 @@ public sealed class ReachabilityInvariantValidatorTests
                 baseProgram with
                 {
                     DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                        .Add(dispatch.Key, dispatch),
+                        .Add(dispatch.Key, dispatch).ToProgramDictionary(),
                 },
                 new EmptyIntrinsicRegistry())).Message);
 
@@ -634,7 +661,7 @@ public sealed class ReachabilityInvariantValidatorTests
                 baseProgram with
                 {
                     DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty
-                        .Add("wrong-key", mismatchedDispatch),
+                        .Add("wrong-key", mismatchedDispatch).ToProgramDictionary(),
                 },
                 new EmptyIntrinsicRegistry())).Message);
 
@@ -702,7 +729,7 @@ public sealed class ReachabilityInvariantValidatorTests
         program = program with
         {
             DispatchCallSites = ImmutableDictionary<string, DispatchCallSiteModel>.Empty.Add($"{caller}@00000000",
-                new DispatchCallSiteModel(caller, 0, target, [new DispatchTargetModel(target.DeclaringType, target)])),
+                new DispatchCallSiteModel(caller, 0, target, [new DispatchTargetModel(target.DeclaringType, target)])).ToProgramDictionary(),
         };
         var types = delegateType ? new DelegateTypeClassifier() : ValidationTestData.TypeClassifier();
 
@@ -757,12 +784,12 @@ public sealed class ReachabilityInvariantValidatorTests
         var instance = managed.Method;
         return new ReachableProgram(
             method,
-            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Key, managed),
+            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Key, managed).ToProgramDictionary(),
             [method.DeclaringType],
             [], [], [], [], [], [], [], [])
         {
             MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty
-                .Add(instance.CanonicalName, instance),
+                .Add(instance.CanonicalName, instance).ToProgramDictionary(),
         };
     }
 
@@ -803,7 +830,7 @@ public sealed class ReachabilityInvariantValidatorTests
         var instance = managed.Method;
         return new ReachableProgram(
             method,
-            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Key, managed),
+            ImmutableDictionary<EntityKey, ManagedMethodBody>.Empty.Add(method.Key, managed).ToProgramDictionary(),
             [method.DeclaringType],
             [],
             [],
@@ -815,7 +842,7 @@ public sealed class ReachabilityInvariantValidatorTests
             [])
         {
             MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty
-                .Add(instance.CanonicalName, instance),
+                .Add(instance.CanonicalName, instance).ToProgramDictionary(),
         };
     }
 

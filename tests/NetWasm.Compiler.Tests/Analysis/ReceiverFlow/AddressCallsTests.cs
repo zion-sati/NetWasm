@@ -10,7 +10,7 @@ namespace NetWasm.Compiler.Tests.Analysis.ReceiverFlow;
 // and parameter shapes; any other method is none of them.
 public sealed class AddressCallsTests
 {
-    private static readonly AssemblyIdentity CoreLib = new("System.Private.CoreLib");
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
     private static readonly CliTypeIdentity Unsafe = CliTypeIdentity.Named(CoreLib, "System.Runtime.CompilerServices", "Unsafe", false);
     private static readonly CliTypeIdentity SpanHelpers = CliTypeIdentity.Named(CoreLib, "System", "SpanHelpers", false);
     private static readonly CliTypeIdentity Buffer = CliTypeIdentity.Named(CoreLib, "System", "Buffer", false);
@@ -83,6 +83,19 @@ public sealed class AddressCallsTests
             Assert.Equal(new AddressCall(AddressCallKind.Compare), Of(Unsafe, name, [Frame], [FrameReference, FrameReference]));
         }
         Assert.Equal(AddressCall.None, Of(Unsafe, "SizeOf", [Frame], []));
+    }
+
+    // A program's own Unsafe, SpanHelpers or Buffer, such as a polyfill, does whatever it wrote: its calls name no address.
+    [Fact]
+    public void AProgramsOwnNamesakesNameNoAddress()
+    {
+        var program = new AssemblyIdentity("Program");
+        Assert.Equal(AddressCall.None,
+            Of(CliTypeIdentity.Named(program, "System.Runtime.CompilerServices", "Unsafe", false), "Read", [Frame], [VoidPointer]));
+        Assert.Equal(AddressCall.None,
+            Of(CliTypeIdentity.Named(program, "System", "SpanHelpers", false), "Memmove", [], [ByteReference, ByteReference, NativeUnsigned]));
+        Assert.Equal(AddressCall.None,
+            Of(CliTypeIdentity.Named(program, "System", "Buffer", false), "Memmove", [], [ByteReference, ByteReference, NativeUnsigned]));
     }
 
     [Fact]

@@ -90,7 +90,8 @@ internal sealed record CompileCliOptions(
         "managedmulticastinlinedispatch",
         "managednewobjectnullcheckelimination", "managedloopstrengthreduction", "managedrangebranchfolding",
         "managedunwrittenstaticfieldfolding", "managedconditionalselects", "managedbyrefnullcheckelimination",
-        "managedknownargumentspecialization",
+        "managedknownargumentspecialization", "manageddeadloopdeletion", "managedtailrecursionelimination",
+        "manageddeadvalueelimination", "managedstaticpreinitialization", "managedconstantmathfolding",
     }.ToFrozenSet(StringComparer.Ordinal);
 
     public FinalWasmOptimization Optimization { get; init; } = FinalWasmOptimization.Oz;
@@ -192,6 +193,12 @@ internal sealed record CompileCliOptions(
     public string? ManagedByRefNullCheckElimination { get; init; }
 
     public string? ManagedKnownArgumentSpecialization { get; init; }
+
+    public string? ManagedDeadLoopDeletion { get; init; }
+    public string? ManagedTailRecursionElimination { get; init; }
+    public string? ManagedDeadValueElimination { get; init; }
+    public string? ManagedStaticPreinitialization { get; init; }
+    public string? ManagedConstantMathFolding { get; init; }
 
     public static CompileCliOptions Parse(NwcArguments arguments)
     {
@@ -310,6 +317,11 @@ internal sealed record CompileCliOptions(
             ManagedConditionalSelects = options.Single("managedconditionalselects"),
             ManagedByRefNullCheckElimination = options.Single("managedbyrefnullcheckelimination"),
             ManagedKnownArgumentSpecialization = options.Single("managedknownargumentspecialization"),
+            ManagedDeadLoopDeletion = options.Single("manageddeadloopdeletion"),
+            ManagedTailRecursionElimination = options.Single("managedtailrecursionelimination"),
+            ManagedDeadValueElimination = options.Single("manageddeadvalueelimination"),
+            ManagedStaticPreinitialization = options.Single("managedstaticpreinitialization"),
+            ManagedConstantMathFolding = options.Single("managedconstantmathfolding"),
         };
     }
 

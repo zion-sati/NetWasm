@@ -19,7 +19,11 @@ internal interface IArrayLoopIdiomRewriter
 // iteration. Ahead of the loop's entry jump, ArrayLoops.Fill or Copy does every
 // iteration from j that stays within the arrays and sets j to where the loop
 // goes on from: end, so the loop only tests, or the first iteration that
-// throws, which the loop then runs as before. The loop body holds nothing but
+// throws, which the loop then runs as before. The loop so runs at most that
+// one iteration: the entry jump becomes the test's opposite, which leaves
+// unless that iteration runs, the body carries on past the loop, and the test
+// goes, so the passes after this one see no loop there. Where another branch
+// enters the test, the loop stays after the call. The loop body holds nothing but
 // the store and the increment, so nothing else can change the arrays, the value
 // or end; they are constants, arguments or locals other than j, and the
 // elements are primitives. `j <= C` with a constant C below int.MaxValue ends
@@ -41,6 +45,7 @@ internal sealed class ArrayLoopIdiomRewriter(IArrayLoopMethodResolver methods, b
         var instructions = body.Instructions;
         var indices = Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset);
         var bounds = new Bounds(KnownLengths(body), Entered(body));
+        var entries = Entries(body);
         List<CilInstruction>[]? replacements = null;
         for (var jump = 0; jump < instructions.Length; jump++)
         {
@@ -51,7 +56,19 @@ internal sealed class ArrayLoopIdiomRewriter(IArrayLoopMethodResolver methods, b
                 continue;
             }
             replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
-            replacements[jump] = [.. call, instructions[jump]];
+            if (!EnteredOnlyByTheJump(instructions, entries, condition, call.Branch))
+            {
+                replacements[jump] = [.. call.Instructions, instructions[jump]];
+                continue;
+            }
+            // if (j >= end) leave; the body then runs once and carries on past the loop.
+            replacements[jump] =
+            [
+                .. call.Instructions, Copy(instructions[condition]), .. call.End.Select(Copy),
+                new CilInstruction(0, 1, CilOperation.BranchIfGreaterThanOrEqualSigned,
+                    new CilOperand.BranchTarget(instructions[call.Branch].NextOffset)),
+            ];
+            for (var removed = condition; removed <= call.Branch; removed++) replacements[removed] = [];
         }
         // A call takes four arguments above whatever the jump leaves.
         return replacements is null
@@ -60,8 +77,9 @@ internal sealed class ArrayLoopIdiomRewriter(IArrayLoopMethodResolver methods, b
     }
 
     // The instructions that run the loop's in-bounds iterations ahead of its
-    // entry jump and store the next index to the counter.
-    private List<CilInstruction>? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, Bounds bounds)
+    // entry jump and store the next index to the counter, the test's bound and
+    // the test's branch back, which code follows.
+    private (List<CilInstruction> Instructions, CilInstruction[] End, int Branch)? Match(ImmutableArray<CilInstruction> instructions, int jump, int condition, Bounds bounds)
     {
         if (instructions[condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
             End(instructions, condition + 1, counter) is not var (end, branch) ||
@@ -98,11 +116,11 @@ internal sealed class ArrayLoopIdiomRewriter(IArrayLoopMethodResolver methods, b
             var fill = bounds.Hold(Start(instructions, jump, counter, bounds), end, [instructions[jump + 1]])
                 ? "FillInBounds"
                 : "Fill";
-            return
+            return (
             [
                 Copy(instructions[jump + 1]), counterLoad, .. end, Copy(instructions[jump + 3]),
                 Call(_methods.Resolve(fill, element)), storeCounter,
-            ];
+            ], end, branch);
         }
         // destination[j] = source[j]
         if (store - 5 == jump + 1 &&
@@ -114,11 +132,11 @@ internal sealed class ArrayLoopIdiomRewriter(IArrayLoopMethodResolver methods, b
             var copy = bounds.Hold(Start(instructions, jump, counter, bounds), end, [instructions[jump + 1], instructions[jump + 3]])
                 ? "CopyInBounds"
                 : "Copy";
-            return
+            return (
             [
                 Copy(instructions[jump + 1]), Copy(instructions[jump + 3]), counterLoad, .. end,
                 Call(_methods.Resolve(copy, element)), storeCounter,
-            ];
+            ], end, branch);
         }
         return null;
     }
@@ -205,6 +223,23 @@ internal sealed class ArrayLoopIdiomRewriter(IArrayLoopMethodResolver methods, b
         }
         return lengths;
     }
+
+    // How many branches enter at each offset.
+    private static Dictionary<int, int> Entries(CilMethodBody body)
+    {
+        var entries = new Dictionary<int, int>();
+        foreach (var instruction in body.Instructions)
+        {
+            foreach (var target in CilOperands.BranchTargets(instruction.Operand)) entries[target] = entries.GetValueOrDefault(target) + 1;
+        }
+        return entries;
+    }
+
+    // Whether the test, from its first instruction to its branch, is entered by
+    // the entry jump alone, so it can go.
+    private static bool EnteredOnlyByTheJump(ImmutableArray<CilInstruction> instructions, Dictionary<int, int> entries, int condition, int branch) =>
+        entries.GetValueOrDefault(instructions[condition].Offset) == 1 &&
+        Enumerable.Range(condition + 1, branch - condition).All(index => !entries.ContainsKey(instructions[index].Offset));
 
     // The offsets a branch enters at.
     private static HashSet<int> Entered(CilMethodBody body) =>

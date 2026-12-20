@@ -37,7 +37,7 @@ internal sealed class ConstantComparisonEvaluator : IConstantComparisonEvaluator
             // A null receiver throws, so only a literal receiver folds.
             ("primitive:string", "Equals", false) when AreStrings(parameters, 1) && arguments is [ScalarConstant.String, _] =>
                 StringsEqual(arguments),
-            (_, "SequenceEqual", true) when method.DeclaringType.FullName == "System.MemoryExtensions" &&
+            (_, "SequenceEqual", true) when method.DeclaringType.CoreLibFullName == "System.MemoryExtensions" &&
                 parameters.Length == 2 && parameters.All(parameter => IsByteSpan(parameter, method.MethodArguments)) =>
                 arguments is [ScalarConstant.Bytes left, ScalarConstant.Bytes right] ? left.Value.SequenceEqual(right.Value) : null,
             _ => null,

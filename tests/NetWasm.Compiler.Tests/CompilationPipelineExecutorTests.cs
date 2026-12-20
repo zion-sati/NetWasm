@@ -264,7 +264,7 @@ public sealed class CompilationPipelineExecutorTests
                 "Run", true, MethodSignatureModel.Create(CliValueKind.Void), 0);
             // Passive command input. Builders are substituted, so no CFG or
             // compiler algorithm is needed to construct the program fixture.
-            Program = new(entry, [], [], [], [], [], [], [], [], [], []);
+            Program = new(entry, ProgramCollections.EmptyDictionary<EntityKey, NetWasm.Compiler.ControlFlow.ManagedMethodBody>(), [], [], [], [], [], [], [], [], []);
             Metadata = new([], Program.EntryPoint!.Key.Assembly, [], [], []);
             Prepared = new(
                 ComponentBoundaryContract.Empty,

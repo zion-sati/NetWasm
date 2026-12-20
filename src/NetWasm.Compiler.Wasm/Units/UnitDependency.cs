@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.IO.Hashing;
 using System.Runtime.InteropServices;
 
 namespace NetWasm.Compiler.Wasm.Units;
@@ -93,20 +94,49 @@ internal sealed class UnitDependencyLog : IUnitDependencyRecorder
         new(UnitQueryKeyComparer.Instance);
     private Dictionary<(UnitQueryKind Kind, string Key), (UnitFingerprint Answer, object? Value)>? _answers;
 
+    // The sort keys of End, grown once per worker like the table: only the answers are kept.
+    private DependencyOrder[] _order = [];
+
     internal void Begin()
     {
         _table.Clear();
         _answers = _table;
     }
 
+    // The method's queries by kind, then by the XXH3 of their key, then by the key where two hashes meet: one order in
+    // every process. Emission asks some of them while enumerating a collection ordered by string hashes, which differ
+    // between processes, so the order they were asked in would make the store differ between two compiles of the same
+    // program. Keys share long prefixes (canonical names), so ordering them by the key itself cost the issue-253
+    // SampleApp 14 s of the emission's CPU on four cores.
     internal ImmutableArray<UnitDependency> End()
     {
         var answers = _answers ?? throw new InvalidOperationException("No method is being recorded.");
         _answers = null;
-        var dependencies = ImmutableArray.CreateBuilder<UnitDependency>(answers.Count);
+        var dependencies = new UnitDependency[answers.Count];
+        if (_order.Length < answers.Count) _order = new DependencyOrder[Math.Max(answers.Count, _order.Length * 2)];
+        var order = _order;
+        var index = 0;
         foreach (var ((kind, key), (answer, value)) in answers)
-            dependencies.Add(new(kind, key, answer) { Value = value });
-        return Answers = dependencies.MoveToImmutable();
+        {
+            order[index] = new(kind, XxHash3.HashToUInt64(MemoryMarshal.AsBytes(key.AsSpan())), key);
+            dependencies[index++] = new(kind, key, answer) { Value = value };
+        }
+        Array.Sort(order, dependencies, 0, dependencies.Length, DependencyOrderComparer.Instance);
+        // Keys left from an earlier method would keep its strings alive.
+        Array.Clear(order, 0, dependencies.Length);
+        return Answers = ImmutableCollectionsMarshal.AsImmutableArray(dependencies);
+    }
+
+    private readonly record struct DependencyOrder(UnitQueryKind Kind, ulong Hash, string Key);
+
+    private sealed class DependencyOrderComparer : IComparer<DependencyOrder>
+    {
+        internal static readonly DependencyOrderComparer Instance = new();
+
+        public int Compare(DependencyOrder left, DependencyOrder right) =>
+            left.Kind != right.Kind ? ((int)left.Kind).CompareTo((int)right.Kind)
+            : left.Hash != right.Hash ? left.Hash.CompareTo(right.Hash)
+            : string.CompareOrdinal(left.Key, right.Key);
     }
 
     // What the last recorded method asked, kept after End.

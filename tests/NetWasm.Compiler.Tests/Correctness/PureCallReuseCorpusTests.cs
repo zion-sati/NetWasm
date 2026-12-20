@@ -9,8 +9,9 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // Repeated pure Math and MathF calls: of a static field, an argument and a
 // local, nested in each other and in arithmetic, and the near misses whose
 // arguments change between the calls, through a call that writes the static
-// field, a store to the local, a ref to it or a jump into the middle. Every
-// result matches desktop to six decimals.
+// field, a store to the local, a ref to it or a jump into the middle. A field
+// read on both sides of a Math call is read once, and read again across a call
+// that writes it. Every result matches desktop to six decimals.
 public sealed class PureCallReuseCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -21,7 +22,7 @@ public sealed class PureCallReuseCorpusTests(CorrectnessTestRunner runner)
             "PureCallReuseCorpus",
             "NetWasm.Correctness.PureCallReuse",
             Source,
-            [.. Enumerable.Range(0, 3)])
+            [.. Enumerable.Range(0, 4)])
         {
             Optimization = optimization,
             ExecuteWasm64 = true,
@@ -40,9 +41,15 @@ public sealed class PureCallReuseCorpusTests(CorrectnessTestRunner runner)
                 private static double s_x;
                 private static float s_f;
 
+                public sealed class Box
+                {
+                    public double Value;
+                }
+
                 public static int Run(int input)
                 {
                     var hash = 17L;
+                    var box = new Box();
                     for (var i = 1; i <= 40; i++)
                     {
                         s_x = i * 0.37 - 3;
@@ -52,6 +59,7 @@ public sealed class PureCallReuseCorpusTests(CorrectnessTestRunner runner)
                             0 => Repeated(i * 0.11) + Nested(i * 0.5),
                             1 => Changed(i * 0.11) + Through(i * 0.7),
                             2 => Jumped(i, i * 0.3) + Single(),
+                            3 => Across(box, i * 0.13) + Rewritten(box, i * 0.29),
                             _ => throw new ArgumentOutOfRangeException(nameof(input)),
                         };
                         // Six decimals: a reused result that should not be is far off, while
@@ -115,6 +123,24 @@ public sealed class PureCallReuseCorpusTests(CorrectnessTestRunner runner)
                 [MethodImpl(MethodImplOptions.NoInlining)]
                 private static double Single() =>
                     MathF.Sqrt(MathF.Abs(s_f)) * MathF.Sqrt(MathF.Abs(s_f)) + MathF.Cos(s_f) * MathF.Cos(s_f);
+
+                // The field's second read reuses the first across the Math calls, and the box is no longer live
+                // across them.
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static double Across(Box box, double a)
+                {
+                    box.Value = a;
+                    return box.Value * Math.Sin(box.Value) + Math.Exp(box.Value / 4) + box.Value;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static double Rewritten(Box box, double a)
+                {
+                    box.Value = a;
+                    return box.Value * Grow(box) + box.Value;
+                }
+
+                private static double Grow(Box box) => box.Value += 1.5;
 
                 public static int Trace() => 0;
             }

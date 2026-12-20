@@ -17,9 +17,9 @@ internal interface IPureCallReuser
 
 // A pure Math or MathF call made again on the same arguments, as in Benchstone's
 // `Math.Sin(s_x) * Math.Sin(s_x)`, gives the same value, so the first call keeps
-// its result in a new local and the repeat reads the local. Pure is the loop
-// hoister's: a static floating function of floating arguments, with no effects
-// and no exceptions. The repeat's arguments must be the same instructions as the
+// its result in a new local and the repeat reads the local. Pure is
+// PureMathCallClassifier's: a floating function with no effects and no exceptions. The
+// repeat's arguments must be the same instructions as the
 // first call's, built from constants, locals, arguments, static fields,
 // arithmetic that cannot throw and other pure calls, and nothing between the two
 // calls may change what they read: no jump lands between them, no local or
@@ -28,10 +28,12 @@ internal interface IPureCallReuser
 // runs before inlining, while the calls are still calls. The first call's dup can
 // take the stack one past the method's maximum, as where optimized Roslyn keeps a
 // value on the stack across the call, so the maximum is raised where it does.
-internal sealed class PureCallReuser(ICalledMethodResolver calledMethods, IStackDepthFitter depths, bool enabled)
+internal sealed class PureCallReuser(
+    ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IStackDepthFitter depths, bool enabled)
     : IPureCallReuser
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
     private readonly IStackDepthFitter _depths = depths ?? throw new ArgumentNullException(nameof(depths));
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -44,7 +46,7 @@ internal sealed class PureCallReuser(ICalledMethodResolver calledMethods, IStack
         for (var call = 0; call < instructions.Length; call++)
         {
             if (instructions[call].Operation == CilOperation.Call &&
-                _calledMethods.Resolve(instructions[call]) is { } target && LoopInvariantCallHoister.IsPure(target) &&
+                _calledMethods.Resolve(instructions[call]) is { } target && _pureCalls.IsPure(target) &&
                 Window(instructions, call, target.Signature.ParameterTypes.Length) is { } window)
             {
                 windows.Add(call, window);
@@ -158,7 +160,7 @@ internal sealed class PureCallReuser(ICalledMethodResolver calledMethods, IStack
                     (pushes, pops) = (1, 1);
                     break;
                 case CilOperation.Call when _calledMethods.Resolve(instruction) is { } target &&
-                    LoopInvariantCallHoister.IsPure(target):
+                    _pureCalls.IsPure(target):
                     (pushes, pops) = (1, target.Signature.ParameterTypes.Length);
                     break;
                 default:
@@ -184,7 +186,7 @@ internal sealed class PureCallReuser(ICalledMethodResolver calledMethods, IStack
         CilOperation.LoadStaticField => reads.Fields.Contains(Key(instruction.Operand)),
         CilOperation.StoreLocal or CilOperation.StoreArgument =>
             !reads.Variables.Contains((instruction.Operation == CilOperation.StoreArgument, ((CilOperand.Index)instruction.Operand).Value)),
-        CilOperation.Call => LoopInvariantCallHoister.IsPure(_calledMethods.Resolve(instruction)!),
+        CilOperation.Call => _pureCalls.IsPure(_calledMethods.Resolve(instruction)!),
         _ => IsBranchAway(instruction),
     };
 

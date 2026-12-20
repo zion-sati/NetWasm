@@ -18,6 +18,7 @@ namespace NetWasm.Compiler.Tests;
 public sealed class ElementwiseLoopVectorizerTests
 {
     private static readonly AssemblyIdentity Assembly = new("fixture");
+    private static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Float64 = CliTypeIdentity.Primitive("f8", CliValueKind.F8);
 
@@ -134,6 +135,7 @@ public sealed class ElementwiseLoopVectorizerTests
     [InlineData("Unsafe.Add of a constant reference", false)]
     [InlineData("Unsafe.Add of a converted reference", false)]
     [InlineData("another type's Add", false)]
+    [InlineData("a program's own Unsafe.Add", false)]
     [InlineData("Unsafe.Subtract", false)]
     [InlineData("a non-generic Unsafe.Add", false)]
     [InlineData("Unsafe.Add of a pointer", false)]
@@ -240,6 +242,10 @@ public sealed class ElementwiseLoopVectorizerTests
             "Unsafe.Add of a converted reference" => SpanLoop(SpanRead(native, UnsafeAddNative,
                 reference: [Arg(3), I(CilOperation.ConvertInt64)])),
             "another type's Add" => SpanLoop(SpanRead(counter, AddOf("Fixture", "Owner", "Add", [Int32], Int32))),
+            // A program's own System.Runtime.CompilerServices.Unsafe, such as a polyfill, adds whatever it wrote.
+            "a program's own Unsafe.Add" => SpanLoop(Checked(counter, thrower, SpanRead(native,
+                AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("i", CliValueKind.NativeInt),
+                    owner: Assembly)))),
             "Unsafe.Subtract" => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Subtract", [Int32], Int32))),
             "a non-generic Unsafe.Add" => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [], Int32))),
             _ => SpanLoop(SpanRead(counter, AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], Int32, pointer: true))),
@@ -296,21 +302,23 @@ public sealed class ElementwiseLoopVectorizerTests
     private static readonly MethodInstanceModel UnsafeAddNative =
         AddOf("System.Runtime.CompilerServices", "Unsafe", "Add", [Int32], CliTypeIdentity.Primitive("i", CliValueKind.NativeInt));
 
+    // System's types are CoreLib's, as in a program, unless the owner is given.
     private static MethodInstanceModel AddOf(string ns, string type, string name, CliTypeIdentity[] arguments, CliTypeIdentity index,
-        bool pointer = false)
+        bool pointer = false, AssemblyIdentity? owner = null)
     {
         var reference = CliTypeIdentity.ManagedByReference(Int32);
         var source = pointer ? CliTypeIdentity.Primitive("i", CliValueKind.NativeInt) : reference;
         var signature = MethodSignatureModel.Create(reference, source, index);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000006), new(Assembly, 0x02000006), name, true, signature, 1);
-        return new(definition, CliTypeIdentity.Named(Assembly, ns, type, isValueType: false), [.. arguments], signature);
+        return new(definition, CliTypeIdentity.Named(owner ?? (ns.StartsWith("System", StringComparison.Ordinal) ? CoreLib : Assembly), ns,
+            type, isValueType: false), [.. arguments], signature);
     }
 
     private static ElementwiseLoopVectorizer Vectorizer()
     {
         var methods = new FakeVectorMethods();
         var calledMethods = new OperandCalledMethodResolver();
-        var parser = new ElementwiseBodyParser(calledMethods);
+        var parser = new ElementwiseBodyParser(calledMethods, new PureMathCallClassifier());
         return new(
             new ElementwiseLoopMatcher(parser, new ElementwiseLaneSelector()),
             new ElementwiseWalkMatcher(parser),
@@ -497,7 +505,7 @@ public sealed class ElementwiseLoopVectorizerTests
         var reference = CliTypeIdentity.ManagedByReference(Int32);
         var signature = MethodSignatureModel.Create(reference, reference, Int32);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000004), "Add", true, signature, 1);
-        return new(definition, CliTypeIdentity.Named(Assembly, "System.Runtime.CompilerServices", "Unsafe", isValueType: false), [Int32], signature);
+        return new(definition, CliTypeIdentity.Named(CoreLib, "System.Runtime.CompilerServices", "Unsafe", isValueType: false), [Int32], signature);
     }
 
     private static CilInstruction I(CilOperation operation, CilOperand? operand = null) =>
@@ -515,7 +523,8 @@ public sealed class ElementwiseLoopVectorizerTests
     {
         var signature = MethodSignatureModel.Create(result, parameter);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000002), new(Assembly, 0x02000002), name, true, signature, 1);
-        return new(definition, CliTypeIdentity.Named(Assembly, ns, type, isValueType: false), [], signature);
+        // System's types are CoreLib's, as in a program.
+        return new(definition, CliTypeIdentity.Named(ns == "System" ? CoreLib : Assembly, ns, type, isValueType: false), [], signature);
     }
 
     // Vector128 methods by name, each returning a vector of the lane.

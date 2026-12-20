@@ -450,6 +450,40 @@ public sealed class CallArgumentConstantCollectorTests
             ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty, stacks));
     }
 
+    // A float64 local a constant entered a later block in is not passed on as an int32: the call also passes a
+    // reference that entered its block, so the collector reads the constants locals hold, and only a call's int32 and
+    // reference arguments are constants it collects.
+    [Fact]
+    public void AFloatingLocalIsNotPassedAsAnInt32()
+    {
+        var signature = MethodSignatureModel.Create(CliValueKind.I4, CliValueKind.ManagedReference, CliValueKind.F8);
+        var target = Method(2) with { Signature = signature };
+        target = target with { Definition = target.Definition with { Signature = signature } };
+        var caller = Method();
+        var body = Body(
+            Instruction(0, CilOperation.LoadFloat64, new CilOperand.ConstantF8(0)),
+            Instruction(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.LoadArgument, new CilOperand.Index(1)),
+            Instruction(4, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
+            Instruction(5, CilOperation.Nop),
+            Instruction(6, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(7, CilOperation.Call, new CilOperand.MethodInstance(target)),
+            Instruction(8, CilOperation.Return)) with
+        { Locals = [CliValueKind.F8], Method = caller.Definition, MethodInstance = caller };
+        var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
+        var reference = CliValueKind.ManagedReference;
+        ImmutableArray<CliValueKind>[] stacks =
+            [[], [CliValueKind.F8], [], [reference], [reference, reference], [reference], [reference], [reference, CliValueKind.F8], [CliValueKind.I4]];
+        var method = new ManagedMethodBody(caller, new(graph, ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty,
+            stacks.Select((stack, offset) => KeyValuePair.Create(offset, stack)).ToImmutableDictionary()));
+
+        var call = Assert.Single(AsCollector(Collector()).Collect(method, NonNullCalls.None));
+
+        Assert.Equal(2, call.Arguments.Length);
+        Assert.All(call.Arguments, Assert.Null);
+    }
+
     private static ICallArgumentConstantCollector AsCollector(ICallArgumentConstantCollector collector) => collector;
 
     private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects());

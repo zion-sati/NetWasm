@@ -58,6 +58,58 @@ public sealed class WholeLocalBlockCopyFolderTests
         Assert.Equal(!folded, body.Instructions.Any(static instruction => instruction.Operation == CilOperation.CopyBlock));
     }
 
+    // A library's own System.Runtime.CompilerServices.Unsafe, such as a polyfill, returns whatever its As and SizeOf
+    // wrote: here As returns a static cell's address and SizeOf half the struct's size, so neither names the whole local
+    // and the copy stays. The program reaches the library's Unsafe through an extern alias and CoreLib's CopyBlock as usual.
+    [Theory]
+    [InlineData("Unsafe.CopyBlockUnaligned(ref Polyfill::System.Runtime.CompilerServices.Unsafe.As<Big, byte>(ref destination), ref Unsafe.As<Big, byte>(ref source), (uint)sizeof(Big));")]
+    [InlineData("Unsafe.CopyBlock(&destination, &source, (uint)Polyfill::System.Runtime.CompilerServices.Unsafe.SizeOf<Big>());")]
+    public void ALibrarysOwnUnsafeNamesNoWholeLocal(string copy)
+    {
+        using var assets = TestAssets.Create();
+        var polyfill = assets.CompileSource("UnsafePolyfill", """
+            #pragma warning disable CS0436
+            namespace System.Runtime.CompilerServices
+            {
+                public static class Unsafe
+                {
+                    [MethodImpl(MethodImplOptions.NoInlining)]
+                    public static ref TTo As<TFrom, TTo>(ref TFrom source) => ref Cell<TTo>.Value;
+
+                    [MethodImpl(MethodImplOptions.NoInlining)]
+                    public static int SizeOf<T>() => 16;
+                }
+
+                public static class Cell<T> { public static T Value = default!; }
+            }
+            """);
+        var assembly = assets.CompileOptimizedUnsafeSource("WholeLocalBlockCopyNamesakes", $$"""
+            extern alias Polyfill;
+            using System.Runtime.CompilerServices;
+
+            public struct Big { public long A, B, C, D; }
+
+            public static unsafe class EntryPoint
+            {
+                public static int Run(int input) => (int)Probe(input);
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static long Probe(int input)
+                {
+                    var source = new Big { A = input, B = 2, C = 3, D = 4 };
+                    var destination = default(Big);
+                    {{copy}}
+                    return destination.A + destination.D;
+                }
+            }
+            """, "Polyfill=" + polyfill);
+        var compilation = NetWasmCompiler.Compile(new CompilerOptions(
+            assembly, [assets.CoreLib, polyfill], "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O3));
+        var body = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Probe").Body;
+
+        Assert.Contains(body.Instructions, static instruction => instruction.Operation == CilOperation.CopyBlock);
+    }
+
     // `destination = source` alone: nothing stores the destination and every
     // read of it reads the source.
     [Fact]

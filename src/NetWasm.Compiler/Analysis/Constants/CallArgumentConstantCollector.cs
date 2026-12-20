@@ -211,7 +211,8 @@ internal sealed class CallArgumentConstantCollector(
                         Push(value);
                         break;
                     case { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var entered } }
-                        when several && !stored.Contains(entered) && constants.TryGetValue(instruction.Offset, out var constant):
+                        when several && !stored.Contains(entered) && constants.TryGetValue(instruction.Offset, out var constant) &&
+                            constant.Float is null:
                         Push(constant switch
                         {
                             { IsNull: true } => new ScalarConstant.Null(),

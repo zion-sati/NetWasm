@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
 
@@ -10,11 +11,14 @@ internal static class ArrayMetadataServiceCollectionExtensions
 {
     public static IServiceCollection AddArrayMetadataCaching(this IServiceCollection services)
     {
+        services.AddSingleton<IVersionMarkReader, VersionMarkReader>();
+        services.AddSingleton<IArrayAccessOriginCollector, ArrayAccessOriginCollector>();
         services.AddSingleton<IArrayMetadataCachingPlanner, ArrayMetadataCachingPlanner>();
         services.AddSingleton<IArrayLengthRunPlanner, ArrayLengthRunPlanner>();
         services.AddSingleton<IExactArrayStoreAnalysis, ExactArrayStoreAnalysis>();
         services.AddSingleton<IArrayStoreCheckPlanner, ArrayStoreCheckPlanner>();
         services.AddSingleton<IArrayMetadataSnapshotEmitter, ArrayMetadataSnapshotEmitter>();
+        services.AddSingleton<IArrayLoopEntryNullCheckEmitter, ArrayLoopEntryNullCheckEmitter>();
         services.AddSingleton<IArrayElementAddressEmitter, ArrayElementAddressEmitter>();
         return services;
     }

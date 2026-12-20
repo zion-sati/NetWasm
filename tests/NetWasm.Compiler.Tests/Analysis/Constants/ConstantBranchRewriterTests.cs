@@ -613,5 +613,19 @@ public sealed class ConstantBranchRewriterTests
         Assert.Equal(new CilOperand.UserString("lit"), rewritten.Instructions[1].Operand);
     }
 
+    // A float64 local's constant is no int32: its load stays a load, for the floating rule to read.
+    [Fact]
+    public void AFloatingLocalsLoadIsNoInt32()
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadFloat64, new CilOperand.ConstantF8(0)),
+            Instruction(1, CilOperation.StoreLocal, new CilOperand.Index(0)),
+            Instruction(2, CilOperation.LoadLocal, new CilOperand.Index(0)),
+            Instruction(3, CilOperation.Return)) with
+        { Locals = [CliValueKind.F8] };
+
+        Assert.Same(body, Rule(body).Rewrite(body));
+    }
+
     internal static IMethodRewriteRule Rule(CilMethodBody body) => new ConstantBranchRewriter(Graph(body), Flow());
 }

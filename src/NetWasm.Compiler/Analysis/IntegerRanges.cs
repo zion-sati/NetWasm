@@ -50,10 +50,11 @@ internal readonly record struct IntegerRange(Int128 Low, Int128 High)
 // method never takes and that no handler stores, since a finally a leave runs
 // is not on the path to the leave's target. Anything else pushes an integer
 // that may hold any value of its size. A loop head whose ranges keep growing
-// widens them, first to the nearest bound another range at the head has, as a
-// counter's to the quotient it is tested against, then to its size's limits,
-// so the analysis ends, and a handler starts with every slot holding any value
-// of its type.
+// around the loop widens them, first to the nearest bound another range at the
+// head has, as a counter's to the quotient it is tested against, then to its
+// size's limits, so the analysis ends; what enters a loop from outside joins
+// without widening, so an outer counter keeps its bounds inside an inner loop.
+// A handler starts with every slot holding any value of its type.
 internal interface IIntegerRangeAnalysis
 {
     // The ranges of the stack values each of the given instructions starts with, top last.
@@ -114,7 +115,7 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects, IDeclar
         var pending = new SortedSet<int>();
         var roots = graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index) &&
             (block.Index == graph.Entry.Index || handlers.Contains(block.StartOffset))).ToArray();
-        var heads = LoopHeads(graph, roots.Select(static block => block.Index));
+        var backEdges = BackEdges(graph, roots.Select(static block => block.Index));
         foreach (var block in roots)
         {
             entries[block.Index] = new(
@@ -136,13 +137,16 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects, IDeclar
                     pending.Add(successor);
                     continue;
                 }
+                // Only what comes back around a loop widens: a value entering it from outside grows only as the loop
+                // around it repeats, which widens at that loop's own back edge.
+                var back = backEdges.Contains((index, successor));
                 var count = joins.GetValueOrDefault(successor);
-                var widening = !heads.Contains(successor) || count < JoinsBeforeWidening ? Widening.None
+                var widening = !back || count < JoinsBeforeWidening ? Widening.None
                     : count < JoinsBeforeWidening + ThresholdWidenings ? Widening.Thresholds
                     : Widening.Limits;
                 var joined = Join(previous, state, bounds, controlFlow.EntryStacks[successor], widening);
                 if (Same(previous, joined)) continue;
-                joins[successor] = joins.GetValueOrDefault(successor) + 1;
+                if (back) joins[successor] = count + 1;
                 entries[successor] = joined;
                 pending.Add(successor);
             }
@@ -150,11 +154,11 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects, IDeclar
         return stacks;
     }
 
-    // The blocks a depth-first walk from the roots reaches again while inside
-    // them: every cycle passes through one, so widening there ends the analysis.
-    private static HashSet<int> LoopHeads(ControlFlowGraph graph, IEnumerable<int> roots)
+    // The edges by which a depth-first walk from the roots reaches a block again
+    // while inside it: every cycle has one, so widening on them ends the analysis.
+    private static HashSet<(int From, int To)> BackEdges(ControlFlowGraph graph, IEnumerable<int> roots)
     {
-        var heads = new HashSet<int>();
+        var backEdges = new HashSet<(int From, int To)>();
         var finished = new HashSet<int>();
         var open = new HashSet<int>();
         foreach (var root in roots)
@@ -175,7 +179,7 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects, IDeclar
                 var successor = successors[frame.Next];
                 if (open.Contains(successor))
                 {
-                    heads.Add(successor);
+                    backEdges.Add((frame.Block, successor));
                 }
                 else if (!finished.Contains(successor))
                 {
@@ -184,7 +188,7 @@ internal sealed class IntegerRangeAnalysis(IStackEffectResolver effects, IDeclar
                 }
             }
         }
-        return heads;
+        return backEdges;
     }
 
     // Integers whose stores keep their value, and the small ones a store truncates to their range.

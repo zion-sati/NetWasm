@@ -85,6 +85,51 @@ public sealed class StackSlotProducersTests
         Assert.Equal(2, producers.FindTop(3));
     }
 
+    // One walk forward fills the table, block by block: values that entered a block have no producer, nor the copy a dup
+    // reads (only the one it pushes), nor a value under an instruction that may push; a conditional branch, a branch
+    // target and an instruction with no stack start the next instruction afresh; an instruction that reads values
+    // produces its one result.
+    [Fact]
+    public void TheTableHoldsEachInstructionsTopProducer()
+    {
+        CilInstruction Op(int offset, CilOperation operation, CilOperand? operand = null) =>
+            new(offset, offset + 1, operation, operand ?? new CilOperand.None());
+        var producers = Checked(new StackSlotProducers(
+            Body(
+            [
+                Store(0, 0), Constant(1), Op(2, CilOperation.Duplicate), Store(3, 1), Store(4, 2),
+                Op(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(8)), Constant(6), Store(7, 0),
+                Constant(8), Constant(9), Op(10, CilOperation.Call), Store(11, 3), Store(12, 4),
+                Op(13, CilOperation.Branch, new CilOperand.BranchTarget(15)), Constant(14),
+                Constant(15), Constant(16), Op(17, CilOperation.Add), Store(18, 0), Op(19, CilOperation.Return),
+            ]),
+            new Dictionary<int, ImmutableArray<CliValueKind>>
+            {
+                [0] = [CliValueKind.I4, CliValueKind.I4],
+                [1] = [CliValueKind.I4],
+                [2] = [CliValueKind.I4, CliValueKind.I4],
+                [3] = [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4],
+                [4] = [CliValueKind.I4, CliValueKind.I4],
+                [5] = [CliValueKind.I4],
+                [6] = [],
+                [7] = [CliValueKind.I4],
+                [8] = [],
+                [9] = [CliValueKind.I4],
+                [10] = [CliValueKind.I4, CliValueKind.I4],
+                [11] = [CliValueKind.I4, CliValueKind.I4],
+                [12] = [CliValueKind.I4],
+                [13] = [],
+                [15] = [],
+                [16] = [CliValueKind.I4],
+                [17] = [CliValueKind.I4, CliValueKind.I4],
+                [18] = [CliValueKind.I4],
+                [19] = [],
+            }.ToImmutableDictionary()));
+
+        int?[] expected = [null, null, 1, 2, null, null, null, 6, null, 8, 9, null, 8, null, null, null, 15, 16, 17, null];
+        Assert.Equal(expected, Enumerable.Range(0, expected.Length).Select(producers.Top));
+    }
+
     // A value the body starts with, as a handler's exception, has no producer.
     [Fact]
     public void AValueOnTheEntryStackHasNoProducer()
@@ -151,9 +196,9 @@ public sealed class StackSlotProducersTests
         var entered = Producers(
             [Constant(0), Store(1, 0), new(2, 3, CilOperation.Branch, new CilOperand.BranchTarget(1))],
             [], [CliValueKind.I4], []);
-        var unknown = new StackSlotProducers(
+        var unknown = Checked(new StackSlotProducers(
             Body([Constant(0), Store(1, 0)]),
-            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty.Add(1, [CliValueKind.I4]));
+            ImmutableDictionary<int, ImmutableArray<CliValueKind>>.Empty.Add(1, [CliValueKind.I4])));
 
         Assert.True(entered.Enters(1));
         Assert.Null(entered.FindTop(1));
@@ -190,7 +235,7 @@ public sealed class StackSlotProducersTests
                 _ => [],
             },
         };
-        var producers = new StackSlotProducers(body, new Dictionary<int, ImmutableArray<CliValueKind>>
+        var producers = Checked(new StackSlotProducers(body, new Dictionary<int, ImmutableArray<CliValueKind>>
         {
             [0] = [],
             [1] = [CliValueKind.I4],
@@ -201,7 +246,7 @@ public sealed class StackSlotProducersTests
             [6] = [],
             [7] = [CliValueKind.I4],
             [8] = [],
-        }.ToImmutableDictionary());
+        }.ToImmutableDictionary()));
 
         Assert.Equal(producer, producers.FindTop(5, acrossBranches: true));
     }
@@ -281,7 +326,7 @@ public sealed class StackSlotProducersTests
                 _ => depth,
             };
         }
-        var producers = new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary());
+        var producers = Checked(new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary()));
 
         Assert.Equal(producer, producers.FindTop(target, acrossThrowPaths: true));
         Assert.Equal(producer, producers.Find(target, 0, acrossThrowPaths: true));
@@ -356,7 +401,7 @@ public sealed class StackSlotProducersTests
                 _ => depth,
             };
         }
-        var producers = new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary());
+        var producers = Checked(new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary()));
 
         Assert.Equal(producer, producers.FindTop(3, acrossThrowPaths: true));
         Assert.Null(producers.FindTop(3));
@@ -392,7 +437,7 @@ public sealed class StackSlotProducersTests
             [3] = [CliValueKind.I4, CliValueKind.I4],
             [4] = [CliValueKind.I4, CliValueKind.I4],
         };
-        var producers = new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary());
+        var producers = Checked(new StackSlotProducers(Body(instructions), stacks.ToImmutableDictionary()));
         var after = last switch
         {
             -1 => 1,
@@ -423,7 +468,18 @@ public sealed class StackSlotProducersTests
 
     private static StackSlotProducers Producers(
         ImmutableArray<CilInstruction> instructions,
-        params ImmutableArray<CliValueKind>[] stacks) => new(
+        params ImmutableArray<CliValueKind>[] stacks) => Checked(new(
         Body(instructions),
-        stacks.Select((stack, offset) => (stack, offset)).ToImmutableDictionary(pair => pair.offset, pair => pair.stack));
+        stacks.Select((stack, offset) => (stack, offset)).ToImmutableDictionary(pair => pair.offset, pair => pair.stack)));
+
+    // Top reads a table one walk forward fills: on every body these tests build, it answers each instruction as
+    // FindTop's walk back does.
+    private static StackSlotProducers Checked(StackSlotProducers producers)
+    {
+        for (var index = 0; index < producers.Body.Instructions.Length; index++)
+        {
+            Assert.Equal(producers.FindTop(index), producers.Top(index));
+        }
+        return producers;
+    }
 }

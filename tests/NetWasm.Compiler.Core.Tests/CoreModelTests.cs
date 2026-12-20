@@ -448,6 +448,25 @@ public sealed class CoreModelTests
         Assert.True(new CilMethodBody(method, 0, [], default).Instructions.IsDefault);
     }
 
+    // A body's size, wherever a bound weighs it, leaves out its nops, which emit nothing.
+    [Fact]
+    public void AMethodBodysSizeLeavesOutItsNops()
+    {
+        var method = new MethodDefinitionModel(new EntityKey(Assembly, 0x0600000a), TypeKey, "Run", true,
+            MethodSignatureModel.Create(CliValueKind.Void), 1);
+        var body = new CilMethodBody(method, 1, [],
+        [
+            new(0, 1, CilOperation.Nop, new CilOperand.None()),
+            new(1, 2, CilOperation.LoadInt32, new CilOperand.ConstantI4(0)),
+            new(2, 3, CilOperation.Nop, new CilOperand.None()),
+            new(3, 4, CilOperation.Pop, new CilOperand.None()),
+            new(4, 5, CilOperation.Return, new CilOperand.None()),
+        ]);
+
+        Assert.Equal(3, body.NonNopInstructionCount);
+        Assert.Equal(0, (body with { Instructions = [body.Instructions[0]] }).NonNopInstructionCount);
+    }
+
     // Rewrites look instructions up by offset, so a body made or rewritten with two at one offset fails where it is
     // made; offsets that are distinct but out of order are kept.
     [Fact]

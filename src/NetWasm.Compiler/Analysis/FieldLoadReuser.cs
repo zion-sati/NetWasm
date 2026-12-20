@@ -24,7 +24,10 @@ internal interface IFieldLoadReuser
 // that is no struct. It is available where every path to it reads it after
 // the last thing that could change it: a store to the field of any object, a
 // store to the slot, a call other than a pure Math one, a store through an
-// address, or, for statics, a first access to another type's statics, whose
+// address, for a value type's field read through a slot holding a managed
+// pointer, a store of a whole value the pointer may point into (an array
+// element, a field, a static or an address-taken slot: FieldLoadEffect.
+// Overwrites), or, for statics, a first access to another type's statics, whose
 // initializer may run. Slots whose address the method takes and fields whose
 // address it takes are left alone. A handler or filter begins knowing nothing
 // available, as does the target of a leave out of a finally, whose stores and
@@ -38,14 +41,16 @@ internal interface IFieldLoadReuser
 // the reuse loads the local.
 internal sealed class FieldLoadReuser(
     IControlFlowGraphBuilder graphs,
-    ICalledMethodResolver calledMethods,
+    IFieldLoadEffectsFactory effects,
+    IFieldContainers containers,
     IFieldRepository fields,
     IFieldStoreOwnerFinder storeOwners,
     IExceptionalFlowFinder exceptionalFlow,
     bool enabled) : IFieldLoadReuser
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
-    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IFieldLoadEffectsFactory _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IFieldContainers _containers = containers ?? throw new ArgumentNullException(nameof(containers));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IFieldStoreOwnerFinder _storeOwners = storeOwners ?? throw new ArgumentNullException(nameof(storeOwners));
     private readonly IExceptionalFlowFinder _exceptionalFlow =
@@ -77,14 +82,14 @@ internal sealed class FieldLoadReuser(
         for (var index = 0; index < instructions.Length; index++)
         {
             if (!inFilter.Contains(instructions[index].Offset) &&
-                Read(instructions, index, starts) is { } read && !addressed.Contains(read.Key.Definition) &&
+                Read(body, index, starts) is { } read && !addressed.Contains(read.Key.Definition) &&
                 !(read.Key.Owner is { } owner && exposed.Contains(owner)) &&
                 read.Type.StackKind is not (CliValueKind.ValueType or CliValueKind.Unknown))
             {
                 reads[index] = read;
             }
         }
-        var stores = Stores(instructions, starts, exposed, addressed);
+        var stores = Stores(body, starts, exposed, addressed);
         foreach (var index in stores.Keys.Where(index => inFilter.Contains(instructions[index].Offset)).ToArray()) stores.Remove(index);
         // Nothing to reuse unless some read's field is read or stored once more.
         var accesses = new Dictionary<FieldLoadKey, int>();
@@ -104,8 +109,9 @@ internal sealed class FieldLoadReuser(
         var made = reads.ToDictionary(static pair => pair.Key, pair => keys.NumberOf(pair.Value.Key));
         foreach (var (index, key) in stores) made.Add(index, keys.NumberOf(key));
         var nothing = FieldLoadAvailability.None(keys);
+        var effects = _effects.Create(body);
         var entries = Available(graph, flow, nothing, (block, entry) =>
-            Exit(block, entry, nothing, graph, indices, instructions, made));
+            Exit(block, entry, nothing, graph, indices, effects, made));
 
         var reused = new HashSet<int>();
         foreach (var block in graph.Blocks.Where(block => graph.ReachableBlocks.Contains(block.Index)))
@@ -115,7 +121,7 @@ internal sealed class FieldLoadReuser(
             {
                 var index = indices[instruction.Offset];
                 if (reads.ContainsKey(index) && available.Holds(made[index])) reused.Add(index);
-                available = Transfer(available, nothing, index, instructions, made);
+                available = Transfer(available, nothing, index, effects, made);
             }
         }
         if (reused.Count == 0) return body;
@@ -245,21 +251,21 @@ internal sealed class FieldLoadReuser(
     }
 
     // What a block leaves available, from what it enters with.
-    private FieldLoadAvailability Exit(int block, FieldLoadAvailability entry, FieldLoadAvailability nothing,
-        ControlFlowGraph graph, Dictionary<int, int> indices, ImmutableArray<CilInstruction> instructions,
-        Dictionary<int, int> made)
+    private static FieldLoadAvailability Exit(int block, FieldLoadAvailability entry, FieldLoadAvailability nothing,
+        ControlFlowGraph graph, Dictionary<int, int> indices, IFieldLoadEffects effects, Dictionary<int, int> made)
     {
         var available = entry;
         foreach (var instruction in graph.GetBlock(block).Instructions)
         {
-            available = Transfer(available, nothing, indices[instruction.Offset], instructions, made);
+            available = Transfer(available, nothing, indices[instruction.Offset], effects, made);
         }
         return available;
     }
 
     // A slot's field read, `ldloc s; ldfld f` within one block, or a static field read.
-    private (FieldLoadKey Key, CliTypeIdentity Type)? Read(ImmutableArray<CilInstruction> instructions, int index, HashSet<int> starts)
+    private (FieldLoadKey Key, CliTypeIdentity Type)? Read(CilMethodBody body, int index, HashSet<int> starts)
     {
+        var instructions = body.Instructions;
         var instruction = instructions[index];
         if (instruction.Operation is not (CilOperation.LoadField or CilOperation.LoadStaticField) ||
             FieldOperand.Describe(instruction.Operand, _fields) is not { } field)
@@ -270,19 +276,21 @@ internal sealed class FieldLoadReuser(
         {
             return index > 0 && instructions[index - 1].Operation == CilOperation.Volatile
                 ? null
-                : (new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType), field.Type);
+                : (new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType, FieldContainer.Object), field.Type);
         }
         if (index == 0 || starts.Contains(instruction.Offset)) return null;
         return Owner(instructions[index - 1]) is { } owner
-            ? (new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType), field.Type)
+            ? (new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType, _containers.Of(body, owner, instruction.Operand)),
+                field.Type)
             : null;
     }
 
     // The stores whose value a later read can take: a slot's field store or a static field store, without a prefix,
     // of a field that holds the stored value unchanged.
-    private Dictionary<int, FieldLoadKey> Stores(ImmutableArray<CilInstruction> instructions, HashSet<int> starts,
-        HashSet<Slot> exposed, HashSet<EntityKey> addressed)
+    private Dictionary<int, FieldLoadKey> Stores(CilMethodBody body, HashSet<int> starts, HashSet<Slot> exposed,
+        HashSet<EntityKey> addressed)
     {
+        var instructions = body.Instructions;
         var stores = new Dictionary<int, FieldLoadKey>();
         var owners = _storeOwners.Find(instructions, starts);
         for (var index = 0; index < instructions.Length; index++)
@@ -297,11 +305,12 @@ internal sealed class FieldLoadReuser(
             }
             if (instruction.Operation == CilOperation.StoreStaticField)
             {
-                stores[index] = new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType);
+                stores[index] = new FieldLoadKey(null, field.Field, field.Definition, field.DeclaringType, FieldContainer.Object);
             }
             else if (owners.TryGetValue(index, out var owner) && !exposed.Contains(owner))
             {
-                stores[index] = new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType);
+                stores[index] = new FieldLoadKey(owner, field.Field, field.Definition, field.DeclaringType,
+                    _containers.Of(body, owner, instruction.Operand));
             }
         }
         return stores;
@@ -326,41 +335,36 @@ internal sealed class FieldLoadReuser(
     };
 
     // What the instruction leaves available: it kills what it may change, then a read or a store adds its own.
-    private FieldLoadAvailability Transfer(FieldLoadAvailability available, FieldLoadAvailability nothing, int index,
-        ImmutableArray<CilInstruction> instructions, Dictionary<int, int> made)
+    private static FieldLoadAvailability Transfer(FieldLoadAvailability available, FieldLoadAvailability nothing, int index,
+        IFieldLoadEffects effects, Dictionary<int, int> made)
     {
-        var instruction = instructions[index];
-        switch (instruction.Operation)
+        var effect = effects.Of(index);
+        // A store of a whole value may change a field read through a managed pointer into the memory it writes.
+        if (effect.Overwrites is { } overwritten)
         {
-            case CilOperation.StoreField:
-                available = available.WithoutSlotFieldsOf(CilOperands.FieldKey(instruction.Operand));
+            available = available.WithoutSlotFieldsFrom(overwritten);
+        }
+        switch (effect)
+        {
+            case FieldLoadEffect.FieldStore store:
+                available = available.WithoutSlotFieldsOf(store.Definition);
                 break;
-            case CilOperation.StoreLocal or CilOperation.StoreArgument:
-                available = available.WithoutFieldsOf(new Slot(instruction.Operation == CilOperation.StoreArgument,
-                    ((CilOperand.Index)instruction.Operand).Value));
+            case FieldLoadEffect.SlotStore store:
+                available = available.WithoutFieldsOf(store.Slot);
                 break;
-            case CilOperation.LoadStaticField or CilOperation.StoreStaticField or CilOperation.LoadStaticFieldAddress:
+            case FieldLoadEffect.StaticAccess access:
                 // A type's first static access may run its initializer; once one of
                 // its statics is known read, it has run.
-                if (FieldOperand.Describe(instruction.Operand, _fields) is not { } statics ||
-                    !available.HoldsStaticOf(statics.DeclaringType))
+                if (access.RunsInitializer && !available.HoldsStaticOf(access.DeclaringType))
                 {
                     available = nothing;
                 }
-                if (instruction.Operation == CilOperation.StoreStaticField)
+                if (access.Stored is { } stored)
                 {
-                    available = available.WithoutStaticsOf(CilOperands.FieldKey(instruction.Operand));
+                    available = available.WithoutStaticsOf(stored);
                 }
                 break;
-            case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject:
-                if (!(instruction.Operation == CilOperation.Call && _calledMethods.Resolve(instruction) is { } target &&
-                        LoopInvariantCallHoister.IsPure(target)))
-                {
-                    available = nothing;
-                }
-                break;
-            case CilOperation.CallIndirect or CilOperation.StoreObject or CilOperation.CopyObject or CilOperation.CopyBlock or
-                CilOperation.InitializeBlock or CilOperation.InitializeObject or CilOperation.CompareExchange:
+            case FieldLoadEffect.Everything:
                 available = nothing;
                 break;
         }

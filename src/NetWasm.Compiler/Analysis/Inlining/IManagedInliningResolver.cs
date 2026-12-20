@@ -54,6 +54,5 @@ internal sealed record ManagedInliningPlan(
     public required int ILBytes { get; init; }
 
     // The instructions of the body that are not nops.
-    public int Instructions { get; } =
-        Body.Instructions.Count(static instruction => instruction.Operation != CilOperation.Nop);
+    public int Instructions { get; } = Body.NonNopInstructionCount;
 }

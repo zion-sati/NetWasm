@@ -48,6 +48,31 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? KnownArgumentSpecializationPolicy.Copies
             : KnownArgumentSpecializationPolicy.Disabled;
 
+    // Every optimizing preset loops a static method's tail calls of itself; the dev loop keeps the calls.
+    private static TailRecursionEliminationPolicy TailRecursionElimination(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? TailRecursionEliminationPolicy.Disabled
+            : TailRecursionEliminationPolicy.SelfTailCalls;
+
+    // Every optimizing preset drops values nothing reads; the dev loop computes them.
+    private static DeadValueEliminationPolicy DeadValueElimination(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? DeadValueEliminationPolicy.Disabled
+            : DeadValueEliminationPolicy.EffectFreeValues;
+
+    // Every optimizing preset starts a type whose static constructor only stores constants with those values; the dev
+    // loop runs the constructor and checks it.
+    private static StaticPreinitializationPolicy StaticPreinitialization(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? StaticPreinitializationPolicy.Disabled
+            : StaticPreinitializationPolicy.ConstantInitializers;
+
+    // Every optimizing preset folds MathF.Sin, Cos and Tan of a constant to the C library's value; the dev loop calls them.
+    private static ConstantMathFoldingPolicy ConstantMathFolding(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? ConstantMathFoldingPolicy.Disabled
+            : ConstantMathFoldingPolicy.SingleTrigonometry;
+
     private static LoopVersionPlacementPolicy LoopVersionPlacement(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
             ? LoopVersionPlacementPolicy.MethodTwin
@@ -78,6 +103,12 @@ public sealed class WasmOptimizationSettingsResolverTests
         preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
             ? ImplicitThrowFoldingPolicy.Disabled
             : ImplicitThrowFoldingPolicy.SharedBlocks;
+
+    // Every optimizing preset removes the loops whose work nothing reads; the dev loop does not.
+    private static DeadLoopDeletionPolicy DeadLoopDeletion(FinalWasmOptimization preset) =>
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? DeadLoopDeletionPolicy.Disabled
+            : DeadLoopDeletionPolicy.FiniteLoops;
 
     // Above O0, each await's suspension runs in a function of its own; None and O0 keep it in its method, which the
     // early cutoff's edited bodies give as a full compile does.
@@ -242,6 +273,16 @@ public sealed class WasmOptimizationSettingsResolverTests
                 ? ManagedDevirtualization.Enabled : ManagedDevirtualization.Disabled));
             var knownArguments = resolver.Resolve(preset, new(KnownArgumentSpecialization: enabled
                 ? ManagedKnownArgumentSpecialization.Enabled : ManagedKnownArgumentSpecialization.Disabled));
+            var deadLoops = resolver.Resolve(preset, new(DeadLoopDeletion: enabled
+                ? ManagedDeadLoopDeletion.Enabled : ManagedDeadLoopDeletion.Disabled));
+            var tailRecursion = resolver.Resolve(preset, new(TailRecursionElimination: enabled
+                ? ManagedTailRecursionElimination.Enabled : ManagedTailRecursionElimination.Disabled));
+            var deadValues = resolver.Resolve(preset, new(DeadValueElimination: enabled
+                ? ManagedDeadValueElimination.Enabled : ManagedDeadValueElimination.Disabled));
+            var preinitialization = resolver.Resolve(preset, new(StaticPreinitialization: enabled
+                ? ManagedStaticPreinitialization.Enabled : ManagedStaticPreinitialization.Disabled));
+            var constantMath = resolver.Resolve(preset, new(ConstantMathFolding: enabled
+                ? ManagedConstantMathFolding.Enabled : ManagedConstantMathFolding.Disabled));
             var allocations = resolver.Resolve(preset, new(AllocationElimination: enabled
                 ? ManagedAllocationElimination.Enabled : ManagedAllocationElimination.Disabled));
             var rotation = resolver.Resolve(preset, new(LoopRotation: enabled
@@ -323,6 +364,29 @@ public sealed class WasmOptimizationSettingsResolverTests
                 KnownArgumentSpecialization = enabled
                     ? KnownArgumentSpecializationPolicy.Copies : KnownArgumentSpecializationPolicy.Disabled,
             }, knownArguments);
+            Assert.Equal(baseline with
+            {
+                DeadLoopDeletion = enabled ? DeadLoopDeletionPolicy.FiniteLoops : DeadLoopDeletionPolicy.Disabled,
+            }, deadLoops);
+            Assert.Equal(baseline with
+            {
+                TailRecursionElimination = enabled
+                    ? TailRecursionEliminationPolicy.SelfTailCalls : TailRecursionEliminationPolicy.Disabled,
+            }, tailRecursion);
+            Assert.Equal(baseline with
+            {
+                DeadValueElimination = enabled
+                    ? DeadValueEliminationPolicy.EffectFreeValues : DeadValueEliminationPolicy.Disabled,
+            }, deadValues);
+            Assert.Equal(baseline with
+            {
+                StaticPreinitialization = enabled
+                    ? StaticPreinitializationPolicy.ConstantInitializers : StaticPreinitializationPolicy.Disabled,
+            }, preinitialization);
+            Assert.Equal(baseline with
+            {
+                ConstantMathFolding = enabled ? ConstantMathFoldingPolicy.SingleTrigonometry : ConstantMathFoldingPolicy.Disabled,
+            }, constantMath);
             Assert.Equal(baseline with
             {
                 AllocationElimination = enabled ? AllocationEliminationPolicy.Unused : AllocationEliminationPolicy.Disabled,
@@ -456,6 +520,16 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(KnownArgumentSpecialization: (ManagedKnownArgumentSpecialization)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(DeadLoopDeletion: (ManagedDeadLoopDeletion)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(TailRecursionElimination: (ManagedTailRecursionElimination)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(DeadValueElimination: (ManagedDeadValueElimination)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(StaticPreinitialization: (ManagedStaticPreinitialization)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
+            new(ConstantMathFolding: (ManagedConstantMathFolding)255)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(Devirtualization: (ManagedDevirtualization)255)));
         Assert.Throws<ArgumentOutOfRangeException>(() => resolver.Resolve(FinalWasmOptimization.Oz,
             new(AllocationElimination: (ManagedAllocationElimination)255)));
@@ -515,6 +589,16 @@ public sealed class WasmOptimizationSettingsResolverTests
             new(Devirtualization: ManagedDevirtualization.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(KnownArgumentSpecialization: ManagedKnownArgumentSpecialization.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(DeadLoopDeletion: ManagedDeadLoopDeletion.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(TailRecursionElimination: ManagedTailRecursionElimination.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(DeadValueElimination: ManagedDeadValueElimination.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(StaticPreinitialization: ManagedStaticPreinitialization.Enabled)));
+        Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
+            new(ConstantMathFolding: ManagedConstantMathFolding.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
             new(AllocationElimination: ManagedAllocationElimination.Enabled)));
         Assert.Throws<ArgumentException>(() => resolver.Resolve(FinalWasmOptimization.None,
@@ -696,7 +780,12 @@ public sealed class WasmOptimizationSettingsResolverTests
             LoopBranchLayout: LoopBranchLayout(preset),
             CommutativeOperandOrder: CommutativeOperandOrder(preset),
             ImplicitThrowFolding: ImplicitThrowFolding(preset),
-            SuspendPathOutlining: SuspendPathOutlining(preset));
+            SuspendPathOutlining: SuspendPathOutlining(preset),
+            DeadLoopDeletion: DeadLoopDeletion(preset),
+            TailRecursionElimination: TailRecursionElimination(preset),
+            DeadValueElimination: DeadValueElimination(preset),
+            StaticPreinitialization: StaticPreinitialization(preset),
+            ConstantMathFolding: ConstantMathFolding(preset));
         var actual = resolver.Resolve(preset);
         Assert.Equal(expected, actual);
         Assert.Equal(preset, actual.BackendPreset);
@@ -866,7 +955,12 @@ public sealed class WasmOptimizationSettingsResolverTests
                     LoopBranchLayout: LoopBranchLayout(preset),
                     CommutativeOperandOrder: CommutativeOperandOrder(preset),
                     ImplicitThrowFolding: ImplicitThrowFolding(preset),
-                    SuspendPathOutlining: SuspendPathOutlining(preset)),
+                    SuspendPathOutlining: SuspendPathOutlining(preset),
+                    DeadLoopDeletion: DeadLoopDeletion(preset),
+                    TailRecursionElimination: TailRecursionElimination(preset),
+                    DeadValueElimination: DeadValueElimination(preset),
+                    StaticPreinitialization: StaticPreinitialization(preset),
+                    ConstantMathFolding: ConstantMathFolding(preset)),
                 resolver.Resolve(preset, new(hint)));
         }
     }

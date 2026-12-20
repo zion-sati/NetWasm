@@ -308,6 +308,11 @@ internal static class EmitterTestSupport
         FakeProgram program) =>
         new ArgumentSignatureTypeResolver(CreateTypeIdentities(program));
 
+    // The emitter's direct value load selection, as the composition root builds it, over the program's methods.
+    public static DirectValueLoadSelector CreateDirectValueLoads(IMethodRepository methods) => new(
+        new FrameAddressEscapeFinder(new FrameAddressUseClassifier(), new InstructionStackEffectResolver(methods)),
+        new PendingWriteFinder());
+
     public static ValueFrameLayoutPlanner CreateValueFrameLayoutPlanner(
         FakeProgram program,
         RecordingLayoutProvider layouts) => new ValueFrameLayoutPlanner(
@@ -319,7 +324,7 @@ internal static class EmitterTestSupport
         CreateTypeIdentities(program),
         CreateArgumentTypes(program),
         CreateArgumentSignatureTypes(program),
-        new DirectValueLoadSelector(),
+        CreateDirectValueLoads(program),
             EmptyTransientAggregatePromotionPlanner.Instance,
             new SimdValueFrameSlotAlignmentResolver());
 
@@ -979,6 +984,12 @@ internal sealed class RecordingStackStorageAnchorEmitter(
     Action<InstructionEmissionRequest> emit) : IStackStorageAnchorEmitter
 {
     public void Emit(InstructionEmissionRequest request, IWasmInstructionWriter code) => emit(request);
+}
+
+// Keeps no local in the caller's return buffer (ReturnBufferLocalFinderTests covers the rule).
+internal sealed class NoReturnBufferLocal : NetWasm.Compiler.Wasm.Emission.Methods.IReturnBufferLocalFinder
+{
+    public NetWasm.Compiler.Wasm.Emission.Methods.ReturnBufferLocal? Find(StructuredMethod method, MethodRootMap roots) => null;
 }
 
 internal sealed class FakeIntrinsics : IRuntimeIntrinsicRegistry

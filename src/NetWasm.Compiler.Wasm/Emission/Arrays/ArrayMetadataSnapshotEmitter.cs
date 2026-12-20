@@ -14,30 +14,8 @@ internal sealed class ArrayMetadataSnapshotEmitter(
     ITargetLayout layouts,
     IRuntimeObjectLayout objects,
     IRectangularArrayLayoutProvider rectangularLayouts,
-    IAddressInstructionEmitter addresses,
-    IImplicitExceptionEmitter exceptions) : IArrayMetadataSnapshotEmitter
+    IAddressInstructionEmitter addresses) : IArrayMetadataSnapshotEmitter
 {
-    public void Emit(IWasmInstructionWriter code, MethodEmissionContext context, StructuredBlockId loopCondition)
-    {
-        ArgumentNullException.ThrowIfNull(code);
-        ArgumentNullException.ThrowIfNull(context);
-        if (context.ArrayMetadata.Plan.LoopEntries.TryGetValue(loopCondition, out var slots))
-        {
-            foreach (var slot in slots) Emit(code, context, slot);
-        }
-        if (!context.ArrayMetadata.Plan.EntryNullChecks.TryGetValue(loopCondition, out var checks)) return;
-        // The loop's condition would make these checks first on its first evaluation.
-        foreach (var slot in checks)
-        {
-            Get(code, Reference(context, slot));
-            addresses.Emit(code, AddressOperation.EqualZero);
-            code.Write(WasmInstruction.WithOperand(WasmOpcodes.If,
-                WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
-            exceptions.Emit(code, ManagedExceptionKind.NullReference, context.ManagedThrowFunction);
-            code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
-        }
-    }
-
     public void Emit(IWasmInstructionWriter code, MethodEmissionContext context)
     {
         ArgumentNullException.ThrowIfNull(code);
@@ -54,11 +32,11 @@ internal sealed class ArrayMetadataSnapshotEmitter(
         ArgumentNullException.ThrowIfNull(context);
         if (context.ArrayMetadata.RectangularSlots.TryGetValue(slot, out var rectangular))
         {
-            Emit(code, Reference(context, slot), rectangular);
+            Emit(code, slot.Local(context), rectangular);
             return;
         }
         if (!context.ArrayMetadata.Slots.TryGetValue(slot, out var snapshot)) return;
-        var reference = Reference(context, slot);
+        var reference = slot.Local(context);
         // Preparation must not throw, even for an unused null argument or a zero-trip loop.
         code.Write(WasmInstruction.WithOperand(WasmOpcodes.I32Constant, WasmInstructionOperand.Signed(0)));
         Set(code, snapshot.Length);
@@ -115,9 +93,6 @@ internal sealed class ArrayMetadataSnapshotEmitter(
         Set(code, snapshot.Data);
         code.Write(WasmInstruction.NoOperand(WasmOpcodes.End));
     }
-
-    private static int Reference(MethodEmissionContext context, ArrayReferenceSlot slot) =>
-        slot.IsArgument ? context.ArgumentLocal(slot.Index) : checked(context.LocalBase + slot.Index);
 
     private static void Get(IWasmInstructionWriter code, int local) => code.Write(
         WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)local)));
