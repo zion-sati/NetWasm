@@ -21,7 +21,13 @@ public sealed class TypeNamesakeResolver : ITypeNamesakeResolver
         // CoreLib's enum formatting, looked up by its name only.
         "System.EnumAlgorithms",
         // DataAnnotations' table of validated properties, looked up by its name only.
-        "System.ComponentModel.DataAnnotations.ValidatedPropertyTable");
+        "System.ComponentModel.DataAnnotations.ValidatedPropertyTable",
+        // The types whose methods loop rewrites call (VectorLoopMethodResolver): every rule that recognizes them reads
+        // CoreLibFullName or is gated by CoreLibrary.Declares, so a program's own Unsafe or MemoryMarshal runs its code.
+        "System.Runtime.CompilerServices.Unsafe",
+        "System.Runtime.InteropServices.MemoryMarshal",
+        "System.Runtime.CompilerServices.NonZeroAddress",
+        "System.Runtime.CompilerServices.InBoundsIndex");
 
     public TypeDefinitionModel? Resolve(ReadOnlySpan<TypeDefinitionModel> named, string owner)
     {

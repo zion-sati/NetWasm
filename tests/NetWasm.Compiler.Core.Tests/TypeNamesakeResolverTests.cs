@@ -29,6 +29,10 @@ public sealed class TypeNamesakeResolverTests
     [InlineData(Helpers)]
     [InlineData("System.EnumAlgorithms")]
     [InlineData("System.ComponentModel.DataAnnotations.ValidatedPropertyTable")]
+    [InlineData("System.Runtime.CompilerServices.Unsafe")]
+    [InlineData("System.Runtime.InteropServices.MemoryMarshal")]
+    [InlineData("System.Runtime.CompilerServices.NonZeroAddress")]
+    [InlineData("System.Runtime.CompilerServices.InBoundsIndex")]
     public void TheOwnersDefinitionIsTheAnswerAmongNamesakesOfANameNoRuleMatchesBare(string fullName)
     {
         var owned = Type(Owner, fullName);
@@ -58,6 +62,7 @@ public sealed class TypeNamesakeResolverTests
     [InlineData("System.Array")]
     [InlineData("System.Delegate")]
     [InlineData("System.Object")]
+    [InlineData("System.Runtime.Intrinsics.Vector128")]
     public void NamesakesOfANameARuleMatchesBareFailEvenWithTheOwnersAmongThem(string fullName)
     {
         var failure = Assert.Throws<CompilerException>(() =>
