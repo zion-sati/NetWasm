@@ -3,8 +3,6 @@
 
 using System.Collections.Immutable;
 using System.Text.Json;
-using NetWasm.Compiler.ComponentModel;
-using NetWasm.Compiler.Core;
 
 namespace NetWasm.Wit.Bindings.Tests;
 
@@ -18,6 +16,142 @@ public sealed class WitCanonicalMarshallingWriterTests
     {
         Assert.Throws<ArgumentNullException>(() =>
             new WitCanonicalMarshallingWriter(null!));
+    }
+
+    [Fact]
+    public void UsesResolvedRecordFieldNamesWhenLowering()
+    {
+        var point = Type(
+            0,
+            "point",
+            """
+            {"record":{"fields":[
+                {"name":"point","type":"u32"},
+                {"name":"point-field","type":"u32"}
+            ]}}
+            """);
+        var function = new WitFunction(
+            "round-trip",
+            [new WitParameter("value", new WitTypeReference.Defined(0))],
+            new WitTypeReference.Defined(0),
+            new WitFunctionKind("freestanding"));
+        var @interface = new WitInterface(
+            0,
+            "api",
+            "example:test@1.0.0",
+            ImmutableDictionary<string, int>.Empty.Add("point", 0),
+            [function]);
+        var world = new WitWorld(
+            0,
+            "test",
+            "example:test@1.0.0",
+            [new WitWorldItem("api", 0, null)],
+            []);
+        var document = new WitDocument([], [@interface], [world], [point], "{}");
+
+        var source = WitCanonicalMarshallingWriterFixture.Create()
+            .Generate(document, world);
+
+        Assert.Contains("unchecked((int)value.PointField_));", source, StringComparison.Ordinal);
+        Assert.Contains("unchecked((int)value.PointField));", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LiftsVariantsThroughAllocationFreeHelper()
+    {
+        var variant = Type(
+            0,
+            "choice",
+            """
+            {"variant":{"cases":[
+                {"name":"none","type":null},
+                {"name":"text","type":"string"},
+                {"name":"count","type":"s64"}
+            ]}}
+            """);
+        var function = new WitFunction(
+            "round-trip",
+            [new WitParameter("value", new WitTypeReference.Defined(0))],
+            new WitTypeReference.Defined(0),
+            new WitFunctionKind("freestanding"));
+        var @interface = new WitInterface(
+            0,
+            "api",
+            "example:test@1.0.0",
+            ImmutableDictionary<string, int>.Empty.Add("choice", 0),
+            [function]);
+        var world = new WitWorld(
+            0,
+            "test",
+            "example:test@1.0.0",
+            [new WitWorldItem("api", 0, null)],
+            []);
+        var document = new WitDocument([], [@interface], [world], [variant], "{}");
+
+        var source = WitCanonicalMarshallingWriterFixture.Create()
+            .Generate(document, world);
+
+        Assert.Contains(
+            "LiftVariant0(address, 0, exportBoundary)",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "internal static Choice LiftVariant0(nuint address, nuint offset, bool exportBoundary)",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains("switch (CanonicalAbi.LiftDiscriminant(", source, StringComparison.Ordinal);
+        Assert.Contains("return Choice.None();", source, StringComparison.Ordinal);
+        Assert.Contains("return Choice.Text(", source, StringComparison.Ordinal);
+        Assert.Contains("return Choice.Count(", source, StringComparison.Ordinal);
+        Assert.Contains("case 0:", source);
+        Assert.Contains("return Choice.None();", source);
+        Assert.Contains("case 1:", source);
+        Assert.Contains("return Choice.Text(", source);
+        Assert.Contains("case 2:", source);
+        Assert.Contains("return Choice.Count(", source);
+        Assert.DoesNotContain("global::System.Func<Choice>", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScopesEachLoweredListTemporaryInAnAggregate()
+    {
+        var list = Type(0, "numbers", """{"list":"u32"}""");
+        var record = Type(
+            1,
+            "envelope",
+            """{"record":{"fields":[{"name":"first","type":0},{"name":"second","type":0}]}}""");
+        var function = new WitFunction(
+            "round-trip",
+            [new WitParameter("value", new WitTypeReference.Defined(1))],
+            new WitTypeReference.Defined(1),
+            new WitFunctionKind("freestanding"));
+        var @interface = new WitInterface(
+            0,
+            "api",
+            "example:test@1.0.0",
+            ImmutableDictionary<string, int>.Empty
+                .Add("numbers", 0)
+                .Add("envelope", 1),
+            [function]);
+        var world = new WitWorld(
+            0,
+            "test",
+            "example:test@1.0.0",
+            [new WitWorldItem("api", 0, null)],
+            []);
+        var document = new WitDocument([], [@interface], [world], [list, record], "{}");
+
+        var source = WitCanonicalMarshallingWriterFixture.Create()
+            .Generate(document, world);
+
+        Assert.Contains(
+            "{\n            var __list0 = LowerType0(value.First, exportBoundary);",
+            source,
+            StringComparison.Ordinal);
+        Assert.Contains(
+            "{\n            var __list0 = LowerType0(value.Second, exportBoundary);",
+            source,
+            StringComparison.Ordinal);
     }
 
     [Fact]

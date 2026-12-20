@@ -91,6 +91,7 @@ public sealed class WitBindingSyntaxFormatterTests
                 Type(9, null, "{\"option\":0}"),
                 Type(10, null, "{\"tuple\":{\"types\":[]}}"),
                 Type(11, null, "{\"tuple\":{\"types\":[\"u32\"]}}"),
+                Type(12, null, "{\"future\":null}"),
             ],
             "{}");
         var formatter = new WitBindingSyntaxFormatter(new WitTypeDefinitionClassifier());
@@ -168,6 +169,11 @@ public sealed class WitBindingSyntaxFormatterTests
         Assert.Throws<WitBindingException>(() => formatter.Format(
             new WitBindingSyntaxRequest.TypeName(
                 document, new WitTypeReference.Primitive("i128"))));
+        Assert.Equal(
+            "global::System.Threading.Tasks.Task",
+            formatter.Format(new WitBindingSyntaxRequest.TypeName(
+                document,
+                new WitTypeReference.Defined(12))));
     }
 
     [Fact]
