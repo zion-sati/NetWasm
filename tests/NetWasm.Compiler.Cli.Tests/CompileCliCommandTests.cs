@@ -38,7 +38,7 @@ public sealed class CompileCliCommandTests
         Assert.True(harness.Sessions.Disposed);
         var request = harness.Artifacts.Request!;
         Assert.Equal("bin/app.wasm", request.CoreModulePath);
-        Assert.Equal(Path.Combine("bin", "app.callbacks.o"), request.CallbackObjectPath);
+        Assert.Equal("bin/app.callbacks.o", request.CallbackObjectPath);
         Assert.Equal(abi, request.Compilation.EntryPoint);
         Assert.Null(request.RuntimeLayoutPath);
         Assert.Null(request.InteropManifestPath);

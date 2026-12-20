@@ -161,7 +161,8 @@ public sealed class StaticWebAssetModuleTaskTests : IDisposable
 
     private string Write(string relativePath)
     {
-        var path = Path.Combine(_root, relativePath);
+        // Normalized as the task's resolved paths are.
+        var path = Path.GetFullPath(Path.Combine(_root, relativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, "export function run() { return 1; }\n");
         return path;

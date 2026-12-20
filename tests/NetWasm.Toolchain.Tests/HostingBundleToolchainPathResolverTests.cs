@@ -37,7 +37,7 @@ public sealed class HostingBundleToolchainPathResolverTests
         Assert.Equal(AssetPath(ToolchainPlatformAssetIds.HostingBundleCommand), result.CommandPath);
         Assert.Equal(AssetPath(ToolchainPlatformAssetIds.RolldownEntryPoint), result.EntryPointPath);
         Assert.Equal(PackageRoot, integrity.PackageRoot);
-        Assert.Equal("tools/bundler/closure-integrity.json", integrity.ManifestRelativePath);
+        Assert.Equal(Path.Combine("tools", "bundler", "closure-integrity.json"), integrity.ManifestRelativePath);
     }
 
     [Fact]
