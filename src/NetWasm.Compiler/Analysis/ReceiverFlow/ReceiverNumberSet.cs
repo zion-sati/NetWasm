@@ -26,7 +26,7 @@ internal sealed class ReceiverNumberSet
 
     public int Count { get; private set; }
 
-    public bool Contains(int number)
+    internal bool Contains(int number)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(number);
         if (_bits is { } bits) return number >> 6 < bits.Length && (bits[number >> 6] & (1UL << number)) != 0;
@@ -34,7 +34,7 @@ internal sealed class ReceiverNumberSet
     }
 
     // Whether the set gained the number.
-    public bool Add(int number)
+    internal bool Add(int number)
     {
         if (Contains(number)) return false;
         Count++;
@@ -45,7 +45,7 @@ internal sealed class ReceiverNumberSet
     }
 
     // The numbers, in no particular order.
-    public IEnumerable<int> Numbers()
+    internal IEnumerable<int> Numbers()
     {
         if (_bits is not { } bits)
         {
