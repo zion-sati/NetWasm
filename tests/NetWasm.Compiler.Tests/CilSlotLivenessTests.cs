@@ -88,6 +88,35 @@ public sealed class CilSlotLivenessTests
     public void AnArgumentIsLiveWhereAPathReadsItBeforeAStore(bool argument, int index, int at, bool live) =>
         Assert.Equal(live, Liveness(Arguments, (true, 0), (false, 0), (true, 1)).IsLive((argument, index), at));
 
+    // Every local is stored in turn and then read in the same order, so each store's read is far ahead of it in one block.
+    [Fact]
+    public void AStoreWhoseReadIsFarAheadInOneBlockIsAnsweredWithoutWalkingToIt()
+    {
+        const int Locals = 40_000;
+        var code = new List<(CilOperation, CilOperand)>();
+        for (var local = 0; local < Locals; local++)
+        {
+            code.Add((CilOperation.LoadInt32, new CilOperand.ConstantI4(local)));
+            code.Add((CilOperation.StoreLocal, new CilOperand.Index(local)));
+        }
+        for (var local = 0; local < Locals; local++)
+        {
+            code.Add((CilOperation.LoadLocal, new CilOperand.Index(local)));
+            code.Add((CilOperation.Pop, new CilOperand.None()));
+        }
+        code.Add((CilOperation.Return, new CilOperand.None()));
+        var body = Body([.. code]);
+        var liveness = Liveness(body, [.. Enumerable.Range(0, Locals).Select(static local => (false, local))]);
+
+        var allLiveAfterTheirStore = Enumerable.Range(0, Locals).All(local => liveness.IsLive((false, local), 2 * local + 2));
+        var noneLiveAfterTheirRead = Enumerable.Range(0, Locals).All(local => !liveness.IsLive((false, local), 2 * Locals + 2 * local + 2));
+        var noneLiveAtTheirStore = Enumerable.Range(0, Locals).All(local => !liveness.IsLive((false, local), 2 * local));
+
+        Assert.True(allLiveAfterTheirStore);
+        Assert.True(noneLiveAfterTheirRead);
+        Assert.True(noneLiveAtTheirStore);
+    }
+
     private static CilSlotLiveness Liveness(ImmutableArray<CilInstruction> body, params (bool, int)[] slots) =>
         CilSlotLiveness.Compute(body, Enumerable.Range(0, body.Length).ToDictionary(static index => index), slots);
 

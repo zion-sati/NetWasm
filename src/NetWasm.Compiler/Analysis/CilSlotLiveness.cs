@@ -21,7 +21,9 @@ internal interface ICilSlotLiveness
 // at blocks that write it, so the work is the size of their live ranges rather than the body times their number, and a
 // pass that asks about many loops in one method pays for one analysis. ldloc, ldloca, ldarg and ldarga read and stloc
 // and starg write; the decoder rejects jmp and arglist, the only other readers of arguments. Bodies with switches or protected regions
-// are not supported: their callers leave such bodies alone.
+// are not supported: their callers leave such bodies alone. A query finds the slot's next access in its block by search
+// over the positions of the slot's accesses, so its cost does not grow with how far that access is: a block of tens of
+// thousands of locals each stored far ahead of its read costs a search per query rather than a walk across the block.
 internal sealed class CilSlotLiveness : ICilSlotLiveness
 {
     private readonly ImmutableArray<CilInstruction> _instructions;
@@ -30,13 +32,18 @@ internal sealed class CilSlotLiveness : ICilSlotLiveness
     // The blocks each local or argument is live at the end of.
     private readonly Dictionary<Slot, HashSet<int>> _liveOut;
 
+    // The instructions that read or write each local or argument, in order.
+    private readonly Dictionary<Slot, List<int>> _accesses;
+
     private CilSlotLiveness(
-        ImmutableArray<CilInstruction> instructions, int[] blockOf, int[] blockEnds, Dictionary<Slot, HashSet<int>> liveOut)
+        ImmutableArray<CilInstruction> instructions, int[] blockOf, int[] blockEnds, Dictionary<Slot, HashSet<int>> liveOut,
+        Dictionary<Slot, List<int>> accesses)
     {
         _instructions = instructions;
         _blockOf = blockOf;
         _blockEnds = blockEnds;
         _liveOut = liveOut;
+        _accesses = accesses;
     }
 
     public static CilSlotLiveness Compute(
@@ -74,14 +81,24 @@ internal sealed class CilSlotLiveness : ICilSlotLiveness
             }
         }
 
-        // Each tracked slot's reads and the blocks that write it.
+        // Each tracked slot's accesses, its reads and writes, and the blocks that write it.
+        var accesses = tracked.ToDictionary(static slot => slot, static _ => new List<int>());
         var reads = tracked.ToDictionary(static slot => slot, static _ => new List<int>());
+        var writes = tracked.ToDictionary(static slot => slot, static _ => new List<int>());
         var writers = tracked.ToDictionary(static slot => slot, static _ => new HashSet<int>());
         for (var index = 0; index < instructions.Length; index++)
         {
             if (Access(instructions[index]) is not var (slot, write) || !tracked.Contains(slot)) continue;
-            if (write) writers[slot].Add(blockOf[index]);
-            else reads[slot].Add(index);
+            accesses[slot].Add(index);
+            if (write)
+            {
+                writers[slot].Add(blockOf[index]);
+                writes[slot].Add(index);
+            }
+            else
+            {
+                reads[slot].Add(index);
+            }
         }
 
         var liveOut = new Dictionary<Slot, HashSet<int>>();
@@ -100,12 +117,8 @@ internal sealed class CilSlotLiveness : ICilSlotLiveness
             foreach (var read in reads[slot])
             {
                 var block = blockOf[read];
-                var written = false;
-                for (var index = starts[block]; index < read && !written; index++)
-                {
-                    written = Access(instructions[index]) is var (other, write) && other == slot && write;
-                }
-                if (!written) Enter(block);
+                var next = NextAt(writes[slot], starts[block]);
+                if (next >= writes[slot].Count || writes[slot][next] >= read) Enter(block);
             }
             // Live at a block's end and not written in it: live where it starts too.
             while (pending.TryPop(out var block))
@@ -114,7 +127,7 @@ internal sealed class CilSlotLiveness : ICilSlotLiveness
             }
             liveOut[slot] = blocks;
         }
-        return new(instructions, blockOf, blockEnds, liveOut);
+        return new(instructions, blockOf, blockEnds, liveOut, accesses);
     }
 
     // Whether some path from the instruction at index reads the slot before writing it; a slot outside the set the
@@ -124,11 +137,17 @@ internal sealed class CilSlotLiveness : ICilSlotLiveness
         var live = _liveOut[slot];
         if (index >= _instructions.Length) return false;
         var block = _blockOf[index];
-        for (var at = index; at < _blockEnds[block]; at++)
-        {
-            if (Access(_instructions[at]) is var (read, write) && read == slot) return !write;
-        }
+        var accesses = _accesses[slot];
+        var next = NextAt(accesses, index);
+        if (next < accesses.Count && accesses[next] < _blockEnds[block]) return !Access(_instructions[accesses[next]])!.Value.Write;
         return live.Contains(block);
+    }
+
+    // Where in the positions the first one at or after the index is, which is their count when none is.
+    private static int NextAt(List<int> positions, int index)
+    {
+        var found = positions.BinarySearch(index);
+        return found >= 0 ? found : ~found;
     }
 
     private static (Slot Slot, bool Write)? Access(CilInstruction instruction) => instruction switch
