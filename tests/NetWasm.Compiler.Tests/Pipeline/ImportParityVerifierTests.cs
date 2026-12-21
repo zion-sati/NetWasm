@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Tests.Analysis.Constants;
 
@@ -34,6 +35,46 @@ public sealed class ImportParityVerifierTests
         Assert.Contains("Mine: only this level reaches, reached through", error.Message, StringComparison.Ordinal);
         Assert.Contains("0x06000009", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("Theirs: only the reference level reaches, reached through (no path recorded)", error.Message, StringComparison.Ordinal);
+    }
+
+    // A native import the host supplies (Wasm import linkage) is a host import; one bound to a library the module links
+    // (here libc, as Math's libm functions are) is not, so only the first fails when one level alone reaches it.
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public void ANativeImportIsAHostImportOnlyWhenTheHostSuppliesIt(bool wasmImportLinkage, bool fails)
+    {
+        var native = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000001), "exp", true,
+            MethodSignatureModel.Create(CliValueKind.F8, CliValueKind.F8), 1)
+        {
+            NativeImport = new NativeImportDeclaration("libc", "exp", default, false, false, null)
+            {
+                HasWasmImportLinkage = wasmImportLinkage,
+            },
+        };
+        var owner = CliTypeIdentity.Named(Assembly, "Parity", "Owner", false);
+        var instance = new MethodInstanceModel(native, owner, [], native.Signature);
+        // A managed method beside it, which imports nothing.
+        var managed = new MethodInstanceModel(Import(4, "Managed") with { JSImport = null }, owner, [],
+            MethodSignatureModel.Create(CliValueKind.Void));
+        var empty = ConstantArgumentProgramReducerTests.Program(ConstantArgumentProgramReducerTests.Managed());
+        var program = empty with
+        {
+            MethodInstances = ImmutableDictionary<string, MethodInstanceModel>.Empty.Add(instance.CanonicalName, instance)
+                .Add(managed.CanonicalName, managed).ToProgramDictionary(),
+        };
+
+        var error = Record.Exception(() => new ImportParityVerifier().Verify(program, empty, new Symbols()));
+
+        if (fails)
+        {
+            Assert.Contains("exp: only this level reaches", Assert.IsType<InvalidOperationException>(error).Message,
+                StringComparison.Ordinal);
+        }
+        else
+        {
+            Assert.Null(error);
+        }
     }
 
     private static MethodDefinitionModel Import(int token, string name) =>
