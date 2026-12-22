@@ -20,6 +20,7 @@ internal static class LinkingServiceCollectionExtensions
         this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<IManagedOptimizationModeResolver, ManagedOptimizationModeResolver>();
         services.AddSingleton<IWasmOptimizationSettingsResolver, WasmOptimizationSettingsResolver>();
         services.AddSingleton<IManagedInliningHintsParser, ManagedInliningHintsParser>();
         services.AddSingleton<IManagedCompilerOptimizationOverridesParser,

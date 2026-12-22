@@ -83,16 +83,17 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
 
     // A known-argument copy for a delegate its caller makes (Roslyn's cached static lambda, a closure) reads the
     // delegate's target without a null check from O1 on: every call that reaches the copy passes that delegate. O0
-    // makes no copies. Once O3 and Oz inline the lambda, the cached lambda's copy has no read left: that lambda reads
-    // nothing from its instance, so the read is dead and goes, unless dead values are switched off.
+    // makes no copies. Once the lambda is inlined, the cached lambda's copy has no read left: that lambda reads
+    // nothing from its instance, so the read is dead and goes, unless inlining or dead values are switched off.
     [Theory]
-    [InlineData(FinalWasmOptimization.O0, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.O1, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.Oz, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.O3, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.O3, ManagedDeadValueElimination.Disabled)]
+    [InlineData(FinalWasmOptimization.O0, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Disabled)]
     public void AKnownDelegateArgumentNeedsNoNullCheck(
-        FinalWasmOptimization optimization, ManagedDeadValueElimination deadValues)
+        FinalWasmOptimization optimization, ManagedMethodInlining inlining, ManagedDeadValueElimination deadValues)
     {
         const string source = """
             using System;
@@ -111,7 +112,7 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
 
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
             Target: WasmTarget.Wasm32, Optimization: optimization,
-            OptimizationOverrides: new(DeadValueElimination: deadValues)));
+            OptimizationOverrides: new(ManagedMethodInlining: inlining, DeadValueElimination: deadValues)));
 
         var copies = compilation.Program.Methods.Values.Concat(compilation.Program.ConstructedMethods.Values)
             .Where(static method => method.Method.Definition.Name == "Apply" && method.Method.KnownArguments is not null)
@@ -127,7 +128,7 @@ public sealed class CheckedSlotNullCheckProofCompilationTests
             {
                 var closure = copy.Method.KnownArguments!.Arguments is [{ Value: KnownDelegateObject bound }] &&
                     bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true;
-                var keepsRead = closure || optimization == FinalWasmOptimization.O1 || deadValues == ManagedDeadValueElimination.Disabled;
+                var keepsRead = closure || inlining == ManagedMethodInlining.Disabled || deadValues == ManagedDeadValueElimination.Disabled;
                 Assert.Equal(keepsRead ? 1 : 0, copy.Body.Instructions.Count(instruction =>
                     instruction.Operation == CilOperation.LoadField && copy.Body.ArrayBoundsProof?.ProvesNonNull(instruction.Offset) == true));
             });

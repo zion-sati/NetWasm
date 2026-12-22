@@ -21,6 +21,7 @@ public sealed class ManagedMethodOptimizerFactoryTests
         var dependencies = new Dependencies();
         var settings = new WasmOptimizationSettings(
             NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O3,
+            ManagedOptimizationMode.Speed,
             WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve,
             LoopInvariantFieldHoistingPolicy.Conservative,
@@ -63,6 +64,7 @@ public sealed class ManagedMethodOptimizerFactoryTests
         var dependencies = new Dependencies();
         var settings = new WasmOptimizationSettings(
             NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O3,
+            ManagedOptimizationMode.Speed,
             WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve);
         var factory = Factory();

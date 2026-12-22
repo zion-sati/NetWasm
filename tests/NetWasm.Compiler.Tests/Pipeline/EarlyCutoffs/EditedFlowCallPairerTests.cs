@@ -68,8 +68,8 @@ public sealed class EditedFlowCallPairerTests
 
     private static CompilationPreparation Preparation() => new(
         ComponentBoundaryContract.Empty, new(Caller.Definition, []), [], ReachabilityRoots.Empty, null, null,
-        new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.SizeAware,
-            WasmInlineAnnotationSelection.SizeAware)
+        new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
+            WasmInlineAnnotationSelection.SizeAware, WasmInlineAnnotationSelection.SizeAware)
         { ReceiverFlowDispatch = ReceiverFlowDispatchPolicy.EveryVirtualCall },
         PlatformWorldCapabilities.Of(false, false, false));
 }

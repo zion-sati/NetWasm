@@ -117,7 +117,7 @@ public sealed class UnitModelCodecTests
         var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("ModelCodec", source);
         var options = new CompilerOptions(assembly, [assets.CoreLib], "EntryPoint", "Run", [],
-            Optimization: FinalWasmOptimization.O1);
+            Optimization: FinalWasmOptimization.O1, OptimizationOverrides: KnownConstantCopyCompilationTests.CopiesOnly);
         var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
         var program = services.GetRequiredService<INetWasmCompiler>().Compile(options).Program;
         var lease = services.GetRequiredService<IMetadataCompilationLoader>().Load(options.EntryAssemblyPath, options.ReferencePaths);

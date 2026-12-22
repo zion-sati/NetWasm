@@ -12745,10 +12745,6 @@
       "cases": 1,
       "durationSeconds": 0.0899821
     },
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations": {
-      "cases": 5,
-      "durationSeconds": 0.0083717
-    },
     "NetWasm.Compiler.Tests.Units.UnitAssemblyShapesTests.ACoreAssemblysShapeReachesEveryAssembly": {
       "cases": 1,
       "durationSeconds": 0.0021825
@@ -39973,11 +39969,6 @@
     "NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests.EveryOptionThatShapesTheModuleChangesTheFingerprint(change: \"world\")": 4.45e-05,
     "NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests.NoFactsAreReadFromNothingOrFromAnotherShape": 0.0908333,
     "NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests.TheFactsKeepTheResultsSidecars": 0.0899821,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"O0\", alone: True)": 3.9e-06,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"O2\", alone: False)": 0.0004408,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"default overrides\", alone: True)": 0.0079098,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"none\", alone: True)": 2.6e-06,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"overrides\", alone: False)": 1.46e-05,
     "NetWasm.Compiler.Tests.Units.UnitAssemblyShapesTests.ACoreAssemblysShapeReachesEveryAssembly": 0.0021825,
     "NetWasm.Compiler.Tests.Units.UnitAssemblyShapesTests.ACycleReachesBothAssemblies": 0.0131158,
     "NetWasm.Compiler.Tests.Units.UnitAssemblyShapesTests.AReferenceResolvesThroughItsAlias": 0.0398913,

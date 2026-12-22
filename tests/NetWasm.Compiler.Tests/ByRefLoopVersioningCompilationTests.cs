@@ -332,11 +332,9 @@ public sealed class ByRefLoopVersioningCompilationTests
     ];
 
     private static readonly string[] Versioned =
-        ["$Loops::Hash", "$Loops::Prefix", "$Loops::Find", "$Loops::Fields", "$Loops::Cursor", "$Loops::AheadSigned", "$Loops::AheadOne"];
-
-    // Versioned where the wrapper's GetEnumerator is inlined: O1 inlines only callees marked AggressiveInlining, so there
-    // its loop moves an enumerator the call returned.
-    private static readonly string[] InlinedVersioned = ["$Loops::Wrapped"];
+        ["$Loops::Hash", "$Loops::Prefix", "$Loops::Find", "$Loops::Fields", "$Loops::Cursor", "$Loops::AheadSigned", "$Loops::AheadOne",
+         // Versioned because the wrapper's GetEnumerator is inlined.
+         "$Loops::Wrapped"];
 
     [Theory]
     [InlineData(FinalWasmOptimization.O1, WasmTarget.Wasm32)]
@@ -348,7 +346,7 @@ public sealed class ByRefLoopVersioningCompilationTests
         var functions = Compile(optimization, target, out var result, out var assets);
         using (assets)
         {
-            foreach (var name in optimization == FinalWasmOptimization.O1 ? Versioned : [.. Versioned, .. InlinedVersioned])
+            foreach (var name in Versioned)
             {
                 // The original runs beside the copy, or, at the speed presets, in the method's loop twin, which a failed
                 // test calls.

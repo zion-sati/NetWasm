@@ -8,12 +8,15 @@ namespace NetWasm.Compiler.ComponentModel.Tests.Optimization;
 
 public sealed class WasmOptimizationSettingsResolverTests
 {
-    // O3 rotates every conditional loop; Oz only those whose condition makes no call.
+    private static ManagedOptimizationMode Mode(FinalWasmOptimization preset) =>
+        new ManagedOptimizationModeResolver().Resolve(preset);
+
+    // The speed levels rotate every conditional loop; the size levels only those whose condition makes no call.
     private static LoopRotationPolicy LoopRotation(FinalWasmOptimization preset) => preset switch
     {
-        FinalWasmOptimization.O3 => LoopRotationPolicy.Guarded,
-        FinalWasmOptimization.Oz => LoopRotationPolicy.CallFree,
-        _ => LoopRotationPolicy.Disabled,
+        FinalWasmOptimization.None or FinalWasmOptimization.O0 => LoopRotationPolicy.Disabled,
+        FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 => LoopRotationPolicy.Guarded,
+        _ => LoopRotationPolicy.CallFree,
     };
 
     private static StaticInitializationHoistingPolicy StaticInitializationHoisting(FinalWasmOptimization preset) =>
@@ -40,13 +43,11 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? ByRefNullCheckEliminationPolicy.Disabled
             : ByRefNullCheckEliminationPolicy.VersionedLoops;
 
-    // The speed presets run a versioned loop's original in the method's loop twin; the others keep it in the function.
-    // The speed presets and Oz copy a callee for the values its callers pass; Os and the dev loop do not.
+    // Every optimizing preset copies a callee for the values its callers pass; the dev loop does not.
     private static KnownArgumentSpecializationPolicy KnownArgumentSpecialization(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 or
-            FinalWasmOptimization.Oz
-            ? KnownArgumentSpecializationPolicy.Copies
-            : KnownArgumentSpecializationPolicy.Disabled;
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? KnownArgumentSpecializationPolicy.Disabled
+            : KnownArgumentSpecializationPolicy.Copies;
 
     // Every optimizing preset loops a static method's tail calls of itself; the dev loop keeps the calls.
     private static TailRecursionEliminationPolicy TailRecursionElimination(FinalWasmOptimization preset) =>
@@ -73,6 +74,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             ? ConstantMathFoldingPolicy.Disabled
             : ConstantMathFoldingPolicy.SingleTrigonometry;
 
+    // The speed presets run a versioned loop's original in the method's loop twin; the others keep it in the function.
     private static LoopVersionPlacementPolicy LoopVersionPlacement(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
             ? LoopVersionPlacementPolicy.MethodTwin
@@ -87,9 +89,10 @@ public sealed class WasmOptimizationSettingsResolverTests
         _ => 256,
     };
 
-    // O3 lays out its loops so that each back edge is the iteration's only taken jump.
+    // The speed presets lay out their loops so that each back edge is the iteration's only taken jump.
     private static LoopBranchLayoutPolicy LoopBranchLayout(FinalWasmOptimization preset) =>
-        preset == FinalWasmOptimization.O3 ? LoopBranchLayoutPolicy.FallThrough : LoopBranchLayoutPolicy.Disabled;
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+            ? LoopBranchLayoutPolicy.FallThrough : LoopBranchLayoutPolicy.Disabled;
 
     // Every preset that runs wasm-opt orders commutative operands by local after it; None and O0 run no wasm-opt.
     private static CommutativeOperandOrderPolicy CommutativeOperandOrder(FinalWasmOptimization preset) =>
@@ -164,7 +167,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             : ArrayLoopIdiomPolicy.Disabled;
 
     private static LoopVectorizationPolicy LoopVectorization(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O2 or FinalWasmOptimization.O3
+        preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
             ? LoopVectorizationPolicy.CountedLoops
             : LoopVectorizationPolicy.Disabled;
 
@@ -199,12 +202,9 @@ public sealed class WasmOptimizationSettingsResolverTests
             : IntegerCheckEliminationPolicy.ProvenRanges;
 
     private static NewObjectNullCheckEliminationPolicy NewObjectNullCheckElimination(FinalWasmOptimization preset) =>
-        preset switch
-        {
-            FinalWasmOptimization.None or FinalWasmOptimization.O0 => NewObjectNullCheckEliminationPolicy.Disabled,
-            FinalWasmOptimization.O1 or FinalWasmOptimization.O2 => NewObjectNullCheckEliminationPolicy.NewObjects,
-            _ => NewObjectNullCheckEliminationPolicy.ConstructedObjects,
-        };
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? NewObjectNullCheckEliminationPolicy.Disabled
+            : NewObjectNullCheckEliminationPolicy.ConstructedObjects;
 
     private static MulticastDispatchPolicy MulticastDispatch(FinalWasmOptimization preset) =>
         preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
@@ -223,9 +223,9 @@ public sealed class WasmOptimizationSettingsResolverTests
 
     // The presets that take whole-program facts take which runtime-async methods cannot suspend.
     private static RuntimeAsyncSuspensionPolicy RuntimeAsyncSuspension(FinalWasmOptimization preset) =>
-        preset is FinalWasmOptimization.O2 or FinalWasmOptimization.O3 or FinalWasmOptimization.Os or FinalWasmOptimization.Oz
-            ? RuntimeAsyncSuspensionPolicy.WholeProgram
-            : RuntimeAsyncSuspensionPolicy.Local;
+        preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+            ? RuntimeAsyncSuspensionPolicy.Local
+            : RuntimeAsyncSuspensionPolicy.WholeProgram;
 
     // Every preset dispatches every virtual call by receiver flow, so every level reaches the same host imports; the
     // early cutoff serves an edit at None and O0 when the edited methods give the flow what they gave before.
@@ -243,8 +243,8 @@ public sealed class WasmOptimizationSettingsResolverTests
 
     private static bool WholeProgramDefault(FinalWasmOptimization preset) => preset switch
     {
-        FinalWasmOptimization.None or FinalWasmOptimization.O0 or FinalWasmOptimization.O1 => false,
-        FinalWasmOptimization.O2 or FinalWasmOptimization.O3 or FinalWasmOptimization.Os or FinalWasmOptimization.Oz => true,
+        FinalWasmOptimization.None or FinalWasmOptimization.O0 => false,
+        FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 or FinalWasmOptimization.Os or FinalWasmOptimization.Oz => true,
         _ => throw new ArgumentOutOfRangeException(nameof(preset)),
     };
 
@@ -690,20 +690,20 @@ public sealed class WasmOptimizationSettingsResolverTests
         AddressTakenValuePromotionPolicy.Disabled, ManagedMethodInliningPolicy.Disabled,
         BranchPrefixDuplicationPolicy.Disabled)]
     [InlineData(FinalWasmOptimization.O1, WasmInlineAnnotationSelection.Preserve,
-        LoopInvariantFieldHoistingPolicy.Disabled, StaticDataViewEliminationPolicy.Disabled,
-        AddressTakenValuePromotionPolicy.Disabled, ManagedMethodInliningPolicy.Aggressive,
+        LoopInvariantFieldHoistingPolicy.NullChecks, StaticDataViewEliminationPolicy.Conservative,
+        AddressTakenValuePromotionPolicy.References, ManagedMethodInliningPolicy.Speed,
         BranchPrefixDuplicationPolicy.Speed)]
     [InlineData(FinalWasmOptimization.O2, WasmInlineAnnotationSelection.Preserve,
-        LoopInvariantFieldHoistingPolicy.Conservative, StaticDataViewEliminationPolicy.Conservative,
-        AddressTakenValuePromotionPolicy.Disabled, ManagedMethodInliningPolicy.Loops,
+        LoopInvariantFieldHoistingPolicy.NullChecks, StaticDataViewEliminationPolicy.Conservative,
+        AddressTakenValuePromotionPolicy.References, ManagedMethodInliningPolicy.Speed,
         BranchPrefixDuplicationPolicy.Speed)]
     [InlineData(FinalWasmOptimization.O3, WasmInlineAnnotationSelection.Preserve,
         LoopInvariantFieldHoistingPolicy.NullChecks, StaticDataViewEliminationPolicy.Conservative,
         AddressTakenValuePromotionPolicy.References, ManagedMethodInliningPolicy.Speed,
         BranchPrefixDuplicationPolicy.Speed)]
     [InlineData(FinalWasmOptimization.Os, WasmInlineAnnotationSelection.SizeAware,
-        LoopInvariantFieldHoistingPolicy.Disabled, StaticDataViewEliminationPolicy.Disabled,
-        AddressTakenValuePromotionPolicy.Disabled, ManagedMethodInliningPolicy.Disabled,
+        LoopInvariantFieldHoistingPolicy.NullChecks, StaticDataViewEliminationPolicy.Conservative,
+        AddressTakenValuePromotionPolicy.References, ManagedMethodInliningPolicy.Loops,
         BranchPrefixDuplicationPolicy.SizeAware)]
     [InlineData(FinalWasmOptimization.Oz, WasmInlineAnnotationSelection.SizeAware,
         LoopInvariantFieldHoistingPolicy.NullChecks, StaticDataViewEliminationPolicy.Conservative,
@@ -719,10 +719,12 @@ public sealed class WasmOptimizationSettingsResolverTests
         BranchPrefixDuplicationPolicy branchPrefixDuplication)
     {
         var resolver = Create();
-        // Managed AggressiveInlining hints also survive at Oz; the runtime's follow the preset.
-        var managedSelection = preset == FinalWasmOptimization.Oz ? WasmInlineAnnotationSelection.Preserve : selection;
+        // Managed AggressiveInlining hints also survive at the size levels; the runtime's follow the preset.
+        var managedSelection = preset is FinalWasmOptimization.Os or FinalWasmOptimization.Oz
+            ? WasmInlineAnnotationSelection.Preserve : selection;
         var expected = new WasmOptimizationSettings(
             preset,
+            Mode(preset),
             managedSelection,
             selection,
             fieldHoisting,
@@ -730,13 +732,13 @@ public sealed class WasmOptimizationSettingsResolverTests
             valuePromotion,
             methodInlining,
             branchPrefixDuplication,
-            preset == FinalWasmOptimization.O3
+            preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                 ? ScalarCallPreservationPolicy.Conservative
                 : ScalarCallPreservationPolicy.Disabled,
-            preset is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
-                ? ArrayBoundsCheckEliminationPolicy.Conservative
-                : ArrayBoundsCheckEliminationPolicy.Disabled,
-            preset == FinalWasmOptimization.O3 ? LoopUnrollingPolicy.Bounded : LoopUnrollingPolicy.Disabled,
+            preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                ? ArrayBoundsCheckEliminationPolicy.Disabled
+                : ArrayBoundsCheckEliminationPolicy.Conservative,
+            preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 ? LoopUnrollingPolicy.Bounded : LoopUnrollingPolicy.Disabled,
             WholeProgramDefault(preset) ? ConstantArgumentPropagationPolicy.Conservative : ConstantArgumentPropagationPolicy.Disabled,
             WholeProgramDefault(preset) ? StaticArrayPopulationEliminationPolicy.Conservative : StaticArrayPopulationEliminationPolicy.Disabled,
             WholeProgramDefault(preset) ? ConstantCallFoldingPolicy.Conservative : ConstantCallFoldingPolicy.Disabled,
@@ -794,6 +796,42 @@ public sealed class WasmOptimizationSettingsResolverTests
         Assert.Equal(expected, resolver.Resolve(preset, new()));
     }
 
+    // The compiler does one of three things: the levels of a mode differ only in what wasm-opt runs, overrides included.
+    [Theory]
+    [InlineData(FinalWasmOptimization.O1, FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.O2, FinalWasmOptimization.O3)]
+    [InlineData(FinalWasmOptimization.Os, FinalWasmOptimization.Oz)]
+    [InlineData(FinalWasmOptimization.None, FinalWasmOptimization.O0)]
+    public void TheLevelsOfAModeShareEverySettingButWasmOptsLevel(FinalWasmOptimization level, FinalWasmOptimization same)
+    {
+        var resolver = Create();
+        foreach (var options in new WasmOptimizationOverrides?[]
+                 {
+                     null,
+                     new(),
+                     new(ManagedMethodInlining: ManagedMethodInlining.Disabled, LoopRotation: ManagedLoopRotation.Disabled),
+                 })
+        {
+            Assert.Equal(resolver.Resolve(same, options) with { BackendPreset = level }, resolver.Resolve(level, options));
+        }
+    }
+
+    // The settings follow the mode the resolver is given, not the level's name.
+    [Fact]
+    public void TheModeDecidesTheSettings()
+    {
+        var resolver = new WasmOptimizationSettingsResolver(new FixedMode(ManagedOptimizationMode.Size));
+
+        Assert.Equal(Create().Resolve(FinalWasmOptimization.Oz) with { BackendPreset = FinalWasmOptimization.O3 },
+            resolver.Resolve(FinalWasmOptimization.O3));
+        Assert.Throws<ArgumentNullException>(() => new WasmOptimizationSettingsResolver(null!));
+    }
+
+    private sealed class FixedMode(ManagedOptimizationMode mode) : IManagedOptimizationModeResolver
+    {
+        public ManagedOptimizationMode Resolve(FinalWasmOptimization level) => mode;
+    }
+
     [Fact]
     public void TheOptimizerConvergesOnlyWhereAProjectAsks()
     {
@@ -807,7 +845,7 @@ public sealed class WasmOptimizationSettingsResolverTests
     [Fact]
     public void TheOptimizerMergesSimilarFunctionsOnlyWhereAProjectAsks()
     {
-        var resolver = new WasmOptimizationSettingsResolver();
+        var resolver = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver());
 
         Assert.False(resolver.Resolve(FinalWasmOptimization.Oz).MergeSimilarFunctions);
         Assert.False(resolver.Resolve(FinalWasmOptimization.Oz, new()).MergeSimilarFunctions);
@@ -821,7 +859,7 @@ public sealed class WasmOptimizationSettingsResolverTests
     [InlineData(true)]
     public void MergingSimilarFunctionsKeepsTheLoopLayoutAndTheOperandOrder(bool merge)
     {
-        var resolver = new WasmOptimizationSettingsResolver();
+        var resolver = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver());
         var options = new WasmOptimizationOverrides(MergeSimilarFunctions: merge);
 
         Assert.Equal(LoopBranchLayoutPolicy.FallThrough,
@@ -865,26 +903,20 @@ public sealed class WasmOptimizationSettingsResolverTests
                 FinalWasmOptimization.O0 => WasmInlineAnnotationSelection.Remove,
                 _ => WasmInlineAnnotationSelection.SizeAware,
             };
-            var fieldHoisting = preset switch
-            {
-                FinalWasmOptimization.O2 => LoopInvariantFieldHoistingPolicy.Conservative,
-                FinalWasmOptimization.O3 or FinalWasmOptimization.Oz => LoopInvariantFieldHoistingPolicy.NullChecks,
-                _ => LoopInvariantFieldHoistingPolicy.Disabled,
-            };
-            var staticDataViews = preset is FinalWasmOptimization.O2 or
-                FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
-                ? StaticDataViewEliminationPolicy.Conservative
-                : StaticDataViewEliminationPolicy.Disabled;
-            var valuePromotion = preset is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
-                ? AddressTakenValuePromotionPolicy.References
-                : AddressTakenValuePromotionPolicy.Disabled;
+            var fieldHoisting = preset == FinalWasmOptimization.O0
+                ? LoopInvariantFieldHoistingPolicy.Disabled
+                : LoopInvariantFieldHoistingPolicy.NullChecks;
+            var staticDataViews = preset == FinalWasmOptimization.O0
+                ? StaticDataViewEliminationPolicy.Disabled
+                : StaticDataViewEliminationPolicy.Conservative;
+            var valuePromotion = preset == FinalWasmOptimization.O0
+                ? AddressTakenValuePromotionPolicy.Disabled
+                : AddressTakenValuePromotionPolicy.References;
             var methodInlining = preset switch
             {
-                FinalWasmOptimization.O3 => ManagedMethodInliningPolicy.Speed,
-                FinalWasmOptimization.O2 or FinalWasmOptimization.Oz =>
-                    ManagedMethodInliningPolicy.Loops,
-                FinalWasmOptimization.O1 => ManagedMethodInliningPolicy.Aggressive,
-                _ => ManagedMethodInliningPolicy.Disabled,
+                FinalWasmOptimization.O0 => ManagedMethodInliningPolicy.Disabled,
+                FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 => ManagedMethodInliningPolicy.Speed,
+                _ => ManagedMethodInliningPolicy.Loops,
             };
             var branchPrefixDuplication = preset switch
             {
@@ -898,6 +930,7 @@ public sealed class WasmOptimizationSettingsResolverTests
             Assert.Equal(
                 new(
                     preset,
+                    Mode(preset),
                     selection,
                     runtimeSelection,
                     fieldHoisting,
@@ -905,13 +938,13 @@ public sealed class WasmOptimizationSettingsResolverTests
                     valuePromotion,
                     methodInlining,
                     branchPrefixDuplication,
-                    preset == FinalWasmOptimization.O3
+                    preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3
                         ? ScalarCallPreservationPolicy.Conservative
                         : ScalarCallPreservationPolicy.Disabled,
-                    preset is FinalWasmOptimization.O3 or FinalWasmOptimization.Oz
-                        ? ArrayBoundsCheckEliminationPolicy.Conservative
-                        : ArrayBoundsCheckEliminationPolicy.Disabled,
-                    preset == FinalWasmOptimization.O3 ? LoopUnrollingPolicy.Bounded : LoopUnrollingPolicy.Disabled,
+                    preset is FinalWasmOptimization.None or FinalWasmOptimization.O0
+                        ? ArrayBoundsCheckEliminationPolicy.Disabled
+                        : ArrayBoundsCheckEliminationPolicy.Conservative,
+                    preset is FinalWasmOptimization.O1 or FinalWasmOptimization.O2 or FinalWasmOptimization.O3 ? LoopUnrollingPolicy.Bounded : LoopUnrollingPolicy.Disabled,
                     WholeProgramDefault(preset) ? ConstantArgumentPropagationPolicy.Conservative : ConstantArgumentPropagationPolicy.Disabled,
                     WholeProgramDefault(preset) ? StaticArrayPopulationEliminationPolicy.Conservative : StaticArrayPopulationEliminationPolicy.Disabled,
                     WholeProgramDefault(preset) ? ConstantCallFoldingPolicy.Conservative : ConstantCallFoldingPolicy.Disabled,
@@ -1026,7 +1059,7 @@ public sealed class WasmOptimizationSettingsResolverTests
     public void RejectsUnknownPreset()
     {
         var error = Assert.Throws<ArgumentOutOfRangeException>(() => Create().Resolve((FinalWasmOptimization)255));
-        Assert.Equal("preset", error.ParamName);
+        Assert.Equal("level", error.ParamName);
     }
 
     [Theory]
@@ -1370,5 +1403,5 @@ public sealed class WasmOptimizationSettingsResolverTests
     }
 
     private static IWasmOptimizationSettingsResolver Create() =>
-        Assert.IsAssignableFrom<IWasmOptimizationSettingsResolver>(new WasmOptimizationSettingsResolver());
+        Assert.IsAssignableFrom<IWasmOptimizationSettingsResolver>(new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()));
 }

@@ -448,6 +448,7 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.StaticArrays.ValueConstructorPurityClassifier",
         "NetWasm.Compiler.Analysis.TypeInitializerResolver",
         "NetWasm.Compiler.ComponentModel.Raw.RawCoreRuntimeImportDeclarationBuilder",
+        "NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationSettingsResolver",
         "NetWasm.Compiler.ComponentModel.CachingWasmTools",
         "NetWasm.Compiler.ComponentModel.WasmToolsCache.WasmToolsCacheLookup",
         "NetWasm.Compiler.ComponentModel.WasmToolsCache.WasmToolsCacheStore",

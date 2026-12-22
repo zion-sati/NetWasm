@@ -813,9 +813,8 @@ jobs:
   # Open-source packages as published, each pinned to the version it was tested
   # with, built from the candidate packages: every program must print what
   # desktop .NET prints, on wasm32 and wasm64, in Debug and Release. The
-  # other cells build every one at O1, where the managed optimizer runs, and at
-  # O3, which inlines more; the defaults (O0 in Debug, Oz in Release) would not
-  # show a break at either.
+  # other cell builds every one at O3, whose compiler output O1 and O2 share; the
+  # defaults (O0 in Debug, Oz in Release) would not show a break there.
   open-source-suts:
     needs: [impact, verify-packages]
     if: needs.impact.outputs.scope == 'full'
@@ -824,7 +823,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        optimization: [default, O1, O3]
+        optimization: [default, O3]
     name: Open-source systems / desktop parity (${{ matrix.optimization }})
     steps:
       - name: Check out source

@@ -3,6 +3,7 @@
 
 using NetWasm.Compiler.Cli.Tests.TestSupport;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Cli.Tests;
@@ -354,7 +355,8 @@ public sealed class CompileCliOptionsTests
             ? Parse("App.dll", "-out:app.wasm", option)
             : Parse("App.dll", "-out:app.wasm", "-optimize:O3", option);
 
-        Assert.Equal(units, CompileCliCommand.CompiledUnits(environment, options));
+        Assert.Equal(units, CompileCliCommand.CompiledUnits(environment, options,
+            new ManagedOptimizationModeResolver().Resolve(options.Optimization)));
     }
 
     [Theory]

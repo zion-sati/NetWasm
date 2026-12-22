@@ -56,23 +56,24 @@ public sealed class CompilationInputDetectorTests
         Assert.Matches(@"^one removed\nread in [0-9]+\.[0-9] ms\n$", observation.Report);
     }
 
-    public static TheoryData<FinalWasmOptimization, bool?, bool> Levels() => new()
+    public static TheoryData<ManagedOptimizationMode, bool?, bool> Modes() => new()
     {
-        { FinalWasmOptimization.O0, null, true },
-        { FinalWasmOptimization.None, null, true },
-        { FinalWasmOptimization.O0, true, true },
-        { FinalWasmOptimization.O0, false, false },
-        { FinalWasmOptimization.Oz, null, false },
+        { ManagedOptimizationMode.Development, null, true },
+        { ManagedOptimizationMode.Speed, null, false },
+        { ManagedOptimizationMode.Size, null, false },
+        { ManagedOptimizationMode.Development, true, true },
+        { ManagedOptimizationMode.Development, false, false },
     };
 
-    // Overrides that name the defaults are none.
+    // Only then can an edited method's facts be derived from it alone. Overrides that name the defaults are none.
     [Theory]
-    [MemberData(nameof(Levels))]
-    public void MethodsAreAnalyzedAloneAtO0WithoutOverrides(FinalWasmOptimization level, bool? overridesAreDefaults, bool alone)
+    [MemberData(nameof(Modes))]
+    public void MethodsAreAnalyzedAloneInTheDevelopmentModeWithoutOverrides(
+        ManagedOptimizationMode mode, bool? overridesAreDefaults, bool alone)
     {
         var options = Options with
         {
-            Optimization = level,
+            Optimization = FinalWasmOptimization.O2,
             OptimizationOverrides = overridesAreDefaults switch
             {
                 null => null,
@@ -81,7 +82,8 @@ public sealed class CompilationInputDetectorTests
             },
         };
 
-        Assert.Equal(alone, Detector(null).Detect(options, EmissionFixtures.Snapshot)!.MethodLocalAnalysis);
+        Assert.Equal(alone, Detector(null, mode).Detect(options, EmissionFixtures.Snapshot)!.MethodLocalAnalysis);
+        Assert.Equal([FinalWasmOptimization.O2], _capabilities.ArgumentsOf<IManagedOptimizationModeResolver>());
     }
 
     [Fact]
@@ -91,7 +93,8 @@ public sealed class CompilationInputDetectorTests
         Assert.Throws<ArgumentNullException>(() => Detector(null).Detect(Options, null!));
     }
 
-    private CompilationInputDetector Detector(byte[]? kept) =>
+    private CompilationInputDetector Detector(byte[]? kept, ManagedOptimizationMode mode = ManagedOptimizationMode.Development) =>
         new(_capabilities.Of<ICompilationInputReader>(Current), _capabilities.Of<IUnitInputsLoader>(kept),
-            _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IInputChangeReportWriter>("one removed\n"));
+            _capabilities.Of<ICompilationInputComparer>(Changes), _capabilities.Of<IInputChangeReportWriter>("one removed\n"),
+            _capabilities.Of<IManagedOptimizationModeResolver>(mode));
 }

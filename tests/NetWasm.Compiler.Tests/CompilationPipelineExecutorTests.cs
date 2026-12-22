@@ -276,6 +276,7 @@ public sealed class CompilationPipelineExecutorTests
                 null,
                 new WasmOptimizationSettings(
                     FinalWasmOptimization.Oz,
+                    ManagedOptimizationMode.Size,
                     WasmInlineAnnotationSelection.SizeAware,
                     WasmInlineAnnotationSelection.SizeAware),
                 PlatformWorldCapabilities.Of(false, false, false));
@@ -331,7 +332,7 @@ public sealed class CompilationPipelineExecutorTests
                 new PatchedCompilationKeeper(keptCompiles, inputRecorder, emissionArtifacts),
                 new CompilationAnalysisStage(
                     analysis,
-                    new ImportParityChecker(preparation, analysis, new ImportParityVerifier()),
+                    new ImportParityChecker(preparation, analysis, new ImportParityVerifier(), new ManagedOptimizationModeResolver()),
                     Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"),
                     Capability<ICompilerProgramDiagnosticArtifactWriter>("program-artifact"),
                     progress,

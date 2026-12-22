@@ -19,12 +19,12 @@ using static Constants.ConstantRewriteTestSupport;
 public sealed class ProofPassFactoryTests
 {
     private static readonly WasmOptimizationSettings Disabled = new(NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O0,
-        WasmInlineAnnotationSelection.Preserve, WasmInlineAnnotationSelection.Preserve);
+        ManagedOptimizationMode.Development, WasmInlineAnnotationSelection.Preserve, WasmInlineAnnotationSelection.Preserve);
 
     private static readonly WasmOptimizationSettings Enabled = Disabled with
     {
         ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,
-        NewObjectNullCheckElimination = NewObjectNullCheckEliminationPolicy.NewObjects,
+        NewObjectNullCheckElimination = NewObjectNullCheckEliminationPolicy.ConstructedObjects,
         IntegerCheckElimination = IntegerCheckEliminationPolicy.ProvenRanges,
     };
 

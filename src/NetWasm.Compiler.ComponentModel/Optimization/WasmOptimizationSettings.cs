@@ -6,7 +6,10 @@ using NetWasm.Compiler.ComponentModel.Inlining;
 namespace NetWasm.Compiler.ComponentModel.Optimization;
 
 public sealed record WasmOptimizationSettings(
+    // The level wasm-opt runs at.
     FinalWasmOptimization BackendPreset,
+    // What the compiler itself optimizes for at that level.
+    ManagedOptimizationMode Mode,
     WasmInlineAnnotationSelection ManagedInlineAnnotations,
     WasmInlineAnnotationSelection RuntimeInlineAnnotations,
     LoopInvariantFieldHoistingPolicy LoopInvariantFieldHoisting =

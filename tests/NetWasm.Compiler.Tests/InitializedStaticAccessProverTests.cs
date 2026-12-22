@@ -128,6 +128,7 @@ public sealed class InitializedStaticAccessProverTests
             I(3, CilOperation.Pop), I(4, CilOperation.Return));
         var settings = new WasmOptimizationSettings(
             NetWasm.Compiler.ComponentModel.FinalWasmOptimization.O3,
+            ManagedOptimizationMode.Speed,
             WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve) with
         {

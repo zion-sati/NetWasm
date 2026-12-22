@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 
@@ -59,19 +60,22 @@ internal sealed class CompilationInputDetector(
     ICompilationInputReader inputs,
     NetWasm.Compiler.Wasm.Units.IUnitInputsLoader loader,
     ICompilationInputComparer comparer,
-    IInputChangeReportWriter reports) : ICompilationInputDetector
+    IInputChangeReportWriter reports,
+    IManagedOptimizationModeResolver optimizationModes) : ICompilationInputDetector
 {
     private readonly ICompilationInputReader _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
     private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
     private readonly ICompilationInputComparer _comparer = comparer ?? throw new ArgumentNullException(nameof(comparer));
     private readonly IInputChangeReportWriter _reports = reports ?? throw new ArgumentNullException(nameof(reports));
+    private readonly IManagedOptimizationModeResolver _optimizationModes =
+        optimizationModes ?? throw new ArgumentNullException(nameof(optimizationModes));
 
-    // Whether managed optimizations analyze each method alone: at O0 or none, without overrides
+    // Whether managed optimizations analyze each method alone: in the development mode, without overrides
     // (overrides naming the defaults are none).
-    internal static bool AnalysesMethodsLocally(CompilerOptions options) =>
-        options.Optimization is FinalWasmOptimization.O0 or FinalWasmOptimization.None &&
+    private bool AnalysesMethodsLocally(CompilerOptions options) =>
+        _optimizationModes.Resolve(options.Optimization) == ManagedOptimizationMode.Development &&
         (options.OptimizationOverrides is null ||
-         options.OptimizationOverrides == new NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationOverrides());
+         options.OptimizationOverrides == new WasmOptimizationOverrides());
 
     public CompilationInputObservation? Detect(CompilerOptions options, MetadataCompilationSnapshot metadata)
     {

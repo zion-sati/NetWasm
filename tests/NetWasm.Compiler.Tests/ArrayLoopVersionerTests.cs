@@ -337,7 +337,8 @@ public sealed class ArrayLoopVersionerTests
     public void TheCopysConstantChecksFoldAway()
     {
         var (graphs, stacks) = Collaborators();
-        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.Preserve,
+        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
+            WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve)
         {
             ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,
@@ -522,7 +523,8 @@ public sealed class ArrayLoopVersionerTests
     public void TheFactoryVersionsLoopsWhereTheSettingsUnrollThem(LoopUnrollingPolicy unrolling, int tests)
     {
         var (graphs, stacks) = Collaborators();
-        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, WasmInlineAnnotationSelection.Preserve,
+        var settings = new WasmOptimizationSettings(FinalWasmOptimization.O0, ManagedOptimizationMode.Development,
+            WasmInlineAnnotationSelection.Preserve,
             WasmInlineAnnotationSelection.Preserve)
         {
             ArrayBoundsCheckElimination = ArrayBoundsCheckEliminationPolicy.Conservative,

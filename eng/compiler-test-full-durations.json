@@ -26989,10 +26989,6 @@
       "cases": 1,
       "durationSeconds": 0.001767
     },
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations": {
-      "cases": 5,
-      "durationSeconds": 0.0254844
-    },
     "NetWasm.Compiler.Tests.Units.StaticInitializerGuardReplayTests.AReplayedGuardCallsTheLastCompilesInitializer": {
       "cases": 1,
       "durationSeconds": 12.9844206
@@ -61260,11 +61256,6 @@
     "NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests.EveryOptionThatShapesTheModuleChangesTheFingerprint(change: \"world\")": 1.54e-05,
     "NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests.NoFactsAreReadFromNothingOrFromAnotherShape": 0.0004847,
     "NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests.TheFactsKeepTheResultsSidecars": 0.001767,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"O0\", alone: True)": 1.99e-05,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"O2\", alone: False)": 0.0035737,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"default overrides\", alone: True)": 0.0218494,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"none\", alone: True)": 1.3e-05,
-    "NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests.MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(setting: \"overrides\", alone: False)": 2.84e-05,
     "NetWasm.Compiler.Tests.Units.StaticInitializerGuardReplayTests.AReplayedGuardCallsTheLastCompilesInitializer": 12.9844206,
     "NetWasm.Compiler.Tests.Units.StaticInitializerGuardReplayTests.AnEditedMethodsGuardCallsItsInitializerAfterTheGuardsMoved": 18.760731,
     "NetWasm.Compiler.Tests.Units.UnitAnswerCodecTests.EveryKeptAnswerReadsBackAsItWasWritten(target: Wasm32, stackTrace: False)": 6.0081919,

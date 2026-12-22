@@ -9,7 +9,7 @@ using NetWasm.TestInfrastructure;
 namespace NetWasm.Compiler.Tests;
 
 // A call passing an object of a known class, or null, to a method that calls through it or tests it calls a copy of the
-// method with the value fixed, at the speed presets and Oz: each copy is its own function, its interface call on the
+// method with the value fixed, at every optimizing level: each copy is its own function, its interface call on the
 // object is direct, and the program computes what it did. A copy that lost its value would be the method itself, which
 // computes the same, so these tests look at the copies, not only the result.
 public sealed class KnownArgumentCopyCompilationTests
@@ -63,16 +63,20 @@ public sealed class KnownArgumentCopyCompilationTests
         }
         """;
 
-    // At O3 and Oz the whole-program reductions go on to fold each Guarded copy's call to its answer (-1, and 4 from the
-    // Square the call allocates), so only the Total copies stay.
+    // The whole-program reductions go on to fold each Guarded copy's call to its answer (-1, and 4 from the Square the
+    // call allocates), so only the Total copies stay; without inlining and constant arguments, the Guarded copies do too.
     [Theory]
+    [InlineData(FinalWasmOptimization.O1, false)]
     [InlineData(FinalWasmOptimization.O1, true)]
     [InlineData(FinalWasmOptimization.O3, false)]
+    [InlineData(FinalWasmOptimization.Os, false)]
     [InlineData(FinalWasmOptimization.Oz, false)]
     public void TheCopyingPresetsCallCopiesWithTheValuesFixed(FinalWasmOptimization optimization, bool guardedCopiesStay)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, optimization);
+        var result = Compile(assets, optimization, overrides: guardedCopiesStay
+            ? KnownConstantCopyCompilationTests.CopiesOnly
+            : null);
         var copies = Copies(result);
 
         Assert.Equal(
@@ -95,19 +99,21 @@ public sealed class KnownArgumentCopyCompilationTests
     }
 
     // Each Repeat copy fixes its delegate, the two C# caches included: its Invoke calls Tripled or Doubled directly, and
-    // each lambda directly with the delegate's target (the closure, or the cache's instance) as its this. O3 and Oz go
+    // each lambda directly with the delegate's target (the closure, or the cache's instance) as its this. The inliner goes
     // on to inline the call, after which only the closure's lambda reads its instance: the cache's lambda reads nothing
     // from it, so the read of the delegate's target is dead and goes, which it does not with dead values switched off.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.O3, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.Oz, ManagedDeadValueElimination.Auto)]
-    [InlineData(FinalWasmOptimization.O3, ManagedDeadValueElimination.Disabled)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Auto)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto, ManagedDeadValueElimination.Disabled)]
     public void TheCopyingPresetsCallADelegatesMethodDirectly(
-        FinalWasmOptimization optimization, ManagedDeadValueElimination deadValues)
+        FinalWasmOptimization optimization, ManagedMethodInlining inlining, ManagedDeadValueElimination deadValues)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, optimization, deadValues: deadValues);
+        var result = Compile(assets, optimization,
+            overrides: new(ManagedMethodInlining: inlining, DeadValueElimination: deadValues));
 
         var copies = result.Program.Methods.Values.Concat(result.Program.ConstructedMethods.Values)
             .Where(static body => body.Method.KnownArguments?.Arguments is [{ Index: 0, Value: KnownDelegateObject }])
@@ -122,10 +128,10 @@ public sealed class KnownArgumentCopyCompilationTests
         {
             Assert.DoesNotContain(body.Instructions, static instruction =>
                 instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Invoke" });
-            Assert.Equal(optimization == FinalWasmOptimization.O1, body.Instructions.Any(instruction =>
+            Assert.Equal(inlining == ManagedMethodInlining.Disabled, body.Instructions.Any(instruction =>
                 instruction.Operation == CilOperation.Call &&
                 instruction.Operand is CilOperand.MethodInstance { Value: var method } && method.CanonicalName == bound.Method.CanonicalName));
-            var readsTarget = !bound.Method.Definition.IsStatic && (optimization == FinalWasmOptimization.O1 ||
+            var readsTarget = !bound.Method.Definition.IsStatic && (inlining == ManagedMethodInlining.Disabled ||
                 deadValues == ManagedDeadValueElimination.Disabled ||
                 bound.Method.DeclaringType.FullName?.Contains("DisplayClass", StringComparison.Ordinal) == true);
             Assert.Equal(readsTarget, body.Instructions.Any(static instruction => instruction.Operation == CilOperation.LoadField));
@@ -135,7 +141,7 @@ public sealed class KnownArgumentCopyCompilationTests
 
     // A delegate over a struct's instance method holds the struct boxed. Each Read copy calls the method directly with
     // the box unboxed as its this, so Next's writes stay in the box from one call to the next, as the delegate's calls keep
-    // them, and the local the delegate was made from is not written. O3 goes on to inline the copies into Run.
+    // them, and the local the delegate was made from is not written. The speed levels go on to inline the copies into Run.
     private const string StructMethods = """
         public struct Counter(int start)
         {
@@ -174,7 +180,7 @@ public sealed class KnownArgumentCopyCompilationTests
         var copies = bodies.Where(static body => body.Method.KnownArguments?.Arguments is [{ Index: 0, Value: KnownDelegateObject }])
             .Select(static body => ((KnownDelegateObject)body.Method.KnownArguments!.Arguments[0].Value).Method.Definition.Name);
 
-        Assert.Equal(optimization == FinalWasmOptimization.O3 ? [] : ["Get", "Next"], copies.Order(StringComparer.Ordinal));
+        Assert.Equal(optimization == FinalWasmOptimization.Oz ? ["Get", "Next"] : [], copies.Order(StringComparer.Ordinal));
         var instructions = bodies.SelectMany(static body => body.Body.Instructions).ToArray();
         Assert.DoesNotContain(instructions, static instruction =>
             instruction.Operand is CilOperand.MethodInstance { Value.Definition.Name: "Invoke" });
@@ -185,24 +191,26 @@ public sealed class KnownArgumentCopyCompilationTests
     }
 
     [Theory]
-    [InlineData(FinalWasmOptimization.O0)]
-    [InlineData(FinalWasmOptimization.Os)]
-    public void TheOtherPresetsCallTheMethods(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O0, ManagedKnownArgumentSpecialization.Auto)]
+    [InlineData(FinalWasmOptimization.Os, ManagedKnownArgumentSpecialization.Disabled)]
+    public void WithoutCopiesTheProgramCallsTheMethods(
+        FinalWasmOptimization optimization, ManagedKnownArgumentSpecialization specialization)
     {
         using var assets = TestAssets.Create();
-        var result = Compile(assets, optimization);
+        var result = Compile(assets, optimization, overrides: new(KnownArgumentSpecialization: specialization));
 
         Assert.Empty(Copies(result));
         Assert.Equal(280, CompilerTestSupport.ExecuteWithNode(result.ApplicationModule, assets.Directory, 5));
     }
 
     // EqualityComparer<string>.Default passed to a helper that calls through the interface: the helper's copy knows the
-    // comparer's class, so its Equals call goes straight to StringEqualityComparer's, which O3 goes on to inline.
+    // comparer's class, so its Equals call goes straight to StringEqualityComparer's, which the inliner goes on to inline.
     [Theory]
-    [InlineData(FinalWasmOptimization.O1)]
-    [InlineData(FinalWasmOptimization.O3)]
-    [InlineData(FinalWasmOptimization.Oz)]
-    public void ADefaultComparerPassedOnIsCalledDirectly(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Auto)]
+    [InlineData(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled)]
+    [InlineData(FinalWasmOptimization.O3, ManagedMethodInlining.Auto)]
+    [InlineData(FinalWasmOptimization.Oz, ManagedMethodInlining.Auto)]
+    public void ADefaultComparerPassedOnIsCalledDirectly(FinalWasmOptimization optimization, ManagedMethodInlining inlining)
     {
         using var assets = TestAssets.Create();
         var assembly = assets.CompileOptimizedSource("Fixture", """
@@ -229,13 +237,16 @@ public sealed class KnownArgumentCopyCompilationTests
             }
             """);
         var result = NetWasmCompiler.Compile(new CompilerOptions(
-            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
+            assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization,
+            OptimizationOverrides: new(ManagedMethodInlining: inlining)));
 
-        var (name, body) = Assert.Single(Copies(result));
+        // CoreLib's methods may get copies of their own.
+        var (name, body) = Assert.Single(Copies(result), static copy =>
+            copy.Key.StartsWith("EntryPoint::", StringComparison.Ordinal));
         Assert.StartsWith("EntryPoint::Count[0=exact:", name, StringComparison.Ordinal);
         Assert.EndsWith("System.Collections.Generic.StringEqualityComparer]", name, StringComparison.Ordinal);
         Assert.DoesNotContain(body.Instructions, static instruction => instruction.Operation == CilOperation.CallVirtual);
-        Assert.Equal(optimization == FinalWasmOptimization.O1, body.Instructions.Any(static instruction => instruction is
+        Assert.Equal(inlining == ManagedMethodInlining.Disabled, body.Instructions.Any(static instruction => instruction is
         {
             Operation: CilOperation.Call,
             Operand: CilOperand.MethodInstance { Value: { Definition.Name: "Equals", DeclaringType.FullName: "System.Collections.Generic.StringEqualityComparer" } },
@@ -303,7 +314,8 @@ public sealed class KnownArgumentCopyCompilationTests
 
     // A copy's frames are its method's: the stack traces a copy and a copy of a generic method's instance throw, and those
     // of a lambda that throws inside Array.Sort's copies over it (the comparer's exception and the one Sort wraps it in),
-    // read the same at O1 as at O0, where there are no copies, even though no call reaches the methods themselves.
+    // read the same at O1 as at O0, where there are no copies, even though no call reaches the methods themselves. Inlining
+    // is off: an inlined method has no frame of its own.
     [Fact]
     public void ACopysFramesReadAsItsMethods()
     {
@@ -357,29 +369,30 @@ public sealed class KnownArgumentCopyCompilationTests
             """;
         using var assets = TestAssets.Create();
         ICompilationScenarioExecutor executor = new CompilationScenarioExecutor(assets);
-        int Trace(FinalWasmOptimization optimization) => executor.Execute(
+        int Trace(FinalWasmOptimization optimization, ManagedMethodInlining inlining) => executor.Execute(
             new CompilationScenario("CopyFrames", source, "EntryPoint", true, WasmTarget.Wasm32, 1, [])
             {
                 EmitStackTrace = true,
                 Optimization = optimization,
+                OptimizationOverrides = new(ManagedMethodInlining: inlining),
             });
 
-        var method = Trace(FinalWasmOptimization.O0);
+        var method = Trace(FinalWasmOptimization.O0, ManagedMethodInlining.Auto);
 
         Assert.NotEqual(-1, method);
-        Assert.Equal(method, Trace(FinalWasmOptimization.O1));
+        Assert.Equal(method, Trace(FinalWasmOptimization.O1, ManagedMethodInlining.Disabled));
     }
 
     private static CompilationResult Compile(
         TestAssets assets,
         FinalWasmOptimization optimization,
         string source = Source,
-        ManagedDeadValueElimination deadValues = ManagedDeadValueElimination.Auto)
+        WasmOptimizationOverrides? overrides = null)
     {
         var assembly = assets.CompileOptimizedSource("Fixture", source);
         return NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization,
-            OptimizationOverrides: new(DeadValueElimination: deadValues)));
+            OptimizationOverrides: overrides));
     }
 
     // Each copy the program reached, by its method's name and its fixed values (each value's types by assembly-free

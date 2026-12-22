@@ -332,13 +332,15 @@ public sealed class CompileCliCommandTests
         var entryPoints = new RecordingEntryPointReader(null);
         var artifacts = new RecordingArtifactWriter();
         var overrides = new ManagedCompilerOptimizationOverridesParser();
+        var modes = new ManagedOptimizationModeResolver();
         var console = new LinesConsole();
 
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, console));
-        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(null!, entryPoints, artifacts, overrides, modes, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, null!, artifacts, overrides, modes, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, null!, overrides, modes, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, null!, modes, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, null!, console));
+        Assert.Throws<ArgumentNullException>(() => new CompileCliCommand(sessions, entryPoints, artifacts, overrides, modes, null!));
     }
 
     // -timings+ hands the compile an observer that writes one line of stage timings to nwc's output.
@@ -384,7 +386,8 @@ public sealed class CompileCliCommandTests
             EntryPoints = new RecordingEntryPointReader(entryPoint);
             Sessions = new RecordingSessionFactory(compilation ?? CliTestData.Compilation());
             Command = new CompileCliCommand(
-                Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(), Console);
+                Sessions, EntryPoints, Artifacts, new ManagedCompilerOptimizationOverridesParser(),
+                new ManagedOptimizationModeResolver(), Console);
         }
 
         public RecordingEntryPointReader EntryPoints { get; }

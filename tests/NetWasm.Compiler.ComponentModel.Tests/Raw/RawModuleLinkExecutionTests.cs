@@ -61,6 +61,7 @@ public sealed class RawModuleLinkExecutionTests
             Request = (preset, options);
             return new(
                 FinalWasmOptimization.O1,
+                ManagedOptimizationMode.Speed,
                 WasmInlineAnnotationSelection.Preserve,
                 WasmInlineAnnotationSelection.SizeAware,
                 Converge: true,
@@ -129,10 +130,10 @@ public sealed class RawModuleLinkExecutionTests
     public void RequiresEveryCapability()
     {
         var stages = new RecordingStages();
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(null!, stages, stages, stages, new WasmOptimizationSettingsResolver()));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, null!, stages, stages, new WasmOptimizationSettingsResolver()));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, null!, stages, new WasmOptimizationSettingsResolver()));
-        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, null!, new WasmOptimizationSettingsResolver()));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(null!, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, null!, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, null!, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
+        Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, null!, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
         Assert.Throws<ArgumentNullException>(() => new RawModuleLinkExecution(stages, stages, stages, stages, null!));
         Assert.Empty(stages.Calls);
     }
@@ -221,7 +222,7 @@ public sealed class RawModuleLinkExecutionTests
     }
 
     private static IRawModuleLinkExecution CreateExecution(RecordingStages stages) =>
-        Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(stages, stages, stages, stages, new WasmOptimizationSettingsResolver()));
+        Assert.IsAssignableFrom<IRawModuleLinkExecution>(new RawModuleLinkExecution(stages, stages, stages, stages, new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver())));
 
     private static ComponentPackageWorkspace CreateWorkspace(RecordingStages stages) =>
         new(stages, "temporary", "linked", "embedded", "unstripped", "component");

@@ -73,5 +73,5 @@ public sealed class ImportParityCheckerTests
             if (failure is not null) throw failure;
             _verified.Add(arguments);
             return null;
-        })).Check(run, StageFixtures.Metadata, StageFixtures.Program);
+        }), new ManagedOptimizationModeResolver()).Check(run, StageFixtures.Metadata, StageFixtures.Program);
 }

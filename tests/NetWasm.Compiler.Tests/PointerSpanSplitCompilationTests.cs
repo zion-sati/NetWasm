@@ -75,7 +75,7 @@ public sealed partial class PointerSpanSplitCompilationTests
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
             assembly, [assets.CoreLib], "EntryPoint", "Run", [], Target: WasmTarget.Wasm32, Optimization: optimization));
 
-        string[] names = optimization == FinalWasmOptimization.O1 ? ["Pick", "Sum"] : ["Pick", "Sum", "Copy"];
+        string[] names = ["Pick", "Sum", "Copy"];
         Assert.Equal(names.ToDictionary(static name => name, static _ => false), Framed(assets, compilation, names));
         foreach (var (input, expected) in Cases.Select(static row => row.Data))
         {

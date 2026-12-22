@@ -399,12 +399,12 @@ internal sealed class WholeProgramAnalyzerFactory(
                     ConstantBranchFoldingFactory.Create(graphBuilders.Create()),
                 ]),
                 programFacts));
-            // At O3, a callee only a few calls in the whole program make, each outside its caller's loops, inlines at
-            // all of them, as Binaryen inlines a function with one caller. First among the optimizations, a stage of its
-            // own since the constant argument reduction's analyzer inlines what it chooses, and its changes a round
-            // always takes (ReachableProgramReductionChain): a call is chosen once, so its caller's change
-            // must not wait behind another optimization's change to the same method. Only the speed policy's resolver
-            // takes a chosen call, so no other level pays for the reduction or its callers' second round.
+            // In the speed mode, a callee only a few calls in the whole program make, each outside its caller's loops,
+            // inlines at all of them, as Binaryen inlines a function with one caller. First among the optimizations, a
+            // stage of its own since the constant argument reduction's analyzer inlines what it chooses, and its
+            // changes a round always takes (ReachableProgramReductionChain): a call is chosen once, so its caller's
+            // change must not wait behind another optimization's change to the same method. Only the speed policy's
+            // resolver takes a chosen call, so no other mode pays for the reduction or its callers' second round.
             if (optimizationSettings.ManagedMethodInlining == ManagedMethodInliningPolicy.Speed)
             {
                 choosing.Add(new FewCallSiteInliningProgramReducer(parts.ProgramInlining,
@@ -499,10 +499,9 @@ internal sealed class WholeProgramAnalyzerFactory(
             new ReceiverFlow.AddressCallClassifier(), delegateTypeRecognizer, relationships, relationshipKeys, intrinsics,
             parts.TypeNumbering, new ReceiverFlow.ReceiverFlowFieldLayouts(typeDefinitions, fieldRepository, flowBaseTypes), flowBaseTypes,
             new ReceiverFlow.ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
-        // The presets the early cutoff serves, with every virtual call dispatched by flow, record what each method gives
+        // The mode the early cutoff serves, with every virtual call dispatched by flow, record what each method gives
         // the flow in its contribution, fingerprinted from the summaries the first closure build's engine applies.
-        var flowSummaries = optimizationSettings.BackendPreset is ComponentModel.FinalWasmOptimization.None or
-            ComponentModel.FinalWasmOptimization.O0 &&
+        var flowSummaries = optimizationSettings.Mode == ManagedOptimizationMode.Development &&
             optimizationSettings.ReceiverFlowDispatch == ReceiverFlowDispatchPolicy.EveryVirtualCall
                 ? new ReceiverFlow.ReceiverFlowSummaryFingerprints()
                 : null;

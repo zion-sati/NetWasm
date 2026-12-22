@@ -30,7 +30,8 @@ internal static class EmissionFixtures
         PlatformWorldCapabilities.Of(false, false, false));
 
     public static WasmOptimizationSettings Settings() =>
-        new(FinalWasmOptimization.Oz, WasmInlineAnnotationSelection.SizeAware, WasmInlineAnnotationSelection.SizeAware);
+        new(FinalWasmOptimization.Oz, ManagedOptimizationMode.Size, WasmInlineAnnotationSelection.SizeAware,
+            WasmInlineAnnotationSelection.SizeAware);
 
     public static ManagedLayoutSnapshot Layouts(params EntityKey[] preinitialized) => new(
         new([], [], [], [], new(), WasmTargetLayout.Wasm32, 0, 0, 0, 0),

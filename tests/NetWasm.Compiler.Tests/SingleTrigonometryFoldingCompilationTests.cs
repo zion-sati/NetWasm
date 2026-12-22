@@ -88,7 +88,7 @@ public sealed partial class SingleTrigonometryFoldingCompilationTests
     [InlineData(WasmTarget.Wasm64, FinalWasmOptimization.Oz)]
     public void ConstantsFoldAtO1AndAbove(WasmTarget target, FinalWasmOptimization optimization) =>
         Check(target, optimization, null, folds: optimization != FinalWasmOptimization.O0,
-            rotationFolds: optimization == FinalWasmOptimization.O0 ? null : optimization == FinalWasmOptimization.O3);
+            rotationFolds: optimization == FinalWasmOptimization.O0 ? null : optimization != FinalWasmOptimization.Oz);
 
     // NetWasmManagedConstantMathFolding: Disabled keeps every call at O3 and Oz; Enabled folds MathF's calls at O0.
     // At O0 nothing is inlined, so RotationX calls CreateRotationX, which keeps its own calls, and is not checked.

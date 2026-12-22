@@ -58,8 +58,7 @@ internal sealed class ManagedInliningResolver(
     {
         ManagedMethodInliningPolicy.Disabled or
         ManagedMethodInliningPolicy.Speed or
-        ManagedMethodInliningPolicy.Loops or
-        ManagedMethodInliningPolicy.Aggressive => policy,
+        ManagedMethodInliningPolicy.Loops => policy,
         _ => throw new ArgumentOutOfRangeException(nameof(policy)),
     };
     private readonly int _smallBodyInstructionLimit = smallBodyInstructionLimit >= 0
@@ -213,10 +212,7 @@ internal sealed class ManagedInliningResolver(
         // the sort's span and comparer, taking the compared value's address at
         // every step.
         if (request.SmallOnly && !chosen && !(small && !candidate.Allocates || candidate.Always) ||
-            !(_policy == ManagedMethodInliningPolicy.Aggressive
-                // Only what the callee asks for.
-                ? candidate.Requested
-                : _policy == ManagedMethodInliningPolicy.Loops
+            !(_policy == ManagedMethodInliningPolicy.Loops
                 // A field accessor inlines to the load the call's receiver
                 // check already precedes, so it only shrinks its caller. So
                 // does a small callee that receives an address, anywhere.

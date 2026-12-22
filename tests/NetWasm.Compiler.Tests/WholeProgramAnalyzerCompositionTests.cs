@@ -223,7 +223,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 new NetWasm.Compiler.Diagnostics.ProcessCompilerMemoryReader(hasProcess: false), floor: 0, growth: 0,
                 Microsoft.Extensions.Logging.Abstractions.NullLogger<NetWasm.Compiler.Diagnostics.CollectingCompilerMemoryReleaser>.Instance),
             new ProgramFactRecorderFactory());
-        var settings = new WasmOptimizationSettingsResolver().Resolve(FinalWasmOptimization.Oz,
+        var settings = new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(FinalWasmOptimization.Oz,
             new(ConstantArgumentPropagation: constants ? ManagedConstantArgumentPropagation.Enabled : ManagedConstantArgumentPropagation.Disabled,
                 StaticArrayPopulationElimination: populations ? ManagedStaticArrayPopulationElimination.Enabled : ManagedStaticArrayPopulationElimination.Disabled,
                 ConstantCallFolding: calls ? ManagedConstantCallFolding.Enabled : ManagedConstantCallFolding.Disabled,

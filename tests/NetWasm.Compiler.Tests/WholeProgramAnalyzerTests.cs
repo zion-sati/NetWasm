@@ -458,7 +458,7 @@ public sealed class WholeProgramAnalyzerTests
             symbols,
             asyncBindings.Resolve,
             new RuntimeIntrinsicRegistryFactory().Create(symbols, snapshot.Methods),
-            new WasmOptimizationSettingsResolver().Resolve(
+            new WasmOptimizationSettingsResolver(new ManagedOptimizationModeResolver()).Resolve(
                 FinalWasmOptimization.Oz),
             PlatformWorldCapabilities.None);
         return analyzer.Analyze(

@@ -1470,7 +1470,6 @@ NetWasm.Compiler.Tests.Units.EarlyCutoffStackTracesTests
 NetWasm.Compiler.Tests.Units.EditedContributionsTests
 NetWasm.Compiler.Tests.Units.KeptCompilationFactsTests
 NetWasm.Compiler.Tests.Units.MethodContributionAttacherTests
-NetWasm.Compiler.Tests.Units.MethodLocalAnalysisTests
 NetWasm.Compiler.Tests.Units.UnitAssemblyShapesTests
 NetWasm.Compiler.Tests.Units.WasmIndexOperandModuleTests
 NetWasm.Compiler.Tests.UnplannedAttributeQueryDescriberTests

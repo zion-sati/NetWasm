@@ -13,8 +13,8 @@ using static CompilerTestSupport;
 
 // Three methods that ask to be inlined call each other round a cycle. Each is inlined into Run once: the call back to
 // the first, copied out of all three, stays a call, as .NET's JIT keeps a call of a method anywhere on its inline chain.
-// A check of the caller alone let each round inline the cycle again, as deep as the rounds went. O1 inlines what asks
-// to be inlined and leaves Binaryen's inliner off, so Run's text is the managed inliner's; every level computes what
+// A check of the caller alone let each round inline the cycle again, as deep as the rounds went. O1 leaves
+// Binaryen's inliner off, so Run's text there is the managed inliner's; every level computes what
 // desktop .NET does.
 public sealed partial class RecursiveInliningCompilationTests
 {

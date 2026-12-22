@@ -7,7 +7,9 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
 using NetWasm.Compiler.ComponentModel;
+using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Metadata.Inputs;
 using NetWasm.Compiler.Pipeline;
 using NetWasm.Compiler.Wasm.Emission;
@@ -15,39 +17,6 @@ using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Units;
 
 namespace NetWasm.Compiler.Tests.Units;
-
-// Managed optimizations analyze each method alone at O0 or none, without overrides other than
-// the defaults: only then can an edited method's facts be derived from it alone.
-public sealed class MethodLocalAnalysisTests
-{
-    private static readonly CompilerOptions Base = new("app.dll", [], "EntryPoint", "Run", []);
-
-    public static TheoryData<string, bool> Settings => new()
-    {
-        { "O0", true }, { "none", true }, { "O2", false }, { "default overrides", true }, { "overrides", false },
-    };
-
-    [Theory]
-    [MemberData(nameof(Settings))]
-    public void MethodsAreAnalyzedAloneOnlyWithoutCrossMethodOptimizations(string setting, bool alone) =>
-        Assert.Equal(alone, CompilationInputDetector.AnalysesMethodsLocally(setting switch
-        {
-            "O0" => Base with { Optimization = FinalWasmOptimization.O0 },
-            "none" => Base with { Optimization = FinalWasmOptimization.None },
-            "O2" => Base with { Optimization = FinalWasmOptimization.O2 },
-            "default overrides" => Base with
-            {
-                Optimization = FinalWasmOptimization.O0,
-                OptimizationOverrides = new NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationOverrides(),
-            },
-            _ => Base with
-            {
-                Optimization = FinalWasmOptimization.O0,
-                OptimizationOverrides = new NetWasm.Compiler.ComponentModel.Optimization.WasmOptimizationOverrides(
-                    NetWasm.Compiler.ComponentModel.Optimization.ManagedInliningHints.Preserve),
-            },
-        }));
-}
 
 // Every analyzed instance of an edited body must add what it added last time: the record of
 // a compile, its account and the early cutoff all compare them alike.

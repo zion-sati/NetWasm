@@ -799,12 +799,9 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
-        // The size policies keep it a call: a foreach would grow by MoveNext's body at every site.
-        foreach (var policy in new[] { ManagedMethodInliningPolicy.Loops, ManagedMethodInliningPolicy.Aggressive })
-        {
-            var sized = Callee(policy);
-            Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, LocalAddressArguments = [0] }));
-        }
+        // The loops policy keeps it a call: a foreach would grow by MoveNext's body at every site.
+        var sized = Callee(ManagedMethodInliningPolicy.Loops);
+        Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, LocalAddressArguments = [0] }));
         // A reference type's method, or a static one, does not receive a local's address as its instance.
         var reference = Callee(ManagedMethodInliningPolicy.Speed, valueType: false);
         Assert.Null(reference.Resolver().Resolve(reference.Request() with { InLoop = true, LocalAddressArguments = [0] }));
@@ -855,12 +852,9 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(callee.Resolver().Resolve(request with { InLoop = false }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [] }));
         Assert.Null(callee.Resolver().Resolve(request with { LocalAddressArguments = [1] }));
-        // The size policies keep it a call.
-        foreach (var policy in new[] { ManagedMethodInliningPolicy.Loops, ManagedMethodInliningPolicy.Aggressive })
-        {
-            var sized = Callee(policy);
-            Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
-        }
+        // The loops policy keeps it a call.
+        var sized = Callee(ManagedMethodInliningPolicy.Loops);
+        Assert.Null(sized.Resolver().Resolve(sized.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
         // A reference type's method, or a static one, does not receive a local's address as its instance.
         var reference = Callee(ManagedMethodInliningPolicy.Speed, valueType: false);
         Assert.Null(reference.Resolver().Resolve(reference.Request() with { InLoop = true, ConditionsLoop = true, LocalAddressArguments = [0] }));
@@ -1538,8 +1532,6 @@ public sealed class ManagedInliningResolverTests
     // is a software fallback and asks for nothing.
     [InlineData(ManagedMethodInliningPolicy.Loops, 8, true)]
     [InlineData(ManagedMethodInliningPolicy.Loops, 24, false)]
-    [InlineData(ManagedMethodInliningPolicy.Aggressive, 8, true)]
-    [InlineData(ManagedMethodInliningPolicy.Aggressive, 24, false)]
     [InlineData(ManagedMethodInliningPolicy.Speed, 24, false)]
     public void ASmallIntrinsicAsksToBeInlined(ManagedMethodInliningPolicy policy, int instructions, bool resolves)
     {
@@ -1565,9 +1557,9 @@ public sealed class ManagedInliningResolverTests
     [Theory]
     // Inside a loop the loops policy takes what the speed policy takes there: a small
     // body, a leaf or a loop body, but not the priority shapes. Outside a loop
-    // it takes a callee marked AggressiveInlining, as the aggressive policy does, a
-    // field accessor, which inlining only shrinks, and a callee within the JIT's
-    // always-inline size, as the small one here is.
+    // it takes a callee marked AggressiveInlining, a field accessor, which
+    // inlining only shrinks, and a callee within the JIT's always-inline size, as
+    // the small one here is.
     [InlineData(CalleeShape.Small, false, true, true)]
     [InlineData(CalleeShape.Small, false, false, true)]
     [InlineData(CalleeShape.Leaf, false, true, true)]
@@ -1685,35 +1677,24 @@ public sealed class ManagedInliningResolverTests
         Assert.Null(callee.Resolver().Resolve(callee.Request()));
     }
 
+    // The speed policy takes each of these inside a loop: a callee marked AggressiveInlining, a small one with a byref
+    // parameter, a loop body past the small tier, and a small one that asks for nothing.
     [Theory]
-    // Only a callee marked AggressiveInlining asks to be inlined; a byref
-    // parameter, a small body or a loop body asks for nothing.
-    [InlineData(true, false, false, true)]
-    [InlineData(false, true, false, false)]
-    [InlineData(false, false, true, false)]
-    [InlineData(false, false, false, false)]
-    public void TheAggressivePolicyInlinesOnlyWhatTheCalleeAsksFor(bool aggressive, bool byReference, bool loopBody, bool resolves)
+    [InlineData(true, false, false)]
+    [InlineData(false, true, false)]
+    [InlineData(false, false, true)]
+    [InlineData(false, false, false)]
+    public void TheSpeedPolicyTakesAskedForSmallAndLoopBodyCalleesInALoop(bool aggressive, bool byReference, bool loopBody)
     {
         var callee = new Fixture(byReferenceParameter: byReference, aggressive: aggressive,
             instructions: loopBody ? LeafBody(LeafShape.ForwardBranch, 40) : LeafBody(LeafShape.Straight, 8))
         {
-            Policy = ManagedMethodInliningPolicy.Aggressive,
             SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
             LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
             LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
         };
 
-        var inLoop = callee.Request() with { InLoop = true };
-        Assert.Equal(resolves, callee.Resolver().Resolve(inLoop) is not null);
-        Assert.Equal(resolves, callee.Resolver().Resolve(inLoop with { Nested = true }) is not null);
-        // The speed policy takes every one of these.
-        Assert.NotNull(new Fixture(byReferenceParameter: byReference, aggressive: aggressive,
-            instructions: loopBody ? LeafBody(LeafShape.ForwardBranch, 40) : LeafBody(LeafShape.Straight, 8))
-        {
-            SmallBodyLimit = ManagedInliningResolver.SmallBodyInstructionLimit,
-            LeafBodyLimit = ManagedInliningResolver.LeafBodyInstructionLimit,
-            LoopBodyLimit = ManagedInliningResolver.LoopBodyInstructionLimit,
-        }.Resolver().Resolve(inLoop));
+        Assert.NotNull(callee.Resolver().Resolve(callee.Request() with { InLoop = true }));
     }
 
     public enum LeafShape

@@ -3,7 +3,7 @@ name: Validation
 # The compiler validation a release preview needs beyond pull request CI and the
 # full suite's coverage (coverage.yml): the full suite at O0 and O3, and the
 # differential classes under GC stress with each collector, on the linked runtime
-# at O3 and at the dev-loop levels, and with compiled units verified. The release
+# at O3 and at the dev-loop level, and with compiled units verified. The release
 # workflow runs it for a preview tag. A push to a validate/** branch runs it (with
 # CI and Coverage) before the branch's pull request is opened, and it can be
 # started by hand on any ref.
@@ -55,16 +55,16 @@ jobs:
       timeout-minutes: 120
       artifact-prefix: gc-stress-${{ matrix.collector }}-timings
 
-  # The same differential classes on the linked runtime with NetWasmGC and with
-  # NetWasmGen, every fixture that names no preset compiled at O3, so the speed
+  # The same differential classes on the linked runtime under each collector,
+  # every fixture that names no preset compiled at O3, so the speed
   # preset's whole optimization pipeline, write barriers included, meets the
-  # corpus and .NET 11's results.
+  # corpus and .NET 11's results. O1 and O2 give the same compiler output as O3.
   speed-preset:
     name: Corpus at O3 (${{ matrix.collector }})
     strategy:
       fail-fast: false
       matrix:
-        collector: [netwasm, netwasmgen]
+        collector: [compact, netwasm, netwasmgen]
     uses: ./.github/workflows/compiler-tests.yml
     with:
       ref: ${{ inputs.ref }}
@@ -99,8 +99,8 @@ jobs:
       timeout-minutes: 120
       artifact-prefix: full-suite-${{ matrix.optimization }}-timings
 
-  # The differential classes at the dev-loop levels on the linked runtime: O0
-  # under GC stress with Compact, O1 with Compact and O1 with NetWasmGen.
+  # The differential classes at the dev-loop level on the linked runtime: O0
+  # under GC stress with Compact.
   optimization-levels:
     name: Corpus at ${{ matrix.name }}
     strategy:
@@ -112,16 +112,6 @@ jobs:
             optimization: O0
             collector: compact
             gc-stress: true
-            shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
-          - name: O1 (compact)
-            key: o1-compact
-            optimization: O1
-            collector: compact
-            shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
-          - name: O1 (netwasmgen)
-            key: o1-netwasmgen
-            optimization: O1
-            collector: netwasmgen
             shards: '[1, 2, 3, 4, 5, 6, 7, 8]'
     uses: ./.github/workflows/compiler-tests.yml
     with:
