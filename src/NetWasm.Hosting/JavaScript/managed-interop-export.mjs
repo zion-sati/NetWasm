@@ -122,7 +122,8 @@ export function createManagedInteropExport(request) {
     }
     if (cause instanceof WebAssembly.RuntimeError) {
       const terminalEvent = exceptionReporter.consumeTerminalEvent();
-      if (terminalEvent !== null) {
+      // The reporter gives undefined when the trap had no managed exception behind it.
+      if (terminalEvent != null) {
         instance.exports.exception_clear_active();
         throw offeredOr(new NetWasmManagedError(name, {
           cause,

@@ -10,6 +10,7 @@ import {
 } from "./managed-interop-export.mjs";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
 import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
+import { createManagedExceptionEventReporter } from "./managed-exception-reporter.mjs";
 import { createValueArrayStaging } from "./value-array-staging.mjs";
 
 const minimalModule = new Uint8Array([
@@ -21,6 +22,10 @@ const minimalModule = new Uint8Array([
 ]);
 
 const reporter = (event = null) => ({ consumeTerminalEvent: () => event });
+// The reporter a host gives an export or a callback, rather than a stand-in for it.
+const hostReporter = () => createManagedExceptionEventReporter({
+  reportImmediate() {}, reportEnriched() {}, loadArtifacts: async () => null,
+});
 const descriptor = (overrides = {}) => ({
   name: "run", parameters: [], result: "i32", ...overrides,
 });
@@ -343,6 +348,36 @@ test("maps runtime traps through terminal managed-exception events", () => {
       assert.equal(active, 1);
       assert.equal(finalizerFailure, true);
     }
+  }
+});
+
+test("throws the trap itself when the host's reporter has no managed exception for it", () => {
+  const trap = new WebAssembly.RuntimeError("unreachable");
+  // No parameters take the direct path; five take the general one.
+  for (const count of [0, 5]) {
+    const exceptionReporter = hostReporter();
+    let cleared = 0;
+    const invoke = createManagedInteropExport(request({
+      descriptor: descriptor({ parameters: Array(count).fill("i32") }),
+      exceptionReporter,
+      instance: { exports: {
+        run() { throw trap; },
+        exception_get_active: () => 0,
+        exception_clear_active() { cleared++; },
+      } },
+    }));
+    const arguments_ = Array(count).fill(1);
+    assert.throws(() => invoke(...arguments_), error => error === trap);
+    assert.equal(cleared, 0);
+
+    exceptionReporter.reportTerminalEvent(73, "failed");
+    assert.throws(() => invoke(...arguments_), error => error instanceof NetWasmManagedError
+      && error.managedType === 73 && error.cause === trap);
+    assert.equal(cleared, 1);
+
+    // The event went with the trap it belonged to; the next trap has none.
+    assert.throws(() => invoke(...arguments_), error => error === trap);
+    assert.equal(cleared, 1);
   }
 });
 
