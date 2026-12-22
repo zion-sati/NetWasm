@@ -69,6 +69,10 @@ internal sealed class ReceiverFlowEngine
     {
         public Dictionary<CliTypeIdentity, List<DispatchTargetModel>> ByReceiver { get; } = [];
 
+        // The receiver types in the order the list gained them, and each one's place there: its number.
+        private readonly List<CliTypeIdentity> _receivers = [];
+        private readonly Dictionary<CliTypeIdentity, int> _numbers = [];
+
         // The calls by what reached their receivers, numbered by their place in Sites.
         public FlowSiteIndex Calls { get; } = new(within);
 
@@ -104,6 +108,8 @@ internal sealed class ReceiverFlowEngine
                 if (!ByReceiver.TryGetValue(target.ReceiverType, out var list))
                 {
                     ByReceiver.Add(target.ReceiverType, list = []);
+                    _numbers.Add(target.ReceiverType, _receivers.Count);
+                    _receivers.Add(target.ReceiverType);
                     Calls.AddReceiver(target.ReceiverType);
                 }
                 list.Add(target);
@@ -112,6 +118,11 @@ internal sealed class ReceiverFlowEngine
             }
             return added;
         }
+
+        internal int Number(CliTypeIdentity receiver) => _numbers[receiver];
+
+        internal IEnumerable<CliTypeIdentity> Receivers(ReceiverNumberSet numbers) =>
+            numbers.Numbers().Select(number => _receivers[number]);
     }
 
     private sealed class SiteState(FlowSite site, string caller, TargetIndex? index)
@@ -124,7 +135,7 @@ internal sealed class ReceiverFlowEngine
         public HashSet<string> Targets { get; } = [];
         // The receiver types dispatched for, those that arrived (with a target or not yet), and the bounds of what
         // arrived unfollowed.
-        public HashSet<CliTypeIdentity> Dispatched { get; } = [];
+        public ReceiverNumberSet Dispatched { get; } = new();
         public HashSet<CliTypeIdentity> Arrived { get; } = [];
         public List<FlowBound> Bounds { get; } = [];
         public HashSet<string> SharesHubs { get; } = new(StringComparer.Ordinal);
@@ -331,7 +342,8 @@ internal sealed class ReceiverFlowEngine
     internal ImmutableDictionary<string, ImmutableArray<CliTypeIdentity>> PreciseReceivers() =>
         _sites.Values.Where(static state => state.Site.Kind == FlowSiteKind.Dispatch && state.TopCause is null)
             .ToImmutableDictionary(static state => state.Site.Key,
-                static state => state.Dispatched.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)
+                static state => state.Index!.Receivers(state.Dispatched)
+                    .OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)
                     .ToImmutableArray(), StringComparer.Ordinal);
 
     internal ImmutableArray<ReceiverFlowBoundedSite> BoundedSites() =>
@@ -349,8 +361,8 @@ internal sealed class ReceiverFlowEngine
         .. _sites.Values.Where(static state => state.IsGenericVirtual)
                 .Select(static state => new ReceiverFlowSite(state.Site.Key, state.Site.Declaration.CanonicalName,
                     state.Index!.Methods.Count, state.Targets.Count, state.TopCause is null, state.TopCause,
-                    [.. state.Dispatched.Select(static type => type.CanonicalName).Order(StringComparer.Ordinal)
-                        .Take(MaximumListedReceivers)]))
+                    [.. state.Index!.Receivers(state.Dispatched).Select(static type => type.CanonicalName)
+                        .Order(StringComparer.Ordinal).Take(MaximumListedReceivers)]))
                 .OrderByDescending(static site => site.TargetsToday - site.TargetsByFlow)
                 .ThenBy(static site => site.Site, StringComparer.Ordinal)
                 .Take(MaximumListedSites),
@@ -728,7 +740,7 @@ internal sealed class ReceiverFlowEngine
                 // The list's receivers within the bound, in the order the list gained them.
                 foreach (var type in index.Calls.Bounded(state.Position, bound))
                 {
-                    if (!state.Dispatched.Contains(type)) Dispatch(state, type, index.ByReceiver[type]);
+                    if (!state.Dispatched.Contains(index.Number(type))) Dispatch(state, type, index.ByReceiver[type]);
                 }
             });
             return;
@@ -871,7 +883,7 @@ internal sealed class ReceiverFlowEngine
     private void Dispatch(SiteState state, CliTypeIdentity receiver, IReadOnlyCollection<DispatchTargetModel> targets,
         bool again = false)
     {
-        if (!state.Dispatched.Add(receiver) && !again) return;
+        if (!state.Dispatched.Add(state.Index!.Number(receiver)) && !again) return;
         Constructed(receiver);
         foreach (var target in targets)
         {
