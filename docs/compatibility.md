@@ -68,5 +68,5 @@ From 1.0, the platform version, runtime ABI, host capability contracts, package
 compatibility rules and diagnostics follow an explicit compatibility policy;
 see the [roadmap](roadmap.md).
 
-There is no supported-version, backport or security-fix policy yet; see
-[security](security.md).
+Security fixes ship in a new release and are not backported to earlier ones; see
+the [security policy](../SECURITY.md).
