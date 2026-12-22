@@ -11,38 +11,28 @@ using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Analysis.ReceiverFlow;
 
-// The services the receiver flow engine and its summarizer use.
+// The services the receiver flow engine uses.
 internal sealed class ReceiverFlowServices(
-    ICalledMethodResolver calls,
-    ITypeOperandResolver typeOperands,
-    IFieldRepository fields,
+    IReceiverFlowSummarizerFactory summarizers,
+    IAddressCallClassifier addressCalls,
     IDelegateTypeRecognizer delegates,
-    IDispatchSiteKeyBuilder siteKeys,
     ITypeRelationshipClassifier relationships,
     ITypeRelationshipKeyResolver relationshipKeys,
     IRuntimeIntrinsicRegistry intrinsics,
-    IRuntimeWrittenFields runtimeFields,
-    IReflectionObjectBounds reflectionObjects,
     TypeNumbering typeNumbering,
     IReceiverFlowFieldLayouts fieldLayouts,
-    IReceiverFlowInlineArrays inlineArrays,
     IReceiverFlowBaseTypes baseTypes,
-    ITypeIdentityResolver typeIdentities)
+    IReceiverFlowArgumentTypeReader argumentTypes)
 {
-    public ICalledMethodResolver Calls { get; } = calls;
-    public ITypeOperandResolver TypeOperands { get; } = typeOperands;
-    public IFieldRepository Fields { get; } = fields;
+    public IReceiverFlowSummarizerFactory Summarizers { get; } = summarizers;
+    public IAddressCallClassifier AddressCalls { get; } = addressCalls;
     public IDelegateTypeRecognizer Delegates { get; } = delegates;
-    public IDispatchSiteKeyBuilder SiteKeys { get; } = siteKeys;
     public ITypeRelationshipClassifier Relationships { get; } = relationships;
     public ITypeRelationshipKeyResolver RelationshipKeys { get; } = relationshipKeys;
     public IRuntimeIntrinsicRegistry Intrinsics { get; } = intrinsics;
-    public IRuntimeWrittenFields RuntimeFields { get; } = runtimeFields;
-    public IReflectionObjectBounds ReflectionObjects { get; } = reflectionObjects;
     public IReceiverFlowFieldLayouts FieldLayouts { get; } = fieldLayouts;
-    public IReceiverFlowInlineArrays InlineArrays { get; } = inlineArrays;
     public IReceiverFlowBaseTypes BaseTypes { get; } = baseTypes;
-    public ITypeIdentityResolver TypeIdentities { get; } = typeIdentities;
+    public IReceiverFlowArgumentTypeReader ArgumentTypes { get; } = argumentTypes;
     // Whether an object of one type passes a cast to another, as the graphs answer it (ReceiverFlowGraph.Passes), over
     // the classifier's numbering (TypeNumbering). An answer depends only on the compile's type relationships, so the
     // first build's graph and the graph its replays test bounds with share it: a replay finds the pairs the first build
@@ -68,6 +58,10 @@ internal sealed class ReceiverFlowEngine
     private sealed class TargetIndex(int number, Func<CliTypeIdentity, FlowBound, bool> within)
     {
         public Dictionary<CliTypeIdentity, List<DispatchTargetModel>> ByReceiver { get; } = [];
+
+        // The receiver types in the order the list gained them, and each one's place there: its number.
+        private readonly List<CliTypeIdentity> _receivers = [];
+        private readonly Dictionary<CliTypeIdentity, int> _numbers = [];
 
         // The calls by what reached their receivers, numbered by their place in Sites.
         public FlowSiteIndex Calls { get; } = new(within);
@@ -108,6 +102,8 @@ internal sealed class ReceiverFlowEngine
                 if (!ByReceiver.TryGetValue(target.ReceiverType, out var list))
                 {
                     ByReceiver.Add(target.ReceiverType, list = []);
+                    _numbers.Add(target.ReceiverType, _receivers.Count);
+                    _receivers.Add(target.ReceiverType);
                     Calls.AddReceiver(target.ReceiverType);
                 }
                 list.Add(target);
@@ -116,6 +112,11 @@ internal sealed class ReceiverFlowEngine
             }
             return added;
         }
+
+        internal int Number(CliTypeIdentity receiver) => _numbers[receiver];
+
+        internal IEnumerable<CliTypeIdentity> Receivers(ReceiverNumberSet numbers) =>
+            numbers.Numbers().Select(number => _receivers[number]);
     }
 
     private sealed class SiteState(FlowSite site, string caller, TargetIndex? index, bool recordsTargets)
@@ -129,7 +130,7 @@ internal sealed class ReceiverFlowEngine
         public HashSet<string>? Targets { get; } = recordsTargets ? [] : null;
         // The receiver types dispatched for, those that arrived (with a target or not yet), and the bounds of what
         // arrived unfollowed.
-        public HashSet<CliTypeIdentity> Dispatched { get; } = [];
+        public ReceiverNumberSet Dispatched { get; } = new();
         public HashSet<CliTypeIdentity> Arrived { get; } = [];
         public List<FlowBound> Bounds { get; } = [];
         // What the call gained since a release last took it (TakeGrowth): the types that arrived since, in the order
@@ -146,7 +147,7 @@ internal sealed class ReceiverFlowEngine
 
     private readonly ReceiverFlowServices _services;
     private readonly IReceiverFlowProgramView _view;
-    private readonly ReceiverFlowSummarizer _summarizer;
+    private readonly IReceiverFlowSummarizer _summarizer;
     private readonly IReceiverFlowSummaryObserver _summaries;
     private readonly IReceiverFlowSummaryMemo _memo;
     // The calls the summary being made asked about, and whether each was a dispatch site (ReceiverFlowSummaryMemo).
@@ -218,9 +219,7 @@ internal sealed class ReceiverFlowEngine
         _summaries = summaries ?? throw new ArgumentNullException(nameof(summaries));
         _memo = memo ?? throw new ArgumentNullException(nameof(memo));
         Graph = new ReceiverFlowGraph(services.Relationships, services.RelationshipKeys, services.Passes);
-        _summarizer = new ReceiverFlowSummarizer(services.Calls, services.TypeOperands, services.Fields,
-            services.Delegates, services.SiteKeys, IsDispatchSite, new ReachingStores(StoredSlots.Locals),
-            services.RuntimeFields, services.ReflectionObjects, services.TypeIdentities, services.InlineArrays);
+        _summarizer = services.Summarizers.Create(IsDispatchSite);
         var escape = Graph.Id(FlowNodeKey.Escape);
         Graph.Watch(escape, Escaped);
         _bridges = new DataReferenceBridges(Graph, services.FieldLayouts, (type, source) => _reinterpretations.Add((type, source)));
@@ -381,7 +380,8 @@ internal sealed class ReceiverFlowEngine
     internal ImmutableDictionary<string, ImmutableArray<CliTypeIdentity>> PreciseReceivers() =>
         _sites.Values.Where(static state => state.Site.Kind == FlowSiteKind.Dispatch && state.TopCause is null)
             .ToImmutableDictionary(static state => state.Site.Key,
-                static state => state.Dispatched.OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)
+                static state => state.Index!.Receivers(state.Dispatched)
+                    .OrderBy(static type => type.CanonicalName, StringComparer.Ordinal)
                     .ToImmutableArray(), StringComparer.Ordinal);
 
     // Only the report reads a call's targets, and its engine records them (ReceiverFlowAnalyzer).
@@ -402,8 +402,8 @@ internal sealed class ReceiverFlowEngine
         .. _sites.Values.Where(static state => state.IsGenericVirtual)
                 .Select(static state => new ReceiverFlowSite(state.Site.Key, state.Site.Declaration.CanonicalName,
                     state.Index!.Methods.Count, TargetsOf(state).Count, state.TopCause is null, state.TopCause,
-                    [.. state.Dispatched.Select(static type => type.CanonicalName).Order(StringComparer.Ordinal)
-                        .Take(MaximumListedReceivers)]))
+                    [.. state.Index!.Receivers(state.Dispatched).Select(static type => type.CanonicalName)
+                        .Order(StringComparer.Ordinal).Take(MaximumListedReceivers)]))
                 .OrderByDescending(static site => site.TargetsToday - site.TargetsByFlow)
                 .ThenBy(static site => site.Site, StringComparer.Ordinal)
                 .Take(MaximumListedSites),
@@ -467,8 +467,8 @@ internal sealed class ReceiverFlowEngine
                 _reinterpretations.Add((from, FlowNodeKey.ReferentWrite(ReferentVariable.Return, method.CanonicalName)));
             }
         }
-        // A view between a struct and data counts at the call sites that use its address (AddressCalls).
-        else if (views && !AddressCalls.ViewsPerSite(method))
+        // A view between a struct and data counts at the call sites that use its address (AddressCallKind.View).
+        else if (views && _services.AddressCalls.Classify(method).Kind != AddressCallKind.View)
         {
             foreach (var argument in method.MethodArguments)
             {
@@ -788,7 +788,7 @@ internal sealed class ReceiverFlowEngine
                 // The list's receivers within the bound, in the order the list gained them.
                 foreach (var type in index.Calls.Bounded(state.Position, bound))
                 {
-                    if (!state.Dispatched.Contains(type)) Dispatch(state, type, index.ByReceiver[type]);
+                    if (!state.Dispatched.Contains(index.Number(type))) Dispatch(state, type, index.ByReceiver[type]);
                 }
             });
             return;
@@ -931,7 +931,7 @@ internal sealed class ReceiverFlowEngine
     private void Dispatch(SiteState state, CliTypeIdentity receiver, IReadOnlyCollection<DispatchTargetModel> targets,
         bool again = false)
     {
-        if (!state.Dispatched.Add(receiver) && !again) return;
+        if (!state.Dispatched.Add(state.Index!.Number(receiver)) && !again) return;
         Constructed(receiver);
         foreach (var target in targets)
         {
@@ -946,7 +946,7 @@ internal sealed class ReceiverFlowEngine
             }
             else if (_connected.Add((state.Site.Key, method.CanonicalName)))
             {
-                Connect(state, method, method.Definition.IsStatic ? 0 : 1);
+                Connect(state, method, method.FirstParameterArgument);
             }
         }
     }
@@ -964,7 +964,7 @@ internal sealed class ReceiverFlowEngine
     // A target of a shared list takes every call's arguments of that list and gives its returns to all of them.
     private void ConnectHub(TargetIndex index, FlowSite site, MethodInstanceModel target)
     {
-        var shift = target.Definition.IsStatic ? 0 : 1;
+        var shift = target.FirstParameterArgument;
         for (var argument = 0; argument < site.ArgumentCount; argument++)
         {
             if (ArgumentType(target, argument + shift) is { } type && IsReference(type))
@@ -1185,20 +1185,12 @@ internal sealed class ReceiverFlowEngine
     }
 
     // A method's IL arguments: an instance method's this first.
-    private static int ArgumentCount(MethodInstanceModel method) =>
-        method.Signature.ParameterTypes.Length + (method.Definition.IsStatic ? 0 : 1);
+    private static int ArgumentCount(MethodInstanceModel method) => method.ArgumentCount;
 
-    private static CliTypeIdentity? ArgumentType(MethodInstanceModel method, int argument)
-    {
-        if (!method.Definition.IsStatic)
-        {
-            if (argument == 0) return method.DeclaringType.IsValueType ? null : method.DeclaringType;
-            argument--;
-        }
-        // Callers pass an argument of the method's own signature, or of a call with the same parameters (a delegate
-        // target past its bound object).
-        return method.Signature.ParameterSignatureTypes[argument];
-    }
+    // Callers pass an argument of the method's own signature, or of a call with the same parameters (a delegate target
+    // past its bound object); a struct method's this has no type (IReceiverFlowArgumentTypeReader).
+    private CliTypeIdentity? ArgumentType(MethodInstanceModel method, int argument) =>
+        _services.ArgumentTypes.Read(method, argument);
 
     private static bool IsReference(CliTypeIdentity type) => type.StackKind == CliValueKind.ManagedReference;
 }

@@ -30,6 +30,7 @@ internal static class AnalysisServiceCollectionExtensions
         services.AddSingleton<PlatformServices.IPlatformServiceBindingResolverFactory,
             PlatformServices.PlatformServiceBindingResolverFactory>();
         services.AddSingleton<Metadata.IAssemblyAttributeDescriptorReaderFactory, Metadata.AssemblyAttributeDescriptorReaderFactory>();
+        services.AddSingleton<Metadata.ICustomAttributeValueDecoderFactory, Metadata.CustomAttributeValueDecoderFactory>();
         services.AddSingleton<IBaseTypeResolverFactory,
             BaseTypeResolverFactory>();
         services.AddSingleton<ITypeOperandResolverFactory,

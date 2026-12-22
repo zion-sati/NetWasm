@@ -102,7 +102,7 @@ public sealed class FieldLoadEffectsTests
             signature);
 
         var effect = new FieldLoadEffectsFactory(new OneCall(target), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(),
-                new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running)
+                new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
             .Create(Body([(operation, new CilOperand.Entity(definition.Key))])).Of(0);
 
         Assert.Same(changesNone ? FieldLoadEffect.None.Instance : FieldLoadEffect.Everything.Instance, effect);
@@ -124,25 +124,73 @@ public sealed class FieldLoadEffectsTests
 
         var effect = new FieldLoadEffectsFactory(new OneCall(target), new PureMathCallClassifier(),
                 new VersionMarkReader(new OneIntrinsic(definition.Key, intrinsic)), new NoFields(), new OverwrittenContainerFinder(),
-                FixedStaticAccessInitializers.Running)
+                FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
             .Create(Body([(CilOperation.Call, new CilOperand.Entity(definition.Key))])).Of(0);
 
         Assert.Same(changesNone ? FieldLoadEffect.None.Instance : FieldLoadEffect.Everything.Instance, effect);
     }
 
+    // An element store overwrites what its element type holds and may store a reference unless that type is a value
+    // type: stelem names the element, a rectangular store its array type, and stelem.ref stores a reference of a type
+    // not named. Only a store that may store a reference changes the reference an array element holds.
+    [Theory]
+    [InlineData("element", false)]
+    [InlineData("reference element", true)]
+    [InlineData("rectangular", false)]
+    [InlineData("stelem.ref", true)]
+    public void AnElementStoreOverwritesWhatItsElementHolds(string store, bool mayStoreReference)
+    {
+        var reference = CliTypeIdentity.Named(ValidationTestData.Assembly, "Fixtures", "Node", isValueType: false);
+        var (operation, operand, element) = store switch
+        {
+            "element" => (CilOperation.StoreArrayElement, (CilOperand)new CilOperand.TypeIdentity(Int32), Int32),
+            "reference element" => (CilOperation.StoreArrayElement, new CilOperand.TypeIdentity(reference), reference),
+            "rectangular" => (CilOperation.StoreRectangularArrayElement, new CilOperand.TypeIdentity(CliTypeIdentity.Array(Int32, 2)), Int32),
+            _ => (CilOperation.StoreArrayElementReference, new CilOperand.None(), (CliTypeIdentity?)null),
+        };
+
+        var effect = Effects(new NoFields()).Create(Body([(operation, operand)])).Of(0);
+
+        Assert.Equal(new FieldLoadEffect.ElementStore
+        {
+            Overwrites = element is null ? null : new OverwrittenContainerFinder().Find(element),
+            MayStoreReference = mayStoreReference,
+        }, effect);
+        Assert.Equal(mayStoreReference, effect.ChangesReferenceElements);
+    }
+
+    // What may run code or write through an address (an indirect call, an object or block store, copy or fill, an
+    // exchange) may change every field and the reference an array element holds; any other instruction changes none.
+    [Theory]
+    [InlineData(CilOperation.CallIndirect, true)]
+    [InlineData(CilOperation.StoreObject, true)]
+    [InlineData(CilOperation.CopyObject, true)]
+    [InlineData(CilOperation.CopyBlock, true)]
+    [InlineData(CilOperation.InitializeBlock, true)]
+    [InlineData(CilOperation.InitializeObject, true)]
+    [InlineData(CilOperation.CompareExchange, true)]
+    [InlineData(CilOperation.Add, false)]
+    public void WhatRunsCodeOrWritesThroughAnAddressChangesEveryField(CilOperation operation, bool everything)
+    {
+        var effect = Effects(new NoFields()).Create(Body([(operation, new CilOperand.None())])).Of(0);
+
+        Assert.Same(everything ? FieldLoadEffect.Everything.Instance : FieldLoadEffect.None.Instance, effect);
+        Assert.Equal(everything, effect.ChangesReferenceElements);
+    }
+
     [Fact]
     public void RejectsAMissingMarkReader() =>
         Assert.Throws<ArgumentNullException>(() => new FieldLoadEffectsFactory(new OneCall(null), new PureMathCallClassifier(), null!,
-            new NoFields(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running));
+            new NoFields(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()));
 
     [Fact]
     public void TheEffectsRejectAMissingMarkReader() =>
         Assert.Throws<ArgumentNullException>(() => new FieldLoadEffects(new OneCall(null), new PureMathCallClassifier(), null!,
-            new NoFields(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, Body([])));
+            new NoFields(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), Body([]), []));
 
     private static FieldLoadEffectsFactory Effects(IFieldRepository fields, IStaticAccessInitializerClassifier? initializers = null) =>
         new(new OneCall(null), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(),
-            initializers ?? FixedStaticAccessInitializers.Running);
+            initializers ?? FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 
     private static CilMethodBody Body((CilOperation Operation, CilOperand Operand)[] code) =>
         new(new MethodDefinitionModel(new(ValidationTestData.Assembly, 0x06000001), Type, "Probe", true,

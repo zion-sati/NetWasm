@@ -65,10 +65,10 @@ internal static class ReadHoistingTestSupport
     // are the real ones unless given.
     internal static ReadHoistingMethod Method(CilMethodBody body, IFieldLoadEffects? effects = null,
         ISkippableLoopInstructionFinder? skippable = null) =>
-        new(body, new MethodBranchLayoutReader().Read(body),
-            effects ?? new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running)
+        new(body, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body),
+            effects ?? new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
                 .Create(body),
-            new HandlerInstructionFinder().Find(body), skippable ?? new SkippableLoopInstructionFinder());
+            new HandlerInstructionFinder().Find(body), new AddressTakenVariableFinder().Find(body.Instructions), skippable ?? new SkippableLoopInstructionFinder(), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
 
     internal static Code Field(CilOperation operation, int token, string name, CliTypeIdentity type, bool isStatic = false) =>
         (operation, new CilOperand.FieldInstance(new(

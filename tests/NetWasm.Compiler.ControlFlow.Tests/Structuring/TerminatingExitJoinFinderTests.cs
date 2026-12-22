@@ -9,77 +9,21 @@ namespace NetWasm.Compiler.ControlFlow.Tests.Structuring;
 
 using static ControlFlowTestSupport;
 
-// Where a loop's exits meet once the paths that end the region are set aside.
+// Where a loop's exits meet once the paths that end the region are set aside: the nearest candidate that every exit's
+// paths arrive at or end before.
 public sealed class TerminatingExitJoinFinderTests
 {
-    private readonly TerminatingExitJoinFinder _finder = new();
-
-    // try {
-    //   0: br 3
-    //   1: (loop) ldarg; brfalse 5     the loop's other exit goes straight to 7
-    //   3: ldarg; brtrue 1             the condition: back to 1, or out to 5
-    //   5: ldarg; brfalse 7            the condition's exit: on to 7, or leave the protected block
-    //   ...: leave 11
-    //   7: nop ... 9: leave 11
-    // } finally { 11-12 }
-    private static CilMethodBody Body(CilOperation conditionExitEnd) =>
-        ControlFlowTestSupport.Body(
-            CliValueKind.Void,
-            1,
-            [],
-            I(0, CilOperation.Branch, new CilOperand.BranchTarget(3)),
-            I(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(7)),
-            I(3, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(4, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
-            I(5, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(6, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(9)),
-            I(7, CilOperation.Nop),
-            I(8, CilOperation.Branch, new CilOperand.BranchTarget(10)),
-            I(9, conditionExitEnd, new CilOperand.BranchTarget(conditionExitEnd == CilOperation.Leave ? 13 : 1)),
-            I(10, CilOperation.Leave, new CilOperand.BranchTarget(13)),
-            I(11, CilOperation.Nop),
-            I(12, CilOperation.EndFinally),
-            I(13, CilOperation.Return)) with
-        {
-            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 11, 11, 2, null, null)],
-        };
-
-    private static (ControlFlowGraph Graph, int[] Exits, ImmutableHashSet<int> Loop, ImmutableHashSet<int> Allowed)
-        Shape(CilOperation conditionExitEnd = CilOperation.Leave)
-    {
-        var graph = ControlFlowGraphBuilder.Build(Body(conditionExitEnd));
-        int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
-        var allowed = graph.Blocks.Where(block => block.StartOffset < 11).Select(block => block.Index).ToImmutableHashSet();
-        return (graph, [Block(5), Block(7)], [Block(1), Block(3)], allowed);
-    }
+    private readonly TerminatingExitJoinFinder _finder = ExitJoinGraphs.Finder();
 
     [Fact]
     public void ExitsMeetWhereTheirPathsThatDoNotLeaveGo()
     {
-        var (graph, exits, loop, allowed) = Shape();
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected();
 
         var join = _finder.Find(graph, exits, loop, allowed);
 
         Assert.Equal(7, graph.GetBlock(Assert.NotNull(join)).StartOffset);
     }
-
-    // Without a protected block: the condition's exit goes on to 7 or ends at 9.
-    private static ControlFlowGraph Unprotected(CilOperation conditionExitEnd) =>
-        ControlFlowGraphBuilder.Build(ControlFlowTestSupport.Body(
-            CliValueKind.Void,
-            1,
-            [],
-            I(0, CilOperation.Branch, new CilOperand.BranchTarget(3)),
-            I(1, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(2, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(7)),
-            I(3, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(4, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(1)),
-            I(5, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(6, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(9)),
-            I(7, CilOperation.Nop),
-            I(8, CilOperation.Return),
-            I(9, conditionExitEnd)));
 
     // A return or a throw ends the region.
     [Theory]
@@ -87,7 +31,7 @@ public sealed class TerminatingExitJoinFinderTests
     [InlineData(CilOperation.Throw)]
     public void APathThatReturnsEndsTheRegionToo(CilOperation conditionExitEnd)
     {
-        var graph = Unprotected(conditionExitEnd);
+        var graph = ExitJoinGraphs.Unprotected(conditionExitEnd);
         int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
 
         var join = _finder.Find(graph, [Block(5), Block(7)], [Block(1), Block(3)], graph.ReachableBlocks);
@@ -100,36 +44,16 @@ public sealed class TerminatingExitJoinFinderTests
     [Fact]
     public void APathThatEndsAHandlerHasNoJoin()
     {
-        var graph = ControlFlowGraphBuilder.Build(ControlFlowTestSupport.Body(
-            CliValueKind.Void,
-            1,
-            [],
-            I(0, CilOperation.Leave, new CilOperand.BranchTarget(11)),
-            I(1, CilOperation.Branch, new CilOperand.BranchTarget(4)),
-            I(2, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(3, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(8)),
-            I(4, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(5, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(2)),
-            I(6, CilOperation.LoadArgument, new CilOperand.Index(0)),
-            I(7, CilOperation.BranchIfFalse, new CilOperand.BranchTarget(10)),
-            I(8, CilOperation.Nop),
-            I(9, CilOperation.EndFinally),
-            I(10, CilOperation.EndFinally),
-            I(11, CilOperation.Return)) with
-        {
-            ExceptionRegions = [new CilExceptionRegion(CilExceptionRegionKind.Finally, 0, 1, 1, 10, null, null)],
-        });
-        int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
-        var handler = graph.Blocks.Where(block => block.StartOffset is >= 1 and < 11).Select(block => block.Index).ToImmutableHashSet();
+        var (graph, exits, loop, handler) = ExitJoinGraphs.Handler();
 
-        Assert.Null(_finder.Find(graph, [Block(6), Block(8)], [Block(2), Block(4)], handler));
+        Assert.Null(_finder.Find(graph, exits, loop, handler));
     }
 
     // Only a leave may go out of the allowed blocks: a conditional branch out of them has no join.
     [Fact]
     public void ABranchOutOfTheAllowedBlocksOtherThanALeaveHasNoJoin()
     {
-        var graph = Unprotected(CilOperation.Return);
+        var graph = ExitJoinGraphs.Unprotected(CilOperation.Return);
         int Block(int offset) => graph.GetBlockAtOffset(offset).Index;
 
         Assert.Null(_finder.Find(graph, [Block(5), Block(7)], [Block(1), Block(3)], graph.ReachableBlocks.Remove(Block(9))));
@@ -138,7 +62,7 @@ public sealed class TerminatingExitJoinFinderTests
     [Fact]
     public void APathBackIntoTheLoopHasNoJoin()
     {
-        var (graph, exits, loop, allowed) = Shape(CilOperation.Branch);
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected(CilOperation.Branch);
 
         Assert.Null(_finder.Find(graph, exits, loop, allowed));
     }
@@ -146,8 +70,85 @@ public sealed class TerminatingExitJoinFinderTests
     [Fact]
     public void OneExitNeedsNoJoin()
     {
-        var (graph, exits, loop, allowed) = Shape();
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected();
 
         Assert.Null(_finder.Find(graph, [exits[0]], loop, allowed));
+    }
+
+    // The finder asks nothing of its collaborators for exits that cannot have a join.
+    [Fact]
+    public void AnExitInsideTheLoopAsksNothing()
+    {
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected();
+        var candidates = new FixedCandidates([1, 2]);
+        var paths = new RecordedPaths(accepts: (_, _) => true);
+
+        var join = new TerminatingExitJoinFinder(candidates, paths).Find(graph, [exits[0], loop.First()], loop, allowed);
+
+        Assert.Null(join);
+        Assert.Equal(0, candidates.Asked);
+        Assert.Empty(paths.Checks);
+    }
+
+    [Fact]
+    public void AnExitOutsideTheAllowedBlocksAsksNothing()
+    {
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected();
+        var candidates = new FixedCandidates([1, 2]);
+        var paths = new RecordedPaths(accepts: (_, _) => true);
+
+        var join = new TerminatingExitJoinFinder(candidates, paths).Find(graph, exits, loop, allowed.Remove(exits[1]));
+
+        Assert.Null(join);
+        Assert.Equal(0, candidates.Asked);
+    }
+
+    // The join is the first candidate that every exit's paths arrive at or end before; a candidate one exit rejects is
+    // skipped, and the exits after the rejecting one are not asked.
+    [Fact]
+    public void TheFirstCandidateEveryExitAcceptsIsTheJoin()
+    {
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected();
+        var paths = new RecordedPaths(accepts: (exit, join) => join == 30 || exit == exits[1]);
+
+        var join = new TerminatingExitJoinFinder(new FixedCandidates([10, 20, 30, 40]), paths).Find(graph, exits, loop, allowed);
+
+        Assert.Equal(30, join);
+        Assert.Equal([(exits[0], 10), (exits[0], 20), (exits[0], 30), (exits[1], 30)], paths.Checks);
+    }
+
+    [Fact]
+    public void NoCandidateEveryExitAcceptsMeansNoJoin()
+    {
+        var (graph, exits, loop, allowed) = ExitJoinGraphs.Protected();
+
+        var join = new TerminatingExitJoinFinder(new FixedCandidates([10, 20]), new RecordedPaths(accepts: (_, _) => false))
+            .Find(graph, exits, loop, allowed);
+
+        Assert.Null(join);
+    }
+
+    private sealed class FixedCandidates(int[] candidates) : IExitJoinCandidateRanker
+    {
+        public int Asked { get; private set; }
+
+        public IReadOnlyList<int> Rank(ControlFlowGraph graph, IReadOnlyCollection<int> exits, ImmutableHashSet<int> loop,
+            ImmutableHashSet<int> allowed)
+        {
+            Asked++;
+            return candidates;
+        }
+    }
+
+    private sealed class RecordedPaths(Func<int, int, bool> accepts) : IExitJoinPathVerifier
+    {
+        public List<(int Exit, int Join)> Checks { get; } = [];
+
+        public bool Verify(ControlFlowGraph graph, int exit, int join, ImmutableHashSet<int> loop,
+            ImmutableHashSet<int> allowed)
+        {
+            Checks.Add((exit, join));
+            return accepts(exit, join);
+        }
     }
 }

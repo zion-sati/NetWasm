@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -28,7 +29,7 @@ public sealed class ConstantBranchThreaderTests
             Instruction(8, CilOperation.LoadInt32, new CilOperand.ConstantI4(9)),
             Instruction(9, CilOperation.Return));
 
-        var rewritten = new ConstantBranchThreader().Rewrite(body);
+        var rewritten = new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[2].Operation);
         Assert.Equal(new CilOperand.BranchTarget(6), rewritten.Instructions[3].Operand);
@@ -58,7 +59,7 @@ public sealed class ConstantBranchThreaderTests
             Instruction(6, CilOperation.LoadInt32, new CilOperand.ConstantI4(2)),
             Instruction(7, CilOperation.Return));
 
-        var rewritten = new ConstantBranchThreader().Rewrite(body);
+        var rewritten = new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body);
 
         Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
         Assert.Equal(new CilOperand.BranchTarget(target), rewritten.Instructions[1].Operand);
@@ -79,7 +80,7 @@ public sealed class ConstantBranchThreaderTests
             Instruction(7, CilOperation.Return),
             Instruction(8, CilOperation.Return));
 
-        Assert.Same(body, new ConstantBranchThreader().Rewrite(body));
+        Assert.Same(body, new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body));
     }
 
     // A br after a constant to anything but a conditional branch, and a br after no constant, stay.
@@ -100,6 +101,6 @@ public sealed class ConstantBranchThreaderTests
             Instruction(4, CilOperation.Return),
             Instruction(5, CilOperation.Return));
 
-        Assert.Same(body, new ConstantBranchThreader().Rewrite(body));
+        Assert.Same(body, new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body));
     }
 }

@@ -83,7 +83,7 @@ public sealed class RuntimeTypeSymbolTableBuilderTests
     [Fact]
     public void RejectsMissingCollaborators()
     {
-        var builder = new RuntimeTypeSymbolTableBuilder();
+        var builder = new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader()));
         var descriptors = new Descriptors([], [], [], []);
 
         var assemblies = Assemblies();
@@ -101,7 +101,7 @@ public sealed class RuntimeTypeSymbolTableBuilderTests
     public void NamesEachAssemblyPastTheTypeIdsAndInGenericFullNames()
     {
         var closed = CliTypeIdentity.GenericInstantiation(Identity(Box), [Identity(Point)]);
-        var table = new RuntimeTypeSymbolTableBuilder().Build(
+        var table = new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader())).Build(
             new Descriptors([Type(Object, 1, 0), Type(Point, 3, 1)], [new(closed, 4, 1, 8, [], null)], [], []),
             new Identities(), new Definitions(), [Assembly, new AssemblyIdentity("Other")], new AssemblyNames(), Assemblies());
 
@@ -112,7 +112,7 @@ public sealed class RuntimeTypeSymbolTableBuilderTests
     }
 
     private static RuntimeTypeSymbolTable Build(ITypeDescriptorSource descriptors) =>
-        new RuntimeTypeSymbolTableBuilder().Build(descriptors, new Identities(), new Definitions(), [], new AssemblyNames(), Assemblies());
+        new RuntimeTypeSymbolTableBuilder(new RuntimeTypeNameFormatter(new RuntimeTypeNameReader())).Build(descriptors, new Identities(), new Definitions(), [], new AssemblyNames(), Assemblies());
 
     private static IRuntimeTypeAssemblyResolver Assemblies() => new RuntimeTypeAssemblyResolverFactory().Create(new Definitions());
 

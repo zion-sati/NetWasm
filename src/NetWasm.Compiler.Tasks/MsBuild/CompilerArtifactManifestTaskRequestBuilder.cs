@@ -8,6 +8,13 @@ namespace NetWasm.Compiler.Tasks.MsBuild;
 
 internal sealed class CompilerArtifactManifestTaskRequestBuilder : ICompilerArtifactManifestTaskRequestBuilder
 {
+    private readonly IArtifactPathResolver _paths;
+
+    public CompilerArtifactManifestTaskRequestBuilder(IArtifactPathResolver paths)
+    {
+        _paths = paths ?? throw new ArgumentNullException(nameof(paths));
+    }
+
     public CompilerArtifactManifestBuildRequest Build(CompilerArtifactManifestTaskInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
@@ -71,7 +78,7 @@ internal sealed class CompilerArtifactManifestTaskRequestBuilder : ICompilerArti
         }
     }
 
-    private static bool IsGenerated(
+    private bool IsGenerated(
         Microsoft.Build.Framework.ITaskItem item,
         string projectDirectory,
         string? generatedSourceRoot)
@@ -86,10 +93,10 @@ internal sealed class CompilerArtifactManifestTaskRequestBuilder : ICompilerArti
         }
 
         var project = Path.GetFullPath(projectDirectory);
-        var root = ArtifactPath.Resolve(generatedSourceRoot, project);
+        var root = _paths.Resolve(generatedSourceRoot, project);
         var source = item.GetMetadata("FullPath");
         source = string.IsNullOrWhiteSpace(source) ? item.ItemSpec : source;
-        var fullSource = ArtifactPath.Resolve(source, project);
+        var fullSource = _paths.Resolve(source, project);
         var rootPrefix = root.EndsWith(Path.DirectorySeparatorChar)
             ? root
             : root + Path.DirectorySeparatorChar;

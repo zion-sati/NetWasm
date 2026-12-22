@@ -50,7 +50,7 @@ public sealed class CountedElementAccessFinderTests
         { "a checked sum", Read(code => code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.AddChecked)).Build() },
         { "a constant less the counter", Read(code => code.Op(CilOperation.LoadInt32, 9).Local(CilOperation.LoadLocal, 0).Op(CilOperation.Subtract)).Build() },
         { "two counters", Read(code => code.Local(CilOperation.LoadLocal, 0).Local(CilOperation.LoadLocal, 2).Op(CilOperation.Add)).Build() },
-        { "an offset too large", Read(code => code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, CountedElementAccessFinder.MaximumOffset + 1).Op(CilOperation.Add)).Build() },
+        { "an offset too large", Read(code => code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, CountedIndexReader.MaximumOffset + 1).Op(CilOperation.Add)).Build() },
         { "a long counter", Read(code => code.Local(CilOperation.LoadLocal, 4).Op(CilOperation.ConvertInt32)).Build() },
         { "an index read twice", Read(code => code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.Duplicate).Local(CilOperation.StoreLocal, 2)).Build() },
         { "an array of no declared array type", new CilBuilder().Local(CilOperation.LoadLocal, 3).Op(CilOperation.CastClass, new CilOperand.TypeIdentity(Ints))
@@ -62,93 +62,80 @@ public sealed class CountedElementAccessFinderTests
     public void LeavesOtherAccessesAlone(string shape, ImmutableArray<CilInstruction> code) =>
         Assert.True(Find(code).IsEmpty, shape);
 
-    // The array's declared type gives the element type; an argument's comes from the instance's signature.
+    // The element type is the element reader's answer for the array's load; the index is the index reader's.
     [Fact]
-    public void TakesTheElementTypeFromTheSlotsDeclaredType()
+    public void TakesTheElementAndIndexFromItsReaders()
     {
-        var longs = CliTypeIdentity.SzArray(LongType);
-        var method = Method(0x06000003, "Sum", CliTypeIdentity.FromStackKind(CliValueKind.Void), longs, IntType);
-        var code = new CilBuilder().Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadLocal, 0)
-            .Op(CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(LongType)).Op(CilOperation.Pop).Return().Build();
-
-        Assert.Equal(LongType, Assert.Single(Find(code, method)).Element);
-        Assert.Empty(Find(code, method, withoutInstance: true));
-    }
-
-    // In an instance method argument 0 is the receiver and argument 1 the first parameter: an access of the array
-    // that parameter holds is found, with its element type.
-    [Fact]
-    public void ReadsAnInstanceMethodsParameterPastItsReceiver()
-    {
-        var instance = Instance(Ints, IntType);
-        var code = new CilBuilder().Local(CilOperation.LoadArgument, 1).Local(CilOperation.LoadLocal, 0)
-            .Op(CilOperation.LoadArrayElement, Element).Op(CilOperation.Pop).Return().Build();
-
-        Assert.Equal(IntType, Assert.Single(Find(code, instance)).Element);
-    }
-
-    // The receiver of an instance method, never an array, is not an access's array.
-    [Fact]
-    public void TheReceiverIsNoArray()
-    {
-        var instance = Instance(Ints, IntType);
         var code = new CilBuilder().Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadLocal, 0)
             .Op(CilOperation.LoadArrayElement, Element).Op(CilOperation.Pop).Return().Build();
+        var flow = Validate(Body(code));
+        var values = new StackValueOriginAnalysis().Analyze(flow);
+        var elements = new Elements(LongType);
 
-        Assert.Empty(Find(code, instance));
+        var found = new CountedElementAccessFinder(new FixedIndex(new CountedIndex(1, 2, 5)), elements).Find(flow, values);
+
+        Assert.Equal([new CountedElementAccess(2, 0, 1, 1, 2, 5, LongType)], found);
+        Assert.Equal(CilOperation.LoadArgument, Assert.Single(elements.Loads).Operation);
+        Assert.Empty(new CountedElementAccessFinder(new FixedIndex(new CountedIndex(1, 2, 5)), new Elements(null)).Find(flow, values));
+        Assert.Empty(new CountedElementAccessFinder(new FixedIndex(null), elements).Find(flow, values));
     }
 
-    // A local's declared type may wear modifiers; the array under them gives the element type.
-    [Fact]
-    public void LooksThroughALocalsModifiers()
+    // An index the reader reports is kept only when its counter is an int local and its load follows the array's.
+    [Theory]
+    [InlineData("a long counter", 1, 4)]
+    [InlineData("a counter loaded with the array", 0, 2)]
+    public void KeepsOnlyAnIntCounterLoadedAfterTheArray(string shape, int load, int counter)
     {
-        var code = new CilBuilder().Local(CilOperation.LoadLocal, 1).Local(CilOperation.LoadLocal, 0)
+        var code = new CilBuilder().Local(CilOperation.LoadArgument, 0).Local(CilOperation.LoadLocal, 0)
             .Op(CilOperation.LoadArrayElement, Element).Op(CilOperation.Pop).Return().Build();
-        var modified = CliTypeIdentity.Modified(Ints, ElementRangeFixture.Object, isRequired: false);
-        var body = Body(code);
-        var flow = Validate(body with { LocalSignatureTypes = body.LocalSignatureTypes.SetItem(1, modified) });
-
-        Assert.Equal(IntType, Assert.Single(new CountedElementAccessFinder().Find(flow, new StackValueOriginAnalysis().Analyze(flow))).Element);
+        var flow = Validate(Body(code));
+        var found = new CountedElementAccessFinder(new FixedIndex(new CountedIndex(load, counter, 0)), new Elements(IntType))
+            .Find(flow, new StackValueOriginAnalysis().Analyze(flow));
+        Assert.True(found.IsEmpty, shape);
     }
 
-    // A body that declares no local's type (one the compiler made) shows no array in a local.
     [Fact]
-    public void ALocalOfNoDeclaredTypeHoldsNoArray()
+    public void RequiresItsCollaborators()
     {
-        var code = new CilBuilder().Local(CilOperation.LoadLocal, 1).Local(CilOperation.LoadLocal, 0)
-            .Op(CilOperation.LoadArrayElement, Element).Op(CilOperation.Pop).Return().Build();
-        var flow = Validate(Body(code) with { LocalSignatureTypes = [] });
-
-        Assert.Empty(new CountedElementAccessFinder().Find(flow, new StackValueOriginAnalysis().Analyze(flow)));
+        Assert.Throws<ArgumentNullException>(() => new CountedElementAccessFinder(null!, new Elements(IntType)));
+        Assert.Throws<ArgumentNullException>(() => new CountedElementAccessFinder(new FixedIndex(null), null!));
     }
 
     [Fact]
     public void RejectsMissingInput()
     {
         var flow = Validate(Body(new CilBuilder().Return().Build()));
-        Assert.Throws<ArgumentNullException>(() => new CountedElementAccessFinder().Find(null!, new StackValueOriginAnalysis().Analyze(flow)));
-        Assert.Throws<ArgumentNullException>(() => new CountedElementAccessFinder().Find(flow, null!));
+        Assert.Throws<ArgumentNullException>(() => Finder().Find(null!, new StackValueOriginAnalysis().Analyze(flow)));
+        Assert.Throws<ArgumentNullException>(() => Finder().Find(flow, null!));
     }
 
-    // void Owner.Run(...) as an instance method of the fixture's owner class.
-    private static MethodInstanceModel Instance(params CliTypeIdentity[] parameters)
+    private static CountedElementAccessFinder Finder() =>
+        new(new CountedIndexReader(), new SlotArrayElementTypeReader(new SlotDeclaredTypeReader(new ArgumentTypeReader())));
+
+    private sealed class FixedIndex(CountedIndex? index) : ICountedIndexReader
     {
-        var signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [.. parameters]);
-        var owner = CliTypeIdentity.Named(ElementRangeFixture.Assembly, "Test", "Owner", isValueType: false);
-        return new(new MethodDefinitionModel(new EntityKey(ElementRangeFixture.Assembly, 0x06000005), new EntityKey(ElementRangeFixture.Assembly, 0x02000001),
-            "Run", false, signature, 0), owner, [], signature);
+        public CountedIndex? Read(ImmutableArray<CilInstruction> instructions, StackValueOrigins values,
+            NetWasm.Compiler.ControlFlow.ValidatedControlFlowGraph controlFlow, int end) => index;
+    }
+
+    private sealed class Elements(CliTypeIdentity? element) : ISlotArrayElementTypeReader
+    {
+        public List<CilInstruction> Loads { get; } = [];
+
+        public CliTypeIdentity? Read(CilMethodBody body, CilInstruction load)
+        {
+            Loads.Add(load);
+            return element;
+        }
     }
 
     // a[index]; pop; ret.
     private static CilBuilder Read(Func<CilBuilder, CilBuilder> index) =>
         index(new CilBuilder().Local(CilOperation.LoadArgument, 0)).Op(CilOperation.LoadArrayElement, Element).Op(CilOperation.Pop).Return();
 
-    private static ImmutableArray<CountedElementAccess> Find(
-        ImmutableArray<CilInstruction> code, MethodInstanceModel? method = null, bool withoutInstance = false)
+    private static ImmutableArray<CountedElementAccess> Find(ImmutableArray<CilInstruction> code)
     {
-        var body = Body(code, method);
-        if (withoutInstance) body = body with { MethodInstance = null };
-        var flow = Validate(body);
-        return new CountedElementAccessFinder().Find(flow, new StackValueOriginAnalysis().Analyze(flow));
+        var flow = Validate(Body(code));
+        return Finder().Find(flow, new StackValueOriginAnalysis().Analyze(flow));
     }
 }

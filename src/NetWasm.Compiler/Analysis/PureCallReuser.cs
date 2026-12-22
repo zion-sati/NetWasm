@@ -29,12 +29,19 @@ internal interface IPureCallReuser
 // take the stack one past the method's maximum, as where optimized Roslyn keeps a
 // value on the stack across the call, so the maximum is raised where it does.
 internal sealed class PureCallReuser(
-    ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IStackDepthFitter depths, bool enabled)
+    ICalledMethodResolver calledMethods,
+    IPureMathCallClassifier pureCalls,
+    IStackDepthFitter depths,
+    IStackEffectResolver stackEffects,
+    IAddressTakenVariableFinder addressTaken,
+    bool enabled)
     : IPureCallReuser
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
     private readonly IStackDepthFitter _depths = depths ?? throw new ArgumentNullException(nameof(depths));
+    private readonly IStackEffectResolver _stackEffects = stackEffects ?? throw new ArgumentNullException(nameof(stackEffects));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -61,7 +68,7 @@ internal sealed class PureCallReuser(
             .Concat(body.ExceptionRegions.SelectMany(static region => (int?[])
                 [region.TryOffset, region.HandlerOffset, region.FilterOffset]).OfType<int>())
             .ToHashSet();
-        var addressed = ExposedSlots.Of(instructions);
+        var addressed = _addressTaken.Find(instructions);
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         List<CilInstruction>[]? replacements = null;
@@ -134,42 +141,35 @@ internal sealed class PureCallReuser(
         for (var index = call - 1; ; index--)
         {
             var instruction = instructions[index];
-            int pushes, pops;
-            switch (instruction.Operation)
+            if (instruction.Operation is CilOperation.LoadLocal or CilOperation.LoadArgument)
             {
-                case CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadVector128:
-                    (pushes, pops) = (1, 0);
-                    break;
-                case CilOperation.LoadLocal when instruction.Operand is CilOperand.Index { Value: var local }:
-                    reads.Variables.Add((false, local));
-                    (pushes, pops) = (1, 0);
-                    break;
-                case CilOperation.LoadArgument when instruction.Operand is CilOperand.Index { Value: var argument }:
-                    reads.Variables.Add((true, argument));
-                    (pushes, pops) = (1, 0);
-                    break;
-                case CilOperation.LoadStaticField:
-                    reads.Fields.Add(Key(instruction.Operand));
-                    (pushes, pops) = (1, 0);
-                    break;
-                // Floating arithmetic: the operands are a pure call's arguments.
-                case CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide:
-                    (pushes, pops) = (1, 2);
-                    break;
-                case CilOperation.Negate or CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64:
-                    (pushes, pops) = (1, 1);
-                    break;
-                case CilOperation.Call when _calledMethods.Resolve(instruction) is { } target &&
-                    _pureCalls.IsPure(target):
-                    (pushes, pops) = (1, target.Signature.ParameterTypes.Length);
-                    break;
-                default:
-                    return null;
+                reads.Variables.Add((instruction.Operation == CilOperation.LoadArgument, ((CilOperand.Index)instruction.Operand).Value));
             }
-            needed += pops - pushes;
+            else if (instruction.Operation == CilOperation.LoadStaticField)
+            {
+                reads.Fields.Add(Key(instruction.Operand));
+            }
+            else if (!Computes(instruction))
+            {
+                return null;
+            }
+            if (_stackEffects.Resolve(instruction) is not { } effect) return null;
+            needed += effect.Pops - effect.Pushes;
             if (needed == 0) return (index, reads);
         }
     }
+
+    // Whether an instruction only computes a value from what it takes: a constant, floating arithmetic (the operands are
+    // a pure call's arguments), a floating conversion or a pure call. Exactly what Unchanging lets lie between two calls,
+    // since a repeat's arguments are scanned by it: a vector constant is neither.
+    private bool Computes(CilInstruction instruction) => instruction.Operation switch
+    {
+        CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or CilOperation.LoadFloat64 => true,
+        CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide => true,
+        CilOperation.Negate or CilOperation.ConvertFloat32 or CilOperation.ConvertFloat64 => true,
+        CilOperation.Call => _calledMethods.Resolve(instruction) is { } target && _pureCalls.IsPure(target),
+        _ => false,
+    };
 
     // Whether an instruction between a call and its repeat leaves what the call
     // reads as it was: it computes a value, reads a static field the call reads,

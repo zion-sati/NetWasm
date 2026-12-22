@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.UnsafeAccessors;
+using NetWasm.Compiler.Metadata.UnsafeAccessors.Targets;
 
 namespace NetWasm.Compiler.Metadata.UnsafeAccessors;
 
@@ -46,6 +47,22 @@ internal sealed class UnsafeAccessorTargetResolverFactory(
             finder.FindType("System.Object").Key.Assembly, new UnsafeAccessorGenericArgumentValidator(constraints, validator),
             metadata.MetadataAssemblies.Values
                 .ToDictionary(assembly => assembly.Identity, assembly => assembly.AssemblyIdentityAliases));
-        return new UnsafeAccessorTargetResolver(signatures, definitions, members, finder, methods, stackTypes, typeNames);
+        return Compose(signatures, definitions, members, finder, methods, stackTypes, typeNames);
+    }
+
+    // The resolver over its own actors, given what they read the compilation through.
+    internal static IUnsafeAccessorTargetResolver Compose(
+        IUnsafeAccessorSignatureReader signatures,
+        ITypeDefinitionResolver definitions,
+        ImmutableDictionary<UnsafeAccessorMemberKind, IUnsafeAccessorMemberResolver> members,
+        ITypeFinder finder,
+        IMethodRepository methods,
+        IMetadataStackTypeResolver stackTypes,
+        IUnsafeAccessorTypeNameResolver typeNames)
+    {
+        var failures = new UnsafeAccessorFailureBuilder(finder, methods);
+        return new UnsafeAccessorTargetResolver(signatures, definitions, members, new UnsafeAccessorOwnerReader(),
+            new UnsafeAccessorSignatureTranslator(typeNames), new UnsafeAccessorArrayBinder(stackTypes, failures),
+            new UnsafeAccessorTranslationChecker(stackTypes), new UnsafeAccessorMemberBinder(stackTypes), failures);
     }
 }

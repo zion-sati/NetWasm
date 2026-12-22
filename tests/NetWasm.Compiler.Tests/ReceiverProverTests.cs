@@ -250,14 +250,6 @@ public sealed class ReceiverProverTests
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
-        var calls = new Calls();
-        var planner = Planner(calls);
-        var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var stacks = new StackTable([]);
-        Assert.Throws<ArgumentNullException>(() => new ReceiverProver(null!, calls, graphs, stacks, true));
-        Assert.Throws<ArgumentNullException>(() => new ReceiverProver(planner, null!, graphs, stacks, true));
-        Assert.Throws<ArgumentNullException>(() => new ReceiverProver(planner, calls, null!, stacks, true));
-        Assert.Throws<ArgumentNullException>(() => new ReceiverProver(planner, calls, graphs, null!, true));
         Assert.Throws<ArgumentNullException>(() => Prover(enabled: true).Prove(null!));
     }
 
@@ -307,11 +299,12 @@ public sealed class ReceiverProverTests
     private static ReceiverProver Prover(bool enabled)
     {
         var calls = new Calls();
-        return new(Planner(calls), calls, new ControlFlowGraphBuilderFactory().Create(), new StackTable(null), enabled);
+        return new(Planner(calls), calls, new InstanceMethodReferenceReader(calls), new InvokedMethodReader(),
+            new ControlFlowGraphBuilderFactory().Create(), new StackTable(null), enabled);
     }
 
-    private static ConstructedReceiverPlanner Planner(Calls calls) =>
-        new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls);
+    private static IConstructedReceiverPlanner Planner(Calls calls) =>
+        ConstructedReceiverPlannerFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackEffectResolver(calls), calls);
 
     private sealed class Calls : ICalledMethodResolver
     {

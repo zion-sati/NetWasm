@@ -24,8 +24,8 @@ internal sealed class LoopFinishReaderFactory : ILoopFinishReaderFactory
         var operandPairs = new OperandPairReader(integers);
         return new LoopFinishReader(
             new FiniteLoopProver(new LoopWriteSummarizer(slots), new LoopExitTestReader(operandPairs),
-                new CounterStepReader(operandPairs, integers, slots), integers, slots),
+                new CounterStepReader(operandPairs, integers, slots), integers, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader())),
             new ComparedValueRangesFactory(
-                new IntegerRangeAnalysis(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance)));
+                IntegerRangeAnalysisFactory.Create(new StackEffectResolver(calledMethods), NoDeclaredValueRanges.Instance)));
     }
 }

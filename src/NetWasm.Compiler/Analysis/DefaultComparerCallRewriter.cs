@@ -20,6 +20,7 @@ internal sealed class DefaultComparerCallRewriter(
     IConstrainedCallTargetResolver targets,
     IStackValueConsumerFinder consumers,
     ICalleeMethodBodyReader calleeBodies,
+    INonFallthroughEntryFinder entries,
     bool devirtualize) : IMethodRewriteRule
 {
     private readonly IDefaultComparerSelector _comparers = comparers ?? throw new ArgumentNullException(nameof(comparers));
@@ -30,6 +31,7 @@ internal sealed class DefaultComparerCallRewriter(
     private readonly IConstrainedCallTargetResolver _targets = targets ?? throw new ArgumentNullException(nameof(targets));
     private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
     private readonly ICalleeMethodBodyReader _calleeBodies = calleeBodies ?? throw new ArgumentNullException(nameof(calleeBodies));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -82,7 +84,7 @@ internal sealed class DefaultComparerCallRewriter(
     // comparison it makes, as .NET's JIT devirtualizes the default comparers.
     private bool DevirtualizeDefaultCalls(CilMethodBody body, CilInstruction[] instructions)
     {
-        HashSet<int>? entries = null;
+        IReadOnlySet<int>? entries = null;
         var changed = false;
         for (var index = 0; index < body.Instructions.Length; index++)
         {
@@ -93,7 +95,7 @@ internal sealed class DefaultComparerCallRewriter(
                 continue;
             }
             var owner = _symbols.Format(getter.Definition.DeclaringType);
-            entries ??= InstructionEntries.Of(body);
+            entries ??= _entries.Find(body);
             if (_consumers.Find(body.Instructions, entries, index) is not { } consumer ||
                 body.Instructions[consumer].Operation != CilOperation.CallVirtual ||
                 body.Instructions[consumer - 1].Operation == CilOperation.Constrained ||

@@ -9,6 +9,8 @@ namespace NetWasm.Compiler.Wasm.Tests;
 
 public sealed class RequestedExportMethodSelectorTests
 {
+    private readonly RequestedExportMethodSelector _selector = new();
+
     [Fact]
     public void SelectsTheDirectInstanceAndIgnoresConstructedSiblings()
     {
@@ -27,7 +29,7 @@ public sealed class RequestedExportMethodSelectorTests
             [CliTypeIdentity.Primitive("i4", CliValueKind.I4)],
             selectedSignature);
 
-        var result = RequestedExportMethodSelector.Select(
+        var result = _selector.Select(
             ImmutableDictionary<string, EntityKey>.Empty.Add(
                 "echo",
                 definition.Key),
@@ -47,7 +49,7 @@ public sealed class RequestedExportMethodSelectorTests
             definition.Key);
 
         var missing = Assert.Throws<CompilerException>(() =>
-            RequestedExportMethodSelector.Select(
+            _selector.Select(
                 requested,
                 ImmutableDictionary<string, MethodInstanceModel>.Empty));
         Assert.Equal(DiagnosticCode.CompilerInvariant, missing.Diagnostic.Code);
@@ -63,7 +65,7 @@ public sealed class RequestedExportMethodSelectorTests
                 isValueType: false),
         };
         var contradictory = Assert.Throws<CompilerException>(() =>
-            RequestedExportMethodSelector.Select(
+            _selector.Select(
                 requested,
                 ImmutableDictionary<string, MethodInstanceModel>.Empty
                     .Add("first", first)
@@ -81,9 +83,9 @@ public sealed class RequestedExportMethodSelectorTests
         var methods = ImmutableDictionary<string, MethodInstanceModel>.Empty;
 
         Assert.Throws<ArgumentNullException>(() =>
-            RequestedExportMethodSelector.Select(null!, methods));
+            _selector.Select(null!, methods));
         Assert.Throws<ArgumentNullException>(() =>
-            RequestedExportMethodSelector.Select(exports, null!));
+            _selector.Select(exports, null!));
     }
 
     private static MethodInstanceModel CreateInstance(

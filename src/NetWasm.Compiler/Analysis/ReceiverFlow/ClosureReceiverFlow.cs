@@ -817,10 +817,7 @@ internal sealed class ReachabilityLedgerFlowView(
         get
         {
             var bodies = _bodies.Current;
-            foreach (var key in _rootKeys)
-            {
-                if (_ledger.Methods.TryGetValue(key, out var body)) yield return body.Method;
-            }
+            foreach (var method in BodyMethods.Of(_ledger.Methods, _rootKeys)) yield return method;
             foreach (var method in _ledger.NativeCallbacks.Values.Concat(_ledger.MethodDescriptors.Values)
                 .Concat(_ledger.Finalizers.Values).Concat(_ledger.SharedObjectDispatch.Values)
                 .Concat(_ledger.JavaScriptConversions.Values).Concat(_ledger.StructMarshallingConstructors.Values))
@@ -828,20 +825,19 @@ internal sealed class ReachabilityLedgerFlowView(
                 yield return method;
             }
             foreach (var method in _bodyRoots.Generated(_bodies.Order)) yield return method;
-            foreach (var method in ReceiverFlowBoundaries.Callees(bodies, _ledger.GeneratedCallees)) yield return method;
+            foreach (var method in BodyMethods.Of(bodies, _ledger.GeneratedCallees)) yield return method;
         }
     }
 
+    // The static and module initializers, and every static constructor: the runtime runs them, with no arguments.
     public IEnumerable<MethodInstanceModel> Entries
     {
         get
         {
             var bodies = _bodies.Current;
-            foreach (var method in ReceiverFlowBoundaries.Initializers(bodies, _ledger.Methods,
-                _ledger.StaticInitializers.Concat(_ledger.ModuleInitializers), _ledger.ConstructedStaticInitializers))
-            {
-                yield return method;
-            }
+            var initializers = _ledger.StaticInitializers.Concat(_ledger.ModuleInitializers);
+            foreach (var method in BodyMethods.Of(_ledger.Methods, initializers)) yield return method;
+            foreach (var method in BodyMethods.Of(bodies, _ledger.ConstructedStaticInitializers)) yield return method;
             foreach (var method in _bodyRoots.StaticConstructors(_bodies.Order)) yield return method;
         }
     }

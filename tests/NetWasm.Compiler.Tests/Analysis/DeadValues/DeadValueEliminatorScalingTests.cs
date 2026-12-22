@@ -82,7 +82,7 @@ public sealed class DeadValueEliminatorScalingTests
         var marker = new LiveInstructionMarker(new InstructionEffectClassifierFactory(
             new InstructionEffectClassifier(program, new PureMathCallClassifier(), NoVersionMarks.Instance, new IntegerConstantReader()), new DirectCallReader(),
             ObjectNullCheckEliminatorFactory.Planner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), program, program)),
-            new SlotAccessReader());
+            new SlotAccessReader(), new CilSlotLivenessAnalyzer(new SlotAccessReader()));
         return new(new ControlFlowGraphBuilderFactory().Create(), validator, new StackValueOriginAnalysis(), marker, true);
     }
 

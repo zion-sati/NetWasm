@@ -53,7 +53,7 @@ public sealed class LoopEffectSummarizerTests
             .Summarize(method, new Effects((read, InstructionEffect.StaticFieldRead)), LoopFixture.Stacks(method), loop.Blocks);
 
         Assert.True(summary.Quiet);
-        var owner = StaticFieldInitializationClassifier.Owner(method.Body.Instructions[read], new LoopFixture.Program());
+        var owner = new StaticFieldOwnerReader(new LoopFixture.Program()).Read(method.Body.Instructions[read]);
         Assert.Equal([owner.InitializationKey], summary.Owners);
     }
 
@@ -84,8 +84,8 @@ public sealed class LoopEffectSummarizerTests
         Assert.Throws<ArgumentNullException>(() => summarizer.Summarize(method, effects, null!, loop.Blocks));
         Assert.Throws<ArgumentNullException>(() => summarizer.Summarize(method, effects, stacks, null!));
         var program = new LoopFixture.Program();
-        Assert.Throws<ArgumentNullException>(() => new LoopEffectSummarizer(null!, program, program));
-        Assert.Throws<ArgumentNullException>(() => new LoopEffectSummarizer(program, null!, program));
+        Assert.Throws<ArgumentNullException>(() => new LoopEffectSummarizer(null!, program, new StaticFieldOwnerReader(program)));
+        Assert.Throws<ArgumentNullException>(() => new LoopEffectSummarizer(program, null!, new StaticFieldOwnerReader(program)));
         Assert.Throws<ArgumentNullException>(() => new LoopEffectSummarizer(program, program, null!));
     }
 
@@ -98,7 +98,7 @@ public sealed class LoopEffectSummarizerTests
     private static LoopEffectSummarizer Summarizer()
     {
         var program = new LoopFixture.Program();
-        return new(program, program, program);
+        return new(program, program, new StaticFieldOwnerReader(program));
     }
 
     // Each instruction has no effect unless given one; records the instructions it was asked about, in order.

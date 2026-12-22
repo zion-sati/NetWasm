@@ -608,7 +608,7 @@ public sealed class RepeatedArrayAccessPlannerTests
             facts.CheckedReferences.Add(Local(0));
         });
 
-        var plan = new RepeatedArrayAccessPlanner(script, Effects(), script, script, script).Plan(flow);
+        var plan = new RepeatedArrayAccessPlanner(script, Effects(), script, script, script, new AddressTakenVariableFinder()).Plan(flow);
 
         Assert.Equal(
         [
@@ -654,7 +654,7 @@ public sealed class RepeatedArrayAccessPlannerTests
             if (offset == 1) facts.CheckedReferences.Add(Arg(0));
         });
 
-        new RepeatedArrayAccessPlanner(script, Effects(), script, script, script).Plan(flow);
+        new RepeatedArrayAccessPlanner(script, Effects(), script, script, script, new AddressTakenVariableFinder()).Plan(flow);
 
         Assert.Equal(["0@0  | ", "1@0 a0 | ", "2@0  | refs=a0", "4@0  | refs=a0", "5@0 a0 | refs=a0", "6@0  | refs=a0"], script.Seen);
         Assert.Equal([0, 1, 2, 4, 5, 6], script.Tracked);
@@ -713,12 +713,12 @@ public sealed class RepeatedArrayAccessPlannerTests
                 new ElementAccessRecorder(), new RectangularAccessRecorder(ranks), new FieldReceiverRecorder(),
                 new CallReceiverRecorder(calledMethods),
             ]),
-            new DominatedAccessProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())));
+            new DominatedAccessProver(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())), new AddressTakenVariableFinder());
     }
 
     private static FieldLoadEffectsFactory Effects() =>
         new(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new NoFields(), new OverwrittenContainerFinder(),
-            FixedStaticAccessInitializers.Running);
+            FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 
     private sealed class NoCalls : ICalledMethodResolver
     {

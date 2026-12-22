@@ -4,7 +4,6 @@
 using System;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
-using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Loops;
 
@@ -24,11 +23,13 @@ internal interface IFiniteBodyProver
 internal sealed class FiniteBodyProver(
     IControlFlowDominanceAnalyzer dominance,
     ILoopNestForestBuilder forests,
-    ILoopFinishReader loopFinishes) : IFiniteBodyProver
+    ILoopFinishReader loopFinishes,
+    ILoopMethodBuilder methods) : IFiniteBodyProver
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ?? throw new ArgumentNullException(nameof(dominance));
     private readonly ILoopNestForestBuilder _forests = forests ?? throw new ArgumentNullException(nameof(forests));
     private readonly ILoopFinishReader _loopFinishes = loopFinishes ?? throw new ArgumentNullException(nameof(loopFinishes));
+    private readonly ILoopMethodBuilder _methods = methods ?? throw new ArgumentNullException(nameof(methods));
 
     public bool Finishes(ValidatedControlFlowGraph validated)
     {
@@ -37,13 +38,7 @@ internal sealed class FiniteBodyProver(
         var dominators = _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
         if (_forests.Build(graph, dominators) is not { } forest) return false;
         if (forest.Nests.IsEmpty) return true;
-        var body = graph.MethodBody;
-        var starts = new int[graph.Blocks.Length];
-        for (var index = 0; index < graph.Blocks.Length; index++)
-        {
-            starts[index] = CilInstructionIndex.Of(body.Instructions, graph.Blocks[index].Instructions[0]);
-        }
-        var method = new LoopMethod(body, graph, dominators, starts, new StackSlotProducers(body, validated.InstructionEntryStacks));
+        var method = _methods.Build(graph, dominators, validated.InstructionEntryStacks);
         var finishes = _loopFinishes.Read(method, validated, forest);
         return forest.Nests.All(nest => finishes.TryGetValue(nest.Header, out var finish) && finish.Finishes);
     }

@@ -33,7 +33,7 @@ public sealed class StateMachineRewriterDebugShapeTests : IDisposable
     private readonly TestAssets _assets = TestAssets.Create();
     private readonly IMetadataCompilationLease _lease;
     private readonly IMethodRepository _methods;
-    private readonly StateMachineRewriter _rewriter;
+    private readonly IStateMachineRewriter _rewriter;
 
     public StateMachineRewriterDebugShapeTests()
     {
@@ -43,8 +43,8 @@ public sealed class StateMachineRewriterDebugShapeTests : IDisposable
         _methods = MetadataCapabilityTestData.Methods(_lease.Snapshot);
         var members = MetadataCapabilityTestData.RuntimeAsyncMembers(_lease.Snapshot);
         var definitions = MetadataCapabilityTestData.TypeDefinitions(_lease.Snapshot);
-        _rewriter = new StateMachineRewriter(() => members, MetadataCapabilityTestData.Fields(_lease.Snapshot), new CilBodyLayout(),
-            new MetadataStackTypeResolver(definitions));
+        _rewriter = StateMachineRewriterFactory.Create(() => members, MetadataCapabilityTestData.Fields(_lease.Snapshot), new CilBodyLayout(),
+            new MetadataStackTypeResolver(definitions), new IntegerComparisonOperationDecider());
     }
 
     public void Dispose()

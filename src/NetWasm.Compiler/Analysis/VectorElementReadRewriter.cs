@@ -22,8 +22,15 @@ internal sealed class VectorElementReadRewriter(
     ITypeFinder types,
     IMethodRepository methods,
     IMethodInstanceResolver instances,
-    ISymbolFormatter symbols) : IMethodRewriteRule
+    ISymbolFormatter symbols,
+    IControlTargetFinder controlTargets) : IMethodRewriteRule
 {
+    private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly IMethodInstanceResolver _instances = instances ?? throw new ArgumentNullException(nameof(instances));
+    private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));
+    private readonly IControlTargetFinder _controlTargets = controlTargets ?? throw new ArgumentNullException(nameof(controlTargets));
     private readonly ConcurrentDictionary<(string Type, string Element), MethodInstanceModel> _targets = new();
 
     public CilMethodBody Rewrite(CilMethodBody body)
@@ -31,12 +38,12 @@ internal sealed class VectorElementReadRewriter(
         ArgumentNullException.ThrowIfNull(body);
         ImmutableArray<CilInstruction>.Builder? rewritten = null;
         var instructions = body.Instructions;
-        var entered = Entered(body);
+        var entered = _controlTargets.Find(body);
         for (var index = 2; index < instructions.Length; index++)
         {
             var call = instructions[index];
             if (call.Operation != CilOperation.Call ||
-                calledMethods.Resolve(call) is not
+                _calledMethods.Resolve(call) is not
                 {
                     Definition: { Name: "get_Item", IsStatic: false },
                     DeclaringType: { Shape: CliTypeShape.GenericInstantiation, TypeArguments: [var element] } vector,
@@ -83,21 +90,9 @@ internal sealed class VectorElementReadRewriter(
 
     // The offsets a branch or a protected region enters at, where another
     // path could arrive with another address.
-    private static ImmutableHashSet<int> Entered(CilMethodBody body) =>
-    [
-        .. body.Instructions
-            .Select(static instruction => instruction.Operand)
-            .OfType<CilOperand.BranchTarget>()
-            .Select(static target => target.Offset),
-        .. body.ExceptionRegions.SelectMany(region =>
-            region.FilterOffset is { } filter
-                ? new[] { region.TryOffset, region.HandlerOffset, filter }
-                : [region.TryOffset, region.HandlerOffset]),
-    ];
-
     // The static class whose GetElement reads a Vector128 or Vector instantiation,
     // whose element type is its generic definition.
-    private static string? StaticClass(CliTypeIdentity vector) => vector.ElementType!.FullName switch
+    private static string? StaticClass(CliTypeIdentity vector) => vector.ElementType!.CoreLibFullName switch
     {
         "System.Runtime.Intrinsics.Vector128`1" => "System.Runtime.Intrinsics.Vector128",
         "System.Numerics.Vector`1" => "System.Numerics.Vector",
@@ -108,10 +103,10 @@ internal sealed class VectorElementReadRewriter(
         _targets.GetOrAdd((type, element.CanonicalName), _ =>
         {
             // Each class has one generic GetElement; Vector's others read a Vector2, Vector3 or Vector4.
-            var method = types.FindType(type).Methods.Select(methods.GetMethod)
+            var method = _types.FindType(type).Methods.Select(_methods.GetMethod)
                 .ContractMember(method => method is { Name: "GetElement", GenericArity: 1 }, type, "GetElement",
                     "of 1 type parameter(s)");
-            return instances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, symbols.Format(method), 0,
+            return _instances.ResolveMethodInstance(method.Key.Assembly, method.Key.MetadataToken, _symbols.Format(method), 0,
                 new CliGenericContext([], [element]));
         });
 }

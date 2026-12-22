@@ -3,6 +3,7 @@
 
 using System;
 using Microsoft.Extensions.DependencyInjection;
+using NetWasm.Compiler.Core.JavaScriptInterop;
 
 namespace NetWasm.Compiler.Interop;
 
@@ -11,6 +12,8 @@ internal static class InteropServiceCollectionExtensions
     public static IServiceCollection AddCompilerInterop(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton(JavaScriptSignatureValidatorFactory.CreateImports());
+        services.AddSingleton(JavaScriptSignatureValidatorFactory.CreateExports());
         services.AddSingleton<IInteropDeclarationValidator,
             InteropDeclarationValidator>();
         services.AddSingleton<IJSHostModuleImportFinder,

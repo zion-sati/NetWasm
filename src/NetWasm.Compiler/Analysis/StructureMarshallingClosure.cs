@@ -57,9 +57,7 @@ internal sealed class StructureMarshallingClosure(
             }
             foreach (var field in Fields(type, definition))
             {
-                var fieldType = field.SignatureType;
-                while (fieldType.Shape == CliTypeShape.Modified)
-                    fieldType = fieldType.ElementType!;
+                var fieldType = field.SignatureType.Unmodified();
                 if (fieldType.Shape == CliTypeShape.SzArray && field.MarshalAs == UnmanagedType.ByValArray &&
                     IsStructure(fieldType.ElementType!))
                 {

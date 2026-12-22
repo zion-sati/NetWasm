@@ -193,7 +193,7 @@ public sealed class ConstantStaticFieldRewriterTests
     private static ConstantStaticFieldRewriter Rewriter(FieldDefinitionModel field, Stores stores)
     {
         var facts = new Facts(field);
-        return new(facts, facts, facts, stores);
+        return new(facts, facts, facts, stores, new ConstantFieldStorageReader(facts));
     }
 
     private static FieldDefinitionModel ReadOnlyField(CliTypeIdentity type) =>

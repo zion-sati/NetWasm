@@ -10,16 +10,7 @@ using NetWasm.Compiler.ComponentModel.Merging;
 
 namespace NetWasm.Compiler.ComponentModel.Debugging;
 
-// Finds the source lines of a linked Debug module. With managed stack traces on, the compiler emits
-// `i32.const <method ID>; i32.const <symbol ID>; call <stack trace frame location>` before each CIL instruction; the
-// symbol ID names a source line of the method, or is the method's own ID at a hidden sequence point. The callee is
-// the function most markers call, so the scan needs no names. A row starts at each marker's call (a constant may emit
-// no machine code of its own), and a line-0 row starts after each block end and each unconditional transfer, so code
-// the compiler generates at a join (a rethrow, a spill) does not take the line of the statement before it.
-// The first pass reads every body for its markers; only the bodies with source lines are read again for their joins.
-// A document named by a URL (a library's Source Link, as CoreLib's frames are) is no file a debugger can open, and
-// DWARF would read it as a path under the compilation directory: its code keeps its name but has no lines.
-internal static class WasmDebugLineScanner
+public sealed class WasmDebugLineScanner : IWasmDebugLineScanner
 {
     private const byte Unreachable = 0x00;
     private const byte Else = 0x05;
@@ -42,17 +33,17 @@ internal static class WasmDebugLineScanner
     // Each location symbol's document and line once read, by symbol ID, for the method it was read for (0: unread).
     private sealed record LocationTable(int[] Owners, string?[] Documents, int[] Lines, bool[] Remote);
 
-    public static WasmDebugLines Scan(byte[] module, string?[] symbols)
+    public WasmDebugLines Scan(byte[] coreModule, string?[] symbols)
     {
-        ArgumentNullException.ThrowIfNull(module);
+        ArgumentNullException.ThrowIfNull(coreModule);
         ArgumentNullException.ThrowIfNull(symbols);
-        var code = WasmCustomSections.Code(module);
-        var parsed = WasmMergeModule.Parse(new WasmMergeInput("linked module", module));
+        var code = WasmCustomSections.Code(coreModule);
+        var parsed = WasmMergeModule.Parse(new WasmMergeInput("linked module", coreModule));
         var bodies = parsed.Bodies;
         var imported = (uint)parsed.ImportsOfKind[WasmMergeModule.FunctionKind].Count;
         var locations = new LocationTable(new int[symbols.Length], new string?[symbols.Length], new int[symbols.Length],
             new bool[symbols.Length]);
-        var markers = Markers(module, bodies, symbols, locations);
+        var markers = Markers(coreModule, bodies, symbols, locations);
         var votes = new Dictionary<uint, int>();
         foreach (var marker in markers) CollectionsMarshal.GetValueRefOrAddDefault(votes, marker.Callee, out _)++;
         var files = new List<string>();
@@ -74,12 +65,12 @@ internal static class WasmDebugLineScanner
             names.Add((imported + (uint)body, name));
             if (called.Exists(marker => marker.Symbol != marker.Method && !locations.Remote[marker.Symbol]))
             {
-                functions.Add(Function(name, module, bodies[body], called, code.Start, symbols, locations, files,
+                functions.Add(Function(name, coreModule, bodies[body], called, code.Start, symbols, locations, files,
                     fileIndices));
             }
         }
         ImmutableArray<(uint, string)> existing = parsed.NameSection is { } section
-            ? [.. WasmFunctionNames.Read(module, section)]
+            ? [.. WasmFunctionNames.Read(coreModule, section)]
             : [];
         return new([.. files], code.Length, functions.ToImmutable(), names.ToImmutable(), existing);
     }
@@ -97,7 +88,7 @@ internal static class WasmDebugLineScanner
     }
 
     // Every body's markers whose IDs name a method and one of its lines (or the method itself), in body and offset order.
-    private static List<Marker> Markers(byte[] module, List<WasmMergeRange> bodies, string?[] symbols,
+    private static List<Marker> Markers(byte[] coreModule, List<WasmMergeRange> bodies, string?[] symbols,
         LocationTable locations)
     {
         var markers = new List<Marker>();
@@ -108,11 +99,11 @@ internal static class WasmDebugLineScanner
             if (opcode == Call && first.Opcode == I32Constant && second.Opcode == I32Constant)
             {
                 var at = first.Offset + 1;
-                var method = Signed(module, ref at);
+                var method = Signed(coreModule, ref at);
                 at = second.Offset + 1;
-                var symbol = Signed(module, ref at);
+                var symbol = Signed(coreModule, ref at);
                 at = offset + 1;
-                var callee = WasmMergeRead.Unsigned(module, ref at);
+                var callee = WasmMergeRead.Unsigned(coreModule, ref at);
                 if ((uint)method < (uint)symbols.Length && symbols[method] is not null &&
                     (symbol == method || Location(method, symbol, symbols, locations) is not null))
                 {
@@ -124,17 +115,17 @@ internal static class WasmDebugLineScanner
         for (; body < bodies.Count; body++)
         {
             (first, second) = ((-1, -1), (-1, -1));
-            WasmExpressionRemapper.Walk(module, bodies[body].Start, bodies[body].Length, visit);
+            WasmExpressionRemapper.Walk(coreModule, bodies[body].Start, bodies[body].Length, visit);
         }
         return markers;
     }
 
     // The offsets that follow a block end or an unconditional transfer, in order.
-    private static List<int> Joins(byte[] module, WasmMergeRange body)
+    private static List<int> Joins(byte[] coreModule, WasmMergeRange body)
     {
         var joins = new List<int>();
         var transferred = false;
-        WasmExpressionRemapper.Walk(module, body.Start, body.Length, (offset, opcode) =>
+        WasmExpressionRemapper.Walk(coreModule, body.Start, body.Length, (offset, opcode) =>
         {
             if (transferred) joins.Add(offset);
             transferred = opcode is Unreachable or Else or Throw or Rethrow or ThrowReference or End or Branch or
@@ -147,10 +138,10 @@ internal static class WasmDebugLineScanner
     private static string ManagedName(string symbol) => symbol.Replace("::", ".", StringComparison.Ordinal);
 
     // The rows of a body with source lines: its markers and its joins, which both come in offset order, merged.
-    private static WasmDebugFunction Function(string name, byte[] module, WasmMergeRange body, List<Marker> markers,
+    private static WasmDebugFunction Function(string name, byte[] coreModule, WasmMergeRange body, List<Marker> markers,
         int code, string?[] symbols, LocationTable locations, List<string> files, Dictionary<string, int> fileIndices)
     {
-        var joins = Joins(module, body);
+        var joins = Joins(coreModule, body);
         var rows = ImmutableArray.CreateBuilder<WasmDebugRow>();
         var (file, line) = (0, -1);
         var (nextMarker, nextJoin) = (0, 0);
@@ -219,14 +210,14 @@ internal static class WasmDebugLineScanner
         document.Contains("://", StringComparison.Ordinal) &&
         Uri.TryCreate(document, UriKind.Absolute, out var uri) && !uri.IsFile;
 
-    private static int Signed(byte[] module, ref int at)
+    private static int Signed(byte[] coreModule, ref int at)
     {
         var value = 0;
         var shift = 0;
         byte next;
         do
         {
-            next = WasmMergeRead.Byte(module, ref at);
+            next = WasmMergeRead.Byte(coreModule, ref at);
             value |= (next & 0x7f) << shift;
             shift += 7;
         }

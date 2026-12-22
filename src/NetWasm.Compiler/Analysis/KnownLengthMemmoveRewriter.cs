@@ -24,9 +24,8 @@ namespace NetWasm.Compiler.Analysis;
 // own copy of up to 16 bytes.
 internal sealed class KnownLengthMemmoveRewriter(
     IControlFlowGraphBuilder graphs,
-    ITypedStackValidator stacks,
     ICalledMethodResolver calledMethods,
-    IReachingStores localStores,
+    IKnownLengthAnalyzer lengths,
     bool enabled) : IMethodRewriteRule
 {
     internal const int MaximumLength = 128;
@@ -35,9 +34,8 @@ internal sealed class KnownLengthMemmoveRewriter(
     internal const int UncheckedLength = 4;
 
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
-    private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
-    private readonly IReachingStores _localStores = localStores ?? throw new ArgumentNullException(nameof(localStores));
+    private readonly IKnownLengthAnalyzer _lengths = lengths ?? throw new ArgumentNullException(nameof(lengths));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -61,7 +59,7 @@ internal sealed class KnownLengthMemmoveRewriter(
             return body;
         }
         var graph = _graphs.Build(body);
-        var lengths = KnownLengths.Of(body, graph, _stacks, _localStores, _calledMethods);
+        var lengths = _lengths.Analyze(body, graph);
         ImmutableArray<CilInstruction>.Builder? rewritten = null;
         foreach (var call in calls)
         {

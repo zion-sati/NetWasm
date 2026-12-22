@@ -69,8 +69,9 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(null!, dominance));
-        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(null!, dominance, new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, null!, new ValueOriginTracker()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayBoundsCheckEliminationPlanner(fixture.Analyzer, dominance, null!));
         Assert.Throws<ArgumentNullException>(() => Create([], fixture.Flow).Plan(null!));
     }
 
@@ -172,7 +173,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
         var accesses = planner.Plan(method.ControlFlow);
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         Assert.Equal([load.Offset], accesses.ToArray());
@@ -256,7 +257,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
 
         Assert.Single(method.Body.Instructions, instruction => instruction.Operation == CilOperation.LoadArrayElement);
         Assert.Empty(planner.Plan(method.ControlFlow));
@@ -282,7 +283,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         var load = Assert.Single(method.Body.Instructions.Where(i => i.Operation == CilOperation.LoadArrayElement));
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var planner = new ArrayBoundsCheckEliminationPlanner(
-            new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance), dominance);
+            new ArrayLoopInductionAnalyzerFactory().Create(dominance), dominance, new ValueOriginTracker());
 
         Assert.Equal([load.Offset], planner.Plan(method.ControlFlow).ToArray());
         Assert.Empty(planner.Plan(method.ControlFlow with
@@ -350,7 +351,7 @@ public sealed class ArrayBoundsCheckEliminationPlannerTests
         ImmutableArray<ArrayLoopInduction> proofs, ValidatedControlFlowGraph flow) =>
         Assert.IsAssignableFrom<IArrayBoundsCheckEliminationPlanner>(new ArrayBoundsCheckEliminationPlanner(new FrozenInduction(proofs),
             new FrozenDominance(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()).Analyze(
-                flow.Graph, flow.Graph.Entry.Index, flow.Graph.ReachableBlocks))));
+                flow.Graph, flow.Graph.Entry.Index, flow.Graph.ReachableBlocks)), new ValueOriginTracker()));
 
     private static ValidatedControlFlowGraph Replace(ValidatedControlFlowGraph flow,
         int offset, CilInstruction instruction) => flow with

@@ -41,13 +41,14 @@ internal interface IFiniteLoopProver
 // table, which one walk of the whole body fills once.
 internal sealed class FiniteLoopProver(
     ILoopWriteSummarizer writes, ILoopExitTestReader tests, ICounterStepReader steps, IIntegerConstantReader constants,
-    ISlotAccessReader slots) : IFiniteLoopProver
+    ISlotAccessReader slots, ISlotDeclaredTypeReader declaredTypes) : IFiniteLoopProver
 {
     private readonly ILoopWriteSummarizer _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly ILoopExitTestReader _tests = tests ?? throw new ArgumentNullException(nameof(tests));
     private readonly ICounterStepReader _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly IIntegerConstantReader _constants = constants ?? throw new ArgumentNullException(nameof(constants));
     private readonly ISlotAccessReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+    private readonly ISlotDeclaredTypeReader _declaredTypes = declaredTypes ?? throw new ArgumentNullException(nameof(declaredTypes));
 
     public bool Finishes(LoopMethod method, NaturalLoop loop, IComparedValueRanges ranges)
     {
@@ -68,13 +69,13 @@ internal sealed class FiniteLoopProver(
         bool OncePerIteration(int block) => !loop.NestedBlocks.Contains(block) && method.Dominators.Dominates(block, common);
         foreach (var block in exits)
         {
-            if (!OncePerIteration(block) || _tests.Read(method, loop, block) is not { } test) continue;
+            if (!OncePerIteration(block) || _tests.Read(method, loop.Blocks, block) is not { } test) continue;
             foreach (var (counter, bound, relation) in Counters(instructions, test))
             {
                 if (writes.Stores.TryGetValue(counter, out var store) && store.Count == 1 &&
                     !writes.Addressed.Contains(counter) &&
-                    Nullable.Equals(_steps.Read(method.Producers, method.BlockStarts[store.Block], store.Last), counter) &&
-                    OncePerIteration(store.Block) && SlotTypes.Of(method.Body, counter) is { } type &&
+                    Nullable.Equals(_steps.Read(method.Producers, method.BlockStarts[store.Block], store.Last)?.Slot, counter) &&
+                    OncePerIteration(store.Block) && _declaredTypes.Read(method.Body, counter) is { } type &&
                     FullWidth(type) is { } kind &&
                     Ends(relation, test, kind, instructions, bound, ranges) &&
                     (bound is not { } at || Invariant(writes, instructions[at])))

@@ -90,7 +90,7 @@ internal sealed class MetadataReadonlyTypeFieldValueResolver(
             }
         }
         var tokens = ImmutableArray.CreateBuilder<int>();
-        var provider = new SignatureTypeProvider(assembly.Identity, assembly.Reader,
+        var provider = SignatureTypeProviderFactory.Create(assembly.Identity, assembly.Reader,
             assembly.Metadata.AssemblyIdentityAliases);
         foreach (var method in assembly.Methods.Values)
         {

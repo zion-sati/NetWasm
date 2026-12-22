@@ -7,6 +7,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Wasm.Emission;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.DivRem;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.PackedSimd;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.RootPublication;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime.SimdVectors;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
@@ -145,20 +148,44 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<FloatingBinaryIntrinsicEmitter>();
         services.AddSingleton<IntegerBitOperationIntrinsicEmitter>();
         services.AddSingleton<IntegerDivRemIntrinsicEmitter>();
+        services.AddSingleton<IDivRemOperationReader, DivRemOperationReader>();
+        services.AddSingleton<IDivRemGuardEmitter, DivRemGuardEmitter>();
+        services.AddSingleton<IDivRemFrameResultEmitter, DivRemFrameResultEmitter>();
+        services.AddSingleton<IDivRemPromotedResultEmitter, DivRemPromotedResultEmitter>();
         services.AddSingleton<ISimdVectorLaneGuard, SimdVectorLaneGuard>();
-        services.AddSingleton<SimdVectorArithmeticIntrinsicEmitter>();
+        services.AddSingleton<ISimdVectorDivisionChecks, SimdVectorDivisionChecks>();
+        services.AddSingleton<SimdVectorAddSubtractIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorMinMaxIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorMultiplyIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorMultiplyAddEstimateIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorDivideIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorSquareRootIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorRoundingIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorNegateIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorAbsoluteIntrinsicEmitter>();
         services.AddSingleton<SimdVectorBitwiseIntrinsicEmitter>();
-        services.AddSingleton<SimdVectorComparisonIntrinsicEmitter>();
-        services.AddSingleton<SimdVectorReductionIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorNotEqualsAllIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorExtractMostSignificantBitsIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorToScalarIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorSumIntrinsicEmitter>();
         services.AddSingleton<SimdVectorElementIntrinsicEmitter>();
         services.AddSingleton<SimdVectorHalfIntrinsicEmitter>();
         services.AddSingleton<SimdVectorCreationIntrinsicEmitter>();
-        services.AddSingleton<SimdVectorMemoryIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorLoadIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorStoreIntrinsicEmitter>();
         services.AddSingleton<SimdVectorPermutationIntrinsicEmitter>();
-        services.AddSingleton<SimdVectorConversionIntrinsicEmitter>();
-        services.AddSingleton<PackedSimdIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorConvertIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorWidenIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorNarrowIntrinsicEmitter>();
+        services.AddSingleton<SimdVectorReinterpretIntrinsicEmitter>();
+        services.AddSingleton(provider => PackedSimdIntrinsicEmitterFactory.Create(provider.GetRequiredService<IImplicitExceptionEmitter>()));
+        services.AddSingleton<PackedSimdIsSupportedIntrinsicEmitter>();
         services.AddSingleton<NumericsVectorBridgeIntrinsicEmitter>();
         services.AddSingleton<ObjectArrayDelegateAdapterIntrinsicEmitter>();
+        services.AddSingleton<DelegateAdapter.IDelegateAdapterPlanReader, DelegateAdapter.DelegateAdapterPlanReader>();
+        services.AddSingleton<DelegateAdapter.IDelegateAdapterUnsupportedEmitter, DelegateAdapter.DelegateAdapterUnsupportedEmitter>();
+        services.AddSingleton<DelegateAdapter.IDelegateAdapterAllocationEmitter, DelegateAdapter.DelegateAdapterAllocationEmitter>();
+        services.AddSingleton<DelegateAdapter.IDelegateAdapterFieldsEmitter, DelegateAdapter.DelegateAdapterFieldsEmitter>();
         services.AddSingleton<MemberExecutionIntrinsicEmitter>();
         services.AddSingleton<MemberExecution.IMemberExecutionPlanValidator, MemberExecution.MemberExecutionPlanValidator>();
         services.AddSingleton<MemberExecution.IMemberReferenceCheckEmitter, MemberExecution.MemberReferenceCheckEmitter>();
@@ -451,24 +478,42 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         AddRegistration<IntegerDivRemIntrinsicEmitter>(
             services, RuntimeIntrinsic.IntegerDivRem);
         // Vector128<T> and Vector<T>: one strategy per family of operations.
-        AddRegistrations<SimdVectorArithmeticIntrinsicEmitter>(services,
-            RuntimeIntrinsic.SimdAdd, RuntimeIntrinsic.SimdSubtract, RuntimeIntrinsic.SimdMultiply,
-            RuntimeIntrinsic.SimdMultiplyAddEstimate, RuntimeIntrinsic.SimdDivide, RuntimeIntrinsic.SimdSquareRoot,
-            RuntimeIntrinsic.SimdFloor, RuntimeIntrinsic.SimdCeiling, RuntimeIntrinsic.SimdTruncate,
-            RuntimeIntrinsic.SimdRound, RuntimeIntrinsic.SimdNegate, RuntimeIntrinsic.SimdAbsolute,
+        AddRegistrations<SimdVectorAddSubtractIntrinsicEmitter>(services,
+            RuntimeIntrinsic.SimdAdd, RuntimeIntrinsic.SimdSubtract);
+        AddRegistrations<SimdVectorMinMaxIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdMinimum, RuntimeIntrinsic.SimdMaximum);
+        AddRegistration<SimdVectorMultiplyIntrinsicEmitter>(services, RuntimeIntrinsic.SimdMultiply);
+        AddRegistration<SimdVectorMultiplyAddEstimateIntrinsicEmitter>(services, RuntimeIntrinsic.SimdMultiplyAddEstimate);
+        AddRegistration<SimdVectorDivideIntrinsicEmitter>(services, RuntimeIntrinsic.SimdDivide);
+        AddRegistration<SimdVectorSquareRootIntrinsicEmitter>(services, RuntimeIntrinsic.SimdSquareRoot);
+        AddRegistrations<SimdVectorRoundingIntrinsicEmitter>(services,
+            RuntimeIntrinsic.SimdFloor, RuntimeIntrinsic.SimdCeiling, RuntimeIntrinsic.SimdTruncate,
+            RuntimeIntrinsic.SimdRound);
+        AddRegistration<SimdVectorNegateIntrinsicEmitter>(services, RuntimeIntrinsic.SimdNegate);
+        AddRegistration<SimdVectorAbsoluteIntrinsicEmitter>(services, RuntimeIntrinsic.SimdAbsolute);
         AddRegistrations<SimdVectorBitwiseIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdBitwiseAnd, RuntimeIntrinsic.SimdBitwiseOr, RuntimeIntrinsic.SimdExclusiveOr,
             RuntimeIntrinsic.SimdAndNot, RuntimeIntrinsic.SimdOnesComplement, RuntimeIntrinsic.SimdShiftLeft,
             RuntimeIntrinsic.SimdShiftRightArithmetic, RuntimeIntrinsic.SimdShiftRightLogical,
             RuntimeIntrinsic.SimdConditionalSelect);
-        AddRegistrations<SimdVectorComparisonIntrinsicEmitter>(services,
-            RuntimeIntrinsic.SimdEquals, RuntimeIntrinsic.SimdGreaterThan, RuntimeIntrinsic.SimdGreaterThanOrEqual,
-            RuntimeIntrinsic.SimdLessThan, RuntimeIntrinsic.SimdLessThanOrEqual, RuntimeIntrinsic.SimdEqualsAll,
-            RuntimeIntrinsic.SimdNotEqualsAll, RuntimeIntrinsic.SimdEqualsAny, RuntimeIntrinsic.SimdCompareAll,
-            RuntimeIntrinsic.SimdCompareAny);
-        AddRegistrations<SimdVectorReductionIntrinsicEmitter>(services,
-            RuntimeIntrinsic.SimdExtractMostSignificantBits, RuntimeIntrinsic.SimdToScalar, RuntimeIntrinsic.SimdSum);
+        AddMaskComparison(services, RuntimeIntrinsic.SimdEquals, SimdComparison.Equal);
+        AddMaskComparison(services, RuntimeIntrinsic.SimdLessThan, SimdComparison.LessThan);
+        AddMaskComparison(services, RuntimeIntrinsic.SimdGreaterThan, SimdComparison.GreaterThan);
+        AddMaskComparison(services, RuntimeIntrinsic.SimdLessThanOrEqual, SimdComparison.LessOrEqual);
+        AddMaskComparison(services, RuntimeIntrinsic.SimdGreaterThanOrEqual, SimdComparison.GreaterOrEqual);
+        AddComparison(services, RuntimeIntrinsic.SimdEqualsAll, new FixedSimdComparison(SimdComparison.Equal),
+            (lanes, selector) => new SimdVectorAllComparisonIntrinsicEmitter(lanes, selector));
+        AddComparison(services, RuntimeIntrinsic.SimdEqualsAny, new FixedSimdComparison(SimdComparison.Equal),
+            (lanes, selector) => new SimdVectorAnyComparisonIntrinsicEmitter(lanes, selector));
+        AddComparison(services, RuntimeIntrinsic.SimdCompareAll, new NamedSimdComparison(),
+            (lanes, selector) => new SimdVectorAllComparisonIntrinsicEmitter(lanes, selector));
+        AddComparison(services, RuntimeIntrinsic.SimdCompareAny, new NamedSimdComparison(),
+            (lanes, selector) => new SimdVectorAnyComparisonIntrinsicEmitter(lanes, selector));
+        AddRegistrations<SimdVectorNotEqualsAllIntrinsicEmitter>(services, RuntimeIntrinsic.SimdNotEqualsAll);
+        AddRegistrations<SimdVectorExtractMostSignificantBitsIntrinsicEmitter>(services,
+            RuntimeIntrinsic.SimdExtractMostSignificantBits);
+        AddRegistrations<SimdVectorToScalarIntrinsicEmitter>(services, RuntimeIntrinsic.SimdToScalar);
+        AddRegistrations<SimdVectorSumIntrinsicEmitter>(services, RuntimeIntrinsic.SimdSum);
         AddRegistrations<SimdVectorElementIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdGetElement, RuntimeIntrinsic.SimdWithElement);
         AddRegistrations<SimdVectorHalfIntrinsicEmitter>(services,
@@ -476,14 +521,16 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
             RuntimeIntrinsic.SimdHalfToVector);
         AddRegistrations<SimdVectorCreationIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdCreateBroadcast, RuntimeIntrinsic.SimdCreateElements, RuntimeIntrinsic.SimdCreateScalar);
-        AddRegistrations<SimdVectorMemoryIntrinsicEmitter>(services,
-            RuntimeIntrinsic.SimdLoad, RuntimeIntrinsic.SimdStore);
+        AddRegistrations<SimdVectorLoadIntrinsicEmitter>(services, RuntimeIntrinsic.SimdLoad);
+        AddRegistrations<SimdVectorStoreIntrinsicEmitter>(services, RuntimeIntrinsic.SimdStore);
         AddRegistrations<SimdVectorPermutationIntrinsicEmitter>(services,
             RuntimeIntrinsic.SimdShuffle, RuntimeIntrinsic.SimdPermute);
-        AddRegistrations<SimdVectorConversionIntrinsicEmitter>(services,
-            RuntimeIntrinsic.SimdConvert, RuntimeIntrinsic.SimdWidenLower, RuntimeIntrinsic.SimdWidenUpper,
-            RuntimeIntrinsic.SimdNarrow, RuntimeIntrinsic.SimdReinterpret);
-        AddRegistration<PackedSimdIntrinsicEmitter>(services, RuntimeIntrinsic.PackedSimdIsSupported);
+        AddRegistration<SimdVectorConvertIntrinsicEmitter>(services, RuntimeIntrinsic.SimdConvert);
+        AddRegistrations<SimdVectorWidenIntrinsicEmitter>(services,
+            RuntimeIntrinsic.SimdWidenLower, RuntimeIntrinsic.SimdWidenUpper);
+        AddRegistration<SimdVectorNarrowIntrinsicEmitter>(services, RuntimeIntrinsic.SimdNarrow);
+        AddRegistration<SimdVectorReinterpretIntrinsicEmitter>(services, RuntimeIntrinsic.SimdReinterpret);
+        AddRegistration<PackedSimdIsSupportedIntrinsicEmitter>(services, RuntimeIntrinsic.PackedSimdIsSupported);
         AddRegistration<PackedSimdIntrinsicEmitter>(services, RuntimeIntrinsic.PackedSimdInstruction);
         AddRegistration<NumericsVectorBridgeIntrinsicEmitter>(services, RuntimeIntrinsic.NumericsToVector128);
         AddRegistration<NumericsVectorBridgeIntrinsicEmitter>(services, RuntimeIntrinsic.NumericsFromVector128);
@@ -535,6 +582,15 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
         services.AddSingleton<ISafepointCheckedWriterFactory, SafepointCheckedWriterFactory>();
         services.AddSingleton<RuntimeIntrinsicCallEmitter>();
         services.AddSingleton<RootPublicationEmitter>();
+        services.AddSingleton<IRootSlotBinder, RootSlotBinder>();
+        services.AddSingleton<IStoredRootSlotSelector, StoredRootSlotSelector>();
+        services.AddSingleton<IRootFrameEntryEmitter, RootFrameEntryEmitter>();
+        services.AddSingleton<IRootSlotStoreEmitter, RootSlotStoreEmitter>();
+        services.AddSingleton<IRootValueEmitter, RootValueEmitter>();
+        services.AddSingleton<IPromotedRootLaneFinder, PromotedRootLaneFinder>();
+        services.AddSingleton<ICallArgumentLaneFinder, CallArgumentLaneFinder>();
+        services.AddSingleton<IRootSourceValueEmitter, RootSourceValueEmitter>();
+        services.AddSingleton<IRootSourceLocalFinder, RootSourceLocalFinder>();
         services.AddSingleton<IRootPublicationEmitter>(provider =>
             provider.GetRequiredService<RootPublicationEmitter>());
         return services;
@@ -550,6 +606,21 @@ internal static class RuntimeIntrinsicServiceCollectionExtensions
             AddRegistration<TEmitter>(services, intrinsic);
         }
     }
+
+    private static void AddMaskComparison(IServiceCollection services, RuntimeIntrinsic intrinsic, SimdComparison comparison) =>
+        AddComparison(services, intrinsic, new FixedSimdComparison(comparison),
+            (lanes, selector) => new SimdVectorMaskComparisonIntrinsicEmitter(lanes, selector));
+
+    // A vector comparison emitter is made per key: the same emitter class serves several keys, each with its own comparison.
+    private static void AddComparison(
+        IServiceCollection services,
+        RuntimeIntrinsic intrinsic,
+        ISimdComparisonSelector selector,
+        Func<ISimdVectorLaneGuard, ISimdComparisonSelector, IRuntimeIntrinsicEmitter> create) =>
+        services.AddSingleton<RuntimeIntrinsicEmitterRegistration>(provider =>
+            new RuntimeIntrinsicEmitterRegistration(
+                intrinsic,
+                create(provider.GetRequiredService<ISimdVectorLaneGuard>(), selector)));
 
     private static void AddRegistration<TEmitter>(
         IServiceCollection services,

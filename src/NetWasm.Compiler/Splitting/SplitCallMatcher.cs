@@ -271,50 +271,46 @@ internal sealed class SplitCallMatcher : ISplitCallMatcher
         return null;
     }
 
-    // What a straight-line instruction takes from and leaves on the stack, for the kinds an argument is made of.
+    // What an instruction an argument is made of pops and pushes (the shared table's numbers, CilStackEffects; a call's
+    // from the method it names); null for any other instruction, which ends the walk back to the call's first argument.
     private static (int Pops, int Pushes)? StackEffect(CilInstruction instruction,
-        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods)
-    {
-        switch (instruction.Operation)
+        IReadOnlyDictionary<EntityKey, MethodDefinitionModel> methods) => instruction.Operation switch
         {
-            case CilOperation.Nop or CilOperation.Constrained or CilOperation.Readonly or CilOperation.Volatile or
-                CilOperation.Unaligned:
-                return (0, 0);
-            case CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.LoadLocal or
-                CilOperation.LoadLocalAddress or CilOperation.LoadInt32 or CilOperation.LoadInt64 or
-                CilOperation.LoadFloat32 or CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.LoadString or
-                CilOperation.LoadTypeToken or CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or
-                CilOperation.LoadStaticField or CilOperation.LoadStaticFieldAddress or CilOperation.LoadFunction or
-                CilOperation.SizeOf:
-                return (0, 1);
-            case CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.LoadObject or CilOperation.Box or
-                CilOperation.Unbox or CilOperation.UnboxAny or CilOperation.CastClass or CilOperation.IsInstance or
-                CilOperation.Negate or CilOperation.OnesComplement or CilOperation.ConvertInt32 or
-                CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or CilOperation.ConvertInt64Unsigned or
-                CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.ConvertFloat32 or
-                CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or CilOperation.ConvertNumeric or
-                CilOperation.CheckFinite or CilOperation.LoadArrayLength or CilOperation.NewArray or
-                CilOperation.LoadVirtualFunction:
-                return (1, 1);
-            case CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide or
-                CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
-                CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or
-                CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned or CilOperation.AddChecked or
-                CilOperation.AddCheckedUnsigned or CilOperation.SubtractChecked or CilOperation.SubtractCheckedUnsigned or
-                CilOperation.MultiplyChecked or CilOperation.MultiplyCheckedUnsigned or CilOperation.CompareEqual or
-                CilOperation.CompareGreaterThanSigned or CilOperation.CompareGreaterThanUnsigned or
-                CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned or
-                CilOperation.LoadArrayElement or CilOperation.LoadArrayElementAddress:
-                return (2, 1);
-            case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject:
-                if (instruction.Operand.CalledMethod() is not { } key || !methods.TryGetValue(key, out var method)) return null;
-                var parameters = method.Signature.ParameterTypes.Length;
-                if (instruction.Operation == CilOperation.NewObject) return (parameters, 1);
-                return (parameters + (method.IsStatic ? 0 : 1), method.Signature.ReturnType == CliValueKind.Void ? 0 : 1);
-            default:
-                return null;
-        }
-    }
+            CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject =>
+                instruction.Operand.CalledMethod() is { } key && methods.TryGetValue(key, out var method)
+                    ? method.CallStackEffect(instruction.Operation)
+                    : null,
+            _ when BuildsAnArgument(instruction.Operation) => CilStackEffects.Of(instruction),
+            _ => null,
+        };
+
+    // The operations an argument is made of: loads, constants, tokens, function pointers and pure arithmetic,
+    // conversions, comparisons and casts over them. No store, branch, duplicate or pop: the walk stops at one.
+    private static bool BuildsAnArgument(CilOperation operation) => operation is
+        CilOperation.Nop or CilOperation.Constrained or CilOperation.Readonly or CilOperation.Volatile or
+        CilOperation.Unaligned or
+        CilOperation.LoadArgument or CilOperation.LoadArgumentAddress or CilOperation.LoadLocal or
+        CilOperation.LoadLocalAddress or CilOperation.LoadInt32 or CilOperation.LoadInt64 or CilOperation.LoadFloat32 or
+        CilOperation.LoadFloat64 or CilOperation.LoadNull or CilOperation.LoadString or CilOperation.LoadTypeToken or
+        CilOperation.LoadFieldToken or CilOperation.LoadMethodToken or CilOperation.LoadStaticField or
+        CilOperation.LoadStaticFieldAddress or CilOperation.LoadFunction or CilOperation.SizeOf or
+        CilOperation.LoadField or CilOperation.LoadFieldAddress or CilOperation.LoadObject or CilOperation.Box or
+        CilOperation.Unbox or CilOperation.UnboxAny or CilOperation.CastClass or CilOperation.IsInstance or
+        CilOperation.Negate or CilOperation.OnesComplement or CilOperation.ConvertInt32 or
+        CilOperation.ConvertInt32Unsigned or CilOperation.ConvertInt64 or CilOperation.ConvertInt64Unsigned or
+        CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt or CilOperation.ConvertFloat32 or
+        CilOperation.ConvertFloat64 or CilOperation.ConvertFloatUnsigned or CilOperation.ConvertNumeric or
+        CilOperation.CheckFinite or CilOperation.LoadArrayLength or CilOperation.NewArray or
+        CilOperation.LoadVirtualFunction or
+        CilOperation.Add or CilOperation.Subtract or CilOperation.Multiply or CilOperation.Divide or
+        CilOperation.DivideUnsigned or CilOperation.Remainder or CilOperation.RemainderUnsigned or
+        CilOperation.BitwiseAnd or CilOperation.BitwiseOr or CilOperation.BitwiseXor or CilOperation.ShiftLeft or
+        CilOperation.ShiftRightSigned or CilOperation.ShiftRightUnsigned or CilOperation.AddChecked or
+        CilOperation.AddCheckedUnsigned or CilOperation.SubtractChecked or CilOperation.SubtractCheckedUnsigned or
+        CilOperation.MultiplyChecked or CilOperation.MultiplyCheckedUnsigned or CilOperation.CompareEqual or
+        CilOperation.CompareGreaterThanSigned or CilOperation.CompareGreaterThanUnsigned or
+        CilOperation.CompareLessThanSigned or CilOperation.CompareLessThanUnsigned or
+        CilOperation.LoadArrayElement or CilOperation.LoadArrayElementAddress;
 
     // An await in an async method, which the compiler lowers from runtime-async IL, calls LoadAsync through a request
     // the lowering puts right before the call (RuntimeAsyncDirectSiteEmitter): `ldftn LoadAsync; call CallDirect`, after

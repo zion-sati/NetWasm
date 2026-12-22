@@ -35,7 +35,7 @@ public sealed class LoopRegionFactoryTests
             new FixedCommonReachableBlockFinder(2), new EmptyReachableBlockFinder(),
             new UnexpectedIrreducibleControlFlowExceptionFactory(),
             new LoopExitPartitioner(new OrderedExitExtensionCollector([], []), overlaps),
-            continues, CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            continues, CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         var result = Create(factory, state, graph, [0, 1], new(0, graph.ReachableBlocks), [new(0, graph.ReachableBlocks)]);
 
@@ -74,7 +74,7 @@ public sealed class LoopRegionFactoryTests
             new FixedCommonReachableBlockFinder(3), new EmptyReachableBlockFinder(),
             new UnexpectedIrreducibleControlFlowExceptionFactory(),
             new LoopExitPartitioner(new OrderedExitExtensionCollector([], []), overlaps),
-            new RecordingContinueTargetFinder(1), CreateEligibilityClassifier(), new TerminatingExitJoinFinder(),
+            new RecordingContinueTargetFinder(1), CreateEligibilityClassifier(), ExitJoinGraphs.Finder(),
             new LoopEntryTargetFinder());
         var handler = new ControlFlowDomain(1, [1, 2, 3]);
 
@@ -96,7 +96,7 @@ public sealed class LoopRegionFactoryTests
         var continues = new RecordingContinueTargetFinder(1);
         var factory = new LoopRegionFactory(new RecordingOverlapClassifier(false), new FixedLoopConditionChooser(null),
             new FixedCommonReachableBlockFinder(5), new EmptyReachableBlockFinder(),
-            new UnexpectedIrreducibleControlFlowExceptionFactory(), partitions, continues, CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            new UnexpectedIrreducibleControlFlowExceptionFactory(), partitions, continues, CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         var result = Create(factory, state, state.Graph, [1, 2], new(0, state.Graph.ReachableBlocks), [new(0, state.Graph.ReachableBlocks)]);
 
@@ -116,7 +116,7 @@ public sealed class LoopRegionFactoryTests
             new FixedCommonReachableBlockFinder(5), new EmptyReachableBlockFinder(),
             new UnexpectedIrreducibleControlFlowExceptionFactory(),
             new LoopExitPartitioner(new OrderedExitExtensionCollector([4], [3]), overlaps),
-            new RecordingContinueTargetFinder(1), eligibility, new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            new RecordingContinueTargetFinder(1), eligibility, ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         var result = Create(factory, state, state.Graph, [1, 2], new(0, state.Graph.ReachableBlocks), [new(0, state.Graph.ReachableBlocks)]);
 
@@ -155,7 +155,7 @@ public sealed class LoopRegionFactoryTests
             new FixedLoopConditionChooser(1), new FixedCommonReachableBlockFinder(5),
             new EmptyReachableBlockFinder(), new UnexpectedIrreducibleControlFlowExceptionFactory(),
             new LoopExitPartitioner(new OrderedExitExtensionCollector([4], [3]), overlaps),
-            new RecordingContinueTargetFinder(2), CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            new RecordingContinueTargetFinder(2), CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         var result = Create(factory, state, graph, [1, 2],
             new ControlFlowDomain(0, graph.ReachableBlocks),
@@ -179,7 +179,7 @@ public sealed class LoopRegionFactoryTests
         var factory = new LoopRegionFactory(new RecordingOverlapClassifier(false),
             new FixedLoopConditionChooser(1), new FixedCommonReachableBlockFinder(5),
             new EmptyReachableBlockFinder(), new UnexpectedIrreducibleControlFlowExceptionFactory(),
-            partitions, new RecordingContinueTargetFinder(1), CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            partitions, new RecordingContinueTargetFinder(1), CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         var result = Create(factory, state, state.Graph, [1, 2],
             new ControlFlowDomain(0, state.Graph.ReachableBlocks),
@@ -239,7 +239,7 @@ public sealed class LoopRegionFactoryTests
         new(new RecordingOverlapClassifier(false), new FixedLoopConditionChooser(null), joins,
             new EmptyReachableBlockFinder(), new UnexpectedIrreducibleControlFlowExceptionFactory(),
             partitions, new RecordingContinueTargetFinder(1), CreateEligibilityClassifier(),
-            new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
     private static LoopRegionCreation CreateProtectedLoop(
         LoopRegionFactory factory,
@@ -326,7 +326,7 @@ public sealed class LoopRegionFactoryTests
             new UnexpectedIrreducibleControlFlowExceptionFactory(),
             new LoopExitPartitioner(extensions, overlaps),
             continues,
-            CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder(), policy);
+            CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder(), policy);
 
         var result = Create(
             factory,
@@ -366,7 +366,7 @@ public sealed class LoopRegionFactoryTests
                 new OrderedExitExtensionCollector([], []),
                 overlaps),
             new RecordingContinueTargetFinder(1),
-            CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         Assert.Throws<InvalidOperationException>(() => Create(
             factory,
@@ -392,7 +392,7 @@ public sealed class LoopRegionFactoryTests
                 new OrderedExitExtensionCollector([], []),
                 overlaps),
             new RecordingContinueTargetFinder(1),
-            CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
         var component = ImmutableHashSet.Create(1, 2);
 
         var result = Create(
@@ -424,7 +424,7 @@ public sealed class LoopRegionFactoryTests
             new UnexpectedIrreducibleControlFlowExceptionFactory(),
             new LoopExitPartitioner(extensions, overlaps),
             continues,
-            CreateEligibilityClassifier(), new TerminatingExitJoinFinder(), new LoopEntryTargetFinder());
+            CreateEligibilityClassifier(), ExitJoinGraphs.Finder(), new LoopEntryTargetFinder());
 
         var creation = Create(
             factory,
@@ -501,37 +501,37 @@ public sealed class LoopRegionFactoryTests
 
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             null!, conditions, joins, reachable, errors, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, null!, joins, reachable, errors, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, null!, reachable, errors, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, null!, errors, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, null!, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, errors, null!, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, errors, partitions, null!,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, errors, partitions, continues,
-            null!, new TerminatingExitJoinFinder(), entryTargets));
+            null!, ExitJoinGraphs.Finder(), entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, errors, partitions, continues,
             eligibility, null!, entryTargets));
         Assert.Throws<ArgumentNullException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, errors, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), null!));
+            eligibility, ExitJoinGraphs.Finder(), null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => new LoopRegionFactory(
             overlaps, conditions, joins, reachable, errors, partitions, continues,
-            eligibility, new TerminatingExitJoinFinder(), entryTargets, (BranchPrefixDuplicationPolicy)int.MaxValue));
+            eligibility, ExitJoinGraphs.Finder(), entryTargets, (BranchPrefixDuplicationPolicy)int.MaxValue));
     }
 
     private static LoopRegionCreation Create<TFactory>(

@@ -33,7 +33,8 @@ internal sealed class CachedDelegateFieldClassifier(
     INestedTypeResolver nestedTypes,
     IUnsafeAccessorFieldExposure accessorFields,
     ICalleeMethodBodyReader bodies,
-    ICalledMethodResolver calledMethods) : ICachedDelegateFieldClassifier
+    ICalledMethodResolver calledMethods,
+    INonFallthroughEntryFinder entries) : ICachedDelegateFieldClassifier
 {
     private const int VisibilityMask = 0x7;
     private const int NestedPrivate = 0x3;
@@ -46,6 +47,7 @@ internal sealed class CachedDelegateFieldClassifier(
     private readonly IUnsafeAccessorFieldExposure _accessorFields = accessorFields ?? throw new ArgumentNullException(nameof(accessorFields));
     private readonly ICalleeMethodBodyReader _bodies = bodies ?? throw new ArgumentNullException(nameof(bodies));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly ConcurrentDictionary<EntityKey, Lazy<Dictionary<EntityKey, Store?>?>> _nests = new();
 
     public bool HoldsOnly(EntityKey field, MethodInstanceModel constructor, MethodInstanceModel method)
@@ -116,7 +118,7 @@ internal sealed class CachedDelegateFieldClassifier(
 
     private void Scan(CilMethodBody body, Dictionary<EntityKey, Store?> writes)
     {
-        HashSet<int>? entered = null;
+        IReadOnlySet<int>? entered = null;
         for (var index = 0; index < body.Instructions.Length; index++)
         {
             var instruction = body.Instructions[index];
@@ -125,21 +127,22 @@ internal sealed class CachedDelegateFieldClassifier(
                 continue;
             }
             var store = instruction.Operation == CilOperation.StoreStaticField
-                ? Stored(body, index, entered ??= Entered(body))
+                ? Stored(body, index, entered ??= _entries.Find(body))
                 : null;
             writes[field] = store is not null && (!writes.TryGetValue(field, out var seen) || seen == store) ? store : null;
         }
     }
 
     // The delegate the stsfld at `index` stores, when it stores a new one made from ldftn with nothing branching in.
-    private Store? Stored(CilMethodBody body, int index, HashSet<int> entered)
+    private Store? Stored(CilMethodBody body, int index, IReadOnlySet<int> entered)
     {
-        var creation = Previous(body, index);
+        var sequence = new InstructionSequence(body.Instructions);
+        var creation = sequence.Previous(index);
         if (creation >= 0 && body.Instructions[creation].Operation == CilOperation.Duplicate)
         {
-            creation = Previous(body, creation);
+            creation = sequence.Previous(creation);
         }
-        var function = Previous(body, creation);
+        var function = sequence.Previous(creation);
         if (function < 0 || body.Instructions[creation].Operation != CilOperation.NewObject ||
             body.Instructions[function].Operation != CilOperation.LoadFunction ||
             Enumerable.Range(function + 1, index - function).Any(position => entered.Contains(body.Instructions[position].Offset)) ||
@@ -154,33 +157,6 @@ internal sealed class CachedDelegateFieldClassifier(
 
     private static bool IsOpen(MethodInstanceModel method) =>
         method.DeclaringType.ContainsGenericParameters || method.MethodArguments.Any(static type => type.ContainsGenericParameters);
-
-    // The index of the closest instruction before `index` that is no nop, or a negative one.
-    private static int Previous(CilMethodBody body, int index)
-    {
-        do
-        {
-            index--;
-        }
-        while (index >= 0 && body.Instructions[index].Operation == CilOperation.Nop);
-        return index;
-    }
-
-    // The offsets control can reach other than from the instruction before: branch targets and protected region bounds.
-    internal static HashSet<int> Entered(CilMethodBody body)
-    {
-        var entered = body.Instructions.SelectMany(static instruction => CilOperands.BranchTargets(instruction.Operand)).ToHashSet();
-        foreach (var region in body.ExceptionRegions)
-        {
-            entered.UnionWith([region.TryOffset, region.TryOffset + region.TryLength, region.HandlerOffset,
-                region.HandlerOffset + region.HandlerLength]);
-            if (region.FilterOffset is { } filter)
-            {
-                entered.Add(filter);
-            }
-        }
-        return entered;
-    }
 
     private static EntityKey? Field(CilOperand operand) => operand switch
     {

@@ -64,7 +64,8 @@ internal sealed class ManagedMethodOptimizationPipeline(
     ILoopInvariantSlotVersioner invariantSlots,
     IDeadLoopEliminator deadLoops,
     ISelfTailCallLooper selfTailCalls,
-    IDeadValueEliminator deadValues) : IManagedMethodOptimizer
+    IDeadValueEliminator deadValues,
+    IConstructedLocalStoreFolder constructedStores) : IManagedMethodOptimizer
 {
     private readonly IManagedMethodOptimizer _staticDataViews = staticDataViews ??
         throw new ArgumentNullException(nameof(staticDataViews));
@@ -163,6 +164,8 @@ internal sealed class ManagedMethodOptimizationPipeline(
         throw new ArgumentNullException(nameof(constantVectors));
     private readonly Allocations.INonEscapingAllocationReplacer _objects = objects ??
         throw new ArgumentNullException(nameof(objects));
+    private readonly IConstructedLocalStoreFolder _constructedStores =
+        constructedStores ?? throw new ArgumentNullException(nameof(constructedStores));
 
     // Inlined callees bring their own calls, so a few rounds reach helpers of
     // helpers. Each round revalidates the body and re-enters static data view
@@ -216,7 +219,7 @@ internal sealed class ManagedMethodOptimizationPipeline(
             // inlining puts the constructor's branches between the address and the store.
             if (HasConstructedStore(optimized))
             {
-                var stored = AddressTakenValues.ConstructedLocalStoreFolder.Rewrite(optimized, entryStacks);
+                var stored = _constructedStores.Fold(optimized, entryStacks);
                 if (!ReferenceEquals(stored, optimized))
                 {
                     optimized = stored;

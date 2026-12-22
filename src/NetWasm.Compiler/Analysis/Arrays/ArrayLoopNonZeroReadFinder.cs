@@ -71,8 +71,9 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
             var block = graph.GetBlock(blockIndex).Instructions;
             if (block[^1].Offset != offset) continue;
             // `ldloc x; ldloc length; blt.un ok` (or bge.un fail), past nops.
-            var lengthLoad = Previous(block, block.Length - 1);
-            var indexLoad = Previous(block, lengthLoad);
+            var blockSequence = new InstructionSequence(block);
+            var lengthLoad = blockSequence.Previous(block.Length - 1);
+            var indexLoad = blockSequence.Previous(lengthLoad);
             if (indexLoad < 0 ||
                 block[lengthLoad] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var loaded } } ||
                 loaded != length ||
@@ -88,11 +89,12 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
             }
             // `ldloc r; ldloc x; conv.u (or conv.i); call Unsafe.Add<T>(ref T, nint)`, first in the block.
             var code = target.Instructions;
-            var at = Next(code, -1);
+            var targetSequence = new InstructionSequence(code);
+            var at = targetSequence.Next(-1);
             var reference = at;
-            var indexRead = Next(code, reference);
-            var conversion = Next(code, indexRead);
-            var add = Next(code, conversion);
+            var indexRead = targetSequence.Next(reference);
+            var conversion = targetSequence.Next(indexRead);
+            var add = targetSequence.Next(conversion);
             if (add >= code.Length ||
                 code[reference] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var r } } ||
                 locals[r] != CliValueKind.ManagedAddress || !invariant(r) ||
@@ -118,21 +120,5 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
             ? ArrayLoopNonZeroReads.None
             : new([.. runs.OrderBy(static run => run.Reference).ThenBy(static run => run.Length)
                 .ThenBy(static run => run.Element.CanonicalName, StringComparer.Ordinal)], reads.ToImmutable());
-    }
-
-    // The instruction before index, past nops, or -1.
-    private static int Previous(ImmutableArray<CilInstruction> code, int index)
-    {
-        do index--;
-        while (index >= 0 && code[index].Operation == CilOperation.Nop);
-        return index;
-    }
-
-    // The instruction after index, past nops, or the block's length.
-    private static int Next(ImmutableArray<CilInstruction> code, int index)
-    {
-        do index++;
-        while (index < code.Length && code[index].Operation == CilOperation.Nop);
-        return index;
     }
 }

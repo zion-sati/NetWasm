@@ -26,28 +26,36 @@ public sealed class WitDocumentReader : IWitDocumentReader
     private readonly IWasmTools _tools;
     private readonly IWitDocumentJsonReader _json;
     private readonly IWitCoreBindingResolver _coreBindings;
+    private readonly Worlds.IWitWorldSelector _worldSelector;
 
     public WitDocumentReader(IWasmTools tools)
         : this(tools, new WitDocumentJsonReader(),
-            new WitCoreBindingResolver(tools, new Worlds.WitWorldSpecifierFormatter()))
+            DefaultCoreBindings(tools), new Worlds.WitWorldSelector(new Worlds.WitWorldSpecifierFormatter()))
     {
     }
 
     public WitDocumentReader(IWasmTools tools, IWitDocumentJsonReader json)
         : this(tools, json,
-            new WitCoreBindingResolver(tools, new Worlds.WitWorldSpecifierFormatter()))
+            DefaultCoreBindings(tools), new Worlds.WitWorldSelector(new Worlds.WitWorldSpecifierFormatter()))
     {
     }
 
     public WitDocumentReader(
         IWasmTools tools,
         IWitDocumentJsonReader json,
-        IWitCoreBindingResolver coreBindings)
+        IWitCoreBindingResolver coreBindings,
+        Worlds.IWitWorldSelector worldSelector)
     {
         _tools = tools ?? throw new ArgumentNullException(nameof(tools));
         _json = json ?? throw new ArgumentNullException(nameof(json));
         _coreBindings = coreBindings ?? throw new ArgumentNullException(nameof(coreBindings));
+        _worldSelector = worldSelector ?? throw new ArgumentNullException(nameof(worldSelector));
     }
+
+    private static WitCoreBindingResolver DefaultCoreBindings(IWasmTools tools) => new(
+        tools,
+        new Worlds.WitWorldSpecifierFormatter(),
+        new WitCoreBindingApplier(new WitCoreBindingInventoryReader()));
 
     public WitDocument Read(string witPath)
     {
@@ -65,7 +73,7 @@ public sealed class WitDocumentReader : IWitDocumentReader
     public WitDocument Read(string witPath, string? world)
     {
         var document = Read(witPath);
-        return _coreBindings.Resolve(witPath, document, document.SelectWorld(world));
+        return _coreBindings.Resolve(witPath, document, _worldSelector.SelectWorld(document, world));
     }
 
     private const string MissingPackageHint =

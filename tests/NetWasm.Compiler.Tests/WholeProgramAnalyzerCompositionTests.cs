@@ -201,7 +201,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
             new ReachabilityLedgerFactory(),
             new AllocationCapabilityAnalyzerFactory(
                 new RuntimeAllocationSafepointClassifier(), new CollectionReturnPathAnalyzer()),
-            new ManagedByRefEffectAnalyzerFactory(new IndexedWorkExecutor(), new CompilerParallelism(1)),
+            new ManagedByRefEffectAnalyzerFactory(new IndexedWorkExecutor(LargeStackWorkRunner.Shared), new CompilerParallelism(1)),
             new BaseTypeResolverFactory(),
             new DelegateMethodClassifierFactory(),
             new DispatchSiteKeyBuilder(),
@@ -592,6 +592,7 @@ public sealed class WholeProgramAnalyzerCompositionTests
                 delegateBindings,
                 objectDispatchSharing,
                 siteTargets,
+                new AdmittedDispatchTargetSelector(),
                 UnrecordedAnalysisSteps.Instance,
                 preinitializedTypes,
                 verifiesRoundReuse);

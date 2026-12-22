@@ -320,11 +320,11 @@ public sealed class ElementwiseLoopVectorizerTests
         var calledMethods = new OperandCalledMethodResolver();
         var parser = new ElementwiseBodyParser(calledMethods, new PureMathCallClassifier());
         return new(
-            new ElementwiseLoopMatcher(parser, new ElementwiseLaneSelector()),
-            new ElementwiseWalkMatcher(parser),
-            new ElementwiseLoopPrefixEmitter(methods),
+            new ElementwiseLoopMatcher(parser, new ElementwiseLaneSelector(new ElementwiseLaneSupportDecider(), new ElementwiseHazardFinder())),
+            new ElementwiseWalkMatcher(parser, new ElementwiseLaneSupportDecider()),
+            new ElementwiseLoopPrefixEmitter(methods, new ElementwiseHazardFinder()),
             new ElementwiseWalkPrefixEmitter(methods),
-            calledMethods,
+            new CountedWalkFinder(calledMethods),
             true);
     }
 
@@ -533,7 +533,7 @@ public sealed class ElementwiseLoopVectorizerTests
         public MethodInstanceModel Resolve(VectorLoopMethod method, CliTypeIdentity lane)
         {
             var vector = CliTypeIdentity.GenericInstantiation(
-                CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [lane]);
+                CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [lane]);
             var signature = MethodSignatureModel.Create(vector);
             var definition = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000003), method.Name, true, signature, 1);
             return new(definition, vector, [], signature);

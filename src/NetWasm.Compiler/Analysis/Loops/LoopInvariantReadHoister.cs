@@ -44,6 +44,8 @@ internal sealed class LoopInvariantReadHoister(
     ILoopReadEffectSummarizer summarizer,
     IInvariantReadRunFinder runs,
     IHoistableReadSelector selector,
+    ISlotDeclaredTypeReader slots,
+    IAddressTakenVariableFinder addressTaken,
     bool enabled) : ILoopInvariantExpressionHoister
 {
     private readonly IFieldLoadEffectsFactory _effects = effects ?? throw new ArgumentNullException(nameof(effects));
@@ -54,6 +56,8 @@ internal sealed class LoopInvariantReadHoister(
     private readonly ILoopReadEffectSummarizer _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
     private readonly IInvariantReadRunFinder _runs = runs ?? throw new ArgumentNullException(nameof(runs));
     private readonly IHoistableReadSelector _selector = selector ?? throw new ArgumentNullException(nameof(selector));
+    private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -67,7 +71,8 @@ internal sealed class LoopInvariantReadHoister(
             return body;
         }
 
-        var method = new ReadHoistingMethod(body, _layouts.Read(body), _effects.Create(body), _handlers.Find(body), _skippable);
+        var method = new ReadHoistingMethod(body, _layouts.Read(body), _effects.Create(body), _handlers.Find(body),
+            _addressTaken.Find(instructions), _skippable, _slots);
         var locals = body.Locals.ToBuilder();
         var localTypes = body.LocalSignatureTypes.ToBuilder();
         List<CilInstruction>[]? replacements = null;

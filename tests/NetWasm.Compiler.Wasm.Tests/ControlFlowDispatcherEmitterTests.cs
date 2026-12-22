@@ -679,7 +679,7 @@ public sealed class ControlFlowDispatcherEmitterTests
     }
 
     private static ControlFlowDispatcherEmitter CreateEmitter() =>
-        new(new DispatcherBranchTablePlanner());
+        new(DispatcherFixtures.Planner());
 
     private static StructuredBlockOccurrence Block(
         int index,

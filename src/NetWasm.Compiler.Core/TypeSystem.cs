@@ -117,6 +117,25 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
     public CliTypeIdentity? CustomModifier { get; }
     public bool IsRequiredModifier { get; }
 
+    // The types this one is built from: a generic instantiation's arguments, or the element type of an array, a
+    // reference, a pointer or a modified type; none for any other shape.
+    public ImmutableArray<CliTypeIdentity> Components => Shape switch
+    {
+        CliTypeShape.GenericInstantiation => TypeArguments,
+        CliTypeShape.SzArray or CliTypeShape.Array or CliTypeShape.ManagedByReference or
+            CliTypeShape.UnmanagedPointer or CliTypeShape.Modified => [ElementType!],
+        _ => [],
+    };
+
+    // The type with its custom modifiers removed. A method, not a property: a record prints its properties, and an
+    // unmodified type would print itself.
+    public CliTypeIdentity Unmodified()
+    {
+        var type = this;
+        while (type.Shape == CliTypeShape.Modified) type = type.ElementType!;
+        return type;
+    }
+
     public bool ContainsGenericParameters => Shape switch
     {
         CliTypeShape.GenericTypeParameter or CliTypeShape.GenericMethodParameter => true,
@@ -261,6 +280,7 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
             // SIMD types: Vector4, Quaternion and Plane fill the 16 bytes,
             // Vector3 the low 12, and Vector64 and Vector2 the low 8, the lanes
             // above them undefined.
+            // A program's or library's own type of one of these names is its own struct, whatever its fields.
             "System.Runtime.Intrinsics.Vector128`1" or
             "System.Runtime.Intrinsics.Vector64`1" or
             "System.Numerics.Vector`1" or
@@ -268,7 +288,7 @@ public sealed class CliTypeIdentity : IEquatable<CliTypeIdentity>
             "System.Numerics.Vector3" or
             "System.Numerics.Vector4" or
             "System.Numerics.Quaternion" or
-            "System.Numerics.Plane" => new(
+            "System.Numerics.Plane" when assembly.Name == CoreLibrary.Name => new(
                 $"[{assembly.Name}]{fullName}",
                 CliTypeShape.Named,
                 CliValueKind.V128,
@@ -807,6 +827,27 @@ public sealed record MethodSignatureModel
     public CliTypeIdentity ReturnSignatureType { get; init; }
     public ImmutableArray<CliTypeIdentity> ParameterSignatureTypes { get; init; }
 
+    // The arguments a call to a method with this signature takes from the stack, as its IL numbers them: the receiver
+    // first when the call passes one (ECMA-335 II.15.4.1: an instance method's call; not its newobj, which makes the
+    // receiver), then the parameters.
+    public int ArgumentCount(bool hasReceiver) => ParameterTypes.Length + (hasReceiver ? 1 : 0);
+
+    // What an instruction calling a method with this signature takes from the stack and leaves there (ECMA-335
+    // III.3.19, III.4.21): a call or callvirt its arguments, pushing its result unless it returns void; a newobj its
+    // parameters, pushing the object. Any other instruction calls no method.
+    public (int Pops, int Pushes) CallStackEffect(CilOperation operation, bool isStatic) => operation switch
+    {
+        CilOperation.Call or CilOperation.CallVirtual => (ArgumentCount(!isStatic), Result),
+        CilOperation.NewObject => (ArgumentCount(hasReceiver: false), 1),
+        _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, "The instruction calls no method."),
+    };
+
+    // What a calli through a function pointer of this signature takes and leaves (ECMA-335 III.3.20): its arguments,
+    // then the pointer on top; its result unless it returns void.
+    public (int Pops, int Pushes) IndirectCallStackEffect() => (ParameterTypes.Length + 1, Result);
+
+    private int Result => ReturnType == CliValueKind.Void ? 0 : 1;
+
     // The signature with generic parameters replaced; this signature when none occurs.
     public MethodSignatureModel Substitute(
         ImmutableArray<CliTypeIdentity> typeArguments,
@@ -843,6 +884,17 @@ public sealed record MethodDefinitionModel(
     int RelativeVirtualAddress)
 {
     public int GenericArity { get; init; }
+
+    // The arguments its IL numbers and a call to it takes from the stack (MethodSignatureModel.ArgumentCount).
+    public int ArgumentCount => Signature.ArgumentCount(!IsStatic);
+
+    // The IL argument number of its first declared parameter: 1 where the receiver (this) is argument 0, else 0. An
+    // argument number less this is the parameter's index.
+    public int FirstParameterArgument => IsStatic ? 0 : 1;
+
+    // What a call, callvirt or newobj naming it takes from the stack and leaves there (MethodSignatureModel).
+    public (int Pops, int Pushes) CallStackEffect(CilOperation operation) => Signature.CallStackEffect(operation, IsStatic);
+
     public bool IsPublic { get; init; }
     public bool IsVirtual { get; init; }
     public bool IsNewSlot { get; init; }
@@ -1002,6 +1054,24 @@ public sealed record MethodInstanceModel(
     public bool IsConstructed =>
         DeclaringType.Shape is CliTypeShape.GenericInstantiation or CliTypeShape.Array ||
         !MethodArguments.IsEmpty || KnownArguments is not null;
+
+    // The arguments its IL numbers and a call to it takes from the stack (MethodSignatureModel.ArgumentCount). An
+    // instance's signature has its definition's parameters, instantiated.
+    public int ArgumentCount => Signature.ArgumentCount(!Definition.IsStatic);
+
+    // The types its IL's arguments have: an instance method's receiver first, a value type's by reference. A method, not a
+    // property, since a record prints its properties.
+    public ImmutableArray<CliTypeIdentity> GetArgumentTypes() => Definition.IsStatic
+        ? Signature.ParameterSignatureTypes
+        : Signature.ParameterSignatureTypes.Insert(
+            0, DeclaringType.IsValueType ? CliTypeIdentity.ManagedByReference(DeclaringType) : DeclaringType);
+
+    // The IL argument number of its first declared parameter (MethodDefinitionModel.FirstParameterArgument).
+    public int FirstParameterArgument => Definition.FirstParameterArgument;
+
+    // What a call, callvirt or newobj naming it takes from the stack and leaves there (MethodSignatureModel).
+    public (int Pops, int Pushes) CallStackEffect(CilOperation operation) =>
+        Signature.CallStackEffect(operation, Definition.IsStatic);
 
     public bool HasEquivalentDescriptorFacts(MethodInstanceModel? other)
     {

@@ -24,17 +24,18 @@ namespace NetWasm.Compiler.Analysis.DeadValues;
 //   with a value of no known producer: past a join a value's uses are not followed (StackValueOrigins), so neither end
 //   may go.
 // A live instruction makes the instructions that pushed its operands live. A live load (or address) of a local or
-// argument makes live every store to it that some path reads before the next store (CilSlotLiveness), whatever the
+// argument makes live every store to it that some path reads before the next store (ICilSlotLivenessAnalyzer), whatever the
 // path: a store no path reads goes, and one a path reads stays while any load of the slot does. A live dup makes both
 // its consumers live, so no copy is left on the stack unread. A pop stays exactly when what it drops stays. A live
 // instruction whose value only instructions that go would read is followed by a pop. Each instruction is marked once,
 // each producer-consumer edge followed once and each slot's stores taken once, so the pass is linear in the body's
 // instructions times its stack depth, as the origins it reads are. Bodies with protected regions are not supported:
 // the liveness it reads does not follow them.
-internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory effects, ISlotAccessReader slots) : ILiveInstructionMarker
+internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory effects, ISlotAccessReader slots, ICilSlotLivenessAnalyzer liveness) : ILiveInstructionMarker
 {
     private readonly IInstructionEffectClassifierFactory _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly ISlotAccessReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+    private readonly ICilSlotLivenessAnalyzer _liveness = liveness ?? throw new ArgumentNullException(nameof(liveness));
 
     public LiveInstructions? Mark(ValidatedControlFlowGraph validated, StackValueOrigins origins)
     {
@@ -81,7 +82,7 @@ internal sealed class LiveInstructionMarker(IInstructionEffectClassifierFactory 
                 if (blocks[consumer] != blocks[producer]) live[producer] = live[consumer] = true;
             }
         }
-        var liveness = CilSlotLiveness.Compute(instructions, indices, stores.Keys);
+        var liveness = _liveness.Analyze(instructions, indices, stores.Keys);
         var work = new Stack<int>();
         for (var index = 0; index < instructions.Length; index++)
         {

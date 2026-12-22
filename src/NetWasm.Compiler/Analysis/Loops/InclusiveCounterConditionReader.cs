@@ -11,10 +11,11 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // the condition: the reads before the update see i from its value on entry to bound. The counter must not pass
 // int.MaxValue on its way past the bound, so bound > int.MaxValue - c fails (a bound of int.MaxValue itself, for a step
 // of 1, would wrap the counter and loop on).
-internal sealed class InclusiveCounterConditionReader(IStandaloneExpressionClassifier expressions) : IByRefLoopConditionReader
+internal sealed class InclusiveCounterConditionReader(IStandaloneExpressionClassifier expressions, ICounterUpdateReader updates) : IByRefLoopConditionReader
 {
     private readonly IStandaloneExpressionClassifier _expressions =
         expressions ?? throw new ArgumentNullException(nameof(expressions));
+    private readonly ICounterUpdateReader _updates = updates ?? throw new ArgumentNullException(nameof(updates));
 
     public ByRefLoopCondition? Read(ByRefLoop loop)
     {
@@ -22,7 +23,7 @@ internal sealed class InclusiveCounterConditionReader(IStandaloneExpressionClass
         var instructions = loop.Body.Instructions;
         if (instructions[loop.Back].Operation != CilOperation.BranchIfLessThanOrEqualSigned ||
             instructions[loop.Condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
-            CounterUpdates.Rising(loop, counter) is not var (load, store, step))
+            _updates.Read(loop, counter) is not var (load, store, step))
         {
             return null;
         }

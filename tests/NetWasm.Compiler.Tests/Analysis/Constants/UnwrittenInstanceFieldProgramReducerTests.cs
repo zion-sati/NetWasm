@@ -68,16 +68,17 @@ public sealed class UnwrittenInstanceFieldProgramReducerTests
     [Fact]
     public void ItRejectsMissingCollaboratorsAndArguments()
     {
-        var writes = new InstantiationFieldWriteCollector(new Facts());
+        var writes = new InstantiationFieldWriteCollector(new Facts(), new FieldWriteFinder(new ControlTargetFinder()));
         var facts = new Facts();
         var defaults = new Defaults();
         var rewrites = new Rewrites();
-        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(null!, facts, facts, facts, defaults, rewrites));
-        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, null!, facts, facts, defaults, rewrites));
-        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, null!, facts, defaults, rewrites));
-        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, null!, defaults, rewrites));
-        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, facts, null!, rewrites));
-        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, facts, defaults, null!));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(null!, facts, facts, facts, defaults, rewrites, new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, null!, facts, facts, defaults, rewrites, new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, null!, facts, defaults, rewrites, new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, null!, defaults, rewrites, new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, facts, null!, rewrites, new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, facts, defaults, null!, new ControlTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new UnwrittenInstanceFieldProgramReducer(writes, facts, facts, facts, defaults, rewrites, null!));
         var reducer = Reducer();
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(null!, ReachabilityRoots.Empty));
         Assert.Throws<ArgumentNullException>(() => reducer.Reduce(Program(Method(I(0, CilOperation.Return))), null!));
@@ -89,7 +90,7 @@ public sealed class UnwrittenInstanceFieldProgramReducerTests
     private static UnwrittenInstanceFieldProgramReducer Reducer()
     {
         var facts = new Facts();
-        return new(new InstantiationFieldWriteCollector(facts), facts, facts, facts, new Defaults(), new Rewrites());
+        return new(new InstantiationFieldWriteCollector(facts, new FieldWriteFinder(new ControlTargetFinder())), facts, facts, facts, new Defaults(), new Rewrites(), new ControlTargetFinder());
     }
 
     private static CilOperand.Entity Field() => new(Level.Key);

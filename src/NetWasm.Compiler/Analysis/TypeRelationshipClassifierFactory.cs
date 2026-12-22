@@ -23,6 +23,7 @@ internal sealed class TypeRelationshipClassifierFactory :
             identities,
             interfaces,
             baseTypes,
+            new ReducedArrayElementResolver(typeDefinitions),
             relationships: relationships ?? throw new ArgumentNullException(nameof(relationships)));
 }
 
@@ -42,5 +43,6 @@ internal sealed class UnrememberedTypeRelationshipClassifierFactory : IUnremembe
             identities,
             interfaces,
             baseTypes,
+            new ReducedArrayElementResolver(typeDefinitions),
             remembersClassifiedPairs: false);
 }

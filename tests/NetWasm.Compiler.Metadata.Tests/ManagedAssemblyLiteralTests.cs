@@ -148,13 +148,13 @@ public sealed class ManagedAssemblyLiteralTests
     [Fact]
     public void ParseRejectsAnAbsentNativeReaderBeforeReadingTheImage()
     {
-        var failure = Assert.Throws<ArgumentNullException>(() => ManagedAssembly.Parse(
+        var failure = Assert.Throws<ArgumentNullException>(() => ManagedAssemblyTestFactory.Parse(
             "memory/constants.dll", [], AssemblyIdentityAliases.Empty, new StackKinds(), null!));
 
         Assert.Equal("nativeImports", failure.ParamName);
     }
 
-    private static ManagedAssembly Parse(byte[] image) => ManagedAssembly.Parse(
+    private static ManagedAssembly Parse(byte[] image) => ManagedAssemblyTestFactory.Parse(
         "memory/constants.dll", image, AssemblyIdentityAliases.Empty, new StackKinds(), new NoNativeImports());
 
     private static byte[] CreateEnumImage(PrimitiveTypeCode underlying, bool hasConstant, object? value = null,

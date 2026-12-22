@@ -50,20 +50,25 @@ internal sealed record RepeatedArrayAccessPlan(ImmutableHashSet<int> Checked, Im
 // to an array element (FieldLoadEffect.ChangesReferenceElements); its facts
 // never leave the block.
 internal sealed class RepeatedArrayAccessPlanner(
-    IStableSlotFinder stableSlots, IFieldLoadEffectsFactory effects, IArrayAccessOriginTracker origins,
-    IArrayAccessRecorderResolver recorders, IDominatedAccessProver dominated) : IRepeatedArrayAccessPlanner
+    IStableSlotFinder stableSlots,
+    IFieldLoadEffectsFactory effects,
+    IArrayAccessOriginTracker origins,
+    IArrayAccessRecorderResolver recorders,
+    IDominatedAccessProver dominated,
+    IAddressTakenVariableFinder addressTaken) : IRepeatedArrayAccessPlanner
 {
     private readonly IStableSlotFinder _stableSlots = stableSlots ?? throw new ArgumentNullException(nameof(stableSlots));
     private readonly IFieldLoadEffectsFactory _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly IArrayAccessOriginTracker _origins = origins ?? throw new ArgumentNullException(nameof(origins));
     private readonly IArrayAccessRecorderResolver _recorders = recorders ?? throw new ArgumentNullException(nameof(recorders));
     private readonly IDominatedAccessProver _dominated = dominated ?? throw new ArgumentNullException(nameof(dominated));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
     public RepeatedArrayAccessPlan Plan(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         var graph = controlFlow.Graph;
-        var exposed = ExposedSlots.Of(graph.MethodBody.Instructions);
+        var exposed = _addressTaken.Find(graph.MethodBody.Instructions);
         var facts = new ArrayAccessFacts(exposed, _stableSlots.Find(graph, exposed));
         var effects = _effects.Create(graph.MethodBody);
         var indices = new Dictionary<int, int>(graph.MethodBody.Instructions.Length);

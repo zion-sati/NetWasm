@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Tests.Analysis.Constants;
 
@@ -181,7 +182,7 @@ public sealed class ClosedTypeAssignabilityRewriterTests
     {
         var body = Body(Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Instruction(1, CilOperation.Return));
         var rule = new ClosedTypeAssignabilityRewriter(new UnbuiltGraph(), new MethodFacts(), new Symbols(), new Definitions(),
-            new Relationships(TypeRelationshipCharacteristics.Hierarchy), new TypeComparison(null));
+            new Relationships(TypeRelationshipCharacteristics.Hierarchy), new TypeComparison(null), new NullableTypeResolver());
 
         Assert.Same(body, rule.Rewrite(body));
     }
@@ -224,17 +225,19 @@ public sealed class ClosedTypeAssignabilityRewriterTests
         var definitions = new Definitions();
         var relationships = new Relationships(TypeRelationshipCharacteristics.None);
         var types = new TypeComparison(null);
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(null!, calls, symbols, definitions, relationships, types));
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, null!, symbols, definitions, relationships, types));
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, null!, definitions, relationships, types));
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, null!, relationships, types));
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, null!, types));
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, relationships, null!));
-        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, relationships, types).Rewrite(null!));
+        var nullables = new NullableTypeResolver();
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(null!, calls, symbols, definitions, relationships, types, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, null!, symbols, definitions, relationships, types, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, null!, definitions, relationships, types, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, null!, relationships, types, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, null!, types, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, relationships, null!, nullables));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, relationships, types, null!));
+        Assert.Throws<ArgumentNullException>(() => new ClosedTypeAssignabilityRewriter(graph, calls, symbols, definitions, relationships, types, nullables).Rewrite(null!));
     }
 
     private static ClosedTypeAssignabilityRewriter Rule(CilMethodBody body, Relationships relationships, bool? same = false) =>
-        new(Graph(body), new MethodFacts(), new Symbols(), new Definitions(), relationships, new TypeComparison(same));
+        new(Graph(body), new MethodFacts(), new Symbols(), new Definitions(), relationships, new TypeComparison(same), new NullableTypeResolver());
 
     private static CilInstruction Instance(string name) =>
         Instruction(4, CilOperation.CallVirtual, new CilOperand.MethodInstance(Method(name)));

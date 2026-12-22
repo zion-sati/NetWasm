@@ -36,7 +36,7 @@ internal sealed record ManagedInliningRequest(
     public ImmutableHashSet<int> LocalAddressArguments { get; init; } = [];
 
     // The calls whose receiver is the address of the same local as this call's, where the body takes that local's
-    // address for nothing else (ReceiverAddressedLocals); null where the receiver is not such a local's.
+    // address for nothing else (ReceiverAddressedLocalFinder); null where the receiver is not such a local's.
     public LocalReceiverCalls? ReceiverCalls { get; init; }
 }
 

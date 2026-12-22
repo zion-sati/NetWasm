@@ -16,9 +16,18 @@ internal sealed class TypeRelationshipClassifier(
     ITypeIdentityResolver identities,
     IImplementedInterfaceResolver interfaces,
     IBaseTypeResolver baseTypes,
+    IReducedArrayElementResolver reducedElements,
     bool remembersClassifiedPairs = true,
     TypePairMemo? relationships = null) : ITypeRelationshipClassifier
 {
+    private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly ITypeIdentityResolver _identities = identities ?? throw new ArgumentNullException(nameof(identities));
+    private readonly IImplementedInterfaceResolver _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
+    private readonly IBaseTypeResolver _baseTypes = baseTypes ?? throw new ArgumentNullException(nameof(baseTypes));
+    private readonly IReducedArrayElementResolver _reducedElements = reducedElements ??
+        throw new ArgumentNullException(nameof(reducedElements));
+
     // The pairs classified, which RememberedTypeRelationships reads when the compile shares them.
     private readonly TypePairMemo _relationships = relationships ?? new();
     private readonly ConcurrentDictionary<CliTypeIdentity, IReadOnlySet<CliTypeIdentity>> _interfaceClosures = [];
@@ -96,7 +105,7 @@ internal sealed class TypeRelationshipClassifier(
             return true;
         }
 
-        var targetDefinition = typeDefinitions.ResolveTypeIdentity(target);
+        var targetDefinition = _typeDefinitions.ResolveTypeIdentity(target);
         if (targetDefinition.IsInterface)
         {
             return ImplementsInterface(candidate, target, out throughVariance);
@@ -104,7 +113,7 @@ internal sealed class TypeRelationshipClassifier(
 
         for (var current = candidate;
              current is not null;
-             current = baseTypes.Resolve(current))
+             current = _baseTypes.Resolve(current))
         {
             if (SameType(current, target))
             {
@@ -158,27 +167,9 @@ internal sealed class TypeRelationshipClassifier(
             return true;
         }
 
-        var candidateReducedType = GetReducedArrayElementType(candidate, typeDefinitions);
+        var candidateReducedType = _reducedElements.Resolve(candidate);
         return candidateReducedType is not null &&
-               candidateReducedType == GetReducedArrayElementType(target, typeDefinitions);
-    }
-
-    // The reduced type an array of the value type converts through: arrays whose elements reduce to the same one
-    // convert to each other (an enum through its underlying type); a value type with none converts only to itself.
-    // The enum's underlying type comes from its definition where the identity lacks it (StackStorageTypes): read
-    // from the identity, Avalonia's WindowState[] lost its casts to the other int enum arrays in some builds.
-    internal static string? GetReducedArrayElementType(CliTypeIdentity type, ITypeDefinitionResolver typeDefinitions)
-    {
-        var storage = StackStorageTypes.Of(type, typeDefinitions) ?? type;
-        return storage.CanonicalName switch
-        {
-            "primitive:i1" or "primitive:u1" => "i1/u1",
-            "primitive:i2" or "primitive:u2" => "i2/u2",
-            "primitive:i4" or "primitive:u4" => "i4/u4",
-            "primitive:i8" or "primitive:u8" => "i8/u8",
-            "primitive:nativeint" or "primitive:nativeuint" => "nativeint/nativeuint",
-            _ => null,
-        };
+               candidateReducedType == _reducedElements.Resolve(target);
     }
 
     private static bool IsManagedReference(CliTypeIdentity type)
@@ -235,12 +226,12 @@ internal sealed class TypeRelationshipClassifier(
                    left.TypeArguments.Length == right.TypeArguments.Length &&
                    left.TypeArguments.Zip(right.TypeArguments)
                        .All(pair => SameType(pair.First, pair.Second)) &&
-                   typeDefinitions.ResolveTypeIdentity(left).Key ==
-                       typeDefinitions.ResolveTypeIdentity(right).Key;
+                   _typeDefinitions.ResolveTypeIdentity(left).Key ==
+                       _typeDefinitions.ResolveTypeIdentity(right).Key;
         }
 
-        return typeDefinitions.ResolveTypeIdentity(left).Key ==
-               typeDefinitions.ResolveTypeIdentity(right).Key;
+        return _typeDefinitions.ResolveTypeIdentity(left).Key ==
+               _typeDefinitions.ResolveTypeIdentity(right).Key;
     }
 
     private bool ImplementsInterface(
@@ -251,8 +242,8 @@ internal sealed class TypeRelationshipClassifier(
         throughVariance = false;
         if (candidate.Shape is CliTypeShape.SzArray or CliTypeShape.Array)
         {
-            candidate = identities.GetTypeIdentity(
-                types.FindType("System.Array").Key);
+            candidate = _identities.GetTypeIdentity(
+                _types.FindType("System.Array").Key);
         }
         else if (IsVariantCompatible(candidate, target))
         {
@@ -293,7 +284,7 @@ internal sealed class TypeRelationshipClassifier(
 
         while (pendingTypes.TryPop(out var current))
         {
-            foreach (var implementedInterface in interfaces.GetInterfaces(current))
+            foreach (var implementedInterface in _interfaces.GetInterfaces(current))
             {
                 closure.Add(implementedInterface);
                 if (visitedTypes.Add(implementedInterface))
@@ -302,7 +293,7 @@ internal sealed class TypeRelationshipClassifier(
                 }
             }
 
-            if (baseTypes.Resolve(current) is { } baseType && visitedTypes.Add(baseType))
+            if (_baseTypes.Resolve(current) is { } baseType && visitedTypes.Add(baseType))
             {
                 pendingTypes.Push(baseType);
             }
@@ -325,7 +316,7 @@ internal sealed class TypeRelationshipClassifier(
             return false;
         }
 
-        var definition = typeDefinitions.ResolveTypeIdentity(candidate);
+        var definition = _typeDefinitions.ResolveTypeIdentity(candidate);
         if (definition.GenericParameterVariances.Length != candidate.TypeArguments.Length)
         {
             return false;
@@ -401,7 +392,7 @@ internal sealed class TypeRelationshipClassifier(
 
     // IEnumerable<T>, ICollection<T>, IList<T>, IReadOnlyCollection<T> or IReadOnlyList<T>, which every vector implements.
     private bool IsArrayInterface(CliTypeIdentity target) =>
-        typeDefinitions.ResolveTypeIdentity(target).FullName is
+        _typeDefinitions.ResolveTypeIdentity(target).FullName is
             "System.Collections.Generic.IEnumerable`1" or
             "System.Collections.Generic.ICollection`1" or
             "System.Collections.Generic.IList`1" or

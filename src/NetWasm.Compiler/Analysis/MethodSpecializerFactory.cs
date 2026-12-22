@@ -50,28 +50,31 @@ internal sealed class MethodSpecializerFactory(
         IUnsafeAccessorFieldExposure accessorFields,
         bool unrollsLiteralComparisons)
     {
-        var constrainedTargets = new ConstrainedCallTargetResolver(
-            types,
-            methods,
-            methodImplementations);
+        var constrainedTargets = ConstrainedCallTargetResolverFactory.Create(types, methods, methodImplementations);
         var stackEffects = new StackEffectResolver(calledMethods);
-        var declaredRanges = new DeclaredValueRanges(methods, fields, typeDefinitions);
+        var slotTypes = new SlotDeclaredTypeReader(new ArgumentTypeReader());
+        var declaredRanges = new DeclaredValueRanges(methods, fields, typeDefinitions, slotTypes);
         var stackConsumers = new StackValueConsumerFinder(stackEffects);
         var calleeBodies = new CalleeMethodBodyReader(methodBodies);
         var effectFreeLoads = new EffectFreeLoadFinder(fields, typeRepository, new PreciseStaticConstructorClassifier(methods));
         var featureSwitches = new FeatureSwitchGetterValueSelector(world.FeatureSwitches,
             new FeatureSwitchStubValueSelector(world.FeatureSwitches));
-        var switchDecided = new SwitchDecidedBranchPruner(calledMethods, featureSwitches);
-        var defaultComparers = new DefaultComparerSelector(typeDefinitions, types, symbols, relationships);
-        var knownArgumentUses = new KnownArguments.KnownArgumentUseFinder(calledMethods);
+        var switchDecided = new SwitchDecidedBranchPruner(new BranchLandingReader(), new RangeEntryChecker(),
+            new DecidedBranchFinder(calledMethods, featureSwitches));
+        var nullableTypes = new NullableTypeResolver();
+        var defaultComparers = new DefaultComparerSelector(typeDefinitions, types, symbols, relationships, nullableTypes);
+        var knownArgumentUses = new KnownArguments.KnownArgumentUseFinder(calledMethods, new BranchOperandCounter(), new LoweredSwitchTestReader());
         var knownArgumentValues = new KnownArguments.KnownArgumentValueReader(calledMethods, delegateMethods, defaultComparers);
         var knownConstants = new KnownArguments.KnownConstantDomain(typeDefinitions);
+        // Which instructions only compute a number, for the rewriters that turn branches into selects.
+        var argumentKinds = new ArgumentKindReader();
+        var pureValues = new PureValueReader(new PureInstructionEffectReader(argumentKinds), new Constants.IntegerConstantReader());
         KnownArguments.KnownValueBodyAnalyzer KnownValueBodies() => new(_graphBuilders.Create(),
-            _stackValidators.Create(typeRepository, fields, methods), new StackSlotOriginAnalyzer(calledMethods),
+            _stackValidators.Create(typeRepository, fields, methods), new StackSlotOriginAnalyzer(new PushedValueCounter(calledMethods)),
             new ReachingStores(StoredSlots.Arguments));
         var knownDelegateCalls = new KnownArguments.KnownDelegateCallResolver(delegateMethods,
             new Delegates.DelegateBindingPlanner(relationships, new ManagedMethodIdentityFactory()),
-            new CompilerHandledCallClassifier(intrinsics), new NullableTypeResolver(), types, fields);
+            new CompilerHandledCallClassifier(intrinsics), nullableTypes, types, fields);
         IMethodRewriteRule[] beforeOrderTests =
         [
             // Before every other rule: a method ILLink.Substitutions.xml stubs has the stub's body instead of its own.
@@ -90,17 +93,17 @@ internal sealed class MethodSpecializerFactory(
             // the IL as C# wrote it, where the literal is next to the call.
             .. unrollsLiteralComparisons
                 ? [
-                    new OrdinalLiteralComparisonRewriter(calledMethods,
-                        new OrdinalLiteralHelperResolver(types, methods, methodInstances, symbols, "System.String")),
+                    new OrdinalLiteralComparisonRewriter(new OrdinalLiteralCallFormReader(calledMethods), new OrdinalLiteralSiteFinder(),
+                        new OrdinalLiteralHelperResolver(types, methods, methodInstances, symbols, "System.String"), new NonFallthroughEntryFinder()),
                     // And one of a span of chars with a short literal's span.
                     new OrdinalLiteralSpanComparisonRewriter(calledMethods,
-                        new OrdinalLiteralHelperResolver(types, methods, methodInstances, symbols, "System.MemoryExtensions")),
+                        new OrdinalLiteralHelperResolver(types, methods, methodInstances, symbols, "System.MemoryExtensions"), new NonFallthroughEntryFinder()),
                 ]
                 : Array.Empty<IMethodRewriteRule>(),
             // A string.Format of a constant format calls its typed form with the arguments it boxed, before coercion
             // converts each one the call now passes as it was to its parameter's type.
-            new CompositeFormats.ConstantCompositeFormatRewriter(
-                new CompositeFormats.CompositeFormatCallResolver(calledMethods, calleeBodies, switchDecided),
+            CompositeFormats.ConstantCompositeFormatRewriterFactory.Create(
+                CompositeFormats.CompositeFormatCallResolverFactory.Create(calledMethods, calleeBodies, switchDecided),
                 toStringOnlyTypes,
                 new NullableTypeResolver(),
                 types,
@@ -109,23 +112,22 @@ internal sealed class MethodSpecializerFactory(
                 symbols,
                 _graphBuilders.Create(),
                 _stackValidators.Create(typeRepository, fields, methods),
-                new StackSlotOriginAnalyzer(calledMethods),
-                new StaticReferenceTypeAnalyzer(calledMethods, fields)),
+                new StackSlotOriginAnalyzer(new PushedValueCounter(calledMethods)),
+                new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods))),
             // An interpolated hole that formats a primitive integer as hexadecimal with a constant format, on a handler
             // without a custom formatter, writes its digits without Number's parser of item formats.
-            new CompositeFormats.InterpolatedHexHoleRewriter(
+            CompositeFormats.InterpolatedHexHoleRewriterFactory.Create(
                 calledMethods,
                 types,
                 methods,
                 methodInstances,
                 symbols,
                 _graphBuilders.Create(),
-                _stackValidators.Create(typeRepository, fields, methods),
-                new StackSlotOriginAnalyzer(calledMethods)),
+                _stackValidators.Create(typeRepository, fields, methods)),
             // First of the rest, so every later rule sees an argument or store of the kind declared.
             new ImplicitCoercionRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
-                new NarrowingCoercionFinder(methods, typeDefinitions, declaredRanges,
-                    new IntegerRangeAnalysis(stackEffects, declaredRanges))),
+                new NarrowingCoercionFinder(new StoredValueReader(methods, slotTypes), typeDefinitions,
+                    new ValueFitProver(declaredRanges), IntegerRangeAnalysisFactory.Create(stackEffects, declaredRanges))),
             // Second, so every later rule meets each leave on an empty stack, exiting a block.
             new LeaveRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods)),
             // A known-argument copy's fixed values, before the rules that fold what they decide.
@@ -133,13 +135,13 @@ internal sealed class MethodSpecializerFactory(
                 dispatchTargets, knownDelegateCalls),
             new KnownArguments.KnownConstantArgumentRewriter(KnownValueBodies(), knownArgumentValues, knownConstants),
             .. optimizationSettings.SwitchBitTests == SwitchBitTestPolicy.Conservative
-                ? [new SwitchBitTestRewriter()]
+                ? [new SwitchBitTestRewriter(new BranchEntryCounter(), new SwitchChainSideEntryDetector(), new SwitchChainReplacementPlanner())]
                 : Array.Empty<IMethodRewriteRule>(),
             new SharedReturnEpilogueRewriter(),
             new Int32LocalInitializerRewriter(),
-            new ValueTypeFieldReadRewriter(),
+            new ValueTypeFieldReadRewriter(new NonFallthroughEntryFinder(), new ValueTypeAddressLoadSelector()),
             new AggregateFieldHoistingRewriter(
-                new AggregateFieldHoistingPlanner(
+                AggregateFieldHoistingPlannerFactory.Create(
                     _graphBuilders,
                     _graphAnalyzers,
                     new FieldProjectionResolver(
@@ -151,16 +153,17 @@ internal sealed class MethodSpecializerFactory(
             new RectangularArrayCallRewriter(),
             new DelegateMethodRewriter(_graphBuilders.Create(), calledMethods, symbols),
             new ParameterlessNewExpressionRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols, types),
-            new ResourceManagerTypeSourceRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols),
+            new ResourceManagerTypeSourceRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
+                new Symbols.RuntimeTypeNameReader()),
             new IntrinsicCallRewriter(calledMethods, symbols),
             new TypeEqualityOperatorRewriter(calledMethods, symbols),
             new DelegateInvokeMethodTokenRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols),
             new DelegateDynamicInvokeCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 _graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
-                new StaticReferenceTypeAnalyzer(calledMethods, fields)),
+                new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods))),
             new ArrayCopyCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 _graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
-                new StaticReferenceTypeAnalyzer(calledMethods, fields)),
+                new StaticReferenceTypeAnalyzer(calledMethods, fields, slotTypes, new PushedValueCounter(calledMethods))),
             new ExecutingAssemblyCallRewriter(calledMethods, typeDefinitions, methods, methodInstances, symbols,
                 typeIdentities),
             new PlatformWorldCallRewriter(calledMethods, symbols, world),
@@ -168,10 +171,13 @@ internal sealed class MethodSpecializerFactory(
             new FeatureSwitchCallRewriter(_graphBuilders.Create(), calledMethods, effectFreeLoads, featureSwitches),
             new RuntimeConfigurationRewriter(symbols, world.RuntimeProperties),
             new PlatformServices.PlatformServiceBindingRewriter(calledMethods, symbols, world),
-            new ClosedTypePropertyCallRewriter(calledMethods, symbols, typeDefinitions),
-            new ClosedEnumUnderlyingTypeRewriter(calledMethods, symbols, typeDefinitions),
+            new ClosedTypePropertyCallRewriter(
+                new TypePropertyCallReader(calledMethods, symbols),
+                new ClosedTypePropertyAnswerer(typeDefinitions),
+                new NonFallthroughEntryFinder()),
+            new ClosedEnumUnderlyingTypeRewriter(calledMethods, symbols, typeDefinitions, new BranchTargetFinder()),
             new ClosedTypeAssignabilityRewriter(_graphBuilders.Create(), calledMethods, symbols, typeDefinitions,
-                relationships, new ClosedTypeIdentityComparer(typeDefinitions)),
+                relationships, new ClosedTypeIdentityComparer(typeDefinitions), nullableTypes),
             new ClosedTypeContainsReferencesCallRewriter(calledMethods, typeDefinitions, fields),
             new InterlockedCallRewriter(calledMethods, symbols),
             new ActivatorCallRewriter(
@@ -179,18 +185,23 @@ internal sealed class MethodSpecializerFactory(
                 methods,
                 methodInstances,
                 symbols),
-            new GenericInstanceCreationRewriter(_graphBuilders.Create(), calledMethods, symbols, typeDefinitions, methods,
-                methodInstances, constraints),
+            new GenericInstanceCreationRewriter(
+                _graphBuilders.Create(),
+                new GenericCreationCallClassifier(calledMethods, symbols),
+                new GenericCreationArgumentReader(),
+                new GenericInstanceConstructorResolver(symbols, typeDefinitions, methods, methodInstances, constraints)),
             new StringConstructorRewriter(calledMethods, types, methods, methodInstances, symbols),
             new CreateSpanCallRewriter(
                 calledMethods,
-                new ReadOnlySpanDataResolver(typeDefinitions)),
+                new ReadOnlySpanDataResolver(new CreateSpanTargetReader(), typeDefinitions),
+                new NonFallthroughEntryFinder()),
             new RvaPointerSpanRewriter(
                 calledMethods,
                 fields,
                 typeIdentities,
                 typeDefinitions,
-                methods),
+                methods,
+                new NonFallthroughEntryFinder()),
             new InitializeArrayCallRewriter(calledMethods),
             new DefaultComparerCallRewriter(
                 defaultComparers,
@@ -201,15 +212,15 @@ internal sealed class MethodSpecializerFactory(
                 constrainedTargets,
                 stackConsumers,
                 calleeBodies,
+                new NonFallthroughEntryFinder(),
                 optimizationSettings.Devirtualization == DevirtualizationPolicy.ExactType),
-            new EnumEqualsCallRewriter(typeDefinitions, calledMethods, symbols,
+            new EnumEqualsCallRewriter(typeDefinitions, calledMethods, symbols, new NonFallthroughEntryFinder(),
                 optimizationSettings.AllocationElimination != AllocationEliminationPolicy.Disabled),
             new BoxedReceiverCallRewriter(
-                methods,
-                new NullableTypeResolver(),
-                relationships,
-                stackEffects),
-            new ConstrainedCallRewriter(
+                new BoxedReceiverSiteFinder(methods, new NullableTypeResolver(), relationships, stackEffects,
+                    new NonFallthroughEntryFinder()),
+                new BoxedReceiverSplicer()),
+            ConstrainedCallRewriterFactory.Create(
                 types,
                 typeDefinitions,
                 methods,
@@ -230,11 +241,11 @@ internal sealed class MethodSpecializerFactory(
             new BoxedTypeTestRewriter(_graphBuilders.Create(), new NullableTypeResolver(), relationships),
             new NonReturningCallRewriter(calledMethods, calleeBodies, intrinsics),
             new KnownSizeRewriter(calledMethods, world.NativeIntegerSize),
-            new KnownPlatformCheckRewriter(calledMethods),
+            new KnownPlatformCheckRewriter(calledMethods, new ControlTargetFinder()),
             new BitCastCallRewriter(calledMethods, types, methods, methodInstances, symbols),
-            new VectorElementReadRewriter(calledMethods, types, methods, methodInstances, symbols),
+            new VectorElementReadRewriter(calledMethods, types, methods, methodInstances, symbols, new ControlTargetFinder()),
             new ConstantStaticFieldRewriter(fields, typeIdentities, typeDefinitions,
-                new StaticConstructorStoreReader(fields, methods, calleeBodies)),
+                new StaticConstructorStoreReader(fields, methods, calleeBodies, new BranchTargetFinder()), new ConstantFieldStorageReader(typeDefinitions)),
         ];
         return new MethodSpecializer(
         [
@@ -270,8 +281,8 @@ internal sealed class MethodSpecializerFactory(
                             knownDelegateCalls, knownConstants),
                         new KnownArguments.CachedDelegateCreationView(
                             new KnownArguments.CachedDelegateFieldClassifier(fields, typeRepository, methods, nestedTypes,
-                                accessorFields, calleeBodies, calledMethods),
-                            calledMethods),
+                                accessorFields, calleeBodies, calledMethods, new NonFallthroughEntryFinder()),
+                            calledMethods, new NonFallthroughEntryFinder()),
                         knownConstants),
                 ]
                 : Array.Empty<IMethodRewriteRule>(),
@@ -281,10 +292,13 @@ internal sealed class MethodSpecializerFactory(
             // after its arms.
             .. optimizationSettings.ConditionalSelects == ConditionalSelectPolicy.Enabled
                 ? [
-                    new ThrowCheckHoister(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods)),
-                    new ConditionChainRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods)),
-                    new RepeatedConditionOperandReuser(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods)),
-                    new ConditionalSelectRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods)),
+                    new ThrowCheckHoister(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
+                        pureValues, argumentKinds, new BranchEntryCounter()),
+                    new ConditionChainRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
+                        pureValues, new BranchEntryCounter()),
+                    new RepeatedConditionOperandReuser(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods), new BranchEntryCounter()),
+                    new ConditionalSelectRewriter(_graphBuilders.Create(), _stackValidators.Create(typeRepository, fields, methods),
+                        pureValues, argumentKinds, new BranchEntryCounter()),
                 ]
                 : Array.Empty<IMethodRewriteRule>(),
             // After the branches a folded check cut off are gone, with the last reads of the locals they used.

@@ -83,7 +83,7 @@ internal sealed class MetadataFieldReferenceResolver(
                 ? declaringIdentity.TypeArguments
                 : [];
         var expected = reference.DecodeFieldSignature(
-            new SignatureTypeProvider(
+            SignatureTypeProviderFactory.Create(
                 source.Identity,
                 source.Reader,
                 source.AssemblyIdentityAliases),
@@ -129,7 +129,7 @@ internal sealed class MetadataFieldReferenceResolver(
     {
         // Decode identity only: a metadata-only facade need not have executable types.
         // The parent already resolved as a type, so it is a definition, reference or specification.
-        var provider = new SignatureTypeProvider(source.Identity, source.Reader);
+        var provider = SignatureTypeProviderFactory.Create(source.Identity, source.Reader);
         return handle.Kind switch
         {
             HandleKind.TypeDefinition => provider.GetTypeFromDefinition(source.Reader, (TypeDefinitionHandle)handle, 0x12),

@@ -91,9 +91,8 @@ public sealed class ReceiverFlowBodyRootsTests
         {
             bodies.AddRange(added);
             foreach (var body in defined) definitions.Add(body.Method.Definition.Key, body);
-            var byName = bodies.ToDictionary(static body => body.Method.CanonicalName, StringComparer.Ordinal);
-            var everyBody = ReceiverFlowBoundaries.Generated(byName, definitions, [])
-                .Concat(ReceiverFlowBoundaries.Entries(byName, definitions, [], [])).ToArray();
+            var every = new ReceiverFlowBodyRoots(definitions);
+            var everyBody = every.Generated(bodies).Concat(every.StaticConstructors(bodies)).ToArray();
             var onceEach = roots.Generated(bodies).Concat(roots.StaticConstructors(bodies)).ToArray();
             Assert.Equal(FirstTime(everyBody, givenEach), FirstTime(onceEach, givenOnce));
         }
@@ -115,7 +114,7 @@ public sealed class ReceiverFlowBodyRootsTests
     private static EntityKey Key(int token) => new(Fixture, 0x06000000 + token);
 
     // A method of a type of its own whose body returns 0.
-    private static ManagedMethodBody Body(int token, string? name = null, bool isStatic = true,
+    internal static ManagedMethodBody Body(int token, string? name = null, bool isStatic = true,
         Func<MethodDefinitionModel, MethodDefinitionModel>? shape = null)
     {
         var signature = MethodSignatureModel.Create(CliValueKind.I4);

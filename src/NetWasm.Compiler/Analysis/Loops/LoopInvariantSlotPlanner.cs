@@ -5,10 +5,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
-using NetWasm.Compiler.Analysis.NullChecks;
+using NetWasm.Compiler.Analysis.Loops.InvariantSlots;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
-using Slot = (bool IsArgument, int Index);
 
 namespace NetWasm.Compiler.Analysis.Loops;
 
@@ -57,249 +56,75 @@ internal sealed record InvariantSlotLoop(
 // Cost: one walk of the instructions for the loops and accesses, the stack origins and the two proofs once, and per loop
 // binary searches over the sorted accesses and stores, then a walk of its accesses, which the budget bounds.
 internal sealed class LoopInvariantSlotPlanner(
-    IControlFlowDominanceAnalyzer dominance,
-    IStackValueOriginAnalysis origins,
-    IObjectReferenceAccesses objectAccesses,
-    IObjectNullCheckPlanner? objects,
-    IByRefNullCheckPlanner? addresses,
+    IJumpEnteredLoopFinder loopFinder,
+    IUntestableSlotFinder untestable,
+    ICheckedSlotAccessFinder accessFinder,
+    IUnprovenSlotAccessFilter unproven,
+    ISlotStoreFinder storeFinder,
+    ILoopSlotSelector selector,
+    IInvariantSlotDescriber describer,
+    IStoreBlockIndexer indexer,
     Arrays.ILoopElementRangePlanner? ranges,
+    bool proves,
     int copyBudget) : ILoopInvariantSlotPlanner
 {
-    private readonly IControlFlowDominanceAnalyzer _dominance = dominance ?? throw new ArgumentNullException(nameof(dominance));
-    private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
-    private readonly IObjectReferenceAccesses _objectAccesses = objectAccesses ?? throw new ArgumentNullException(nameof(objectAccesses));
-
-    // An access the emitters check, at Index, of the value Slot held, through an address where Address.
-    private readonly record struct Access(int Index, Slot Slot, bool Address);
+    private readonly IJumpEnteredLoopFinder _loops = loopFinder ?? throw new ArgumentNullException(nameof(loopFinder));
+    private readonly IUntestableSlotFinder _untestable = untestable ?? throw new ArgumentNullException(nameof(untestable));
+    private readonly ICheckedSlotAccessFinder _accesses = accessFinder ?? throw new ArgumentNullException(nameof(accessFinder));
+    private readonly IUnprovenSlotAccessFilter _unproven = unproven ?? throw new ArgumentNullException(nameof(unproven));
+    private readonly ISlotStoreFinder _stores = storeFinder ?? throw new ArgumentNullException(nameof(storeFinder));
+    private readonly ILoopSlotSelector _selector = selector ?? throw new ArgumentNullException(nameof(selector));
+    private readonly IInvariantSlotDescriber _describer = describer ?? throw new ArgumentNullException(nameof(describer));
+    private readonly IStoreBlockIndexer _indexer = indexer ?? throw new ArgumentNullException(nameof(indexer));
 
     public ImmutableArray<InvariantSlotLoop> Plan(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         ArgumentOutOfRangeException.ThrowIfNegative(copyBudget);
-        if (objects is null && addresses is null && ranges is null) return [];
+        if (!proves && ranges is null) return [];
         var graph = controlFlow.Graph;
         var body = graph.MethodBody;
         var instructions = body.Instructions;
         var indices = new Dictionary<int, int>(instructions.Length);
         for (var index = 0; index < instructions.Length; index++) indices[instructions[index].Offset] = index;
-        var loops = Loops(instructions, indices);
+        var loops = _loops.Find(instructions, indices, copyBudget);
         if (loops.Count == 0) return [];
         // The element accesses a test of their counter's range ahead of a loop would prove; their arrays join its slots.
         var elementRanges = ranges?.Plan(controlFlow,
-            [.. loops.Select(static loop => new Arrays.CountedLoopSpan(loop.Head, loop.Condition, loop.Back, loop.Entries.Count == 0))]) ??
+            [.. loops.Select(static loop => new Arrays.CountedLoopSpan(loop.Head, loop.Condition, loop.Back, loop.Entries.Length == 0))]) ??
             ImmutableDictionary<int, Arrays.LoopElementRanges>.Empty;
         var blockOf = BlockOf(graph, indices);
-
-        var excluded = instructions
-            .Where(static instruction => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
-            .Select(static instruction => new Slot(instruction.Operation == CilOperation.LoadArgumentAddress,
-                ((CilOperand.Index)instruction.Operand).Value))
-            .ToHashSet();
-        // An argument a known-argument copy fixes to null throws at every access, which no test can spare.
-        if (body.MethodInstance?.KnownArguments is { } known)
-        {
-            excluded.UnionWith(known.Arguments.Where(static argument => argument.Value is KnownNull)
-                .Select(static argument => new Slot(true, argument.Index)));
-        }
-        var accesses = Accesses(controlFlow, excluded, blockOf);
+        var excluded = _untestable.Find(body);
+        var accesses = _accesses.Find(controlFlow, excluded, blockOf);
         if (accesses.Count == 0 && elementRanges.Count == 0) return [];
         // What the proofs already prove needs no test.
-        var proven = new HashSet<int>();
-        if (accesses.Any(static access => !access.Address)) proven.UnionWith(objects!.Plan(controlFlow));
-        if (accesses.Any(static access => access.Address)) proven.UnionWith(addresses!.Plan(controlFlow));
-        accesses.RemoveAll(access => proven.Contains(instructions[access.Index].Offset));
+        _unproven.Filter(controlFlow, accesses);
         if (accesses.Count == 0 && elementRanges.Count == 0) return [];
 
-        var stores = Stores(instructions);
-        DominatorTree? dominators = null;
-        DominatorTreeWalk? walk = null;
-        Dictionary<Slot, int[]>? storeBlocks = null;
+        var stores = _stores.Find(instructions);
+        StoreBlockIndex? storeIndex = null;
+        StoreBlockIndex StoreBlocks() => storeIndex ??= _indexer.Index(graph, stores, blockOf);
         var planned = ImmutableArray.CreateBuilder<InvariantSlotLoop>();
-        foreach (var (head, condition, back, entries, nested) in loops)
+        foreach (var loop in loops)
         {
-            var slots = new HashSet<Slot>();
-            var addressed = new HashSet<Slot>();
-            for (var at = First(accesses, head); at < accesses.Count && accesses[at].Index <= back; at++)
+            var chosen = _selector.Select(loop, accesses, stores, elementRanges.GetValueOrDefault(loop.Head), excluded);
+            var tested = ImmutableArray.CreateBuilder<InvariantSlot>(chosen.Slots.Length);
+            foreach (var slot in chosen.Slots)
             {
-                var access = accesses[at];
-                if (StoredIn(stores, access.Slot, head, back)) continue;
-                slots.Add(access.Slot);
-                if (access.Address) addressed.Add(access.Slot);
-            }
-            // A range test reads its arrays' lengths, so each is tested for null ahead of it; an array no test can spare
-            // (excluded) leaves the loop's ranges untested.
-            var range = elementRanges.GetValueOrDefault(head);
-            if (range is not null && range.Arrays.Any(array => excluded.Contains(new Slot(array.IsArgument, array.Index)))) range = null;
-            if (range is not null) slots.UnionWith(range.Arrays.Select(static array => new Slot(array.IsArgument, array.Index)));
-            if (slots.Count == 0) continue;
-            var tested = ImmutableArray.CreateBuilder<InvariantSlot>(slots.Count);
-            foreach (var slot in slots.OrderBy(static slot => slot.IsArgument).ThenBy(static slot => slot.Index))
-            {
-                if (addressed.Contains(slot))
+                if (_describer.Describe(body, slot, chosen.Addressed.Contains(slot), stores, StoreBlocks, blockOf[loop.Condition]) is { } test)
                 {
-                    if (Addressed(body, slot) is { } element) tested.Add(new InvariantSlot(slot.IsArgument, slot.Index, element, false));
-                    continue;
+                    tested.Add(test);
                 }
-                var storedPast = false;
-                if (stores.ContainsKey(slot))
-                {
-                    dominators ??= _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
-                    walk ??= DominatorTreeWalk.Of(graph, dominators);
-                    storeBlocks ??= StoreBlocks(walk, stores, blockOf);
-                    var conditionBlock = blockOf[condition];
-                    // The condition is reachable: the loop's instructions are entered only through it, and one of them
-                    // made an access.
-                    storedPast = walk.StrictlyDominatesAny(conditionBlock, storeBlocks[slot]);
-                }
-                tested.Add(new InvariantSlot(slot.IsArgument, slot.Index, null, storedPast));
             }
             if (tested.Count != 0)
             {
-                planned.Add(new InvariantSlotLoop(head, condition, back, [.. entries], tested.ToImmutable(), nested) { Ranges = range });
+                planned.Add(new InvariantSlotLoop(loop.Head, loop.Condition, loop.Back, loop.Entries, tested.ToImmutable(), loop.Nested)
+                {
+                    Ranges = chosen.Ranges,
+                });
             }
         }
         return planned.ToImmutable();
-    }
-
-    // The loops of the shape, within the budget: a branch back at `back` to `head`, `br condition` just before the head
-    // with the condition inside, and every other branch from outside into the loop a branch to its condition. Branches
-    // are sorted by target, so each loop finds the branches into it by binary search; a loop holds another where a branch
-    // inside it other than its own goes back to a point inside it.
-    private List<(int Head, int Condition, int Back, List<int> Entries, bool Nested)> Loops(
-        ImmutableArray<CilInstruction> instructions, Dictionary<int, int> indices)
-    {
-        var loops = new List<(int, int, int, List<int>, bool)>();
-        if (!instructions.Any(static instruction => instruction.Operation == CilOperation.Branch)) return loops;
-        var branches = Enumerable.Range(0, instructions.Length)
-            .Where(index => instructions[index].Operand is CilOperand.BranchTarget)
-            .Select(index => (Target: indices[((CilOperand.BranchTarget)instructions[index].Operand).Offset], Source: index))
-            .OrderBy(static branch => branch.Target)
-            .ToArray();
-        var emitted = LoopCopyCost.EmittedBefore(instructions);
-        for (var back = 2; back < instructions.Length; back++)
-        {
-            if (instructions[back] is not { Operand: CilOperand.BranchTarget { Offset: var headOffset } } ||
-                indices[headOffset] is var head && (head < 1 || head >= back) ||
-                instructions[head - 1] is not
-                { Operation: CilOperation.Branch, Operand: CilOperand.BranchTarget { Offset: var conditionOffset } } ||
-                indices[conditionOffset] is var condition && (condition <= head || condition > back) ||
-                emitted[back + 1] - emitted[head] > copyBudget)
-            {
-                continue;
-            }
-            var entries = new List<int>();
-            var nested = false;
-            var shaped = true;
-            for (var at = FirstTarget(branches, head); at < branches.Length && branches[at].Target <= back; at++)
-            {
-                var (target, source) = branches[at];
-                if (source >= head && source <= back)
-                {
-                    nested |= source != back && target <= source;
-                    continue;
-                }
-                if (target != condition)
-                {
-                    shaped = false;
-                    break;
-                }
-                if (source != head - 1) entries.Add(source);
-            }
-            if (shaped) loops.Add((head, condition, back, entries, nested));
-        }
-        return loops;
-    }
-
-    // The accesses the emitters check of a local or argument's value, by instruction index, in order.
-    private List<Access> Accesses(ValidatedControlFlowGraph controlFlow, HashSet<Slot> excluded, int[] blockOf)
-    {
-        var instructions = controlFlow.Graph.MethodBody.Instructions;
-        var found = new List<Access>();
-        StackValueOrigins? values = null;
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            var instruction = instructions[index];
-            if (!controlFlow.InstructionEntryStacks.TryGetValue(instruction.Offset, out var stack)) continue;
-            int depth;
-            bool address;
-            if (addresses is not null && !CilAddressAccesses.IsUnaligned(instructions, index) &&
-                CilAddressAccesses.Depths(instruction.Operation) is [var only] && stack[^only] == CliValueKind.ManagedAddress)
-            {
-                (depth, address) = (only, true);
-            }
-            else if (objects is not null && _objectAccesses.Of(instruction) is ({ } objectDepth, true) &&
-                stack[^objectDepth] == CliValueKind.ManagedReference)
-            {
-                (depth, address) = (objectDepth, false);
-            }
-            else
-            {
-                continue;
-            }
-            values ??= _origins.Analyze(controlFlow);
-            var producer = values.Producer(index, stack.Length - depth);
-            while (producer is { } duplicate && instructions[duplicate].Operation == CilOperation.Duplicate)
-            {
-                producer = values.Producer(duplicate, values.Producers[duplicate].Length - 1);
-            }
-            if (producer is { } load && blockOf[load] == blockOf[index] && Loaded(instructions[load]) is { } slot &&
-                !excluded.Contains(slot) &&
-                !(slot == (true, 0) && address == false && controlFlow.Graph.MethodBody.Method is { IsStatic: false }))
-            {
-                found.Add(new Access(index, slot, address));
-            }
-        }
-        return found;
-    }
-
-    // The type a managed address slot points at, when its declared type says, it is closed and it is no pointer.
-    private static CliTypeIdentity? Addressed(CilMethodBody body, Slot slot)
-    {
-        CliTypeIdentity? type;
-        if (!slot.IsArgument)
-        {
-            type = slot.Index < body.LocalSignatureTypes.Length ? body.LocalSignatureTypes[slot.Index] : null;
-        }
-        else if (body.MethodInstance is not { } method)
-        {
-            type = null;
-        }
-        else if (!method.Definition.IsStatic && slot.Index == 0)
-        {
-            // A value type's instance method takes its value's address as this.
-            return method.DeclaringType is { IsValueType: true, ContainsGenericParameters: false } declaring ? declaring : null;
-        }
-        else
-        {
-            var parameter = slot.Index - (method.Definition.IsStatic ? 0 : 1);
-            type = parameter < method.Signature.ParameterSignatureTypes.Length ? method.Signature.ParameterSignatureTypes[parameter] : null;
-        }
-        while (type is { Shape: CliTypeShape.Modified, ElementType: { } unmodified }) type = unmodified;
-        // A pointer is no type argument the mark can take.
-        return type is
-        {
-            Shape: CliTypeShape.ManagedByReference,
-            ElementType:
-            {
-                ContainsGenericParameters: false,
-                Shape: not (CliTypeShape.UnmanagedPointer or CliTypeShape.FunctionPointer),
-            } element,
-        }
-            ? element
-            : null;
-    }
-
-    // The indices of each slot's stores, in order.
-    private static Dictionary<Slot, List<int>> Stores(ImmutableArray<CilInstruction> instructions)
-    {
-        var stores = new Dictionary<Slot, List<int>>();
-        for (var index = 0; index < instructions.Length; index++)
-        {
-            if (Stored(instructions[index]) is not { } slot) continue;
-            if (!stores.TryGetValue(slot, out var at)) stores[slot] = at = [];
-            at.Add(index);
-        }
-        return stores;
     }
 
     // The block of each instruction, by index.
@@ -313,62 +138,4 @@ internal sealed class LoopInvariantSlotPlanner(
         }
         return blockOf;
     }
-
-    // The positions in the dominator tree's walk of the blocks that store each slot, sorted.
-    private static Dictionary<Slot, int[]> StoreBlocks(DominatorTreeWalk walk, Dictionary<Slot, List<int>> stores, int[] blockOf) =>
-        stores.ToDictionary(
-            static entry => entry.Key,
-            entry => entry.Value
-                .Select(index => blockOf[index])
-                .Where(walk.Covers)
-                .Select(walk.Position)
-                .Distinct()
-                .Order()
-                .ToArray());
-
-    private static bool StoredIn(Dictionary<Slot, List<int>> stores, Slot slot, int head, int back)
-    {
-        if (!stores.TryGetValue(slot, out var at)) return false;
-        var found = at.BinarySearch(head);
-        if (found < 0) found = ~found;
-        return found < at.Count && at[found] <= back;
-    }
-
-    private static int First(List<Access> accesses, int index)
-    {
-        var (low, high) = (0, accesses.Count);
-        while (low < high)
-        {
-            var middle = (low + high) / 2;
-            if (accesses[middle].Index < index) low = middle + 1;
-            else high = middle;
-        }
-        return low;
-    }
-
-    private static int FirstTarget((int Target, int Source)[] branches, int target)
-    {
-        var (low, high) = (0, branches.Length);
-        while (low < high)
-        {
-            var middle = (low + high) / 2;
-            if (branches[middle].Target < target) low = middle + 1;
-            else high = middle;
-        }
-        return low;
-    }
-
-    private static Slot? Loaded(CilInstruction instruction) => instruction switch
-    {
-        { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index local } => new(false, local.Value),
-        { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index argument } => new(true, argument.Value),
-        _ => null,
-    };
-
-    private static Slot? Stored(CilInstruction instruction) => instruction switch
-    {
-        { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index local } => new(false, local.Value),
-        { Operation: CilOperation.StoreArgument, Operand: CilOperand.Index argument } => new(true, argument.Value),
-        _ => null,
-    };
 }

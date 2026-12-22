@@ -28,7 +28,7 @@ internal sealed class RoslynLoopFinder : IRoslynLoopFinder
         // So few loops leave every instruction under the budget, and they are in the order of their jumps already.
         if (candidates.Count <= MaximumEnclosingLoops)
         {
-            return [.. candidates.Where(loop => !LoopEntries.EnteredElsewhere(layout.Sources, loop.Jump, loop.End))];
+            return [.. candidates.Where(loop => !EnteredElsewhere(layout.Sources, loop.Jump, loop.End))];
         }
 
         // The shortest first, so an instruction's innermost loops take its budget. A loop entered elsewhere still takes
@@ -39,10 +39,21 @@ internal sealed class RoslynLoopFinder : IRoslynLoopFinder
         {
             if (depths.Deepest(loop.Jump, loop.End) >= MaximumEnclosingLoops) continue;
             depths.Enter(loop.Jump, loop.End);
-            if (!LoopEntries.EnteredElsewhere(layout.Sources, loop.Jump, loop.End)) loops.Add(loop);
+            if (!EnteredElsewhere(layout.Sources, loop.Jump, loop.End)) loops.Add(loop);
         }
         loops.Sort(static (left, right) => left.Jump.CompareTo(right.Jump));
         return loops;
+    }
+
+    // A branch from outside the loop (before its entry jump, or after its backward branch) lands in its body or test:
+    // the loop has a second way in, so a value computed ahead of its entry jump is not ready on every path.
+    private static bool EnteredElsewhere(Dictionary<int, List<int>> sources, int jump, int end)
+    {
+        for (var index = jump + 1; index <= end; index++)
+        {
+            if (sources.TryGetValue(index, out var from) && from.Any(source => source < jump || source > end)) return true;
+        }
+        return false;
     }
 
     private static RoslynLoop? Candidate(MethodBranchLayout layout, int jump)

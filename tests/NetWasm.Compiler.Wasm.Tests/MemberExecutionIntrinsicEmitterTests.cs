@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
 using System.Reflection;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
@@ -1158,6 +1159,113 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             instruction.Opcode is WasmOpcodes.I32Store or WasmOpcodes.Prefixed);
     }
 
+    // A struct's field is read from its box's contents, after the box's type is checked.
+    [Fact]
+    public void AStructsFieldIsReadFromItsCheckedBox()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var point = Type("Point", valueType: true);
+        var field = Field("X", CliTypeIdentity.FromStackKind(CliValueKind.I4), point);
+        var request = fixture.Request(RuntimeIntrinsic.MemberReadField, members: Members(field: field));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        Assert.Contains((request.Local(1, CliValueKind.ManagedReference), point), fixture.TypeValidator.Requests);
+    }
+
+    // A struct is written from the value's checked box, the field's address first and the box's contents second.
+    [Fact]
+    public void AStructIsWrittenFromTheValuesCheckedBox()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var point = Type("Point", valueType: true);
+        var field = Field("Origin", point, Type("Shape"));
+        var request = fixture.Request(RuntimeIntrinsic.MemberWriteField, members: Members(field: field));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var value = request.Local(2, CliValueKind.ManagedReference);
+        Assert.Contains((value, point), fixture.TypeValidator.Requests);
+        var code = fixture.Code;
+        var source = code.LastIndexOf(Local(WasmOpcodes.LocalGet, value));
+        var destination = code.LastIndexOf(Local(WasmOpcodes.LocalGet, request.Local(1, CliValueKind.ManagedReference)));
+        Assert.True(destination < source);
+        Assert.Contains(code[source..], instruction => instruction.Opcode is WasmOpcodes.I32Store or WasmOpcodes.Prefixed);
+    }
+
+    // A struct's own field is written through its box, checked against the struct.
+    [Fact]
+    public void AStructsFieldIsWrittenThroughItsCheckedBox()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var point = Type("Point", valueType: true);
+        var request = fixture.Request(RuntimeIntrinsic.MemberWriteField,
+            members: Members(field: Field("X", CliTypeIdentity.FromStackKind(CliValueKind.I4), point)));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        Assert.Contains((request.Local(1, CliValueKind.ManagedReference), point), fixture.TypeValidator.Requests);
+    }
+
+    // A reference written to a field of a type other than object is checked against the type first, unless it is null.
+    [Fact]
+    public void AReferenceIsCheckedAgainstItsFieldsType()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var animal = Type("Animal");
+        var field = Field("Pet", animal, Type("Owner"));
+        var request = fixture.Request(RuntimeIntrinsic.MemberWriteField, members: Members(field: field));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var code = fixture.Code;
+        var value = Local(WasmOpcodes.LocalGet, request.Local(2, CliValueKind.ManagedReference));
+        var typeId = code.IndexOf(WasmInstruction.WithOperand(WasmOpcodes.I32Constant,
+            WasmInstructionOperand.Signed(fixture.Layouts.GetObjectLayout(animal).TypeId)));
+        Assert.Equal(value, code[typeId - 1]);
+        Assert.Equal([WasmOpcodes.I32EqualZero, WasmOpcodes.I32EqualZero, WasmOpcodes.If],
+            code[(typeId - 4)..(typeId - 1)].Select(instruction => instruction.Opcode));
+        Assert.Contains(ManagedExceptionKind.InvalidCast, fixture.Exceptions.Kinds);
+        Assert.True(typeId < code.LastIndexOf(value));
+    }
+
+    // Cases come in their fields' name order, whatever order the plan holds them in.
+    [Fact]
+    public void WriteCasesComeInNameOrder()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var number = CliTypeIdentity.FromStackKind(CliValueKind.I4);
+        var (first, second) = (Field("A", number, Type("Owner")), Field("B", number, Type("Other")));
+        var plan = Members() with
+        {
+            Fields = ImmutableDictionary<string, FieldInstanceModel>.Empty.Add(second.CanonicalName, second).Add(first.CanonicalName, first),
+        };
+
+        Create(fixture).Emit(fixture.Request(RuntimeIntrinsic.MemberWriteField, members: plan), fixture.Writer);
+
+        Assert.Equal([number, number], fixture.TypeValidator.Requests.Select(entry => entry.Type));
+    }
+
+    // A struct's constructor runs on its box's contents.
+    [Fact]
+    public void AStructsConstructorRunsOnItsBoxesContents()
+    {
+        var fixture = new ExpressionIntrinsicEmissionFixture(false);
+        var constructor = TypedMethod(".ctor", CliTypeIdentity.FromStackKind(CliValueKind.Void), Type("Point", valueType: true),
+            isStatic: false);
+        var request = fixture.Request(RuntimeIntrinsic.MemberExecuteMethod, members: Members(constructor));
+
+        Create(fixture).Emit(request, fixture.Writer);
+
+        var code = fixture.Code;
+        var call = code.IndexOf(Local(WasmOpcodes.Call, 71));
+        Assert.Equal([Local(WasmOpcodes.LocalGet, request.Local(0, CliValueKind.ManagedReference)).Opcode, WasmOpcodes.I32Constant, WasmOpcodes.I32Add],
+            code[(call - 3)..call].Select(instruction => instruction.Opcode));
+    }
+
+    private static FieldInstanceModel Field(string name, CliTypeIdentity type, CliTypeIdentity owner) => new(
+        new FieldDefinitionModel(EmitterTestSupport.InstanceFieldKey, EmitterTestSupport.TypeKey, name, type, false), owner, type);
+
     private static int AllocationCall(
         ExpressionIntrinsicEmissionFixture fixture,
         RuntimeIntrinsicEmissionRequest request,
@@ -1183,8 +1291,9 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             var payloads = new BoxPayloadAddressEmitter(fixture.Layouts, fixture.Scalars, _addresses);
             var locations = new MemberFieldLocationEmitter(fixture.Layouts, fixture.Scalars, _addresses, fixture.Scalars,
                 fixture);
+            var allocationCalls = new ObjectAllocationCallEmitter(_addresses, new RuntimeImportCallEmitter(fixture.Imports));
             var allocator = new MemberObjectAllocator(fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions,
-                fixture.Roots);
+                fixture.Roots, allocationCalls);
             var results = new MemberResultBoxEmitter(fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses,
                 fixture.Imports, fixture.Exceptions);
             var nullable = new MemberNullableResultEmitter(fixture);
@@ -1196,7 +1305,7 @@ public sealed class MemberExecutionIntrinsicEmitterTests
             yield return (typeof(MemberFieldLocationEmitter),
                 [fixture.Layouts, fixture.Scalars, _addresses, fixture.Scalars, fixture]);
             yield return (typeof(MemberObjectAllocator),
-                [fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions, fixture.Roots]);
+                [fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions, fixture.Roots, allocationCalls]);
             yield return (typeof(MemberResultBoxEmitter),
                 [fixture.Layouts, fixture.Scalars, fixture.Layouts, _addresses, fixture.Imports, fixture.Exceptions]);
             yield return (typeof(MemberNullableResultEmitter), [fixture]);

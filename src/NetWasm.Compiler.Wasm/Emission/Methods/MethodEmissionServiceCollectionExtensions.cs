@@ -13,6 +13,7 @@ using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
 
 using NetWasm.Compiler.Wasm.Units;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
 namespace NetWasm.Compiler.Wasm.Emission.Methods;
 
@@ -37,6 +38,8 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IManagedMethodEmissionMetricProjector,
             ManagedMethodEmissionMetricProjector>();
         services.AddSingleton<IManagedHeapSampler, ManagedHeapSampler>();
+        services.AddSingleton<IExceptionGroupCodeReader, ExceptionGroupCodeReader>();
+        services.AddSingleton<ISequenceRegionReader, SequenceRegionReader>();
         services.AddSingleton<IExceptionGroupEnumerator, ExceptionGroupEnumerator>();
         services.AddSingleton<IFilterEmissionCountMerger,
             FilterEmissionCountMerger>();
@@ -52,6 +55,9 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IValueFrameSlotAlignmentResolver, SimdValueFrameSlotAlignmentResolver>();
         services.AddSingleton<IValueFrameLayoutPlanner, ValueFrameLayoutPlanner>();
         services.AddSingleton<IValueFrameReferenceMapPlanner, ValueFrameReferenceMapPlanner>();
+        services.AddSingleton<IRootSourceRemover, RootSourceRemover>();
+        services.AddSingleton<IFrameRootExcluder, FrameRootExcluder>();
+        services.AddSingleton<ILaneRootExcluder, LaneRootExcluder>();
         services.AddSingleton<FilterEnvironmentLayoutPlanner>();
         services.AddSingleton<IFilterEnvironmentLayoutPlanner>(provider =>
             provider.GetRequiredService<FilterEnvironmentLayoutPlanner>());
@@ -70,23 +76,28 @@ internal static class MethodEmissionServiceCollectionExtensions
             StackTraceFrameExitEmitter>();
         services.AddSingleton<IMethodFrameEntryEmitter, MethodFrameEntryEmitter>();
         services.AddSingleton<IValueFrameEntryEmitter, ValueFrameEntryEmitter>();
-        services.AddSingleton<ITerminalBranchValueFramePlanner, TerminalBranchValueFramePlanner>();
+        services.AddSingleton<ITerminalBranchValueFramePlanner>(static provider =>
+            TerminalBranchValueFramePlannerFactory.Create(provider.GetRequiredService<IArgumentSignatureTypeResolver>()));
         services.AddSingleton<ITerminalBranchValueFrameEmitter, TerminalBranchValueFrameEmitter>();
         services.AddSingleton<IMethodFrameExitEmitter, MethodFrameExitEmitter>();
-        services.AddSingleton<IInstructionStackEffectResolver, InstructionStackEffectResolver>();
-        services.AddSingleton<IFieldByteRangeReader, FieldByteRangeReader>();
+        services.AddSingleton<IStackEffectResolver, InstructionStackEffectResolver>();
         services.AddSingleton<IReturnBufferAddressUseClassifier, ReturnBufferAddressUseClassifier>();
         services.AddSingleton<IReturnedLocalReader, ReturnedLocalReader>();
+        services.AddSingleton<IFilterBodyReader, FilterBodyReader>();
+        services.AddSingleton<IFilterCaptureFinder, FilterCaptureFinder>();
         services.AddSingleton<IReturnedLocalFillProver, ReturnedLocalFillProver>();
         services.AddSingleton<IReturnBufferLocalFinder, ReturnBufferLocalFinder>();
         services.AddSingleton<ManagedMethodEmitter>();
         services.AddSingleton<IAuthoritativeRootSourceSelector, AuthoritativeRootSourceSelector>();
         services.AddSingleton<IAuthoritativeRootLayoutPlanner, AuthoritativeRootLayoutPlanner>();
         services.AddSingleton<IStructuredBlockPredecessorReader, StructuredBlockPredecessorReader>();
+        services.AddSingleton<IDeferredRootSelector, DeferredRootSelector>();
         services.AddSingleton<IRootClearElisionPlanner, RootClearElisionPlanner>();
         services.AddSingleton<IRootFrameEntryClearPlanner, RootFrameEntryClearPlanner>();
         services.AddSingleton<IFallbackPublicationClassifier, FallbackPublicationClassifier>();
-        services.AddSingleton<ILazyRootFramePlanner, LazyRootFramePlanner>();
+        services.AddSingleton<ILazyRootFramePlanner>(provider => LazyRootFramePlannerFactory.Create(
+            provider.GetRequiredService<IRootClearElisionPlanner>(),
+            provider.GetRequiredService<IFallbackPublicationClassifier>()));
         services.AddSingleton<ILazyRootFrameEmitter, LazyRootFrameEmitter>();
         services.AddSingleton<IRootValueElisionPlanner, RootValueElisionPlanner>();
         services.AddSingleton<IInstructionCountingWriterFactory,
@@ -134,6 +145,9 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<ExceptionRegionEmitter>();
         services.AddSingleton<IExceptionRegionEmitter>(provider =>
             provider.GetRequiredService<ExceptionRegionEmitter>());
+        services.AddSingleton<IDispatcherBlockOrderer, DispatcherBlockOrderer>();
+        services.AddSingleton<IDispatcherTableAdmission, DispatcherTableAdmission>();
+        services.AddSingleton<IDispatcherTransitionPlanner, DispatcherTransitionPlanner>();
         services.AddSingleton<IDispatcherBranchTablePlanner,
             DispatcherBranchTablePlanner>();
         services.AddSingleton<IControlFlowDispatcherEmitter,

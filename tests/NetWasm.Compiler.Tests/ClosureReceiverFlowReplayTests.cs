@@ -1004,12 +1004,13 @@ public sealed class ClosureReceiverFlowReplayTests
         return (flow, new WeakReference(ledger));
     }
 
-    private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(Unused<ICalledMethodResolver>(),
-        Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
-        Unused<ITypeRelationshipClassifier>(), Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(),
-        Unused<IRuntimeWrittenFields>(),
-        Unused<IReflectionObjectBounds>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
-        Unused<IReceiverFlowInlineArrays>(), Unused<IReceiverFlowBaseTypes>(), Unused<ITypeIdentityResolver>());
+    private static ReceiverFlowServices Services(IRuntimeIntrinsicRegistry? intrinsics = null) => new(
+        new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(),
+            Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>()),
+        Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
+        Unused<ITypeRelationshipKeyResolver>(), intrinsics ?? Unused<IRuntimeIntrinsicRegistry>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
 
     // A build that applies a body asks whether its method is an intrinsic.
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry

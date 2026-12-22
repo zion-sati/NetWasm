@@ -48,7 +48,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
                     layouts,
                     CreateArgumentTypes(program),
                     CreateArgumentSignatureTypes(program),
-                    new ExceptionGroupEnumerator()),
+                    ExceptionGroupShapes.Captures()),
             }
             .Cast<IFilterEnvironmentLayoutPlanner>()
             .Single();
@@ -84,7 +84,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
                     layouts,
                     CreateArgumentTypes(program),
                     CreateArgumentSignatureTypes(program),
-                    new ExceptionGroupEnumerator()),
+                    ExceptionGroupShapes.Captures()),
             }
             .Cast<IFilterEnvironmentLayoutPlanner>()
             .Single();
@@ -151,7 +151,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
                     layouts,
                     CreateArgumentTypes(program),
                     CreateArgumentSignatureTypes(program),
-                    new ExceptionGroupEnumerator()),
+                    ExceptionGroupShapes.Captures()),
             }
             .Cast<IFilterEnvironmentLayoutPlanner>()
             .Single();
@@ -200,7 +200,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
                     layouts,
                     CreateArgumentTypes(program),
                     new ValueTypeArgumentSignatureResolver(valueType),
-                    new ExceptionGroupEnumerator()),
+                    ExceptionGroupShapes.Captures()),
             }
             .Cast<IFilterEnvironmentLayoutPlanner>()
             .Single();
@@ -245,7 +245,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
             layouts,
             new FixedArgumentTypeResolver(CliValueKind.ManagedAddress),
             new ValueTypeArgumentSignatureResolver(valueType),
-            new ExceptionGroupEnumerator());
+            ExceptionGroupShapes.Captures());
 
         var result = planner.Create(structured, new ValueFrameLayout(0, [], [], [], []), EmptyRootMap());
 
@@ -295,7 +295,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
             layouts,
             CreateArgumentTypes(program),
             CreateArgumentSignatureTypes(program),
-            new ExceptionGroupEnumerator());
+            ExceptionGroupShapes.Captures());
 
         var result = planner.Create(
             structured,
@@ -354,7 +354,7 @@ public sealed class FilterEnvironmentLayoutPlannerTests
             layouts,
             CreateArgumentTypes(program),
             CreateArgumentSignatureTypes(program),
-            new ExceptionGroupEnumerator());
+            ExceptionGroupShapes.Captures());
 
         var result = planner.Create(
             structured,

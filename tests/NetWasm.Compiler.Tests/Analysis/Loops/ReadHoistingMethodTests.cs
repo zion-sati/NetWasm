@@ -64,7 +64,7 @@ public sealed class ReadHoistingMethodTests
     public void TheMethodKeepsItsBodyLayoutAndFieldEffects()
     {
         var body = Body([Op(CilOperation.Return)]);
-        var effects = new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running)
+        var effects = new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new Facts(), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder())
             .Create(body);
 
         var method = Method(body, effects);
@@ -98,7 +98,7 @@ public sealed class ReadHoistingMethodTests
             Method(body with { Method = instance, MethodInstance = Of(Pair) }).SlotType((true, 0)));
         Assert.Null(Method(body with { Method = instance }).SlotType((true, 0)));
         Assert.Equal(Holder, Method(body with { Method = instance, MethodInstance = Of(Pair) }).SlotType((true, 1)));
-        Assert.Equal(Holder, Method(body with { MethodInstance = Of(Pair) }).SlotType((true, 0)));
+        Assert.Equal(Holder, Method(body with { MethodInstance = new(body.Method, Pair, [], body.Method.Signature) }).SlotType((true, 0)));
     }
 
     [Fact]
@@ -111,12 +111,12 @@ public sealed class ReadHoistingMethodTests
     }
 
     [Fact]
-    public void TheNextInstructionSkipsNops()
+    public void TheMethodReadsItsInstructionsPastNops()
     {
         var method = Method(Body([Arg(0), Op(CilOperation.Nop), Op(CilOperation.Nop), ReadCount, Op(CilOperation.Nop)]));
 
-        Assert.Equal(3, method.NextAfterNops(0));
-        Assert.Equal(5, method.NextAfterNops(3));
+        Assert.Equal(3, method.Sequence.Next(0));
+        Assert.Equal(5, method.Sequence.Next(3));
     }
 
     // Every instruction of the loop after the entry jump: the first rare, the rest not.

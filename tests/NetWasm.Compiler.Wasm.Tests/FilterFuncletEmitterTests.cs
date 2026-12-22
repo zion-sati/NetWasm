@@ -10,6 +10,7 @@ using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
+using NetWasm.Compiler.Wasm.Emission.StructResults;
 using NetWasm.Compiler.Wasm.Encoding;
 
 namespace NetWasm.Compiler.Wasm.Tests;
@@ -34,7 +35,7 @@ public sealed class FilterFuncletEmitterTests
         var layouts = new RecordingLayoutProvider(WasmTargetLayout.For(target));
         var emitter = ThroughContract(new FilterFuncletEmitter(
             layouts, valueFrames, new ExceptionPayloadBlockEmitter(layouts),
-            new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier())));
+            new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()), new NetWasm.Compiler.Wasm.Emission.Methods.FilterBodyReader()));
         var environment = new FilterEnvironmentLayout(64, 48, 0, []);
         MethodEmissionContext? emittedContext = null;
         var sequence = new FilterSequenceEmitterAdapter((_, _, _, context) =>
@@ -59,6 +60,37 @@ public sealed class FilterFuncletEmitterTests
         Assert.Equal(1, emittedContext.ValueFrame);
         Assert.Same(environment, emittedContext.FilterEnvironment);
         Assert.NotEmpty(emission.Body);
+    }
+
+    // The locals returned fields move through follow the funclet's others, in the plan's order.
+    [Fact]
+    public void TheFuncletDeclaresItsCallsScratchLocals()
+    {
+        var context = EmitWith(new ScratchKinds(CliValueKind.I4, CliValueKind.I8, CliValueKind.I4), new RecordingValueFramePlanner(NoStorage),
+            CreateFilterMethod(new FakeProgram()));
+
+        var integers = context.StructResultLocals.ByKind[CliValueKind.I4];
+        Assert.Equal([integers[0], integers[0] + 2], integers);
+        Assert.Equal([integers[0] + 1], context.StructResultLocals.ByKind[CliValueKind.I8]);
+    }
+
+    // A method's frame is planned once for its filters, and again for another plan of its members or its native calls.
+    [Fact]
+    public void AMethodsFrameIsPlannedOncePerPlan()
+    {
+        var frames = new RecordingValueFramePlanner(NoStorage);
+        var method = CreateFilterMethod(new FakeProgram());
+        var scratch = new ScratchKinds();
+
+        EmitWith(scratch, frames, method);
+        EmitWith(scratch, frames, method);
+        Assert.Equal(1, frames.Count);
+        EmitWith(scratch, frames, method, MemberExecutionPlan.Empty);
+        Assert.Equal(2, frames.Count);
+        EmitWith(scratch, frames, method, MemberExecutionPlan.Empty, NativeImportPlan.Empty);
+        Assert.Equal(3, frames.Count);
+        EmitWith(scratch, frames, method, MemberExecutionPlan.Empty, NativeImportPlan.Empty);
+        Assert.Equal(3, frames.Count);
     }
 
     [Fact]
@@ -103,7 +135,7 @@ public sealed class FilterFuncletEmitterTests
 layouts,
             CreateValueFrameLayoutPlanner(program, layouts),
             new ExceptionPayloadBlockEmitter(layouts),
-            new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()));
+            new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()), new NetWasm.Compiler.Wasm.Emission.Methods.FilterBodyReader());
         var emission = ((IFilterFuncletEmitter)emitter).Emit(
                     new FilterFunclet(1,
             new ManagedMethodIdentity("test-filter"), method, clause),
@@ -176,7 +208,7 @@ layouts,
             layouts,
             CreateValueFrameLayoutPlanner(program, layouts),
             new ExceptionPayloadBlockEmitter(layouts),
-            writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()));
+            writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()), new NetWasm.Compiler.Wasm.Emission.Methods.FilterBodyReader());
 
         emitter.Emit(
             new FilterFunclet(
@@ -251,7 +283,7 @@ layouts,
             layouts,
             CreateValueFrameLayoutPlanner(program, layouts),
             new ExceptionPayloadBlockEmitter(layouts),
-            writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()));
+            writers, new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()), new NetWasm.Compiler.Wasm.Emission.Methods.FilterBodyReader());
 
         ((IFilterFuncletEmitter)emitter).Emit(
             new FilterFunclet(
@@ -321,6 +353,36 @@ layouts,
                 CreateSequence()));
     }
 
+    private static readonly ValueFrameLayout NoStorage = new(0, [], [], [], []);
+
+    private static MethodEmissionContext EmitWith(ScratchKinds scratch, RecordingValueFramePlanner frames, StructuredMethod method,
+        MemberExecutionPlan? members = null, NativeImportPlan? imports = null)
+    {
+        var layouts = new RecordingLayoutProvider(WasmTargetLayout.Wasm32);
+        MethodEmissionContext? emitted = null;
+        ThroughContract(new FilterFuncletEmitter(layouts, frames, new ExceptionPayloadBlockEmitter(layouts),
+            new GeneratedFunctionWriterFactory(), scratch, new FilterBodyReader())).Emit(
+            new FilterFunclet(1, new ManagedMethodIdentity("test-filter"), method, CreateFilterClause(StructuredSequence.Empty)),
+            CreateEnvironment(rootFrameOffset: 0),
+            EmptyRootMap(),
+            new FilterSequenceEmitterAdapter((_, _, _, context) =>
+            {
+                emitted = context;
+                return new ManagedMethodSequenceEmission([]);
+            }),
+            members,
+            nativeImports: imports);
+        return emitted!;
+    }
+
+    private sealed class ScratchKinds(params CliValueKind[] kinds) : IStructResultScratchPlanner
+    {
+        public ImmutableArray<CliValueKind> Plan(StructuredMethodHeader header, MemberExecutionPlan? memberExecution = null) => [];
+
+        public ImmutableArray<CliValueKind> Plan(IEnumerable<CilInstruction> instructions, MemberExecutionPlan? memberExecution = null) =>
+            [.. kinds];
+    }
+
     private static IFilterFuncletEmitter ThroughContract(IFilterFuncletEmitter emitter) => emitter;
 
     private static IFilterFuncletEmitter CreateEmitter(WasmTarget target)
@@ -333,7 +395,7 @@ layouts,
 layouts,
                 CreateValueFrameLayoutPlanner(program, layouts),
                 new ExceptionPayloadBlockEmitter(layouts),
-                new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier())),
+                new GeneratedFunctionWriterFactory(), new NetWasm.Compiler.Wasm.Emission.StructResults.StructResultScratchPlanner(new NetWasm.Compiler.Wasm.Emission.StructResults.NullStructResultClassifier()), new NetWasm.Compiler.Wasm.Emission.Methods.FilterBodyReader()),
         }.Cast<IFilterFuncletEmitter>().Single();
     }
 
@@ -341,6 +403,7 @@ layouts,
     {
         public MemberExecutionPlan? MemberExecution { get; private set; }
         public StructuredMethod? Method { get; private set; }
+        public int Count { get; private set; }
 
         public ValueFrameLayout Create(
             StructuredMethod method,
@@ -356,6 +419,7 @@ layouts,
             ReturnBufferLocal? returnBufferLocal = null,
             StructConventionStorage? structConventions = null)
         {
+            Count++;
             Method = method;
             MemberExecution = memberExecution;
             return result;

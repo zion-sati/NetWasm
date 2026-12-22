@@ -5,7 +5,9 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Awaits;
 using NetWasm.TestInfrastructure;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 
 namespace NetWasm.Compiler.Metadata.Tests.RuntimeAsync;
 
@@ -51,7 +53,7 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
     public void TheEntryCallsTheBodyInsideItsCatchAndOutsideItForAVirtualDirectCall(bool isStatic, bool isVirtual)
     {
         var (method, body) = Pair(0x06000001, isStatic, [Identity("System.String")], isVirtual);
-        var entry = new RuntimeAsyncEntryBuilder(() => _members, new Repository(method.Definition, body), new CilBodyLayout(),
+        var entry = new RuntimeAsyncEntryBuilder(() => _members, new RuntimeAsyncBodyResolver(new Repository(method.Definition, body)), new CilBodyLayout(),
             new RuntimeAsyncCatchEmitter(() => _members), new Symbols()).Build(method);
 
         var instructions = entry.Instructions;
@@ -85,19 +87,19 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
     {
         var (method, body) = Pair(0x06000002, true, [Identity("System.String")]);
         var methods = new Repository(method.Definition, body);
-        var bodyInstance = RuntimeAsyncBodies.For(methods, method);
+        var bodyInstance = new RuntimeAsyncBodyResolver(methods).Resolve(method);
 
-        Assert.Equal("method", Assert.Throws<ArgumentException>(() => RuntimeAsyncBodies.For(methods, bodyInstance)).ParamName);
-        Assert.Equal("body", Assert.Throws<ArgumentException>(() => RuntimeAsyncBodies.Of(methods, method)).ParamName);
+        Assert.Equal("method", Assert.Throws<ArgumentException>(() => new RuntimeAsyncBodyResolver(methods).Resolve(bodyInstance)).ParamName);
+        Assert.Equal("body", Assert.Throws<ArgumentException>(() => new RuntimeAsyncOwnerResolver(methods).Resolve(method)).ParamName);
         Assert.Equal("resumer", Assert.Throws<ArgumentException>(() => new RuntimeAsyncResumerBodyBuilder(methods).Build(method)).ParamName);
-        Assert.Equal(method.Definition, RuntimeAsyncBodies.Of(methods, bodyInstance).Definition);
+        Assert.Equal(method.Definition, new RuntimeAsyncOwnerResolver(methods).Resolve(bodyInstance).Definition);
     }
 
     [Fact]
     public void TheBodyTakesItsModeFromItsLastArgumentAndHasNoCatch()
     {
         var (method, body) = Pair(0x06000002, true, [Identity("System.String")]);
-        var bodyInstance = RuntimeAsyncBodies.For(new Repository(method.Definition, body), method);
+        var bodyInstance = new RuntimeAsyncBodyResolver(new Repository(method.Definition, body)).Resolve(method);
         var source = new CilMethodBody(method.Definition, 1, [],
         [
             new(0, 1, CilOperation.Return, new CilOperand.None()),
@@ -124,7 +126,7 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
     {
         var (method, body) = Pair(0x06000005, true, []);
         var methods = new Repository(method.Definition, body);
-        var bodyInstance = RuntimeAsyncBodies.For(methods, method);
+        var bodyInstance = new RuntimeAsyncBodyResolver(methods).Resolve(method);
         var source = new CilMethodBody(method.Definition, 1, [],
         [
             new(0, 1, CilOperation.Call, new CilOperand.MethodInstance(CompletedTask())),
@@ -134,7 +136,7 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
         { MethodInstance = method };
 
         var lowered = Builder(methods).Build(bodyInstance, source);
-        var entry = new RuntimeAsyncEntryBuilder(() => _members, methods, new CilBodyLayout(),
+        var entry = new RuntimeAsyncEntryBuilder(() => _members, new RuntimeAsyncBodyResolver(methods), new CilBodyLayout(),
             new RuntimeAsyncCatchEmitter(() => _members), new Symbols()).Build(method);
 
         Assert.Empty(lowered.ExceptionRegions);
@@ -210,9 +212,9 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
 
     private static MethodInstanceModel Instance(MethodDefinitionModel definition) => new(definition, Owner, [], definition.Signature);
 
-    private RuntimeAsyncBodyBuilder Builder(IMethodRepository methods) => new(() => _members, () => _frames, _definitions,
+    private IRuntimeAsyncBodyBuilder Builder(IMethodRepository methods) => RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions,
         new CilBodyLayout(), new Symbols(), methods, _fields, new MetadataStackTypeResolver(_definitions),
-        new AnyRuntimeAsyncMethodMaySuspend(), Selector(), new RuntimeAsyncDirectSiteEmitter(() => _members, methods, new SeparateRuntimeAsyncBodies()));
+        new AnyRuntimeAsyncMethodMaySuspend(), Selector(), new RuntimeAsyncDirectSiteEmitter(() => _members, new RuntimeAsyncBodyResolver(methods), new SeparateRuntimeAsyncBodies()));
 
     private RuntimeAsyncActivationGuardSelector Selector() => new(
         new SelfGuardedActivation(() => _members, new RuntimeAsyncCatchEmitter(() => _members)), new EntryGuardedBody());
@@ -250,9 +252,10 @@ public sealed class RuntimeAsyncSeparateBodyTests : IDisposable
         { MethodInstance = caller };
 
         Assert.True(new RuntimeAsyncSuspensionFacts(
-            new Sources(_ => throw new CompilerException(new(DiagnosticCode.UnsupportedMetadata, "unreadable"))), () => _members)
-            .CanSuspend(caller));
-        Assert.True(new RuntimeAsyncSuspensionFacts(new Sources(_ => unnamed), () => _members).CanSuspend(caller));
+            new Sources(_ => throw new CompilerException(new(DiagnosticCode.UnsupportedMetadata, "unreadable"))), () => _members,
+            RuntimeAsyncAwaitClassifierFactory.Create()).CanSuspend(caller));
+        Assert.True(new RuntimeAsyncSuspensionFacts(new Sources(_ => unnamed), () => _members,
+            RuntimeAsyncAwaitClassifierFactory.Create()).CanSuspend(caller));
     }
 
     private sealed class Sources(Func<MethodInstanceModel, CilMethodBody> read) : IRuntimeAsyncSourceReader

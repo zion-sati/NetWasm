@@ -8,6 +8,7 @@ using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Analysis.NullChecks;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -369,24 +370,27 @@ public sealed class DeadLoopEliminatorTests
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var forests = new LoopNestForestBuilder();
         var classifiers = Classifiers(program);
-        var effects = new LoopEffectSummarizer(program, program, program);
+        var effects = new LoopEffectSummarizer(program, program, new StaticFieldOwnerReader(program));
         var slots = new SlotAccessReader();
         var writes = new LoopWriteSummarizer(slots);
         var finishes = new LoopFinishReader(Prover(writes, slots), new ComparedValueRangesFactory(KindRanges()));
-        var initialized = new InitializedLoopFinder(program);
+        var initialized = new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(program));
         var exits = new UniqueExitBlockFinder();
+        var methods = new LoopMethodBuilder();
 
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(null!, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, null!, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, null!, forests, classifiers, effects, finishes, initialized, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, null!, classifiers, effects, finishes, initialized, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, null!, finishes, initialized, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, null!, initialized, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, null!, exits, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, null!, writes, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, null!, slots, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, null!, true));
-        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, null!, effects, finishes, initialized, exits, writes, slots, true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(null!, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, null!, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, null!, forests, classifiers, effects, finishes, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, null!, classifiers, effects, finishes, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, null!, finishes, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, null!, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, null!, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, null!, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, null!, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, null!, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, slots, null!, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, null!, effects, finishes, initialized, exits, writes, slots, methods, new CilSlotLivenessAnalyzer(new SlotAccessReader()), true));
+        Assert.Throws<ArgumentNullException>(() => new DeadLoopEliminator(graphs, stacks, dominance, forests, classifiers, effects, finishes, initialized, exits, writes, slots, methods, null!, true));
         Assert.Throws<ArgumentNullException>(() => Eliminator().Rewrite(null!));
     }
 
@@ -442,9 +446,9 @@ public sealed class DeadLoopEliminatorTests
         var slots = new SlotAccessReader();
         var writes = new LoopWriteSummarizer(slots);
         return new(Graphs(), Validator(), dominance, new LoopNestForestBuilder(), Classifiers(program),
-            new LoopEffectSummarizer(program, program, program),
-            new LoopFinishReader(Prover(writes, slots), new ComparedValueRangesFactory(KindRanges())), new InitializedLoopFinder(program),
-            new UniqueExitBlockFinder(), writes, slots, enabled);
+            new LoopEffectSummarizer(program, program, new StaticFieldOwnerReader(program)),
+            new LoopFinishReader(Prover(writes, slots), new ComparedValueRangesFactory(KindRanges())), new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(program)),
+            new UniqueExitBlockFinder(), writes, slots, new LoopMethodBuilder(), new CilSlotLivenessAnalyzer(slots), enabled);
     }
 
     private static InstructionEffectClassifierFactory Classifiers(Program program) =>
@@ -456,13 +460,13 @@ public sealed class DeadLoopEliminatorTests
         var constants = new IntegerConstantReader();
         var operands = new OperandPairReader(constants);
         return new FiniteLoopProver(writes, new LoopExitTestReader(operands), new CounterStepReader(operands, constants, slots), constants,
-            slots);
+            slots, new SlotDeclaredTypeReader(new ArgumentTypeReader()));
     }
 
     private static IControlFlowGraphBuilder Graphs() => new ControlFlowGraphBuilderFactory().Create();
 
     private static IntegerRangeAnalysis KindRanges() =>
-        new(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance);
+        IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance);
 
     private static ITypedStackValidator Validator()
     {

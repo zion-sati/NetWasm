@@ -53,9 +53,9 @@ internal sealed class UnitQueryReplayer(
     IManagedExceptionObjectProvider exceptions,
     ITypeDescriptorSource typeDescriptors,
     ITypeDefinitionResolver typeDefinitions,
-    IFieldRepository fieldDefinitions) : IUnitQueryReplayer
+    IFieldRepository fieldDefinitions,
+    IUnitTypeResolver typeResolver) : IUnitQueryReplayer
 {
-    private const int FieldTable = 0x04;
     private InstructionModuleTarget? _target;
     private InstructionModuleTarget? _view;
 
@@ -103,12 +103,12 @@ internal sealed class UnitQueryReplayer(
         switch (kind)
         {
             case UnitQueryKind.ObjectLayout:
-                if (!TryType(key, arguments, out var type)) return false;
+                if (typeResolver.Resolve(key, arguments) is not { } type) return false;
                 _ = types.GetObjectLayout(type);
                 return true;
             case UnitQueryKind.ObjectLayoutLookup:
-                if (!TryType(key, arguments, out type)) return false;
-                _ = types.GetObjectLayout(type, out _);
+                if (typeResolver.Resolve(key, arguments) is not { } looked) return false;
+                _ = types.GetObjectLayout(looked, out _);
                 return true;
             case UnitQueryKind.ObjectLayoutOfDefinition:
                 if (!TryParse(key, out var definition)) return false;
@@ -121,8 +121,8 @@ internal sealed class UnitQueryReplayer(
                 _ = types.TypeTypeId;
                 return true;
             case UnitQueryKind.ValueLayout:
-                if (!TryType(key, arguments, out type)) return false;
-                _ = values.GetValueLayout(type);
+                if (typeResolver.Resolve(key, arguments) is not { } value) return false;
+                _ = values.GetValueLayout(value);
                 return true;
             case UnitQueryKind.InstanceField:
                 if (!TryField(key, arguments, out var field)) return false;
@@ -235,7 +235,7 @@ internal sealed class UnitQueryReplayer(
                         ? view.FunctionIndices.TryGetConstructedMethod(key[2..], out var index)
                         : TryParse(key[2..], out var function) & view.FunctionIndices.TryGetMethod(function, out index);
                     recorder.Record(UnitQueryKind.FunctionAddress, key,
-                        UnitTargetViews.FunctionAddressAnswer(found, found ? index.Value : -1));
+                        UnitTargetAnswers.FunctionAddress(found, found ? index.Value : -1));
                     return true;
                 }
             case UnitQueryKind.Finalizable:
@@ -266,57 +266,12 @@ internal sealed class UnitQueryReplayer(
                 _ = view.StaticInitializerGuards.TryGetValue(key, out _);
                 return true;
             case UnitQueryKind.ExceptionMetadata:
-                if (!UnitTargetViews.TryParseExceptionGroupKey(key, out var group)) return false;
+                if (!UnitTargetKeys.TryParseExceptionGroup(key, out var group)) return false;
                 _ = view.ExceptionMetadata.TryGetValue(group, out _);
                 return true;
             default:
                 return false;
         }
-    }
-
-    // A type by canonical name: one the arguments name, the type of a field the method names
-    // by definition, or an array of one, as emission builds arrays from their element types.
-    private bool TryType(string key, UnitQueryArguments arguments, out CliTypeIdentity type) =>
-        TryType(key, arguments, fieldDefinitions, out type);
-
-    internal static bool TryType(string key, UnitQueryArguments arguments, IFieldRepository fieldDefinitions,
-        out CliTypeIdentity type)
-    {
-        if (arguments.Types.TryGetValue(key, out type!))
-            return true;
-        foreach (var entity in arguments.Definitions)
-        {
-            if ((entity.MetadataToken >>> 24) != FieldTable)
-                continue;
-            var fieldType = fieldDefinitions.GetField(entity).SignatureType;
-            if (string.Equals(fieldType.CanonicalName, key, StringComparison.Ordinal))
-            {
-                type = fieldType;
-                return true;
-            }
-        }
-        var open = key.LastIndexOf('[');
-        if (open <= 0 || !key.EndsWith(']'))
-            return false;
-        if (!TryType(key[..open], arguments, fieldDefinitions, out var element))
-            return false;
-        var shape = key.AsSpan(open + 1, key.Length - open - 2);
-        if (shape.IsEmpty)
-        {
-            type = CliTypeIdentity.SzArray(element);
-            return true;
-        }
-        if (shape is "*")
-        {
-            type = CliTypeIdentity.Array(element, 1);
-            return true;
-        }
-        if (shape.Trim(',').IsEmpty)
-        {
-            type = CliTypeIdentity.Array(element, shape.Length + 1);
-            return true;
-        }
-        return false;
     }
 
     // A field by canonical name: one the arguments name, or a field of a type they name,
@@ -328,7 +283,7 @@ internal sealed class UnitQueryReplayer(
         var separator = key.LastIndexOf("::0x", StringComparison.Ordinal);
         if (separator <= 0 || !int.TryParse(key.AsSpan(separator + 4), NumberStyles.HexNumber,
                 CultureInfo.InvariantCulture, out var token) ||
-            !TryType(key[..separator], arguments, out var declaring))
+            typeResolver.Resolve(key[..separator], arguments) is not { } declaring)
         {
             return false;
         }

@@ -87,7 +87,7 @@ internal sealed class LoopArgumentLocalizer(bool enabled) : ILoopArgumentLocaliz
         }
         if (!loops) return [];
         var parameters = (body.MethodInstance?.Signature ?? body.Method.Signature).ParameterSignatureTypes;
-        var first = body.Method.IsStatic ? 0 : 1;
+        var first = body.Method.FirstParameterArgument;
         var addressed = instructions
             .Where(static instruction => instruction.Operation == CilOperation.LoadArgumentAddress)
             .Select(static instruction => ((CilOperand.Index)instruction.Operand).Value)

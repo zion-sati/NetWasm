@@ -46,11 +46,61 @@ internal static class TypeSwitchFoldTestSupport
     internal static ReachableMethodAnalysis MethodAnalysis(params TypeSwitchGroup[] groups) => MethodAnalysis(1, groups);
 
     // Fixture.Owner::Resolve's analysis (a method per token) with the groups.
-    internal static ReachableMethodAnalysis MethodAnalysis(int token, params TypeSwitchGroup[] groups)
+    internal static ReachableMethodAnalysis MethodAnalysis(int token, params TypeSwitchGroup[] groups) =>
+        MethodAnalysis(Method("Fixture.Owner", "Resolve" + token, token), groups);
+
+    // The method's analysis with the groups.
+    internal static ReachableMethodAnalysis MethodAnalysis(MethodInstanceModel method, params TypeSwitchGroup[] groups)
     {
-        var method = Method("Fixture.Owner", "Resolve" + token, token);
         var body = Managed(method, new CilMethodBody(method.Definition, 1, [],
             [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())]));
         return new(method, body, [], [], Facts()) { ReachableRegions = [], TypeSwitchGroups = [.. groups] };
+    }
+
+    // A finished closure's ledger: the analyses filed, the types made, and the seen types planned.
+    internal static TypeSwitchLedger Finished(CliTypeIdentity[] made, params ReachableMethodAnalysis[] analyses)
+    {
+        var ledger = new TypeSwitchLedger();
+        foreach (var analysis in analyses) ledger.File(analysis);
+        foreach (var type in made) ledger.See(type);
+        ledger.TakeUnplanned(default);
+        ledger.Opening.Clear();
+        return ledger;
+    }
+
+    // A later build's ledger in which the type can be made and nothing waits.
+    internal static TypeSwitchLedger Made(CliTypeIdentity type)
+    {
+        var ledger = new TypeSwitchLedger();
+        ledger.See(type);
+        return ledger;
+    }
+
+    // The group opened, as TypeSwitchOpenings leaves it.
+    internal static void Open(TypeSwitchLedger ledger, ReachableMethodAnalysis analysis, int group) =>
+        ledger.Open(ledger.Methods[analysis.Method.CanonicalName], group);
+
+    internal static ITypedStackValidator Stacks()
+    {
+        var program = new MethodFacts();
+        return new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
+    }
+
+    internal sealed class Bodies
+    {
+        internal Dictionary<EntityKey, ManagedMethodBody> Methods { get; } = [];
+
+        internal Dictionary<string, ManagedMethodBody> Constructed { get; } = new(StringComparer.Ordinal);
+
+        internal TypeSwitchFoldRequest Request(TypeSwitchLedger ledger,
+            ImmutableDictionary<string, CilMethodBody>? rewritten = null) =>
+            new(ledger, default, Methods, Constructed, rewritten);
+    }
+
+    internal sealed class Rounds : ITypeSwitchFoldObserver
+    {
+        internal List<TypeSwitchFoldRound> Seen { get; } = [];
+
+        public void Observe(TypeSwitchFoldRound round) => Seen.Add(round);
     }
 }

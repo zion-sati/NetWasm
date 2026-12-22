@@ -25,7 +25,7 @@ internal readonly record struct WasmBodyInstruction(
 /// A function body decoded instruction by instruction, for a pass that moves some of its code into a function of its
 /// own: its locals' types, parameters first, its results, the call of the program as read each of its calls makes, and
 /// each instruction with the constructs open around it. Its bytes are read as they are; the rest is decoded when first
-/// read, so that a test on the bytes alone can pass a body over undecoded. It reads what WasmIndexOperandScanner reads
+/// read, so that a test on the bytes alone can pass a body over undecoded. It reads what WasmInstructionDecoder reads
 /// and rejects the rest, when it decodes.
 /// </summary>
 internal sealed class WasmBody
@@ -92,7 +92,7 @@ internal sealed class WasmBody
             var type = (WasmValueType)bytes[position++];
             for (var local = 0u; local < count; local++) locals.Add(type);
         }
-        var codeStart = WasmIndexOperandScanner.CodeStart(bytes);
+        var codeStart = WasmBodyReader.AtCode(bytes).Position;
         var results = function.Type.Results.Select(result => WasmValueTypes.FromCli(result, target)).ToImmutableArray();
         var instructions = Decode(bytes, codeStart);
         var callsBefore = new int[instructions.Length + 1];
@@ -121,7 +121,7 @@ internal sealed class WasmBody
         while (position < bytes.Length)
         {
             if (ended) throw new InvalidDataException($"The function body goes on past its last end, at byte {position}.");
-            var next = WasmIndexOperandScanner.Next(bytes, position, operands);
+            var next = WasmInstructionDecoder.Next(bytes, position, operands);
             operands.Clear();
             var opcode = bytes[position];
             var index = instructions.Count;

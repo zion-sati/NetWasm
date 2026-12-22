@@ -252,7 +252,8 @@ public sealed class ArrayLoopUnrollingPlannerTests
     private static (IArrayLoopInductionAnalyzer Analyzer, ValidatedControlFlowGraph Flow) WithPayload(
         ImmutableArray<CilInstruction> payload)
     {
-        var original = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow.Graph.MethodBody;
+        var fixture = ArrayLoopInductionAnalyzerTests.Create(0, 1).Flow;
+        var original = fixture.Graph.MethodBody;
         var guardOffset = 5 + payload.Length + 5;
         var instructions = original.Instructions[..5].AddRange(payload).AddRange(original.Instructions[9..14])
             .AddRange(original.Instructions[14..]);
@@ -271,8 +272,11 @@ public sealed class ArrayLoopUnrollingPlannerTests
         };
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        return (new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance),
-            new(graph, graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), []));
+        // The step keeps its stacks where the payload moves it, so the counter step reader reads it.
+        var steps = fixture.InstructionEntryStacks.Where(entry => entry.Key >= 9)
+            .ToImmutableDictionary(entry => entry.Key + payload.Length - 4, entry => entry.Value);
+        return (new ArrayLoopInductionAnalyzerFactory().Create(dominance),
+            new(graph, graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), steps));
     }
 
     [Theory]

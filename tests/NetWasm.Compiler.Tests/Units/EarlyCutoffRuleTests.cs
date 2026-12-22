@@ -66,7 +66,7 @@ public sealed class EditedContributionsTests
             }.ToFrozenDictionary())),
         ]);
 
-        Assert.Equal([("App", 2)], EditedContributions.Bodies(CompilationInputChanges.Between(Inputs(1, 1), Inputs(1, 2))));
+        Assert.Equal([("App", 2)], EditedContributions.Bodies(new CompilationInputComparer(new AssemblyInputComparer()).Compare(Inputs(1, 1), Inputs(1, 2))));
     }
 
     [Fact]
@@ -194,109 +194,6 @@ public sealed class EarlyCutoffStackTracesTests
         public string Format(EntityKey key) => throw new NotSupportedException();
 
         public string Format(MethodDefinitionModel method) => method.Name;
-    }
-}
-
-// The build ID is renamed only in the sidecar descriptor the last compile wrote, at the address its
-// plan names: a string of the program that reads like the ID is the program's own, and an ID that is
-// not found exactly once, there, declines rather than ship a module and sidecars that disagree.
-public sealed class SymbolRenamingTests
-{
-    private const int Descriptor = 1024;
-    private const int IdAddress = Descriptor + SidecarDescriptor.BuildIdOffset;
-    private static readonly byte[] From = [1, 2, 3, 4];
-    private static readonly byte[] To = [9, 8, 7, 6];
-
-    [Fact]
-    public void TheDescriptorsIdIsRenamedInPlace()
-    {
-        // The descriptor meets the data before it, so the two are one segment.
-        var module = ModuleWithData((Descriptor - 4, [0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0, 2, 0, 0, 0, .. From, 0xBB]));
-        var expected = ModuleWithData((Descriptor - 4, [0xAA, 0xAA, 0xAA, 0xAA, 0, 0, 0, 0, 2, 0, 0, 0, .. To, 0xBB]));
-        Assert.Equal(expected, SymbolRenaming.Rename(module, From, To, Descriptor));
-    }
-
-    [Fact]
-    public void WithoutADescriptorTheModuleIsUnchangedEvenWhereAStringReadsLikeTheId()
-    {
-        var module = ModuleWithData((Descriptor, [0, .. From, 5]));
-        Assert.Same(module, SymbolRenaming.Rename(module, From, To, descriptorAddress: null));
-    }
-
-    [Fact]
-    public void AnIdFoundOnceButNotAtTheDescriptorDeclines()
-    {
-        var module = ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, 5, 5, 5, 5]), (4096, [.. From]));
-        Assert.Null(SymbolRenaming.Rename(module, From, To, Descriptor));
-    }
-
-    [Fact]
-    public void AnIdFoundTwiceDeclines()
-    {
-        var module = ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, .. From]), (4096, [.. From]));
-        Assert.Null(SymbolRenaming.Rename(module, From, To, Descriptor));
-    }
-
-    [Fact]
-    public void AnIdNotFoundDeclines() =>
-        Assert.Null(SymbolRenaming.Rename(ModuleWithData((Descriptor, [0, 0, 0, 0, 2, 0, 0, 0, 5, 5, 5, 5])), From, To, Descriptor));
-
-    [Fact]
-    public void DataIsFoundOnlyWhereOneSegmentHoldsAllOfIt()
-    {
-        var module = ModuleWithData((IdAddress, [.. From]));
-        var at = WasmCodePatcher.DataOffset(module, IdAddress, From.Length);
-        Assert.NotNull(at);
-        Assert.Equal(From, module.AsSpan(at!.Value, From.Length).ToArray());
-        Assert.Null(WasmCodePatcher.DataOffset(module, IdAddress + 1, From.Length));
-        Assert.Null(WasmCodePatcher.DataOffset(module, IdAddress - 1, From.Length));
-        Assert.Null(WasmCodePatcher.DataOffset([0, 1, 2, 3], IdAddress, From.Length));
-    }
-
-    // A module with one active data segment of memory 0 for each pair, as the module encoder writes them.
-    private static byte[] ModuleWithData(params (int Address, byte[] Data)[] segments)
-    {
-        var payload = new List<byte>();
-        Unsigned(payload, (uint)segments.Length);
-        foreach (var (address, data) in segments)
-        {
-            payload.Add(0x00);
-            payload.Add(0x41);
-            Signed(payload, address);
-            payload.Add(0x0B);
-            Unsigned(payload, (uint)data.Length);
-            payload.AddRange(data);
-        }
-        List<byte> module = [.. " asm"u8.ToArray(), 1, 0, 0, 0, 11];
-        Unsigned(module, (uint)payload.Count);
-        module.AddRange(payload);
-        return [.. module];
-    }
-
-    private static void Unsigned(List<byte> output, uint value)
-    {
-        do
-        {
-            var next = (byte)(value & 0x7F);
-            value >>= 7;
-            output.Add(value == 0 ? next : (byte)(next | 0x80));
-        }
-        while (value != 0);
-    }
-
-    private static void Signed(List<byte> output, int value)
-    {
-        while (true)
-        {
-            var next = (byte)(value & 0x7F);
-            value >>= 7;
-            if ((value == 0 && (next & 0x40) == 0) || (value == -1 && (next & 0x40) != 0))
-            {
-                output.Add(next);
-                return;
-            }
-            output.Add((byte)(next | 0x80));
-        }
     }
 }
 

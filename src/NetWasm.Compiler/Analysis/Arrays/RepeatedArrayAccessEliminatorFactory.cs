@@ -25,7 +25,7 @@ internal sealed class RepeatedArrayAccessEliminatorFactory : IRepeatedArrayAcces
         ]);
         return new RepeatedArrayAccessEliminator(graphs, stacks,
             new RepeatedArrayAccessPlanner(new StableSlotFinder(), effects, new ArrayAccessOriginTracker(ranks, marks), recorders,
-                new DominatedAccessProver(dominance)),
+                new DominatedAccessProver(dominance), new AddressTakenVariableFinder()),
             settings.ArrayBoundsCheckElimination == ArrayBoundsCheckEliminationPolicy.Conservative);
     }
 }

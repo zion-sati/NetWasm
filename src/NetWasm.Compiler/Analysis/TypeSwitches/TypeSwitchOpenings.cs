@@ -13,7 +13,7 @@ internal interface ITypeSwitchOpenings
     ImmutableArray<(TypeSwitchMethod Method, int Group)> Take(TypeSwitchLedger switches, RuntimeTypeFactReads reads);
 }
 
-// Plans the type facts the program's reads give the types seen since the last look (TypeSwitchLedger.Plan), then takes
+// Plans the type facts the program's reads give the types seen since the last look (TypeSwitchLedger.TakeUnplanned), then takes
 // the groups that wait for the types that became seen.
 internal sealed class TypeSwitchOpenings(IRuntimeTypeFactsClosurePlanner typeFacts) : ITypeSwitchOpenings
 {
@@ -22,7 +22,10 @@ internal sealed class TypeSwitchOpenings(IRuntimeTypeFactsClosurePlanner typeFac
     public ImmutableArray<(TypeSwitchMethod Method, int Group)> Take(TypeSwitchLedger switches, RuntimeTypeFactReads reads)
     {
         ArgumentNullException.ThrowIfNull(switches);
-        switches.Plan(_typeFacts, reads);
+        if (switches.TakeUnplanned(reads) is var (seeds, closure))
+        {
+            foreach (var type in _typeFacts.Plan(seeds, closure)) switches.SeePlanned(type);
+        }
         var ready = ImmutableArray.CreateBuilder<(TypeSwitchMethod Method, int Group)>();
         while (switches.Opening.TryDequeue(out var type))
         {

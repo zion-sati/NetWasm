@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Loops.LoopLayouts;
@@ -20,7 +21,7 @@ public sealed class CountedLoopFinderTests
     public void KeepsQuietLoopsWithCounters()
     {
         var body = Body([], Op(CilOperation.Return));
-        var layout = new MethodBranchLayoutReader().Read(body);
+        var layout = new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body);
         var addressed = ImmutableHashSet.Create((false, 7));
         var counters = new Counters(addressed);
 
@@ -36,7 +37,7 @@ public sealed class CountedLoopFinderTests
     public void CollaboratorsAndArgumentsAreRequired()
     {
         var body = Body([], Op(CilOperation.Return));
-        var layout = new MethodBranchLayoutReader().Read(body);
+        var layout = new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body);
         var addressed = ImmutableHashSet<(bool, int)>.Empty;
         var finder = new CountedLoopFinder(new Loops(layout), new Prover(body), new Counters(addressed));
 

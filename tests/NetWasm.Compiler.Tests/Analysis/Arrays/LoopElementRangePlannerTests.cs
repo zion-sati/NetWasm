@@ -237,13 +237,15 @@ public sealed class LoopElementRangePlannerTests
         var conditions = new Conditions([]);
         var tests = new Tests();
         var marks = new Marks();
-        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(null!, finder, bounds, conditions, tests, marks));
-        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, null!, bounds, conditions, tests, marks));
-        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, null!, conditions, tests, marks));
-        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, null!, tests, marks));
-        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, conditions, null!, marks));
-        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, conditions, tests, null!));
-        var planner = new LoopElementRangePlanner(origins, finder, bounds, conditions, tests, marks);
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(null!, finder, bounds, conditions, tests, marks, new AddressTakenVariableFinder(), new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, null!, bounds, conditions, tests, marks, new AddressTakenVariableFinder(), new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, null!, conditions, tests, marks, new AddressTakenVariableFinder(), new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, null!, tests, marks, new AddressTakenVariableFinder(), new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, conditions, null!, marks, new AddressTakenVariableFinder(), new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, conditions, tests, null!, new AddressTakenVariableFinder(), new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, conditions, tests, marks, null!, new BranchTargetFinder()));
+        Assert.Throws<ArgumentNullException>(() => new LoopElementRangePlanner(origins, finder, bounds, conditions, tests, marks, new AddressTakenVariableFinder(), null!));
+        var planner = new LoopElementRangePlanner(origins, finder, bounds, conditions, tests, marks, new AddressTakenVariableFinder(), new BranchTargetFinder());
         Assert.Throws<ArgumentNullException>(() => planner.Plan(null!, []));
         Assert.Throws<ArgumentNullException>(() => planner.Plan(Validate(Body(Loop())), null!));
     }
@@ -350,7 +352,7 @@ public sealed class LoopElementRangePlannerTests
     private static LoopElementRangePlanner Planner(
         CountedElementAccess[] found, int[]? proven, Dictionary<int, ByRefLoopCondition> conditions, Tests? tests) =>
         new(new StackValueOriginAnalysis(), new Accesses(found), new Proves(proven ?? []), new Conditions(conditions), tests ?? new Tests(),
-            new Marks());
+            new Marks(), new AddressTakenVariableFinder(), new BranchTargetFinder());
 
     private static CilInstruction Local(int index) => new(0, 1, CilOperation.LoadLocal, new CilOperand.Index(index));
 

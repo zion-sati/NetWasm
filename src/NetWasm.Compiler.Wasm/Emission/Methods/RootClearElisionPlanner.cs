@@ -16,10 +16,12 @@ internal interface IRootClearElisionPlanner
         StructuredMethod method, MethodEmissionContext context);
 }
 
-internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader predecessors) : IRootClearElisionPlanner
+internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader predecessors,
+    IDeferredRootSelector deferredRoots) : IRootClearElisionPlanner
 {
     private readonly IStructuredBlockPredecessorReader _predecessors =
         predecessors ?? throw new ArgumentNullException(nameof(predecessors));
+    private readonly IDeferredRootSelector _deferredRoots = deferredRoots ?? throw new ArgumentNullException(nameof(deferredRoots));
 
     public IReadOnlyDictionary<(int Offset, bool ConstructorCall), RootSlotSet> Plan(
         StructuredMethod method, MethodEmissionContext context)
@@ -64,7 +66,7 @@ internal sealed class RootClearElisionPlanner(IStructuredBlockPredecessorReader 
             if (roots.Safepoints.TryGetValue(instruction.Offset, out var point))
             {
                 // A deferrable root whose slot holds null is left unpublished, so its slot stays null.
-                var deferred = DeferredRoots.Of(roots, point, zero);
+                var deferred = _deferredRoots.Select(roots, point, zero);
                 // A repeated publication inside the same instruction may
                 // follow either phase. Never assume its active slots stayed zero.
                 var inactive = RootSlotSet.AllBut(count);

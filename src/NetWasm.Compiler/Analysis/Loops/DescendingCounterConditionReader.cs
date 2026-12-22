@@ -11,10 +11,11 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // before the condition, as `for (i = n - 1; i >= 0; i--)` compiles: the reads before the update see i from bound (or
 // bound + 1) to its value on entry. The counter must not pass int.MinValue on its way below the bound, so a least value
 // below int.MinValue + c fails (a bound of int.MinValue itself, for a step of 1, would wrap the counter and loop on).
-internal sealed class DescendingCounterConditionReader(IStandaloneExpressionClassifier expressions) : IByRefLoopConditionReader
+internal sealed class DescendingCounterConditionReader(IStandaloneExpressionClassifier expressions, ICounterUpdateReader updates) : IByRefLoopConditionReader
 {
     private readonly IStandaloneExpressionClassifier _expressions =
         expressions ?? throw new ArgumentNullException(nameof(expressions));
+    private readonly ICounterUpdateReader _updates = updates ?? throw new ArgumentNullException(nameof(updates));
 
     public ByRefLoopCondition? Read(ByRefLoop loop)
     {
@@ -29,7 +30,7 @@ internal sealed class DescendingCounterConditionReader(IStandaloneExpressionClas
         if (exclusive is not { } above ||
             instructions[loop.Condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
             loop.Body.Locals[counter] != CliValueKind.I4 ||
-            CounterUpdates.FallingBeforeCondition(loop, counter) is not var (load, store, step))
+            _updates.Read(loop, counter) is not var (load, store, step))
         {
             return null;
         }

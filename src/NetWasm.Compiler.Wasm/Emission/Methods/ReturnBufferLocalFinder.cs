@@ -66,7 +66,7 @@ internal sealed class ReturnBufferLocalFinder(IReturnedLocalReader returned, IRe
         if (returns is not [{ Exit: StructuredTerminalExit { Instruction: var ret } } home] ||
             _returned.Read(method, home.Instructions, signature.ReturnSignatureType) is not { } local ||
             method.Blocks.Values.Any(block => block != home &&
-                block.Instructions.Any(instruction => ReturnBufferLocals.Refers(instruction, local.Local))))
+                block.Instructions.Any(instruction => CilOperandReader.RefersToLocal(instruction, local.Local))))
         {
             return null;
         }

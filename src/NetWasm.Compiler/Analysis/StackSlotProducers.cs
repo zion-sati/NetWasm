@@ -17,7 +17,7 @@ internal sealed record StackSlotProducers(
     CilMethodBody Body,
     IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> Stacks)
 {
-    private readonly HashSet<int> _entries = InstructionEntries.Of(Body);
+    private readonly IReadOnlySet<int> _entries = new NonFallthroughEntryFinder().Find(Body);
     private Dictionary<int, int>? _soleBranches;
     private Dictionary<int, int>? _indices;
     private int?[]? _tops;

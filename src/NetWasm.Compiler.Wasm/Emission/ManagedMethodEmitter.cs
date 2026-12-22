@@ -12,6 +12,7 @@ using NetWasm.Compiler.GarbageCollection;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Wasm.Emission.GeneratedFunctions;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
@@ -56,7 +57,8 @@ internal sealed class ManagedMethodEmitter(
     ILazyRootFramePlanner lazyRootFrames,
     IRootValueElisionPlanner rootValueElisions,
     IValueFrameReferenceMapPlanner frameReferences,
-    IRootSlotAllocator rootSlots,
+    ILaneRootExcluder laneRoots,
+    IFrameRootExcluder frameRoots,
     IExceptionFrameStrategySelector frameStrategies,
     ILandingPadRestorePlanner landingPadRestores,
     IEmittedCallSiteReader callSites,
@@ -169,7 +171,7 @@ internal sealed class ManagedMethodEmitter(
             ? functionTypes.Resolve(method).Parameters.Length
             : functionTypes.Resolve(effectiveMethodInstance).Parameters.Length;
         var groups = exceptionGroups.Enumerate(emissionStructure).ToArray();
-        rootMap = LaneRoots.Exclude(rootMap, rootSlots, lanes.Locals, confinedArguments);
+        rootMap = laneRoots.Exclude(rootMap, lanes.Locals, confinedArguments);
         var placement = branchPrefixDuplication != BranchPrefixDuplicationPolicy.Disabled && filterEnvironment.Size == 0 &&
             valueLayout.ScalarCallLifetimes.CallLocals.IsEmpty
             ? branchValueFrames.Plan(emissionStructure, valueLayout, rootMap,
@@ -191,7 +193,7 @@ internal sealed class ManagedMethodEmitter(
         var references = placement is null
             ? frameReferences.Plan(emissionStructure.Header, allocationLayout, filterEnvironment, managedAggregateValues)
             : ValueFrameReferenceMap.Empty;
-        rootMap = references.Exclude(rootMap, rootSlots);
+        rootMap = frameRoots.Exclude(rootMap, references);
         // The protected blocks whose strategy keeps their marks in locals.
         var markedGroups = groups.Where(id => frameStrategies.Select(emissionStructure.ExceptionGroups[id], reachesFilters).KeepsMarks)
             .ToHashSet();
@@ -340,7 +342,7 @@ internal sealed class ManagedMethodEmitter(
     {
         var first = signature.ReturnSignatureType.StackKind == CliValueKind.ValueType &&
             structResults?.Classify(signature.ReturnSignatureType) is null ? 1 : 0;
-        var count = signature.ParameterSignatureTypes.Length + (method.IsStatic ? 0 : 1);
+        var count = signature.ArgumentCount(!method.IsStatic);
         return new([.. Enumerable.Range(first, count)], ImmutableDictionary<int, FieldArgument>.Empty,
             ImmutableDictionary<int, FieldArgument>.Empty, [], ImmutableDictionary<int, (int, CliValueKind)>.Empty,
             ImmutableDictionary<(int, int), int>.Empty, [], ImmutableDictionary<int, int>.Empty, []);

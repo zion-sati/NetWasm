@@ -11,10 +11,14 @@ namespace NetWasm.Compiler.GarbageCollection;
 
 // Strategy: finite backward demand closes over declarative normal-success
 // transfers. Physical storage and publication are separate emission concerns.
-public sealed class StackStorageAnchorPlanner(IStackStorageContinuationAnalyzer continuations) : IStackStorageAnchorPlanner
+public sealed class StackStorageAnchorPlanner(
+    IStackStorageContinuationAnalyzer continuations,
+    IExceptionalTransferClassifier transfers) : IStackStorageAnchorPlanner
 {
     private readonly IStackStorageContinuationAnalyzer _continuations =
         continuations ?? throw new ArgumentNullException(nameof(continuations));
+    private readonly IExceptionalTransferClassifier _transfers = transfers ??
+        throw new ArgumentNullException(nameof(transfers));
 
     public StackStorageAnchorPlan Plan(StackStorageAnchorRequest request)
     {
@@ -89,7 +93,7 @@ public sealed class StackStorageAnchorPlanner(IStackStorageContinuationAnalyzer 
                             // active variant also terminates, as inactive zero.
                         }
                     }
-                    if (CilSafepointClassifier.MayTransferControlExceptionally(instruction))
+                    if (_transfers.MayTransfer(instruction))
                         live = live.Union(Follow(flow.Exceptional[block.Index]));
                     if (request.Demands.TryGetValue(instruction.Offset, out var demands)) live = live.Union(demands);
                     needed.UnionWith(live);

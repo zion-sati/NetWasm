@@ -14,6 +14,7 @@ using NetWasm.Compiler.Interop;
 using NetWasm.Compiler.Layout;
 using NetWasm.Compiler.Metadata;
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Pipeline.Stages;
 using NetWasm.Compiler.StackTraces;
 using NetWasm.Compiler.Wasm;
 using NetWasm.Compiler.Wasm.Emission;
@@ -168,7 +169,7 @@ public sealed class CompilationPipelineExecutorTests
     }
 
     private static CompilationInputObservation Observation() => new("units", NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty,
-        NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty, NetWasm.Compiler.Metadata.Inputs.CompilationInputChanges.Between(
+        NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty, new NetWasm.Compiler.Metadata.Inputs.CompilationInputComparer(new NetWasm.Compiler.Metadata.Inputs.AssemblyInputComparer()).Compare(
             NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty, NetWasm.Compiler.Metadata.Inputs.CompilationInputs.Empty));
 
     // The last compile's module patched, with the facts it kept.
@@ -298,42 +299,87 @@ public sealed class CompilationPipelineExecutorTests
             });
             var metrics = new CompilationMetricsRequest(Capability<ICompilationMetricStageStarter>("metric-stage"),
                 Capability<ICompilationMetricCounterRecorder>("metric-counter"), Capability<ICompilationMetricReportCompleter>("metric-complete"));
+            var progress = Capability<ICompilerProgressReporter>("progress");
+            var preparation = Capability<ICompilationPreparationBuilder>("prepare", Prepared);
+            var analysis = Capability<ICompilationAnalysisBuilder>("analysis", new CompilationAnalysis(Program));
+            var emissionArtifacts = new RecordingEmissionArtifacts((options, bytes) => Calls.Add(("emission-artifact", [options, bytes])));
+            var inputRecorder = Capability<ICompilationInputRecorder>("inputs-record");
+            NetWasm.Compiler.Wasm.Units.IUnitKeptCompileCommitter keptCompiles =
+                cutoff is null ? new NoKeptCompiles() : new RecordingKeptCompiles(Calls);
             Executor = new(
-                Capability<IMetadataCompilationLoader>("metadata-load", lease),
-                Capability<ICompilationMetadataStage>("metadata-stage"),
-                Capability<ICompilationPreparationBuilder>("prepare", Prepared),
-                Capability<ICompilationAnalysisBuilder>("analysis", new CompilationAnalysis(Program)),
-                Capability<ICompilationLayoutBuilder>("layouts", Layouts),
-                Capability<ICompilationRootMapBuilder>("roots", Program),
-                Capability<ICompilationEmissionBuilder>("emission", Emission),
-                Capability<ICompilationDiagnosticTraceStage>("trace"),
-                Capability<ICompilerInitialDiagnosticArtifactWriter>("initial-artifact"),
-                Capability<ICompilerEntryDiagnosticArtifactWriter>("entry-artifact"),
-                Capability<ICompilerProgramDiagnosticArtifactWriter>("program-artifact"),
-                Capability<ICompilerLayoutDiagnosticArtifactWriter>("layout-artifact"),
-                Capability<ICompilerRootMapDiagnosticArtifactWriter>("root-artifact"),
-                new RecordingEmissionArtifacts((options, bytes) => Calls.Add(("emission-artifact", [options, bytes]))),
-                Capability<ICompilerSuccessDiagnosticArtifactWriter>("success-artifact"),
-                Capability<ICompilerFailureDiagnosticArtifactWriter>("failure-artifact"),
-                Capability<IHostInteropManifestBuilder>("manifest", Manifest),
-                Capability<ICompilationComplexityStage>("complexity"),
-                Capability<ICompilerProgressReporter>("progress"),
-                Capability<NetWasm.Compiler.Symbols.ICompilationSymbolSidecarBinder>("symbol-binding", invoke: (_, args) =>
-                    SymbolBoundResult = Assert.IsType<CompilationResult>(args[0]) with { }),
-                Capability<ISymbolFormatterFactory>("symbols", ValidationTestData.Symbols()),
                 Capability<ICompilationMetricsRequestFactory>("metrics-create", metrics),
-                new CompilerDiagnosticOriginBinder(), new NetWasm.Compiler.Analysis.CompilerDiagnosticDependencyPathBinder(),
-                Capability<ICompilationInputDetector>("inputs-detect", invoke: (_, _) => inputs),
-                Capability<ICompilationInputRecorder>("inputs-record"),
-                new NoCompiledUnits(Calls),
+                progress,
+                Capability<ICompilerInitialDiagnosticArtifactWriter>("initial-artifact"),
+                new ProgramMetadataOpener(
+                    Capability<IMetadataCompilationLoader>("metadata-load", lease),
+                    new NativeImportBinderFactory(),
+                    new NativeVariadicCallPlannerFactory(new NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader())),
+                new ProgramMetadataStage(
+                    Capability<ICompilationMetadataStage>("metadata-stage"),
+                    Capability<ICompilationInputDetector>("inputs-detect", invoke: (_, _) => inputs),
+                    Capability<ISymbolFormatterFactory>("symbols", ValidationTestData.Symbols()),
+                    progress,
+                    new CompilationRunCounter()),
+                new CompilationEntryStage(
+                    new NetWasm.Compiler.Splitting.CodeSplittingHostValidator(),
+                    preparation,
+                    Capability<ICompilerEntryDiagnosticArtifactWriter>("entry-artifact"),
+                    progress,
+                    new CompilationStageStarter(),
+                    new CompilationRunCounter()),
                 cutoff is null ? new NoEarlyCutoff() : new FixedEarlyCutoff(cutoff),
-                cutoff is null ? new NoKeptCompiles() : new RecordingKeptCompiles(Calls),
-                new NativeImportBinderFactory(),
-                new NativeVariadicCallPlannerFactory(new NetWasm.Compiler.Interop.NativeArchiveFunctionTypeReader()),
-                new ImportParityVerifier(),
-                Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"),
-                Capability<NetWasm.Compiler.Splitting.ICodeSplittingModuleCutter>("split-cut"),
-                new NetWasm.Compiler.Splitting.CodeSplittingHostValidator());
+                new PatchedCompilationKeeper(keptCompiles, inputRecorder, emissionArtifacts),
+                new CompilationAnalysisStage(
+                    analysis,
+                    new ImportParityChecker(preparation, analysis, new ImportParityVerifier()),
+                    Capability<NetWasm.Compiler.Splitting.ICodeSplittingPartitioner>("split"),
+                    Capability<ICompilerProgramDiagnosticArtifactWriter>("program-artifact"),
+                    progress,
+                    new CompilationStageStarter(),
+                    new CompilationRunCounter()),
+                new CompilationLayoutStage(
+                    Capability<ICompilationLayoutBuilder>("layouts", Layouts),
+                    Capability<ICompilerLayoutDiagnosticArtifactWriter>("layout-artifact"),
+                    progress,
+                    new CompilationStageStarter(),
+                    new CompilationRunCounter()),
+                new NoCompiledUnits(Calls),
+                new CompilationRootMapStage(
+                    Capability<ICompilationRootMapBuilder>("roots", Program),
+                    Capability<ICompilerRootMapDiagnosticArtifactWriter>("root-artifact"),
+                    progress,
+                    new CompilationRunCounter()),
+                new CompilationEmissionStage(
+                    Capability<ICompilationEmissionBuilder>("emission", Emission),
+                    new EarlyCutoffVerifier(),
+                    Capability<NetWasm.Compiler.Splitting.ICodeSplittingModuleCutter>("split-cut"),
+                    progress,
+                    new CompilationStageStarter(),
+                    new CompilationRunCounter()),
+                new EmittedProgramReportStage(
+                    Capability<ICompilationComplexityStage>("complexity"),
+                    emissionArtifacts,
+                    Capability<ICompilationDiagnosticTraceStage>("trace"),
+                    progress,
+                    new CompilationStageStarter()),
+                new InteropManifestStage(
+                    Capability<IHostInteropManifestBuilder>("manifest", Manifest),
+                    progress,
+                    new CompilationStageStarter()),
+                Capability<ICompilerSuccessDiagnosticArtifactWriter>("success-artifact"),
+                new CompilationResultStage(
+                    Capability<NetWasm.Compiler.Symbols.ICompilationSymbolSidecarBinder>("symbol-binding", invoke: (_, args) =>
+                        SymbolBoundResult = Assert.IsType<CompilationResult>(args[0]) with { }),
+                    new CompilationStageStarter(),
+                    new CompilationRunCounter()),
+                new CompilationKeeper(inputRecorder, keptCompiles, new CompilationOptionsFingerprinter()),
+                new CompilationFailureReporter(
+                    new NetWasm.Compiler.Analysis.CompilerDiagnosticDependencyPathBinder(),
+                    new CompilerDiagnosticOriginBinder(),
+                    Capability<ICompilerFailureDiagnosticArtifactWriter>("failure-artifact"),
+                    progress),
+                new CompilationStageStarter(),
+                new CompilationRunCounter());
         }
 
         public CompilationPipelineExecutor Executor { get; }

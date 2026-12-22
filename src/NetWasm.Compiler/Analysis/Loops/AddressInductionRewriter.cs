@@ -161,9 +161,10 @@ internal sealed class AddressInductionRewriter(
         int head,
         int back,
         int counter,
-        ImmutableHashSet<(bool Argument, int Index)> addressed)
+        HashSet<(bool Argument, int Index)> addressed)
     {
         var instructions = body.Instructions;
+        var sequence = new InstructionSequence(instructions);
         var written = Enumerable.Range(head, back - head)
             .Where(index => instructions[index].Operation is CilOperation.StoreLocal or CilOperation.StoreArgument)
             .Select(index => (instructions[index].Operation == CilOperation.StoreArgument, ((CilOperand.Index)instructions[index].Operand).Value))
@@ -183,13 +184,13 @@ internal sealed class AddressInductionRewriter(
             {
                 continue;
             }
-            int? conversion = Previous(instructions, add, head) is var before && before >= head &&
+            int? conversion = sequence.Previous(add, head) is var before && before >= head &&
                 instructions[before].Operation is CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt
                 ? before
                 : null;
             var kind = body.Locals[counter];
-            if (Index(instructions, Previous(instructions, conversion ?? add, head), head, counter, kind) is not var (index, step) ||
-                Previous(instructions, index, head) is var reference && reference < head ||
+            if (Index(instructions, sequence.Previous(conversion ?? add, head), head, counter, kind) is not var (index, step) ||
+                sequence.Previous(index, head) is var reference && reference < head ||
                 (kind, conversion is null, offset) is not ((CliValueKind.I4, true, CliValueKind.I4) or
                     (CliValueKind.I4, false, CliValueKind.NativeInt) or (CliValueKind.NativeInt, true, CliValueKind.NativeInt)) ||
                 Key(instructions[reference]) is not { } variable ||
@@ -209,32 +210,25 @@ internal sealed class AddressInductionRewriter(
     private static (int Start, int Offset)? Index(
         ImmutableArray<CilInstruction> instructions, int end, int head, int counter, CliValueKind kind)
     {
+        var sequence = new InstructionSequence(instructions);
         if (end < head) return null;
         if (instructions[end] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } })
         {
             return local == counter ? (end, 0) : null;
         }
         if (instructions[end].Operation != CilOperation.Add) return null;
-        var constant = Previous(instructions, end, head);
+        var constant = sequence.Previous(end, head);
         if (kind == CliValueKind.NativeInt && constant >= head &&
             instructions[constant].Operation is CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt)
         {
-            constant = Previous(instructions, constant, head);
+            constant = sequence.Previous(constant, head);
         }
-        var load = Previous(instructions, constant, head);
+        var load = sequence.Previous(constant, head);
         return load >= head &&
             instructions[constant] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var k } } &&
             instructions[load] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } } && read == counter
             ? (load, k)
             : null;
-    }
-
-    // The instruction before index, past any nops, or one before first when there is none.
-    private static int Previous(ImmutableArray<CilInstruction> instructions, int index, int first)
-    {
-        do index--;
-        while (index >= first && instructions[index].Operation == CilOperation.Nop);
-        return index;
     }
 
     private static (bool Argument, int Index)? Key(CilInstruction instruction) => instruction switch

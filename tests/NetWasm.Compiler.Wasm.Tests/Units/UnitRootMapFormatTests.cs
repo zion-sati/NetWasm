@@ -37,12 +37,12 @@ public sealed class UnitRootMapFormatTests
     [Fact]
     public void AnAnchoredMapReadsBackAsItWasWritten()
     {
-        var bytes = UnitRootMapFormat.Write(Anchored);
+        var bytes = UnitRootMapWriter.Write(Anchored);
 
-        var read = UnitRootMapFormat.Read(bytes.AsSpan(), Method, name => name == Holder.CanonicalName ? Holder : null);
+        var read = UnitRootMapReader.Read(bytes.AsSpan(), Method, name => name == Holder.CanonicalName ? Holder : null);
 
         Assert.NotNull(read);
-        Assert.Equal(bytes, UnitRootMapFormat.Write(read));
+        Assert.Equal(bytes, UnitRootMapWriter.Write(read));
         Assert.Equal(Anchored.AnchorPlan.Anchors, read.AnchorPlan.Anchors);
         Assert.Equal(Anchored.AnchorPlan.Assignments[12], read.AnchorPlan.Assignments[12]);
         Assert.Equal(Anchored.Slots, read.Slots);
@@ -58,11 +58,11 @@ public sealed class UnitRootMapFormatTests
             Safepoints = Anchored.Safepoints.SetItem(12, Anchored.Safepoints[12] with { Deferrable = [root] }),
         };
 
-        var read = UnitRootMapFormat.Read(UnitRootMapFormat.Write(map).AsSpan(), Method,
+        var read = UnitRootMapReader.Read(UnitRootMapWriter.Write(map).AsSpan(), Method,
             name => name == Holder.CanonicalName ? Holder : null);
 
         Assert.Equal([root], read!.Safepoints[12].Deferrable);
-        Assert.Empty(UnitRootMapFormat.Read(UnitRootMapFormat.Write(Anchored).AsSpan(), Method,
+        Assert.Empty(UnitRootMapReader.Read(UnitRootMapWriter.Write(Anchored).AsSpan(), Method,
             name => name == Holder.CanonicalName ? Holder : null)!.Safepoints[12].Deferrable);
     }
 
@@ -73,11 +73,11 @@ public sealed class UnitRootMapFormatTests
     {
         var map = Anchored with { UnrecordedStores = [7, 3, 12] };
 
-        var read = UnitRootMapFormat.Read(UnitRootMapFormat.Write(map).AsSpan(), Method,
+        var read = UnitRootMapReader.Read(UnitRootMapWriter.Write(map).AsSpan(), Method,
             name => name == Holder.CanonicalName ? Holder : null);
 
         Assert.Equal(map.UnrecordedStores, read!.UnrecordedStores);
-        Assert.Empty(UnitRootMapFormat.Read(UnitRootMapFormat.Write(Anchored).AsSpan(), Method,
+        Assert.Empty(UnitRootMapReader.Read(UnitRootMapWriter.Write(Anchored).AsSpan(), Method,
             name => name == Holder.CanonicalName ? Holder : null)!.UnrecordedStores);
     }
 
@@ -92,7 +92,7 @@ public sealed class UnitRootMapFormatTests
                 ImmutableDictionary<int, ImmutableArray<StackStorageAnchorAssignment>>.Empty),
         };
 
-        var read = UnitRootMapFormat.Read(UnitRootMapFormat.Write(map).AsSpan(), Method,
+        var read = UnitRootMapReader.Read(UnitRootMapWriter.Write(map).AsSpan(), Method,
             name => name == shipment.CanonicalName ? shipment : null);
 
         Assert.Equal(map.AnchorPlan.Anchors, read!.AnchorPlan.Anchors);
@@ -103,7 +103,7 @@ public sealed class UnitRootMapFormatTests
     {
         var plain = Anchored with { AnchorPlan = StackStorageAnchorPlan.Empty };
 
-        var read = UnitRootMapFormat.Read(UnitRootMapFormat.Write(plain).AsSpan(), Method, _ => null);
+        var read = UnitRootMapReader.Read(UnitRootMapWriter.Write(plain).AsSpan(), Method, _ => null);
 
         Assert.Same(StackStorageAnchorPlan.Empty, read!.AnchorPlan);
     }
@@ -111,7 +111,7 @@ public sealed class UnitRootMapFormatTests
     // The anchor names a type this compile cannot name, so the map cannot be restored.
     [Fact]
     public void AMapWhoseAnchorTypeIsUnknownIsNotRead() =>
-        Assert.Null(UnitRootMapFormat.Read(UnitRootMapFormat.Write(Anchored).AsSpan(), Method, _ => null));
+        Assert.Null(UnitRootMapReader.Read(UnitRootMapWriter.Write(Anchored).AsSpan(), Method, _ => null));
 
     [Theory]
     [InlineData("truncated")]
@@ -123,7 +123,7 @@ public sealed class UnitRootMapFormatTests
     [InlineData("trailing")]
     public void DamagedMapsAreRefused(string damage)
     {
-        var bytes = UnitRootMapFormat.Write(Anchored).ToArray();
+        var bytes = UnitRootMapWriter.Write(Anchored).ToArray();
         // Words: the slot count and two slots of four; the safepoint count and one safepoint
         // of eleven; then the anchor count, whose first anchor's name length follows its location.
         var firstNameLength = 4 * (1 + 2 * 4 + 1 + 11 + 1 + 2);
@@ -143,7 +143,7 @@ public sealed class UnitRootMapFormatTests
         };
 
         Assert.Throws<InvalidDataException>(() =>
-            UnitRootMapFormat.Read(bytes, Method, name => name == Holder.CanonicalName ? Holder : null));
+            UnitRootMapReader.Read(bytes, Method, name => name == Holder.CanonicalName ? Holder : null));
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class UnitRootMapFormatTests
             },
         };
 
-        Assert.Throws<NotSupportedException>(() => UnitRootMapFormat.Write(map));
+        Assert.Throws<NotSupportedException>(() => UnitRootMapWriter.Write(map));
     }
 
     private static byte[] Patched(byte[] bytes, int at, int value)

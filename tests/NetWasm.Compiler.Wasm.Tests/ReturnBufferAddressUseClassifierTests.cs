@@ -82,11 +82,16 @@ public sealed class ReturnBufferAddressUseClassifierTests
     public void AnyOtherConsumerDoesNotTakeIt(CilOperation operation) =>
         Assert.Null(Classifier((4, 4)).Classify(I(0, operation), 0, Range));
 
+    [Fact]
+    public void ANullReaderThrows() =>
+        Assert.Throws<ArgumentNullException>(() => new ReturnBufferAddressUseClassifier(null!));
+
     private static ReturnBufferAddressUseClassifier Classifier((int Offset, int Size)? field) => new(new Fields(field));
 
     // The bytes every field access names, or null for a static field.
-    private sealed class Fields((int Offset, int Size)? field) : IFieldByteRangeReader
+    private sealed class Fields((int Offset, int Size)? field) : IInstanceFieldPlaceReader
     {
-        public (int Offset, int Size)? Read(CilInstruction instruction) => field;
+        public InstanceFieldPlace? Read(CilInstruction instruction) =>
+            field is var (offset, size) ? new(offset, size, CliTypeIdentity.Primitive("i4", CliValueKind.I4)) : null;
     }
 }

@@ -67,7 +67,8 @@ public static class NetWasmCompilerServiceCollectionExtensions
                     services.GetRequiredService<NetWasmCompilationPipeline>(),
                     services.GetRequiredService<ILogger<CompilerDiagnosticCompilationDecorator>>(),
                     services.GetRequiredService<ICompilerDiagnosticLogPathResolver>()),
-                services.GetRequiredService<CompilerParallelism>()));
+                services.GetRequiredService<CompilerParallelism>(),
+                services.GetRequiredService<ILargeStackWorkRunner>()));
         return services;
     }
 

@@ -187,9 +187,7 @@ internal sealed class DirectValueLoadSelector(
                         break;
                     case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject
                         when instruction.Operand is CilOperand.MethodInstance { Value: var called }:
-                        var parameters = called.Signature.ParameterTypes.Length;
-                        var consumed = parameters +
-                            (instruction.Operation != CilOperation.NewObject && !called.Definition.IsStatic ? 1 : 0);
+                        var consumed = called.CallStackEffect(instruction.Operation).Pops;
                         if (origins.Count < consumed)
                         {
                             origins.Clear();
@@ -197,7 +195,7 @@ internal sealed class DirectValueLoadSelector(
                         }
                         // The receiver is an address or an object; the arguments
                         // after it are passed by value.
-                        var first = origins.Count - parameters;
+                        var first = origins.Count - called.Signature.ParameterTypes.Length;
                         for (var argument = first; argument < origins.Count; argument++)
                         {
                             if (origins[argument] is not { } origin || IsAddress(origin))

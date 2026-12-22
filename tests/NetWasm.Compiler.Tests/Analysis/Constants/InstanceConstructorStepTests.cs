@@ -40,9 +40,21 @@ public sealed class InstanceConstructorStepTests
     {
         var (reading, _) = Reading([ConstructorValue.This]);
         Assert.True(Step().Read(Instruction(CilOperation.StoreLocal, new CilOperand.Index(1)), null, reading));
+        Assert.Empty(reading.Stack);
         Assert.True(Step().Read(Instruction(CilOperation.LoadLocal, new CilOperand.Index(1)), null, reading));
         Assert.True(Step().Read(Instruction(CilOperation.LoadLocal, new CilOperand.Index(0)), null, reading));
         Assert.Equal([ConstructorValue.This, ConstructorValue.Other], reading.Stack);
+    }
+
+    // A local given what may be the object is one the walk gives to every handler.
+    [Fact]
+    public void ALocalGivenWhatMayBeTheObjectIsSpilled()
+    {
+        var (reading, _) = Reading([ConstructorValue.Other, ConstructorValue.MaybeThis, ConstructorValue.This]);
+        foreach (var local in new[] { 1, 0, 0 }) Step().Read(Instruction(CilOperation.StoreLocal, new CilOperand.Index(local)), null, reading);
+        Assert.Equal([ConstructorValue.Other, ConstructorValue.This], reading.Locals);
+        Assert.Equal([1, 0], reading.SpilledLocals);
+        Assert.Empty(reading.Stack);
     }
 
     // The address of a local that may hold the object shows it; another local's does not.
@@ -158,13 +170,14 @@ public sealed class InstanceConstructorStepTests
 
     private static InstanceConstructorStep Step(Fields? fields = null, Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?>? chained = null,
         Func<MethodInstanceModel, bool>? keeps = null) =>
-        new(fields ?? new Fields(), chained ?? (_ => null), keeps ?? (_ => false));
+        new(fields ?? new Fields(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader(),
+            chained ?? (_ => null), keeps ?? (_ => false));
 
-    internal static (ConstructorBlockReading Reading, bool[] Failures) Reading(ConstructorValue[]? stack = null)
+    internal static (ConstructorBlockState Reading, bool[] Failures) Reading(ConstructorValue[]? stack = null)
     {
         var failures = new bool[2];
         return (new(OwnType, new Dictionary<EntityKey, int> { [Own.Key] = 0, [Inherited.Key] = 1 }, new bool[2], [.. stack ?? []],
-            new ConstructorValue[2], failures, static _ => { }), failures);
+            new ConstructorValue[2], failures), failures);
     }
 
     internal static CilInstruction Instruction(CilOperation operation, CilOperand operand) => new(0, 1, operation, operand);

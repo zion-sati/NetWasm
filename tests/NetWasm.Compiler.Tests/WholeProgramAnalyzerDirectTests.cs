@@ -14,6 +14,8 @@ using NetWasm.Compiler.Analysis.ManagedCallSites;
 using NetWasm.Compiler.Analysis.Delegates;
 
 using NetWasm.Compiler.Analysis.Reachability;
+using NetWasm.Compiler.Analysis.Reachability.Draining;
+using NetWasm.Compiler.Analysis.Reachability.Expansion;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -578,7 +580,7 @@ public sealed class WholeProgramAnalyzerDirectTests
         var fixture = new ClosureFixture();
         fixture.CreateBuilder();
 
-        Assert.Equal(13, fixture.Constructions.Count);
+        Assert.Equal(27, fixture.Constructions.Count);
         foreach (var (type, arguments) in fixture.Constructions)
         {
             var constructor = Assert.Single(type.GetConstructors());
@@ -1151,24 +1153,32 @@ public sealed class WholeProgramAnalyzerDirectTests
                 typeRepository,
                 new TypeInitializerResolver(methods, new EffectFreeTypeInitializerClassifier(new NoCalleeBodies(), fieldRepository)));
             var typeFacts = TypeFactsPlanner ?? new RuntimeTypeFactsClosurePlanner(baseTypes, typeDefinitions,
-                typeIdentities, new NoImplementedInterfaces());
+                typeIdentities, new NoImplementedInterfaces(), new NullableTypeResolver());
             var bodyReach = Make<ReachabilityInstructionApplier>(typeIdentities);
+            var batches = Make<CanonicalBatchTaker>(QueuedClosureWorkOrder.Instance);
+            var paths = Make<DependencyPathRunner>(new CompilerDiagnosticProvenanceBinder());
             var queues = Make<ReachabilityQueueDrainer>(
-                Make<ReachableMethodApplier>(bodyReach, new NoExportFailureRoots(), new NoLazyPieceStops()),
-                Make<ReachabilityImportApplier>(typeIdentities, new NoExportFailureRoots()),
-                _dispatchTargets,
-                new ManagedCallSiteLedgerWriter(),
-                new CompilerDiagnosticProvenanceBinder(),
+                Make<PendingMethodAdmitter>(batches, Make<ReachabilityImportApplier>(typeIdentities, new NoExportFailureRoots()), paths),
+                Make<AnalyzedMethodPublisher>(Make<ReachableMethodApplier>(bodyReach, new NoExportFailureRoots(), new NoLazyPieceStops(),
+                    new ReachableCatchTypeApplier()),
+                    new ManagedCallSiteLedgerWriter(), paths),
+                Make<PendingDispatchResolver>(batches, _dispatchTargets),
+                Make<TypeSwitchReleaser>(Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts),
+                    Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach, new ReachableCatchTypeApplier()), new ManagedCallSiteLedgerWriter(), paths),
                 new RecordingReachabilityClosureObserver(),
-                new IgnoredReachabilityProgress(),
-                QueuedClosureWorkOrder.Instance,
-                Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchOpenings>(typeFacts),
-                Make<NetWasm.Compiler.Analysis.TypeSwitches.TypeSwitchGroupApplier>(bodyReach));
+                new IgnoredReachabilityProgress());
+            var reachedTypes = Make<ReachedTypeReader>(typeIdentities);
             var derivedRoots = Make<ReachabilityDerivedRootExpander>(
-                Make<RuntimeReachabilityExpander>(new NoSharedObjectDispatch(),
-                    new ObjectDispatchSharing(NetWasm.Compiler.ComponentModel.Optimization.ObjectDispatchPolicy.Shared),
-                    delegateTypes, intrinsicRoots, new NoSharedArrayTypeOf(),
-                    typeDefinitions, typeIdentities, AdapterPlanner ?? new EmptyObjectArrayDelegateAdapterPlanner(),
+                Make<RuntimeReachabilityExpander>(
+                    Make<SharedObjectDispatchExpander>(new NoSharedObjectDispatch(),
+                        new ObjectDispatchSharing(NetWasm.Compiler.ComponentModel.Optimization.ObjectDispatchPolicy.Shared)),
+                    Make<DelegateExceptionExpander>(delegateTypes),
+                    Make<IntrinsicTypeRootGrower>(intrinsicRoots, reachedTypes),
+                    Make<IntrinsicTypeRootVerifier>(intrinsicRoots, reachedTypes),
+                    Make<IntrinsicTypeRootApplier>(delegateTypes, typeDefinitions),
+                    Make<SharedArrayRooter>(new NoSharedArrayTypeOf()),
+                    Make<ObjectArrayDelegateAdapterExpander>(AdapterPlanner ?? new EmptyObjectArrayDelegateAdapterPlanner(),
+                        VerifiesRoundReuse),
                     UnrecordedAnalysisSteps.Instance, VerifiesRoundReuse),
                 Make<MemberReachabilityExpander>(new MemberDescriptorPlanner(propertyAccessors),
                     new NoMemberExecutionDemands(), new FixedMemberExecutionPlanner(MemberExecution), _dispatchTargets,

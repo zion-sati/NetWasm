@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
@@ -594,7 +595,7 @@ public sealed class IntegerRangeTests
     public void AMethodPastTheSlotBudgetIsNotAnalyzed(int extraBlocks, bool analyzed)
     {
         const int locals = 4095;
-        var blocks = (int)(IntegerRangeAnalysis.MaximumSlotRanges / (locals + 1)) + extraBlocks;
+        var blocks = (int)(RangeSlotPlanner.MaximumSlotRanges / (locals + 1)) + extraBlocks;
         var code = new List<CilInstruction>();
         for (var block = 0; block < blocks - 1; block++)
         {
@@ -607,7 +608,7 @@ public sealed class IntegerRangeTests
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [Int32]), 1),
             1, [.. Enumerable.Repeat(CliValueKind.I4, locals)], [.. code])));
 
-        var stacks = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
+        var stacks = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
             .StacksAt(graph, new HashSet<int> { 1 });
 
         Assert.Equal(blocks, graph.Graph.ReachableBlocks.Count);
@@ -617,7 +618,7 @@ public sealed class IntegerRangeTests
     [Fact]
     public void TheEliminatorAndAnalysisRequireTheirInputs()
     {
-        var ranges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var ranges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
         var graph = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(new CilMethodBody(
             new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Empty", true,
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []), 1),
@@ -751,7 +752,7 @@ public sealed class IntegerRangeTests
     [Fact]
     public void TheGuardedDivisorProverRejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => new GuardedDivisorProver(null!));
+        Assert.Throws<ArgumentNullException>(() => GuardedDivisorProverFactory.Create(null!));
         var body = new CilMethodBody(new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Empty", true,
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), []), 1),
             0, [], [new CilInstruction(0, 1, CilOperation.Return, new CilOperand.None())]);
@@ -769,7 +770,8 @@ public sealed class IntegerRangeTests
 
     private static IntegerDivRemCalls DivRems() => new(new Calls(), new Intrinsics());
 
-    private static GuardedDivisorProver Guards() => new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
+    private static IGuardedDivisorProver Guards() =>
+        GuardedDivisorProverFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()));
 
     // A static method of two operands of one type, returning both results: DivRem's shape.
     private static MethodInstanceModel DivRem(string name, CliTypeIdentity element)
@@ -799,7 +801,7 @@ public sealed class IntegerRangeTests
             LocalSignatureTypes = [.. locals],
         };
         var graph = Validator().Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
-        return new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
+        return IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance)
             .StacksAt(graph, new HashSet<int> { offset })[offset];
     }
 
@@ -815,13 +817,13 @@ public sealed class IntegerRangeTests
             LocalSignatureTypes = [.. locals],
             ExceptionRegions = [.. regions ?? []],
         };
-        var kindRanges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var kindRanges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
         return new IntegerCheckEliminator(new ControlFlowGraphBuilderFactory().Create(), Validator(), kindRanges,
             DivRems(), Guards(), true).Rewrite(body).IntegerCheckProof;
     }
 
-    private static TypedStackValidator Validator() =>
-        new(new Repository(), new Repository(), new Repository(), new StackTypeCompatibilityValidator());
+    private static ITypedStackValidator Validator() =>
+        new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new Repository(), new Repository(), new Repository());
 
     private static Code I(CilOperation operation, CilOperand? operand = null) => (operation, operand);
 

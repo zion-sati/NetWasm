@@ -21,6 +21,7 @@ internal sealed class ReachableProgramBuilder(
     IDelegateBindingPlanner delegateBindings,
     IObjectDispatchSharing objectDispatchSharing,
     IDispatchSiteTargetSelector siteTargets,
+    IAdmittedDispatchTargetSelector admittedTargets,
     IAnalysisStepRecorder steps,
     Constants.IPreinitializedTypeResolver preinitializedTypes,
     bool verifiesRoundReuse = false) :
@@ -36,6 +37,8 @@ internal sealed class ReachableProgramBuilder(
         throw new ArgumentNullException(nameof(objectDispatchSharing));
     private readonly IDispatchSiteTargetSelector _siteTargets = siteTargets ??
         throw new ArgumentNullException(nameof(siteTargets));
+    private readonly IAdmittedDispatchTargetSelector _admittedTargets = admittedTargets ??
+        throw new ArgumentNullException(nameof(admittedTargets));
     private readonly IAnalysisStepRecorder _steps = steps ?? throw new ArgumentNullException(nameof(steps));
     private readonly Constants.IPreinitializedTypeResolver _preinitializedTypes = preinitializedTypes ??
         throw new ArgumentNullException(nameof(preinitializedTypes));
@@ -253,7 +256,7 @@ internal sealed class ReachableProgramBuilder(
         }
 
         var targets = SelectTargets(selections);
-        var admittedTargets = AdmittedDispatchTargets.Select(targets, admissions);
+        var admittedTargets = _admittedTargets.Select(targets, admissions);
         var models = new Dictionary<string, DispatchCallSiteModel>(sites.Count, StringComparer.Ordinal);
         foreach (var (key, declaration, use, admission, bounded) in sites)
         {

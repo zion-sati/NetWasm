@@ -224,7 +224,7 @@ public sealed class SelfTailCallLooperTests
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var addresses = new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier());
-        var reads = new UnwrittenLocalReadDetector();
+        var reads = new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader()));
         var unchanged = new UnchangedTailArgumentFinder(new StackEffectResolver(new Calls()));
 
         Assert.Throws<ArgumentNullException>(() => new SelfTailCallLooper(null!, stacks, new Calls(), addresses, reads, unchanged, new Intrinsics(), true));
@@ -263,7 +263,7 @@ public sealed class SelfTailCallLooperTests
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new Calls(), new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(),
+            new Calls(), new FrameAddressEscapeDetector(new StackValueOriginAnalysis(), new FrameAddressUseClassifier()), new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())),
             new UnchangedTailArgumentFinder(new StackEffectResolver(new Calls(unknown: Other))), new Intrinsics(), enabled);
     }
 

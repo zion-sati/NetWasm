@@ -211,9 +211,10 @@ internal sealed class MethodAnalysisParts
             new EffectFreeTypeInitializerClassifier(new CalleeMethodBodyReader(methodBodies), fieldRepository));
         Constants.IPreinitializedTypeResolver preinitializedTypes =
             optimizationSettings.StaticPreinitialization == StaticPreinitializationPolicy.ConstantInitializers
-                ? new Constants.PreinitializedTypeResolver(methodRepository, typeRepository, fieldRepository, typeDefinitions,
+                ? new Constants.PreinitializedTypeResolver(methodRepository, typeRepository, fieldRepository,
+                    new Constants.ConstantFieldStorageReader(typeDefinitions),
                     new Constants.StaticConstructorStoreReader(fieldRepository, methodRepository,
-                        new CalleeMethodBodyReader(methodBodies)))
+                        new CalleeMethodBodyReader(methodBodies), new BranchTargetFinder()))
                 : Constants.EmptyPreinitializedTypeResolver.Instance;
         var moduleInitializers = new ModuleInitializerResolver(metadata.Types, metadata.Methods);
         var parts = new MethodAnalysisParts

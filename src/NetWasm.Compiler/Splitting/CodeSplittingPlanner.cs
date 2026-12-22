@@ -36,6 +36,7 @@ internal sealed class CodeSplittingPlanner(
     IProgramReachabilityBuilder reachability,
     IMethodInstanceResolverFactory methodInstances,
     ISymbolFormatterFactory symbols,
+    ILargeStackWorkRunner threads,
     ILogger<CodeSplittingPlanner> logger) : ICodeSplittingPlanner
 {
     // How many pieces' analyses run side by side, at most (memory, not processors, is the limit).
@@ -87,7 +88,7 @@ internal sealed class CodeSplittingPlanner(
         // program's fact answers: the main module is compiled with those, so code they keep runs before the piece loads.
         // The analyses are independent, so they run side by side; each keeps only the keys it reached. A piece the
         // analysis fails on is reported in piece order; any other exception is a compiler bug and surfaces as it is
-        // (LargeStackThreads rethrows it).
+        // (ILargeStackWorkRunner rethrows it).
         var pieceRoots = roots.ToArray();
         var reached = new (HashSet<EntityKey> Methods, HashSet<string> Constructed)[pieceRoots.Length];
         var failures = new ExceptionDispatchInfo?[pieceRoots.Length];
@@ -119,7 +120,7 @@ internal sealed class CodeSplittingPlanner(
         if (workers <= 1)
             Analyze();
         else
-            LargeStackThreads.Run(workers, _ => Analyze());
+            threads.Run(workers, _ => Analyze());
         foreach (var failure in failures) failure?.Throw();
         var before = new Dictionary<string, (HashSet<EntityKey> Methods, HashSet<string> Constructed)>(StringComparer.Ordinal);
         for (var index = 0; index < pieceRoots.Length; index++) before[pieceRoots[index].Key] = reached[index];

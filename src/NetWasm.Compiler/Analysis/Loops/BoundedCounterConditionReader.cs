@@ -10,10 +10,11 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // `i < bound`, a blt back to the head, as a for loop over an index compiles, with the counter rising by c just before the
 // condition: the reads before the update see i from its value on entry to bound - 1. A counter that rises by more than 1
 // must not pass int.MaxValue on its way out, below the bound before its update, so bound > int.MaxValue - c + 1 fails.
-internal sealed class BoundedCounterConditionReader(IStandaloneExpressionClassifier expressions) : IByRefLoopConditionReader
+internal sealed class BoundedCounterConditionReader(IStandaloneExpressionClassifier expressions, ICounterUpdateReader updates) : IByRefLoopConditionReader
 {
     private readonly IStandaloneExpressionClassifier _expressions =
         expressions ?? throw new ArgumentNullException(nameof(expressions));
+    private readonly ICounterUpdateReader _updates = updates ?? throw new ArgumentNullException(nameof(updates));
 
     public ByRefLoopCondition? Read(ByRefLoop loop)
     {
@@ -21,7 +22,7 @@ internal sealed class BoundedCounterConditionReader(IStandaloneExpressionClassif
         var instructions = loop.Body.Instructions;
         if (instructions[loop.Back].Operation != CilOperation.BranchIfLessThanSigned ||
             instructions[loop.Condition] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
-            CounterUpdates.Rising(loop, counter) is not var (load, store, step))
+            _updates.Read(loop, counter) is not var (load, store, step))
         {
             return null;
         }

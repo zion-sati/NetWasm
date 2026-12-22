@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ThreeWayTests;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -37,10 +38,14 @@ public sealed class ThreeWayCompareTestFolderTests
         var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         IThreeWayComparisonReader[] readers = [new SelectChainComparisonReader()];
-        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(null!, stacks, dominance, readers));
-        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, null!, dominance, readers));
-        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, stacks, null!, readers));
-        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, stacks, dominance, null!));
+        var tests = new ThreeWayTestReader();
+        var decider = new ThreeWayTestDecider(new IntegerComparisonOperationDecider());
+        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(null!, stacks, dominance, readers, tests, decider));
+        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, null!, dominance, readers, tests, decider));
+        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, stacks, null!, readers, tests, decider));
+        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, stacks, dominance, null!, tests, decider));
+        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, stacks, dominance, readers, null!, decider));
+        Assert.Throws<ArgumentNullException>(() => new ThreeWayCompareTestFolder(graphs, stacks, dominance, readers, tests, null!));
         Assert.Throws<ArgumentNullException>(() => Folder().Rewrite(null!));
         Assert.Throws<ArgumentNullException>(() => new SelectChainComparisonReader().Read([], null!).ToList());
     }
@@ -285,6 +290,31 @@ public sealed class ThreeWayCompareTestFolderTests
         Assert.Same(checkedBody, Folder().Rewrite(checkedBody));
     }
 
+    // A sign-only chain, as a difference is, holds some value of each ordering's sign, so a test against zero reads an
+    // ordering from it and a test against any other constant does not.
+    [Fact]
+    public void ASignOnlyChainIsReadOnlyAgainstZero()
+    {
+        static CilMethodBody Body(int against) =>
+            Chain(new IntegerCode(), "signed", static code => code.Arg(0), static code => code.Arg(1))
+                .Test(CilOperation.BranchIfEqual, against, "taken")
+                .Ld(1).Op(CilOperation.Return)
+                .Label("taken").Ld(2).Op(CilOperation.Return)
+                .Body(Locals);
+        var program = new IntegerCode.EmptyProgram();
+        var folder = new ThreeWayCompareTestFolder(new ControlFlowGraphBuilderFactory().Create(),
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
+            new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
+            [new SignOnlyReader(new SelectChainComparisonReader())], new ThreeWayTestReader(),
+            new ThreeWayTestDecider(new IntegerComparisonOperationDecider()));
+        var againstOne = Body(1);
+        var againstZero = Body(0);
+
+        Assert.Same(againstOne, folder.Rewrite(againstOne));
+        Assert.NotSame(againstZero, folder.Rewrite(againstZero));
+        Assert.NotSame(againstOne, Folder().Rewrite(againstOne));
+    }
+
     private static CilMethodBody KeptBody(string shape)
     {
         static IntegerCode X(IntegerCode code) => code.Arg(0);
@@ -493,12 +523,22 @@ public sealed class ThreeWayCompareTestFolderTests
         return result;
     }
 
+    // The chains another reader finds, marked sign-only.
+    private sealed class SignOnlyReader(IThreeWayComparisonReader chains) : IThreeWayComparisonReader
+    {
+        public IEnumerable<KeyValuePair<int, ThreeWayComparison>> Read(
+            ImmutableArray<CilInstruction> instructions,
+            Func<ValidatedControlFlowGraph> validated) =>
+            chains.Read(instructions, validated).Select(static pair => KeyValuePair.Create(pair.Key, pair.Value with { SignOnly = true }));
+    }
+
     private static ThreeWayCompareTestFolder Folder()
     {
         var program = new IntegerCode.EmptyProgram();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
             new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
-            [new SelectChainComparisonReader()]);
+            [new SelectChainComparisonReader()], new ThreeWayTestReader(),
+            new ThreeWayTestDecider(new IntegerComparisonOperationDecider()));
     }
 }

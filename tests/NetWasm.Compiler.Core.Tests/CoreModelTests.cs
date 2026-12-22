@@ -1163,4 +1163,20 @@ public sealed class CoreModelTests
         public ImmutableArray<int> StaticRootAddresses => [];
         public ImmutableArray<DataSegment> DataSegments => [];
     }
+
+    // The IL numbers an instance method's receiver before its parameters: the object, or a value type's address.
+    [Theory]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    public void AMethodsArgumentTypesStartWithItsReceiver(bool isStatic, bool isValueType, bool byReference)
+    {
+        var parameter = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
+        var type = CliTypeIdentity.Named(new("Arguments"), "Fixture", "Owner", isValueType);
+        var signature = MethodSignatureModel.Create(CliTypeIdentity.FromStackKind(CliValueKind.Void), parameter);
+        var method = new MethodInstanceModel(
+            new(new(new("Arguments"), 0x06000001), new(new("Arguments"), 0x02000001), "Use", isStatic, signature, 1), type, [], signature);
+
+        Assert.Equal(isStatic ? [parameter] : [byReference ? CliTypeIdentity.ManagedByReference(type) : type, parameter], method.GetArgumentTypes());
+    }
 }

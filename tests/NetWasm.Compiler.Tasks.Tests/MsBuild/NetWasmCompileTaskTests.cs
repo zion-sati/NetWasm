@@ -152,10 +152,10 @@ public sealed class NetWasmCompileTaskTests
         NetWasm.Compiler.Cli.NwcArguments arguments;
         try
         {
-            arguments = NetWasm.Compiler.Cli.NwcArgumentReader.Read(
-                ["@" + responseFile],
-                NetWasm.Compiler.Cli.CompileCliOptions.Names,
-                new NetWasm.Compiler.Cli.SystemTextFileReader());
+            arguments = new NetWasm.Compiler.Cli.NwcArgumentReader(new NetWasm.Compiler.Cli.NwcResponseFileReader(
+                new NetWasm.Compiler.Cli.SystemTextFileReader())).Read(
+                    ["@" + responseFile],
+                    NetWasm.Compiler.Cli.CompileCliOptions.Names);
         }
         finally
         {

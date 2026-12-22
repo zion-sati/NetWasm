@@ -61,8 +61,9 @@ public sealed class LiveInstructionMarkerTests
 
         Assert.Throws<ArgumentNullException>(() => Marker().Mark(null!, origins));
         Assert.Throws<ArgumentNullException>(() => Marker().Mark(validated, null!));
-        Assert.Throws<ArgumentNullException>(() => new LiveInstructionMarker(null!, new SlotAccessReader()));
-        Assert.Throws<ArgumentNullException>(() => new LiveInstructionMarker(Classifiers(), null!));
+        Assert.Throws<ArgumentNullException>(() => new LiveInstructionMarker(null!, new SlotAccessReader(), new CilSlotLivenessAnalyzer(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new LiveInstructionMarker(Classifiers(), null!, new CilSlotLivenessAnalyzer(new SlotAccessReader())));
+        Assert.Throws<ArgumentNullException>(() => new LiveInstructionMarker(Classifiers(), new SlotAccessReader(), null!));
     }
 
     private static readonly Dictionary<string, (CilMethodBody Body, string Expected)> Cases = new()
@@ -161,7 +162,7 @@ public sealed class LiveInstructionMarkerTests
             ? null
             : marked.PopAfter[index] ? $"{instruction.Operation} Pop" : instruction.Operation.ToString()).OfType<string>());
 
-    private static LiveInstructionMarker Marker() => new(Classifiers(), new SlotAccessReader());
+    private static LiveInstructionMarker Marker() => new(Classifiers(), new SlotAccessReader(), new CilSlotLivenessAnalyzer(new SlotAccessReader()));
 
     private static InstructionEffectClassifierFactory Classifiers() => new(Classifier(), new DirectCallReader(),
         ObjectNullCheckEliminatorFactory.Planner(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new Program(), new Program()));

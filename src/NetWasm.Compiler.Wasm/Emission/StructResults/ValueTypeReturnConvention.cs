@@ -47,7 +47,7 @@ internal sealed class ValueTypeReturnConventionFactory(
     }
 }
 
-// The value is copied into the caller's buffer, unless the method built it there (ReturnBufferLocals).
+// The value is copied into the caller's buffer, unless the method built it there (ReturnBufferLocalFinder).
 internal sealed class BufferReturnConvention(ValueLayout layout, IValueCopyEmitter valueCopies) : IValueTypeReturnConvention
 {
     public void Emit(IWasmInstructionWriter code, ValueTypeReturn returned, Func<int> sourceLocal,

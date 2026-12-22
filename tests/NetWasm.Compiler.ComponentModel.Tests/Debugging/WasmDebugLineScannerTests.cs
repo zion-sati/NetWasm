@@ -74,7 +74,7 @@ public sealed class WasmDebugLineScannerTests
         var line1 = big.Marker(64, 300);
         byte[][] bodies = [first.Bytes, second.Bytes, hidden.Bytes, big.Bytes];
 
-        var lines = WasmDebugLineScanner.Scan(Module(bodies), Symbols);
+        var lines = new WasmDebugLineScanner().Scan(Module(bodies), Symbols);
 
         Assert.Equal(["A.cs", "sub/B.cs", "C.cs"], lines.Files);
         Assert.Equal(WasmCustomSections.Code(Module(bodies)).Length, lines.CodeSize);
@@ -123,7 +123,7 @@ public sealed class WasmDebugLineScannerTests
         var windows = mixed.Marker(3, 32);
         byte[][] bodies = [remoteOnly.Bytes, mixed.Bytes];
 
-        var lines = WasmDebugLineScanner.Scan(Module(bodies), Symbols);
+        var lines = new WasmDebugLineScanner().Scan(Module(bodies), Symbols);
 
         Assert.Equal(["/src/App/Local.cs", "C:\\src\\App\\Windows.cs"], lines.Files);
         var function = Assert.Single(lines.Functions);
@@ -142,7 +142,7 @@ public sealed class WasmDebugLineScannerTests
     {
         var module = WithNames(Module(Marker(1, 10)), (0, "env.marker"), (2, "kept"));
 
-        Assert.Equal([(0u, "env.marker"), (2u, "kept")], WasmDebugLineScanner.Scan(module, Symbols).ExistingNames);
+        Assert.Equal([(0u, "env.marker"), (2u, "kept")], new WasmDebugLineScanner().Scan(module, Symbols).ExistingNames);
     }
 
     // The module with a name section of function names after its other sections.
@@ -162,19 +162,19 @@ public sealed class WasmDebugLineScannerTests
     [Fact]
     public void AModuleWithoutMarkersHasNoFunctions()
     {
-        var lines = WasmDebugLineScanner.Scan(Module(Op(Nop), Instructions(Op(0x41, 0x01), Op(0x41, 0x0a))), Symbols);
+        var lines = new WasmDebugLineScanner().Scan(Module(Op(Nop), Instructions(Op(0x41, 0x01), Op(0x41, 0x0a))), Symbols);
 
         Assert.Empty(lines.Files);
         Assert.Empty(lines.Functions);
         Assert.Empty(lines.Names);
-        Assert.Empty(WasmDebugLineScanner.Scan(Module(false), Symbols).Functions);
+        Assert.Empty(new WasmDebugLineScanner().Scan(Module(false), Symbols).Functions);
     }
 
     [Fact]
     public void RejectsMissingArguments()
     {
-        Assert.Throws<ArgumentNullException>(() => WasmDebugLineScanner.Scan(null!, Symbols));
-        Assert.Throws<ArgumentNullException>(() => WasmDebugLineScanner.Scan(Module(), null!));
+        Assert.Throws<ArgumentNullException>(() => new WasmDebugLineScanner().Scan(null!, Symbols));
+        Assert.Throws<ArgumentNullException>(() => new WasmDebugLineScanner().Scan(Module(), null!));
         Assert.Throws<ArgumentNullException>(() => WasmExpressionRemapper.Walk(Module(), 0, 0, null!));
     }
 

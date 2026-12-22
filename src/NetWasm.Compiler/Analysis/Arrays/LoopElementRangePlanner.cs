@@ -47,7 +47,9 @@ internal sealed class LoopElementRangePlanner(
     IArrayBoundsCheckEliminationPlanner bounds,
     IByRefLoopConditionReader conditions,
     IElementRangeTestWriter tests,
-    IElementIndexMarker marks) : ILoopElementRangePlanner
+    IElementIndexMarker marks,
+    IAddressTakenVariableFinder addressTaken,
+    IBranchTargetFinder branchTargets) : ILoopElementRangePlanner
 {
     private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
     private readonly ICountedElementAccessFinder _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
@@ -55,6 +57,8 @@ internal sealed class LoopElementRangePlanner(
     private readonly IByRefLoopConditionReader _conditions = conditions ?? throw new ArgumentNullException(nameof(conditions));
     private readonly IElementRangeTestWriter _tests = tests ?? throw new ArgumentNullException(nameof(tests));
     private readonly IElementIndexMarker _marks = marks ?? throw new ArgumentNullException(nameof(marks));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
 
     // A loop's counter range and where its accesses are: the condition, the constant its counter starts at on every
     // entry where it rides along with a loop holding it, and the arrays its condition reads the lengths of.
@@ -73,10 +77,7 @@ internal sealed class LoopElementRangePlanner(
         var open = found.Where(access => !proven.Contains(instructions[access.Access].Offset)).ToList();
         if (open.Count == 0) return ImmutableDictionary<int, LoopElementRanges>.Empty;
 
-        var exposed = instructions
-            .Where(static instruction => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
-            .Select(static instruction => (instruction.Operation == CilOperation.LoadArgumentAddress, ((CilOperand.Index)instruction.Operand).Value))
-            .ToHashSet();
+        var exposed = _addressTaken.Find(instructions);
         var stores = new Dictionary<(bool, int), List<int>>();
         for (var index = 0; index < instructions.Length; index++)
         {
@@ -84,12 +85,7 @@ internal sealed class LoopElementRangePlanner(
             if (!stores.TryGetValue(slot, out var at)) stores[slot] = at = [];
             at.Add(index);
         }
-        // A body holds no switch (decoding lowers one to branches), so branches name every target.
-        var targets = new HashSet<int>();
-        foreach (var instruction in instructions)
-        {
-            if (instruction.Operand is CilOperand.BranchTarget { Offset: var target }) targets.Add(target);
-        }
+        var targets = _branchTargets.Find(instructions);
         bool StoredIn((bool, int) slot, int first, int last) =>
             stores.TryGetValue(slot, out var at) && FirstAtOrAfter(at, first) is var next && next < at.Count && at[next] <= last;
 
@@ -156,7 +152,7 @@ internal sealed class LoopElementRangePlanner(
     // reads only what nothing stores there.
     private Counted? Read(
         CilMethodBody body, CountedLoopSpan loop, int first, int last, bool ridesAlong, HashSet<(bool, int)> exposed,
-        Func<(bool, int), int, int, bool> storedIn, HashSet<int> targets)
+        Func<(bool, int), int, int, bool> storedIn, IReadOnlySet<int> targets)
     {
         var instructions = body.Instructions;
         if (_conditions.Read(new ByRefLoop(body, loop.Head, loop.Condition, loop.Back, targets)) is not { } condition ||

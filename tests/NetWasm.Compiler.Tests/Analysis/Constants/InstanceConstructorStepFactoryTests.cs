@@ -16,7 +16,8 @@ public sealed class InstanceConstructorStepFactoryTests
     [Fact]
     public void EachCallGetsAStepThatReadsWithItsOwnArguments()
     {
-        var factory = new InstanceConstructorStepFactory(new InstanceConstructorStepTests.Fields());
+        var factory = new InstanceConstructorStepFactory(new InstanceConstructorStepTests.Fields(),
+            new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader());
         var keeping = factory.Create(_ => null, _ => true);
         var showing = factory.Create(_ => null, _ => false);
         Assert.NotSame(keeping, showing);

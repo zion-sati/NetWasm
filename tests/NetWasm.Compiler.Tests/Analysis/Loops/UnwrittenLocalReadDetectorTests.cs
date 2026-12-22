@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 
@@ -17,22 +18,22 @@ public sealed class UnwrittenLocalReadDetectorTests
 
     [Fact]
     public void ABodyWithoutLocalsReadsNone() =>
-        Assert.False(new UnwrittenLocalReadDetector().Detects(Body([], Op(CilOperation.Return))));
+        Assert.False(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Body([], Op(CilOperation.Return))));
 
     [Fact]
     public void ALocalReadBeforeAnyWriteIsDetected() =>
-        Assert.True(new UnwrittenLocalReadDetector().Detects(Body([CliValueKind.I4],
+        Assert.True(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Body([CliValueKind.I4],
             Local(CilOperation.LoadLocal, 0), Op(CilOperation.Pop), Op(CilOperation.Return))));
 
     [Fact]
     public void ALocalWrittenFirstOnEveryPathIsNot() =>
-        Assert.False(new UnwrittenLocalReadDetector().Detects(Body([CliValueKind.I4],
+        Assert.False(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Body([CliValueKind.I4],
             Int(0), Local(CilOperation.StoreLocal, 0), Local(CilOperation.LoadLocal, 0), Op(CilOperation.Pop), Op(CilOperation.Return))));
 
     // The branch skips the store: on that path the read finds the local unwritten.
     [Fact]
     public void ALocalWrittenOnOnePathOnlyIsDetected() =>
-        Assert.True(new UnwrittenLocalReadDetector().Detects(Body([CliValueKind.I4],
+        Assert.True(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Body([CliValueKind.I4],
             Local(CilOperation.LoadArgument, 0), Branch(CilOperation.BranchIfTrue, 4), Int(0), Local(CilOperation.StoreLocal, 0),
             Local(CilOperation.LoadLocal, 0), Op(CilOperation.Pop), Op(CilOperation.Return))));
 
@@ -40,26 +41,26 @@ public sealed class UnwrittenLocalReadDetectorTests
     [Fact]
     public void ClearingTheWholeLocalWritesIt()
     {
-        Assert.False(new UnwrittenLocalReadDetector().Detects(Cleared(Pair)));
-        Assert.True(new UnwrittenLocalReadDetector().Detects(Cleared(Other)));
+        Assert.False(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Cleared(Pair)));
+        Assert.True(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Cleared(Other)));
     }
 
     // An address taken for anything but clearing the whole local writes nothing.
     [Fact]
     public void AnAddressTakenForAnythingElseIsNotAWrite() =>
-        Assert.True(new UnwrittenLocalReadDetector().Detects(Body([CliValueKind.I4],
+        Assert.True(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Body([CliValueKind.I4],
             Local(CilOperation.LoadLocalAddress, 0), Op(CilOperation.Pop), Local(CilOperation.LoadLocal, 0), Op(CilOperation.Pop),
             Op(CilOperation.Return))));
 
     // A loop's read after the store, reached again by the back edge, still follows the store.
     [Fact]
     public void AReadAfterItsWriteInALoopIsNot() =>
-        Assert.False(new UnwrittenLocalReadDetector().Detects(Body([CliValueKind.I4],
+        Assert.False(new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(Body([CliValueKind.I4],
             Int(0), Local(CilOperation.StoreLocal, 0), Local(CilOperation.LoadLocal, 0), Op(CilOperation.Pop),
             Local(CilOperation.LoadArgument, 0), Branch(CilOperation.BranchIfTrue, 2), Op(CilOperation.Return))));
 
     [Fact]
-    public void AMissingBodyFails() => Assert.Throws<ArgumentNullException>(() => new UnwrittenLocalReadDetector().Detects(null!));
+    public void AMissingBodyFails() => Assert.Throws<ArgumentNullException>(() => new UnwrittenLocalReadDetector(new CilSlotLivenessAnalyzer(new SlotAccessReader())).Detects(null!));
 
     private static CilMethodBody Cleared(CliTypeIdentity cleared) =>
         Body([CliValueKind.ValueType], Local(CilOperation.LoadLocalAddress, 0),

@@ -13,7 +13,7 @@ namespace NetWasm.Hosting.Build.Tests;
 // download it once instead of each bundling its own copy.
 public sealed class JavaScriptRuntimeTests
 {
-    private const string Manifest = """
+    internal const string Manifest = """
         {"schemaVersion":2,"modules":{
           "page":{"file":"netwasm.runtime.page.a1.mjs","files":["netwasm.runtime.page.a1.mjs","netwasm.runtime.s1.mjs"],
             "lazyFiles":["netwasm.runtime.l1.mjs"]},
@@ -24,66 +24,13 @@ public sealed class JavaScriptRuntimeTests
         """;
 
     [Fact]
-    public void WritesTheSameFacadeSetForEveryProject()
+    public void NamesTheRuntimesModulesAndFindsTheOnesAnEntryImports()
     {
-        using var directory = TemporaryDirectory.Create();
-        var facades = Path.Combine(directory.Path, "facades");
-        Directory.CreateDirectory(facades);
-        File.WriteAllText(Path.Combine(facades, "stale.mjs"), "export {};\n");
-        File.WriteAllText(Path.Combine(facades, "notes.txt"), "kept");
-
-        JavaScriptRuntime.WriteFacades(facades, Path.Combine(directory.Path, "hosting"));
-
-        Assert.Equal(
-            ["filesystem", "http", "manifest-validator", "page", "worker", "worker-client"],
-            Directory.EnumerateFiles(facades, "*.mjs").Select(Path.GetFileNameWithoutExtension).Order(StringComparer.Ordinal));
-        Assert.True(File.Exists(Path.Combine(facades, "notes.txt")));
-        var page = File.ReadAllText(Path.Combine(facades, "page.mjs"));
-        Assert.Contains("export { createPageSession } from \"file://", page, StringComparison.Ordinal);
-        Assert.Contains("/hosting/page-session-root.mjs\";", page, StringComparison.Ordinal);
-        Assert.Contains("export { createWasiPlatform } from \"file://", page, StringComparison.Ordinal);
-        Assert.Contains("/hosting/wasi-platform.mjs\";", page, StringComparison.Ordinal);
-        Assert.DoesNotContain("wasi-filesystem", page, StringComparison.Ordinal);
-        var filesystem = File.ReadAllText(Path.Combine(facades, "filesystem.mjs"));
-        Assert.Contains("export { createWasiFilesystem } from", filesystem, StringComparison.Ordinal);
         Assert.Equal("netwasm:runtime/worker-client", JavaScriptRuntime.Specifier(JavaScriptRuntime.WorkerClient));
-    }
-
-    [Fact]
-    public void ReadsTheRuntimeManifestAndTheModulesAnEntryImports()
-    {
-        using var directory = TemporaryDirectory.Create();
-        var path = Path.Combine(directory.Path, "runtime.json");
-        File.WriteAllText(path, Manifest);
-
-        var modules = JavaScriptRuntimeManifest.Read(path);
-
-        Assert.Equal("netwasm.runtime.page.a1.mjs", modules["page"].File);
-        Assert.Equal(["netwasm.runtime.s1.mjs", "netwasm.runtime.worker.b2.mjs"], modules["worker"].Files.ToArray());
-        Assert.Equal(["netwasm.runtime.l1.mjs"], modules["page"].LazyFiles.ToArray());
-        Assert.Empty(modules["worker"].LazyFiles);
-        Assert.Equal(["page", "random"], JavaScriptRuntimeManifest.FindImports(
+        Assert.Equal("\"netwasm:runtime/page\"", JavaScriptRuntime.Quoted(JavaScriptRuntime.Page));
+        Assert.Equal(["page", "random"], JavaScriptRuntime.FindImports(
             "import { a } from \"netwasm:runtime/random\";\nimport { b, c } from \"netwasm:runtime/page\";\n"
             + "import { d } from \"netwasm:runtime/page\";\nconst text = \"netwasm:runtime/\";\n").ToArray());
-        foreach (var invalid in new[]
-                 {
-                     "[]",
-                     // A manifest without lazy files predates them: a deployment from it would miss the chunks.
-                     "{\"schemaVersion\":1,\"modules\":{}}",
-                     "{\"schemaVersion\":2}",
-                     "{\"schemaVersion\":2,\"modules\":{\"Page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[\"netwasm.runtime.a.mjs\"],\"lazyFiles\":[]}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[],\"lazyFiles\":[]}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"../a.mjs\",\"files\":[\"../a.mjs\"],\"lazyFiles\":[]}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[1],\"lazyFiles\":[]}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[\"netwasm.runtime.a.mjs\"]}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[\"netwasm.runtime.a.mjs\"],\"lazyFiles\":{}}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[\"netwasm.runtime.a.mjs\"],\"lazyFiles\":[\"../b.mjs\"]}}}",
-                     "{\"schemaVersion\":2,\"modules\":{\"page\":{\"file\":\"netwasm.runtime.a.mjs\",\"files\":[\"netwasm.runtime.a.mjs\"],\"lazyFiles\":[\"netwasm.runtime.a.mjs\"]}}}",
-                 })
-        {
-            File.WriteAllText(path, invalid);
-            Assert.Throws<InvalidDataException>(() => JavaScriptRuntimeManifest.Read(path));
-        }
     }
 
     [Theory]
@@ -99,7 +46,7 @@ public sealed class JavaScriptRuntimeTests
         File.WriteAllText(entry,
             "import { createPageSession } from \"netwasm:runtime/page\";\nimport { random } from \"netwasm:runtime/random\";\n");
         var bundler = new RecordingBundler();
-        var task = new NetWasmBundleJavaScriptTask(bundler)
+        var task = new NetWasmBundleJavaScriptTask(bundler, new JavaScriptRuntimeManifestReader())
         {
             BuildEngine = new RecordingBuildEngine(),
             NodePath = Path.Combine(directory.Path, "node"),
@@ -138,15 +85,16 @@ public sealed class JavaScriptRuntimeTests
         File.WriteAllText(runtime, Manifest);
         var entry = Path.Combine(directory.Path, "entry.mjs");
         File.WriteAllText(entry, "import { client } from \"netwasm:runtime/worker-client\";\n");
-        NetWasmBundleJavaScriptTask Task(RecordingBundler bundler, RecordingBuildEngine build) => new(bundler)
-        {
-            BuildEngine = build,
-            NodePath = Path.Combine(directory.Path, "node"),
-            CommandPath = Path.Combine(directory.Path, "bundle.mjs"),
-            EntryPath = entry,
-            OutputPath = Path.Combine(directory.Path, "out.mjs"),
-            Platform = "node",
-        };
+        NetWasmBundleJavaScriptTask Task(RecordingBundler bundler, RecordingBuildEngine build) =>
+            new(bundler, new JavaScriptRuntimeManifestReader())
+            {
+                BuildEngine = build,
+                NodePath = Path.Combine(directory.Path, "node"),
+                CommandPath = Path.Combine(directory.Path, "bundle.mjs"),
+                EntryPath = entry,
+                OutputPath = Path.Combine(directory.Path, "out.mjs"),
+                Platform = "node",
+            };
 
         var plain = new RecordingBundler();
         var unmapped = Task(plain, new RecordingBuildEngine());
@@ -186,7 +134,7 @@ public sealed class JavaScriptRuntimeTests
                 File.WriteAllText(Path.Combine(request.OutputDirectory, "runtime.json"), Manifest);
             },
         };
-        var task = new NetWasmBuildJavaScriptRuntimeTask(bundler)
+        var task = new NetWasmBuildJavaScriptRuntimeTask(bundler, new JavaScriptFacadeWriter(), new JavaScriptRuntimeManifestReader())
         {
             BuildEngine = new RecordingBuildEngine(),
             NodePath = Path.Combine(directory.Path, "node"),
@@ -205,7 +153,8 @@ public sealed class JavaScriptRuntimeTests
         Assert.Equal(Path.Combine(output, "minified", "runtime.json"), task.ManifestPath);
 
         var build = new RecordingBuildEngine();
-        var failing = new NetWasmBuildJavaScriptRuntimeTask(new RecordingBundler { OnRuntime = _ => { } })
+        var failing = new NetWasmBuildJavaScriptRuntimeTask(new RecordingBundler { OnRuntime = _ => { } },
+            new JavaScriptFacadeWriter(), new JavaScriptRuntimeManifestReader())
         {
             BuildEngine = build,
             NodePath = task.NodePath,
@@ -216,7 +165,23 @@ public sealed class JavaScriptRuntimeTests
         Assert.False(failing.Execute());
         Assert.Equal(string.Empty, failing.ManifestPath);
         Assert.Contains("NWSDK091", Assert.Single(build.Errors), StringComparison.Ordinal);
-        Assert.Throws<ArgumentNullException>(() => new NetWasmBuildJavaScriptRuntimeTask(null!));
+    }
+
+    [Fact]
+    public void TheTasksNeedTheirCollaborators()
+    {
+        var bundler = new RecordingBundler();
+        var facades = new JavaScriptFacadeWriter();
+        var manifests = new JavaScriptRuntimeManifestReader();
+
+        Assert.Throws<ArgumentNullException>(() => new NetWasmBuildJavaScriptRuntimeTask(null!, facades, manifests));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmBuildJavaScriptRuntimeTask(bundler, null!, manifests));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmBuildJavaScriptRuntimeTask(bundler, facades, null!));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmBundleJavaScriptTask(null!, manifests));
+        Assert.Throws<ArgumentNullException>(() => new NetWasmBundleJavaScriptTask(bundler, null!));
+        // MSBuild creates a task without arguments.
+        Assert.NotNull(new NetWasmBuildJavaScriptRuntimeTask());
+        Assert.NotNull(new NetWasmBundleJavaScriptTask());
     }
 
     [Fact]
@@ -234,7 +199,7 @@ public sealed class JavaScriptRuntimeTests
                 File.WriteAllText(Path.Combine(request.OutputDirectory, "runtime.json"), Manifest);
             },
         };
-        NetWasmBuildJavaScriptRuntimeTask Create() => new(bundler)
+        NetWasmBuildJavaScriptRuntimeTask Create() => new(bundler, new JavaScriptFacadeWriter(), new JavaScriptRuntimeManifestReader())
         {
             BuildEngine = new RecordingBuildEngine(),
             NodePath = Path.Combine(directory.Path, "node"),

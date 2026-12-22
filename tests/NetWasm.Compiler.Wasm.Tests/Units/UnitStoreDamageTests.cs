@@ -59,18 +59,18 @@ public sealed class UnitStoreDamageTests
         else
             BinaryPrimitives.WriteInt64LittleEndian(damaged.AsSpan(field), value);
 
-        Assert.Null(UnitSegment.Over(1, new PinnedUnitSegmentMemory(damaged)));
+        Assert.Null(UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(damaged)));
     }
 
     [Fact]
     public void ASegmentShorterThanItsHeaderIsNotRead() =>
-        Assert.Null(UnitSegment.Over(1, new PinnedUnitSegmentMemory(Pinned(new byte[16]))));
+        Assert.Null(UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(Pinned(new byte[16]))));
 
     [Fact]
     public void ReferencesOutsideASegmentAreRefused()
     {
         var (segment, _) = Committed("Program::Run");
-        using var read = UnitSegment.Over(1, new PinnedUnitSegmentMemory(Pinned(segment)))!;
+        using var read = UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(Pinned(segment)))!;
 
         Assert.Throws<InvalidDataException>(() => read.Bytes(-1, 4).Length);
         Assert.Throws<InvalidDataException>(() => read.Bytes(read.Length - 2, 4).Length);
@@ -96,7 +96,7 @@ public sealed class UnitStoreDamageTests
         var manifest = change.Manifest!.ToArray();
         BinaryPrimitives.WriteInt32LittleEndian(manifest.AsSpan(field), value);
 
-        using var store = UnitStore.Over(manifest, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
+        using var store = UnitStoreReader.Read(manifest, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
 
         Assert.Equal(0, store.Count);
         Assert.Null(store.Find("Program::Run"));
@@ -115,7 +115,7 @@ public sealed class UnitStoreDamageTests
     {
         var (segment, change) = Committed("Program::Run");
 
-        using var store = UnitStore.Over(change.Manifest!, _ => failure switch
+        using var store = UnitStoreReader.Read(change.Manifest!, _ => failure switch
         {
             "io" => throw new IOException("locked"),
             "access" => throw new UnauthorizedAccessException("denied"),
@@ -145,7 +145,7 @@ public sealed class UnitStoreDamageTests
             if (BinaryPrimitives.ReadUInt16LittleEndian(entry[8..]) == UnitStoreFormat.EmptySlot) taken.CopyTo(entry);
         }
 
-        using var store = UnitStore.Over(full, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
+        using var store = UnitStoreReader.Read(full, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
 
         Assert.Null(store.Find("Program::Missing"));
         Assert.NotNull(store.Find("Program::A"));
@@ -158,12 +158,12 @@ public sealed class UnitStoreDamageTests
     public void ARecordWithNegativeCountsIsRefused(int field)
     {
         var (segment, change) = Committed("Program::Run");
-        using var read = UnitStore.Over(change.Manifest!, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
+        using var read = UnitStoreReader.Read(change.Manifest!, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
         var location = read.Find("Program::Run")!.Value;
         var damaged = Pinned(segment);
         var records = BinaryPrimitives.ReadInt64LittleEndian(damaged.AsSpan(56));
         BinaryPrimitives.WriteInt32LittleEndian(damaged.AsSpan((int)records + location.Offset + field), -1);
-        using var corrupt = UnitSegment.Over(1, new PinnedUnitSegmentMemory(damaged))!;
+        using var corrupt = UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(damaged))!;
 
         Assert.Throws<InvalidDataException>(() => { _ = corrupt.Record(location.Offset); });
     }
@@ -200,7 +200,7 @@ public sealed class UnitStoreDamageTests
             case "too many clauses": BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(groups + 16), 1000); break;
             case "oversized": BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(record + 56), int.MaxValue / 8); break;
         }
-        using var segment = UnitSegment.Over(1, new PinnedUnitSegmentMemory(bytes))!;
+        using var segment = UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(bytes))!;
 
         if (damage == "intact")
         {
@@ -232,7 +232,7 @@ public sealed class UnitStoreDamageTests
     public void ARecordWithoutARootMapReadsNone()
     {
         var (segment, change) = Committed("Program::Run");
-        using var store = UnitStore.Over(change.Manifest!, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
+        using var store = UnitStoreReader.Read(change.Manifest!, _ => new PinnedUnitSegmentMemory(Pinned(segment)));
         var location = store.Find("Program::Run")!.Value;
         var record = store.Segments[location.Segment]!.Record(location.Offset);
 
@@ -291,7 +291,7 @@ public sealed class UnitStoreMediaTests
         try
         {
             Assert.Null(new FileUnitKeptCompileLoader().Load(location));
-            new FileUnitKeptCompileCommitter().Commit(location, Kept);
+            new FileUnitKeptCompileCommitter(new UnitFileWriter()).Commit(location, Kept);
 
             var read = new FileUnitKeptCompileLoader().Load(location);
 

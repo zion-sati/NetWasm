@@ -49,7 +49,7 @@ internal static class NonNullTestSupport
             MethodInstance = method,
             NonNullArguments = [.. nonNullArguments ?? []],
         };
-        var validated = new TypedStackValidator(new Repository(), new Repository(), new Repository(), new StackTypeCompatibilityValidator())
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new Repository(), new Repository(), new Repository())
             .Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
         return new ManagedMethodBody(method, validated);
     }
@@ -103,7 +103,7 @@ internal static class NonNullTestSupport
         public MethodDefinitionModel GetMethod(EntityKey key) => throw new NotSupportedException();
     }
 
-    internal static NonNullValueFlow Flow() => new(new Calls(), new StackEffectResolver(new Calls()));
+    internal static INonNullValueFlow Flow() => NonNullValueFlowFactory.Create(new Calls(), new StackEffectResolver(new Calls()));
 
     internal static Code StoreLocal(int index) => (CilOperation.StoreLocal, new CilOperand.Index(index));
 

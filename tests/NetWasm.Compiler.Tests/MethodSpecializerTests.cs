@@ -877,7 +877,7 @@ public sealed class MethodSpecializerTests
             []);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new UnusedTypeFinder(),
                 new MapMethodRepository(),
                 new FixedMethodImplementationResolver(mapping)),
@@ -911,7 +911,7 @@ public sealed class MethodSpecializerTests
             [named.Key]);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new UnusedTypeFinder(),
                 new MapMethodRepository(named),
                 new FixedMethodImplementationResolver(mapping)),
@@ -948,7 +948,7 @@ public sealed class MethodSpecializerTests
             mapping);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new UnusedTypeFinder(),
                 new MapMethodRepository(),
                 implementations),
@@ -1000,7 +1000,7 @@ public sealed class MethodSpecializerTests
             [wrongName.Key, wrongArity.Key, matching.Key]);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new UnusedTypeFinder(),
                 new MapMethodRepository(wrongName, wrongArity, matching),
                 new FixedMethodImplementationResolver(
@@ -1057,7 +1057,7 @@ public sealed class MethodSpecializerTests
             [candidate.Key]);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new UnusedTypeFinder(),
                 new MapMethodRepository(candidate),
                 new EmptyMethodImplementationResolver()),
@@ -1119,7 +1119,7 @@ public sealed class MethodSpecializerTests
             false,
             [],
             [fallback.Key]);
-        var resolver = new ConstrainedCallTargetResolver(
+        var resolver = ConstrainedCallTargetResolverFactory.Create(
             new FixedTypeFinder(valueType),
             new MapMethodRepository(fallback),
             new EmptyMethodImplementationResolver());
@@ -1171,7 +1171,7 @@ public sealed class MethodSpecializerTests
             [implementation.Key]);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new FixedTypeFinder(enumType),
                 new MapMethodRepository(declaration.Definition, implementation),
                 new EmptyMethodImplementationResolver()),
@@ -1237,7 +1237,7 @@ public sealed class MethodSpecializerTests
             false,
             [],
             [fallback.Key]);
-        var resolver = new ConstrainedCallTargetResolver(
+        var resolver = ConstrainedCallTargetResolverFactory.Create(
             new FixedTypeFinder(valueType),
             new MapMethodRepository(
                 declaration,
@@ -1281,7 +1281,7 @@ public sealed class MethodSpecializerTests
             []);
 
         var resolved = Resolve(
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 new UnusedTypeFinder(),
                 new MapMethodRepository(),
                 new EmptyMethodImplementationResolver()),
@@ -1378,7 +1378,7 @@ public sealed class MethodSpecializerTests
             true,
             [],
             []);
-        var resolver = new ConstrainedCallTargetResolver(
+        var resolver = ConstrainedCallTargetResolverFactory.Create(
             new UnusedTypeFinder(),
             new MapMethodRepository(),
             new EmptyMethodImplementationResolver());
@@ -1893,12 +1893,18 @@ public sealed class MethodSpecializerTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void VectorLaneRuleReadsAVectorArgumentsValue(bool instance)
+    public void VectorLaneRuleReadsAVectorArgumentsValue(bool instance) => VectorLaneRule(instance, ofCoreLib: true);
+
+    // A program's own Vector128<T> is an ordinary struct: its indexer keeps its call.
+    [Fact]
+    public void VectorLaneRuleLeavesAProgramsOwnVectorAlone() => VectorLaneRule(instance: false, ofCoreLib: false);
+
+    private static void VectorLaneRule(bool instance, bool ofCoreLib)
     {
         var assembly = new AssemblyIdentity("in-memory");
         var int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [int32]);
+            CliTypeIdentity.Named(ofCoreLib ? new AssemblyIdentity(CoreLibrary.Name) : assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [int32]);
         var getItem = new MethodDefinitionModel(new EntityKey(assembly, 50), new EntityKey(assembly, 41), "get_Item", false,
             MethodSignatureModel.Create(int32, int32), 0);
         var getElement = new MethodDefinitionModel(new EntityKey(assembly, 51), new EntityKey(assembly, 42), "GetElement", true,
@@ -1912,7 +1918,8 @@ public sealed class MethodSpecializerTests
             new FixedTypeFinder(new TypeDefinitionModel(new EntityKey(assembly, 42), "System.Runtime.Intrinsics", "Vector128", false, [], [getElement.Key])),
             new MapMethodRepository(getElement),
             new FixedMethodInstanceResolver(getElement, CliTypeIdentity.Named(assembly, "System.Runtime.Intrinsics", "Vector128", isValueType: false)),
-            new FixedSymbolFormatter("System.Runtime.Intrinsics.Vector128"));
+            new FixedSymbolFormatter("System.Runtime.Intrinsics.Vector128"),
+            new ControlTargetFinder());
         var lane = new MethodDefinitionModel(new EntityKey(assembly, 1), new EntityKey(assembly, 2), "Lane", true,
             MethodSignatureModel.Create(int32, vector, int32), 1);
         var body = new CilMethodBody(lane, 2, [],
@@ -1930,6 +1937,11 @@ public sealed class MethodSpecializerTests
 
         var rewritten = Rewrite(rule, body);
 
+        if (!ofCoreLib)
+        {
+            Assert.Same(body, rewritten);
+            return;
+        }
         Assert.Equal(CilOperation.LoadArgument, rewritten.Instructions[0].Operation);
         Assert.Equal(getElement, Assert.IsType<CilOperand.MethodInstance>(rewritten.Instructions[2].Operand).Value.Definition);
     }
@@ -2057,13 +2069,13 @@ public sealed class MethodSpecializerTests
         IMethodRepository methods,
         IMethodInstanceResolver methodInstances,
         ISymbolFormatter symbols) =>
-        new(
+        ConstrainedCallRewriterFactory.Create(
             types,
             typeDefinitions,
             methods,
             methodInstances,
             symbols,
-            new ConstrainedCallTargetResolver(
+            ConstrainedCallTargetResolverFactory.Create(
                 types,
                 methods,
                 new EmptyMethodImplementationResolver()),

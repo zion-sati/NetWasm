@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.ControlFlow;
@@ -119,7 +120,7 @@ public sealed class FieldLoadReuseTests
                 "Twice", true, MethodSignatureModel.Create(CliValueKind.I4), 1),
             2, [], [.. code.Select((instruction, offset) => new CilInstruction(offset, offset + 1, instruction.Item1, instruction.Item2))]);
 
-        var result = new FieldLoadReuser(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new OneField(field), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running), new FieldContainers(new NoTypes(), new OneField(field)), new OneField(field),
+        var result = FieldLoadReuserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, new OneField(field), new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), new FieldContainers(new NoTypes(), new OneField(field), new SlotDeclaredTypeReader(new ArgumentTypeReader())), new OneField(field),
                 new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
                 new ExceptionalFlowFinder(), true)
             .Rewrite(body);

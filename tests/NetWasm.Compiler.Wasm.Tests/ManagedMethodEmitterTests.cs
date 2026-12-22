@@ -5,6 +5,7 @@ using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using System;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.ComponentModel.Optimization;
 using NetWasm.Compiler.Core;
@@ -22,6 +23,7 @@ using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
 public sealed class ManagedMethodEmitterTests
 {
@@ -317,23 +319,24 @@ public sealed class ManagedMethodEmitterTests
                 layouts,
                 CreateArgumentTypes(program),
                 types,
-                new ExceptionGroupEnumerator()),
-            new ExceptionGroupEnumerator(),
+                ExceptionGroupShapes.Captures()),
+            ExceptionGroupShapes.Enumerator(),
             frameEntry,
             new GeneratedFunctionWriterFactory(),
-            new InstructionCountingWriterFactory(), branchFrames ?? new TerminalBranchValueFramePlanner(CreateArgumentSignatureTypes(program)),
+            new InstructionCountingWriterFactory(), branchFrames ?? TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
             new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
             new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
             new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), CreateAddressInstructions(layouts)),
-            new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysis(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
-            new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(),
-            new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
-                new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), layouts),
-                new LazyRootFramePlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
+            new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
+            new EmptyFloatingCallPlanner(), new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new DeferredRootSelector()), new AuthoritativeRootLayoutPlanner(),
+            new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+                new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), layouts, new DeferredRootSelector()),
+                LazyRootFramePlannerFactory.Create(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                     new FallbackPublicationClassifier()),
-                new RootValueElisionPlanner(new StructuredBlockPredecessorReader()),
+                new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
             new ValueFrameReferenceMapPlanner(layouts, layouts, types),
-            new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
+            new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
+                new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
             TestExceptionFrames.Strategies(layouts, WasmRuntimeImports.CreateCatalog()), new LandingPadRestorePlanner(),
             new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal(), structResults: structResults);
     }

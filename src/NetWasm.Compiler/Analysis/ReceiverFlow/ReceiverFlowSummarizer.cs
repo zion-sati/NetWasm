@@ -34,7 +34,10 @@ internal sealed class ReceiverFlowSummarizer(
     IRuntimeWrittenFields runtimeFields,
     IReflectionObjectBounds reflectionObjects,
     ITypeIdentityResolver typeIdentities,
-    IReceiverFlowInlineArrays inlineArrays) : IReceiverFlowSummarizer
+    IReceiverFlowInlineArrays inlineArrays,
+    IDroppedLoadFinder droppedLoads,
+    IAddressCallClassifier addressCalls,
+    IAddressUseResolver addressUses) : IReceiverFlowSummarizer
 {
     // A string literal is a System.String, whether or not the closure has allocated one yet.
     private static readonly CliTypeIdentity String =
@@ -54,6 +57,9 @@ internal sealed class ReceiverFlowSummarizer(
     private readonly ITypeIdentityResolver _typeIdentities =
         typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
     private readonly IReceiverFlowInlineArrays _inlineArrays = inlineArrays ?? throw new ArgumentNullException(nameof(inlineArrays));
+    private readonly IDroppedLoadFinder _droppedLoads = droppedLoads ?? throw new ArgumentNullException(nameof(droppedLoads));
+    private readonly IAddressCallClassifier _addressCalls = addressCalls ?? throw new ArgumentNullException(nameof(addressCalls));
+    private readonly IAddressUseResolver _addressUses = addressUses ?? throw new ArgumentNullException(nameof(addressUses));
 
     public ReceiverFlowSummary Summarize(ManagedMethodBody body, IReadOnlyDictionary<int, int>? guarded = null)
     {
@@ -140,7 +146,7 @@ internal sealed class ReceiverFlowSummarizer(
         private IReadOnlyDictionary<int, ImmutableArray<int>>? _reaching;
         private HashSet<int> _followed = [];
         private readonly AddressUses _addresses = new();
-        private readonly HashSet<int> _droppedLoads = DroppedLoads.Of(body.Body.Instructions);
+        private readonly HashSet<int> _droppedLoads = owner._droppedLoads.Find(body.Body.Instructions);
         // Locals and parameters that hold addresses, pointers or native integers and whose own address the method
         // does not take: what each holds is what is stored into it (a parameter's first store is its declared type's).
         private readonly HashSet<int> _addressLocals = [];
@@ -285,7 +291,7 @@ internal sealed class ReceiverFlowSummarizer(
                 joined.Clear();
                 linked.Clear();
             }
-            var (views, retypings) = _addresses.Resolve();
+            var (views, retypings) = owner._addressUses.Resolve(_addresses);
             _views.AddRange(views);
             return new ReceiverFlowSummary(Collapsed(), [.. _sites], [.. _reached], [.. _addressEscapes],
                 [.. _reinterpretations])
@@ -609,7 +615,7 @@ internal sealed class ReceiverFlowSummarizer(
                     {
                         // A view called through the function's address is a call site the summarizer does not see:
                         // its struct is viewed here, as the engine views a reached Unsafe method's.
-                        if (AddressCalls.Of(function) is { Kind: AddressCallKind.View, Type: { } viewed }) _views.Add(viewed);
+                        if (owner._addressCalls.Classify(function) is { Kind: AddressCallKind.View, Type: { } viewed }) _views.Add(viewed);
                         Push(Slot.Empty with { Functions = [function] });
                         return;
                     }
@@ -1014,14 +1020,14 @@ internal sealed class ReceiverFlowSummarizer(
             });
         }
 
-        // What a call does with the memory its address arguments point into (AddressCalls). The addresses it links,
+        // What a call does with the memory its address arguments point into (IAddressCallClassifier). The addresses it links,
         // views, accesses, moves or clears are not other uses of their memory, so their origins leave the arguments
         // before the call's flow counts the rest as uses. Gives where the address it returns points, where the call
         // tells, and its result where the summarizer models it (a reference read through an address, a view of data
         // as references).
         private (ImmutableArray<AddressOrigin>? Returned, Slot? Modeled) Addressed(MethodInstanceModel callee, Slot[] arguments)
         {
-            var call = AddressCalls.Of(callee);
+            var call = owner._addressCalls.Classify(callee);
             switch (call.Kind)
             {
                 case AddressCallKind.Link:
@@ -1120,7 +1126,7 @@ internal sealed class ReceiverFlowSummarizer(
         private static bool IsDataAddress(Slot address) =>
             address.Address is not null
                 ? !address.ReferenceAddress && address.Location is null
-                : address.Raw || AddressCalls.IsData(PointeeOf(address) ?? address.Pointee);
+                : address.Raw || AddressedTypes.IsData(PointeeOf(address) ?? address.Pointee);
 
         // A reference loaded through an address of data: what views of data stored, and through an address of unknown
         // origin also a top bounded by the loaded type, as before. An object of another class there is viewed as the
@@ -1434,7 +1440,7 @@ internal sealed class ReceiverFlowSummarizer(
         {
             while (type is { Shape: CliTypeShape.Modified }) type = type.ElementType;
             if (type is not { Shape: CliTypeShape.ManagedByReference, ElementType: { } element }) return slot;
-            while (element.Shape == CliTypeShape.Modified) element = element.ElementType!;
+            element = element.Unmodified();
             return element.ContainsGenericParameters ? slot : slot with { Pointee = element };
         }
 
@@ -1510,8 +1516,7 @@ internal sealed class ReceiverFlowSummarizer(
 
         private static readonly ImmutableArray<AddressOrigin> Constant = [AddressOrigin.Constant.Instance];
 
-        private int ParameterCount() =>
-            body.Method.Signature.ParameterSignatureTypes.Length + (body.Method.Definition.IsStatic ? 0 : 1);
+        private int ParameterCount() => body.Method.ArgumentCount;
 
         // The type of an argument as an address: a value type's this is the address of its value.
         private CliTypeIdentity? AddressType(int argument) =>
@@ -1524,7 +1529,7 @@ internal sealed class ReceiverFlowSummarizer(
     // flow does not follow, a pointer, or a native integer.
     private static bool HoldsAddress(CliTypeIdentity? type)
     {
-        type = Unmodified(type);
+        type = type?.Unmodified();
         return type is { Shape: CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer } &&
             FlowReferents.ReferenceElement(type) is null ||
             type is { StackKind: CliValueKind.NativeInt, IsValueType: true, Shape: CliTypeShape.Primitive };
@@ -1536,10 +1541,10 @@ internal sealed class ReceiverFlowSummarizer(
     // memory the body does not name.
     private static ImmutableArray<AddressOrigin> Declared(CliTypeIdentity? type)
     {
-        type = Unmodified(type);
+        type = type?.Unmodified();
         if (type is not { Shape: CliTypeShape.ManagedByReference, ElementType: { } element })
             return [];
-        element = Unmodified(element)!;
+        element = element.Unmodified();
         return element.ContainsGenericParameters
             ? []
             : [new AddressOrigin.Memory(new AddressMemory(element))];
@@ -1548,16 +1553,10 @@ internal sealed class ReceiverFlowSummarizer(
     // The element a by-reference place of the type reads and writes: none for a pointer, a number, or an element of a
     // generic parameter's type.
     private static CliTypeIdentity? AddressElement(CliTypeIdentity? type) =>
-        Unmodified(type) is { Shape: CliTypeShape.ManagedByReference, ElementType: { } element } &&
-        Unmodified(element) is { ContainsGenericParameters: false } unmodified
+        type?.Unmodified() is { Shape: CliTypeShape.ManagedByReference, ElementType: { } element } &&
+        element.Unmodified() is { ContainsGenericParameters: false } unmodified
             ? unmodified
             : null;
-
-    private static CliTypeIdentity? Unmodified(CliTypeIdentity? type)
-    {
-        while (type is { Shape: CliTypeShape.Modified, ElementType: { } element }) type = element;
-        return type;
-    }
 
     private static bool IsReference(CliTypeIdentity type) => type.StackKind == CliValueKind.ManagedReference;
 

@@ -14,8 +14,10 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // other paths into the branch keep it. A br that is itself a branch target is left alone (a path may reach it without
 // the push before it). A br and its target share a protected region, as do a branch and its targets, so the threaded
 // br stays inside its region.
-internal sealed class ConstantBranchThreader : IMethodRewriteRule
+internal sealed class ConstantBranchThreader(IBranchTargetFinder branchTargets) : IMethodRewriteRule
 {
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
+
     public CilMethodBody Rewrite(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -28,11 +30,10 @@ internal sealed class ConstantBranchThreader : IMethodRewriteRule
         }
         if (!candidate) return body;
         var index = new Dictionary<int, int>(instructions.Length);
-        var entered = new HashSet<int>();
+        var entered = _branchTargets.Find(instructions);
         for (var position = 0; position < instructions.Length; position++)
         {
             index[instructions[position].Offset] = position;
-            if (instructions[position].Operand is CilOperand.BranchTarget { Offset: var target }) entered.Add(target);
         }
         CilInstruction[]? rewritten = null;
         for (var position = 1; position < instructions.Length; position++)
@@ -42,7 +43,7 @@ internal sealed class ConstantBranchThreader : IMethodRewriteRule
             {
                 continue;
             }
-            // Every branch names an instruction (ControlTargets), and a conditional branch falls through to the next.
+            // Every branch names an instruction (IControlTargetFinder), and a conditional branch falls through to the next.
             var test = instructions[index[join]];
             if (test is not { Operation: CilOperation.BranchIfTrue or CilOperation.BranchIfFalse, Operand: CilOperand.BranchTarget { Offset: var taken } })
             {

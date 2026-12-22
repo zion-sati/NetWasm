@@ -197,7 +197,7 @@ public sealed class AttributeQueryMethodSpecializerFactoryTests
             new ManagedPEBuilder(new(imageCharacteristics: Characteristics.Dll), new(metadata), new()).Serialize(image);
             _image = image.ToArray();
             _assembly = new ManagedAssemblyLoader(this, new ValueTypeDefinitionStackKindResolver(),
-                new NativeImportDeclarationReader(), new NativeCallbackDeclarationReader()).Load("memory.dll");
+                new NativeImportDeclarationReader(new NativeParameterFactsReader(), new NativeImportAttributeReader()), new NativeCallbackDeclarationReader()).Load("memory.dll");
             var unrelated = new TypeDefinitionModel(new(new("Application"), 0x02000001),
                 "System", "Attribute", false, [], []);
             _metadata = new([_assembly], Assembly, [.. _assembly.Types.Values, unrelated],

@@ -108,7 +108,7 @@ internal sealed class StructLocalScalarReplacer(
     private ImmutableArray<(int Argument, CliTypeIdentity Type)> AddressedStructArguments(CilMethodBody body)
     {
         var parameters = (body.MethodInstance?.Signature ?? body.Method.Signature).ParameterSignatureTypes;
-        var first = body.Method.IsStatic ? 0 : 1;
+        var first = body.Method.FirstParameterArgument;
         return
         [
             .. body.Instructions
@@ -696,8 +696,7 @@ internal sealed class StructLocalScalarReplacer(
             {
                 // A call names its method instance by now.
                 var called = ((CilOperand.MethodInstance)instruction.Operand).Value;
-                var pops = called.Signature.ParameterTypes.Length +
-                    (!called.Definition.IsStatic && instruction.Operation != CilOperation.NewObject ? 1 : 0);
+                var pops = called.CallStackEffect(instruction.Operation).Pops;
                 return pops > above && !called.Definition.IsIntrinsic && called.Definition.HasManagedBody;
             }
             if (!KeepsLanes(instruction.Operation) || CilStackEffects.Of(instruction) is not { } effect ||

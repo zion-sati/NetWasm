@@ -21,11 +21,15 @@ public sealed class StaticReferenceTypeAnalyzerTests
     private static readonly EntityKey FieldKey = new(Assembly, 0x04000001);
 
     [Fact]
-    public void RejectsAMissingGraph() =>
+    public void RejectsAMissingGraphOrCounter()
+    {
         Assert.Throws<ArgumentNullException>(() => Analyzer(new()).Analyze(null!));
+        Assert.Throws<ArgumentNullException>(() =>
+            new StaticReferenceTypeAnalyzer(new Calls([]), new Fields(), new SlotDeclaredTypeReader(new ArgumentTypeReader()), null!));
+    }
 
     // Three paths meet: two load A and one B, so the slot is unknown after the join; where every
-    // path loads A it stays A. Without a method instance an argument's type is unknown.
+    // path loads A it stays A. An argument the method does not declare has no type.
     [Theory]
     [InlineData(1, false)]
     [InlineData(0, true)]
@@ -119,6 +123,32 @@ public sealed class StaticReferenceTypeAnalyzerTests
         Assert.Equal([A], types[29]);
         Assert.Equal([null], types[31]);
         Assert.Equal([null], types[33]);
+    }
+
+    // A path whose value declares nothing (here a local past the local signature) leaves the joined slot unknown,
+    // whichever side it comes from; an array newarr creates has its element's array type.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnUnknownPathLeavesTheJoinUnknown(bool unknownFallsThrough)
+    {
+        var body = Body(
+            null,
+            (CilOperation.LoadArgument, new CilOperand.Index(0), 0),
+            (CilOperation.BranchIfTrue, new CilOperand.BranchTarget(4), 1),
+            (CilOperation.LoadLocal, new CilOperand.Index(unknownFallsThrough ? 9 : 0), 0),
+            (CilOperation.Branch, new CilOperand.BranchTarget(5), 1),
+            (CilOperation.LoadLocal, new CilOperand.Index(unknownFallsThrough ? 0 : 9), 0),
+            (CilOperation.Pop, new CilOperand.None(), 1),
+            (CilOperation.LoadInt32, new CilOperand.ConstantI4(1), 0),
+            (CilOperation.NewArray, new CilOperand.TypeIdentity(A), 1),
+            (CilOperation.Pop, new CilOperand.None(), 1),
+            (CilOperation.Return, new CilOperand.None(), 0));
+
+        var types = Analyzer(new()).Analyze(body.Graph);
+
+        Assert.Equal([null], types[5]);
+        Assert.Equal([CliTypeIdentity.SzArray(A)], types[8]);
     }
 
     // A string literal is a string, and a null literal takes the type of the values it meets, as an argument written
@@ -227,7 +257,7 @@ public sealed class StaticReferenceTypeAnalyzerTests
     }
 
     private static StaticReferenceTypeAnalyzer Analyzer(Dictionary<int, MethodInstanceModel> calls) =>
-        new(new Calls(calls), new Fields());
+        new(new Calls(calls), new Fields(), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new PushedValueCounter(new Calls(calls)));
 
     // A body whose instructions sit one offset apart, with each instruction's entry stack height.
     private static (CilMethodBody Body, ValidatedControlFlowGraph Graph) Body(

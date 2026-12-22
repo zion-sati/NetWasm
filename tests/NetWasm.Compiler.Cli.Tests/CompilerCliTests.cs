@@ -44,7 +44,7 @@ public sealed class CompilerCliTests
         var console = new RecordingConsole();
         var compile = new RecordingCommand(string.Empty);
         var files = new InMemoryTextFiles(new() { ["quiet.rsp"] = "-nologo" });
-        var cli = new CompilerCli([compile], files, console, NwcTestArguments.ConsoleLogger<CompilerCli>(console));
+        var cli = new CompilerCli([compile], new NwcArgumentReader(new NwcResponseFileReader(files)), console, NwcTestArguments.ConsoleLogger<CompilerCli>(console));
 
         cli.Run([]);
         var bannerLines = console.Lines.ToArray();
@@ -111,17 +111,17 @@ public sealed class CompilerCliTests
     public void RejectsMissingInputs()
     {
         var console = new RecordingConsole();
-        var files = new InMemoryTextFiles();
+        var reader = new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles()));
         var logger = NwcTestArguments.ConsoleLogger<CompilerCli>(console);
 
         Assert.Throws<ArgumentNullException>(() => Create(console).Run(null!));
         Assert.Throws<ArgumentNullException>(() => new CompilerCli([], null!, console, logger));
-        Assert.Throws<ArgumentNullException>(() => new CompilerCli([], files, null!, logger));
-        Assert.Throws<ArgumentNullException>(() => new CompilerCli([], files, console, null!));
+        Assert.Throws<ArgumentNullException>(() => new CompilerCli([], reader, null!, logger));
+        Assert.Throws<ArgumentNullException>(() => new CompilerCli([], reader, console, null!));
     }
 
     private static CompilerCli Create(RecordingConsole console, params ICompilerCliCommand[] commands) =>
-        new(commands, new InMemoryTextFiles(), console, NwcTestArguments.ConsoleLogger<CompilerCli>(console));
+        new(commands, new NwcArgumentReader(new NwcResponseFileReader(new InMemoryTextFiles())), console, NwcTestArguments.ConsoleLogger<CompilerCli>(console));
 
     private sealed class RecordingCommand(string name, params string[] options) : ICompilerCliCommand
     {

@@ -121,7 +121,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
         var provenance = new AttributeProvenanceAnalyzer(calls, types,
             new ReadonlyTypeFieldValueResolverFactory().Create(metadata, methodInstances,
                 typeDefinitions, typeRepository, typeType.Key),
-            unwrapMethods, nullableDefinition, assemblies, new AttributeTypeValueClassifier(relationships, typeIdentity),
+            unwrapMethods, nullableDefinition, new ExceptionalTransferClassifier(), new AddressTakenLocalFinder(), assemblies, new AttributeTypeValueClassifier(relationships, typeIdentity),
             fieldRepository);
         var resolver = new AttributeQueryResolver(typeDefinitions, relationships, attributeIdentity, objectIdentity);
         var constructionPlanner = new AttributeConstructionPlanner(methodInstances,
@@ -150,7 +150,7 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
             new AttributeQueryMethodSpecializer(specializer, lowerer),
             lowerer,
             new RuntimeTypeAttributeQueryReducer(calls, classifier, graphs, stacks, provenance, runtimeTypeQueries, answers,
-                new RuntimeTypeAttributeDispatchBuilder(fragments), bodies, ambiguityConstructor, nullReference, argumentNull,
+                new RuntimeTypeAttributeDispatchBuilder(fragments, new BranchTargetFinder()), bodies, ambiguityConstructor, nullReference, argumentNull,
                 Constants.ConstantBranchFoldingFactory.Create(graphs), assemblyQueries, assemblyFacts),
             new UnplannedAttributeQueryFinder(calls, classifier, provenance,
                 new AttributeQueryFallbackClassifier(resolver, planner, runtimeTypeQueries, typeDefinitions, relationships,
@@ -161,7 +161,8 @@ internal sealed class AttributeQueryMethodSpecializerFactory(
                         type.FullName == "System.Reflection.ParameterInfo") is { } parameterInfo
                         ? typeIdentities.GetTypeIdentity(parameterInfo.Key)
                         : null, assemblyQueries),
-                new UnplannedAttributeQueryDescriber(symbols), assemblyFacts),
+                new UnplannedAttributeQueryDescriber(symbols, new AttributeQueryPhraser(symbols), new AttributeQueryFallbackExplainer()),
+                assemblyFacts),
             ValidatedPropertyTables());
 
         // Queries on an assembly known only at run time compare it with the Assembly objects the program reaches, as it

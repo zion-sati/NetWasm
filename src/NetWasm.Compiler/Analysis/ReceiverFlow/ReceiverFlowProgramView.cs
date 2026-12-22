@@ -105,23 +105,23 @@ internal sealed class ReachableProgramFlowView : IReceiverFlowProgramView
         {
             var keys = _roots.Methods.Concat(_roots.InvokedMethods).Concat(_program.Exports.Select(static export => export.Method));
             if (_program.EntryPoint is { } entry) keys = keys.Append(entry.Key);
-            foreach (var key in keys)
-            {
-                if (_program.Methods.TryGetValue(key, out var body)) yield return body.Method;
-            }
+            foreach (var method in BodyMethods.Of(_program.Methods, keys)) yield return method;
             foreach (var method in _program.NativeCallbacks.Values.Concat(_program.MethodDescriptors.Values)
                 .Concat(_program.Finalizers.Values).Concat(_program.SharedObjectDispatch.Values)
                 .Concat(_program.JavaScriptConversions.Values).Concat(_program.StructMarshallingConstructors.Values))
             {
                 yield return method;
             }
-            foreach (var method in ReceiverFlowBoundaries.Generated(_bodies, _program.Methods, _program.GeneratedCallees))
-                yield return method;
+            foreach (var method in new ReceiverFlowBodyRoots(_program.Methods).Generated([.. _bodies.Values])) yield return method;
+            foreach (var method in BodyMethods.Of(_bodies, _program.GeneratedCallees)) yield return method;
         }
     }
 
-    public IEnumerable<MethodInstanceModel> Entries => ReceiverFlowBoundaries.Entries(_bodies, _program.Methods,
-        _program.StaticInitializers.Concat(_program.ModuleInitializers), _program.ConstructedStaticInitializers);
+    // The static and module initializers, and every static constructor: the runtime runs them, with no arguments.
+    public IEnumerable<MethodInstanceModel> Entries =>
+        BodyMethods.Of(_program.Methods, _program.StaticInitializers.Concat(_program.ModuleInitializers))
+            .Concat(BodyMethods.Of(_bodies, _program.ConstructedStaticInitializers))
+            .Concat(new ReceiverFlowBodyRoots(_program.Methods).StaticConstructors([.. _bodies.Values]));
 
     public IEnumerable<MethodInstanceModel> Callables => _program.CallableMethods.Values;
 
@@ -151,75 +151,4 @@ internal sealed class ReachableProgramFlowView : IReceiverFlowProgramView
             return false;
         }
     }
-}
-
-// The boundaries and entries both views share: what generated code and the runtime call.
-internal static class ReceiverFlowBoundaries
-{
-    // A runtime-async method's resumption stub and lowered body, and the methods the closure recorded as called by
-    // generated code.
-    public static IEnumerable<MethodInstanceModel> Generated(IReadOnlyDictionary<string, ManagedMethodBody> bodies,
-        IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions, IEnumerable<string> generatedCallees)
-    {
-        foreach (var body in bodies.Values)
-        {
-            foreach (var method in GeneratedBy(body, definitions)) yield return method;
-        }
-        foreach (var method in Callees(bodies, generatedCallees)) yield return method;
-    }
-
-    // The generated code a body stands for: the body itself where it is a runtime-async method's lowered body or an
-    // async iterator's Dispose, and the method's resumption stub and lowered body, those the definitions hold.
-    public static IEnumerable<MethodInstanceModel> GeneratedBy(ManagedMethodBody body,
-        IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions)
-    {
-        var definition = body.Method.Definition;
-        if (definition.RuntimeAsyncBodyOf is not null || definition.AsyncIteratorDisposeOf is not null) yield return body.Method;
-        if (definition.RuntimeAsyncResumer is { } resumer && definitions.TryGetValue(resumer, out var stub)) yield return stub.Method;
-        if (definition.RuntimeAsyncBody is { } lowered && definitions.TryGetValue(lowered, out var inner)) yield return inner.Method;
-    }
-
-    // Whether a body names a resumption stub or lowered body the definitions do not hold yet (GeneratedBy leaves it out).
-    public static bool AwaitsDefinitions(ManagedMethodBody body, IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions) =>
-        (body.Method.Definition.RuntimeAsyncResumer is { } resumer && !definitions.ContainsKey(resumer)) ||
-        (body.Method.Definition.RuntimeAsyncBody is { } lowered && !definitions.ContainsKey(lowered));
-
-    // The methods the closure recorded as called by generated code.
-    public static IEnumerable<MethodInstanceModel> Callees(IReadOnlyDictionary<string, ManagedMethodBody> bodies,
-        IEnumerable<string> generatedCallees)
-    {
-        foreach (var name in generatedCallees)
-        {
-            if (bodies.TryGetValue(name, out var body)) yield return body.Method;
-        }
-    }
-
-    // Static and module initializers, and every static constructor: the runtime runs them, with no arguments.
-    public static IEnumerable<MethodInstanceModel> Entries(IReadOnlyDictionary<string, ManagedMethodBody> bodies,
-        IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions, IEnumerable<EntityKey> initializers,
-        IEnumerable<string> constructedInitializers)
-    {
-        foreach (var method in Initializers(bodies, definitions, initializers, constructedInitializers)) yield return method;
-        foreach (var body in bodies.Values)
-        {
-            if (IsStaticConstructor(body)) yield return body.Method;
-        }
-    }
-
-    // Static and module initializers.
-    public static IEnumerable<MethodInstanceModel> Initializers(IReadOnlyDictionary<string, ManagedMethodBody> bodies,
-        IReadOnlyDictionary<EntityKey, ManagedMethodBody> definitions, IEnumerable<EntityKey> initializers,
-        IEnumerable<string> constructedInitializers)
-    {
-        foreach (var key in initializers)
-        {
-            if (definitions.TryGetValue(key, out var body)) yield return body.Method;
-        }
-        foreach (var name in constructedInitializers)
-        {
-            if (bodies.TryGetValue(name, out var body)) yield return body.Method;
-        }
-    }
-
-    public static bool IsStaticConstructor(ManagedMethodBody body) => body.Method.Definition is { Name: ".cctor", IsStatic: true };
 }

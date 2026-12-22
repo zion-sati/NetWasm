@@ -154,13 +154,14 @@ public sealed class CachedDelegateFieldClassifierTests
         var nested = new NestedTypeResolver([]);
         var exposures = new Accessors();
 
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(null!, types, methods, nested, exposures, program, Resolver.Instance));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, null!, methods, nested, exposures, program, Resolver.Instance));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, null!, nested, exposures, program, Resolver.Instance));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, null!, exposures, program, Resolver.Instance));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, null!, Resolver.Instance));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, program, null!));
-        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, null!, program, Resolver.Instance));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(null!, types, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, null!, methods, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, null!, nested, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, null!, exposures, program, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, null!, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, program, null!, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, null!, program, Resolver.Instance, new NonFallthroughEntryFinder()));
+        Assert.Throws<ArgumentNullException>(() => new CachedDelegateFieldClassifier(fields, types, methods, nested, exposures, program, Resolver.Instance, null!));
         var classifier = program.Classifier();
         Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(F, null!, Target));
         Assert.Throws<ArgumentNullException>(() => classifier.HoldsOnly(F, DelegateConstructor, null!));
@@ -205,7 +206,7 @@ public sealed class CachedDelegateFieldClassifierTests
         internal CachedDelegateFieldClassifier Classifier()
         {
             var types = new TypeTable(this);
-            return new(new FieldTable(), types, new MethodTable(this), new NestedTypeResolver(types.All), Exposures, this, Resolver.Instance);
+            return new(new FieldTable(), types, new MethodTable(this), new NestedTypeResolver(types.All), Exposures, this, Resolver.Instance, new NonFallthroughEntryFinder());
         }
 
         public bool TryReadMethodBody(MethodDefinitionModel method, [NotNullWhen(true)] out CilMethodBody? body)

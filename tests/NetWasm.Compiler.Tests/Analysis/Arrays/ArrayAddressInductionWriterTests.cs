@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Arrays;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
@@ -160,7 +161,7 @@ public sealed class ArrayAddressInductionWriterTests
     [Fact]
     public void CollaboratorsAndArgumentsAreRequired()
     {
-        var layouts = new MethodBranchLayoutReader();
+        var layouts = new MethodBranchLayoutReader(new NonFallthroughEntryFinder());
         var addressed = new AddressTakenVariableFinder();
         var loops = new Loops();
         var accesses = new Accesses();
@@ -180,7 +181,7 @@ public sealed class ArrayAddressInductionWriterTests
 
     private static ArrayAddressInductionWriter Writer(
         Loops loops, Accesses accesses, HeadAdvance? headAdvance = null, LengthReads? lengthReads = null) =>
-        new(new MethodBranchLayoutReader(), new AddressTakenVariableFinder(), loops, accesses, headAdvance ?? new HeadAdvance(true),
+        new(new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new AddressTakenVariableFinder(), loops, accesses, headAdvance ?? new HeadAdvance(true),
             lengthReads ?? new LengthReads(), new Methods());
 
     private static string[] Render(CilMethodBody body) =>

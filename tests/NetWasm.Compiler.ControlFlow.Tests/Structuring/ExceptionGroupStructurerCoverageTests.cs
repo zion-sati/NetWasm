@@ -20,7 +20,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 6, 1, 7, 1, null, null));
         var state = CreateState(regions, includeLiveGroup ? [0, 6, 7, 9] : [0, 9]);
         var ranges = new EmptyBlockRangeStructurer();
-        var structurer = Assert.IsAssignableFrom<IExceptionGroupStructurer>(new ExceptionGroupStructurer(
+        var structurer = Assert.IsAssignableFrom<IExceptionGroupStructurer>(ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
@@ -69,7 +69,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 6, 1, 7, 1, null, null));
         var state = CreateState(regions);
         var targets = targetAfterBoundary ? new[] { 5, 7 } : new[] { 5, 6 };
-        var structurer = new ExceptionGroupStructurer(
+        var structurer = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
@@ -99,7 +99,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 4, 1, 4, 1, null, null),
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 6, 1, 7, 1, null, null));
         var state = CreateState(regions);
-        var structurer = new ExceptionGroupStructurer(
+        var structurer = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
@@ -126,7 +126,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             [3], entryInsideBody ? [0, 3] : [3], entryInsideBody ? [2] : [0, 2]);
         state.LoopsByHeader.Add(loop.Header, loop);
         var loopContinuations = new RecordingLoopContinuationBuilder();
-        var structurer = new ExceptionGroupStructurer(
+        var structurer = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             loopContinuations,
             new NonNestedFlowClassifier(),
@@ -171,7 +171,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
         var childTarget = targetInsideParent ? 4 : 6;
         var loopContinuations = new RecordingLoopContinuationBuilder();
         var ranges = new EmptyBlockRangeStructurer();
-        var structurer = new ExceptionGroupStructurer(
+        var structurer = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             loopContinuations,
             new NonNestedFlowClassifier(),
@@ -207,7 +207,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 4, 1, 5, 1, null, null));
         var state = CreateState(regions);
         var extents = new RecordingContinuationExtentFinder();
-        var structurer = new ExceptionGroupStructurer(
+        var structurer = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),
@@ -237,7 +237,7 @@ public sealed class ExceptionGroupStructurerCoverageTests
             new CilExceptionRegion(CilExceptionRegionKind.Finally, 4, 1, 5, 1, null, null));
         var state = CreateState(regions);
         var ranges = new EntryRecordingBlockRangeStructurer();
-        var structurer = new ExceptionGroupStructurer(
+        var structurer = ExceptionGroupStructurerFactory.Create(
             new ExceptionScopeFinder(),
             new UnusedLoopContinuationBuilder(),
             new NonNestedFlowClassifier(),

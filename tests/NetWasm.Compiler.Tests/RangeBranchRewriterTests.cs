@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis.Ranges;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
@@ -52,14 +53,14 @@ public sealed class RangeBranchRewriterTests
             ? [new IntegerRange(-1, -1), new IntegerRange(low, high), new IntegerRange(secondLow, otherHigh!.Value)]
             : [new IntegerRange(-1, -1), new IntegerRange(low, high)];
 
-        Assert.Equal(taken, IntegerRangeAnalysis.Taken(operation, stack));
+        Assert.Equal(taken, new BranchDecider(new BranchNarrower()).Decide(operation, stack));
     }
 
     [Fact]
     public void ABranchOnAValueThatIsNotAnIntegerGoesEitherWay()
     {
-        Assert.Null(IntegerRangeAnalysis.Taken(CilOperation.BranchIfTrue, [null]));
-        Assert.Null(IntegerRangeAnalysis.Taken(CilOperation.BranchIfEqual, [new IntegerRange(3, 3), null]));
+        Assert.Null(new BranchDecider(new BranchNarrower()).Decide(CilOperation.BranchIfTrue, [null]));
+        Assert.Null(new BranchDecider(new BranchNarrower()).Decide(CilOperation.BranchIfEqual, [new IntegerRange(3, 3), null]));
     }
 
     // Upstream's scalar fallback: inside `if (length < 8)`, `while (length >= 8)`
@@ -141,8 +142,8 @@ public sealed class RangeBranchRewriterTests
         var folding = new Recording();
         var graphs = new ControlFlowGraphBuilderFactory().Create();
 
-        var kindRanges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
-        var rewritten = new RangeBranchRewriter(graphs, Validator(), kindRanges,
+        var kindRanges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var rewritten = new RangeBranchRewriter(graphs, Validator(), kindRanges, Decider(),
             new Recording(), new Recording(), folding, true).Rewrite(body);
 
         Assert.Same(body, rewritten);
@@ -162,15 +163,15 @@ public sealed class RangeBranchRewriterTests
         var straight = Body(Argument(0), I(CilOperation.Return));
         var graphs = new ControlFlowGraphBuilderFactory().Create();
 
-        Assert.Same(settled, new RangeBranchRewriter(graphs, Validator(), new Unused(), new Recording(), new Recording(),
+        Assert.Same(settled, new RangeBranchRewriter(graphs, Validator(), new Unused(), Decider(), new Recording(), new Recording(),
             ConstantBranchFoldingFactory.Create(graphs), false).Rewrite(settled));
-        Assert.Same(straight, new RangeBranchRewriter(graphs, Validator(), new Unused(), new Recording(), new Recording(),
+        Assert.Same(straight, new RangeBranchRewriter(graphs, Validator(), new Unused(), Decider(), new Recording(), new Recording(),
             ConstantBranchFoldingFactory.Create(graphs), true).Rewrite(straight));
         var folding = new Recording();
         var threading = new Recording();
         var orderings = new Recording();
-        new RangeBranchRewriter(graphs, Validator(), new Unused(), orderings, threading, folding, false).Rewrite(settled);
-        new RangeBranchRewriter(graphs, Validator(), new Unused(), orderings, threading, folding, true).Rewrite(straight);
+        new RangeBranchRewriter(graphs, Validator(), new Unused(), Decider(), orderings, threading, folding, false).Rewrite(settled);
+        new RangeBranchRewriter(graphs, Validator(), new Unused(), Decider(), orderings, threading, folding, true).Rewrite(straight);
         Assert.Equal([straight], folding.Bodies);
         // The three-way comparison tests and threading run only when the rewriter is enabled, and first.
         Assert.Equal([straight], orderings.Bodies);
@@ -181,23 +182,24 @@ public sealed class RangeBranchRewriterTests
     public void TheRewriterRequiresItsInputs()
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var ranges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        var ranges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
         var cutOff = ConstantBranchFoldingFactory.Create(graphs);
         var threading = new Recording();
-        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(null!, Validator(), ranges, threading, threading, cutOff, true));
-        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, null!, ranges, threading, threading, cutOff, true));
-        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), null!, threading, threading, cutOff, true));
-        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, null!, threading, cutOff, true));
-        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, threading, null!, cutOff, true));
-        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, threading, threading, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(null!, Validator(), ranges, Decider(), threading, threading, cutOff, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, null!, threading, threading, cutOff, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, null!, ranges, Decider(), threading, threading, cutOff, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), null!, Decider(), threading, threading, cutOff, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, Decider(), null!, threading, cutOff, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, Decider(), threading, null!, cutOff, true));
+        Assert.Throws<ArgumentNullException>(() => new RangeBranchRewriter(graphs, Validator(), ranges, Decider(), threading, threading, null!, true));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
     private static RangeBranchRewriter Rewriter()
     {
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var kindRanges = new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
-        return new(graphs, Validator(), kindRanges, new Recording(), new Recording(),
+        var kindRanges = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+        return new(graphs, Validator(), kindRanges, Decider(), new Recording(), new Recording(),
             ConstantBranchFoldingFactory.Create(graphs), true);
     }
 
@@ -232,8 +234,10 @@ public sealed class RangeBranchRewriterTests
         }),
     ];
 
-    private static TypedStackValidator Validator() =>
-        new(new Repository(), new Repository(), new Repository(), new StackTypeCompatibilityValidator());
+    private static BranchDecider Decider() => new(new BranchNarrower());
+
+    private static ITypedStackValidator Validator() =>
+        new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new Repository(), new Repository(), new Repository());
 
     private static Code I(CilOperation operation, CilOperand? operand = null) => (operation, operand);
 

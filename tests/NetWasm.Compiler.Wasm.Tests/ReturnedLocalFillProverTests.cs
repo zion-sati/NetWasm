@@ -153,7 +153,7 @@ public sealed class ReturnedLocalFillProverTests
     private static ReturnedLocalFillProver Prover() => new(new Effects(), new Uses(), new Values());
 
     // The table's effects; calli's is unknown.
-    private sealed class Effects : IInstructionStackEffectResolver
+    private sealed class Effects : IStackEffectResolver
     {
         public (int Pops, int Pushes)? Resolve(CilInstruction instruction) =>
             instruction.Operation == CilOperation.CallIndirect ? null : CilStackEffects.Of(instruction);

@@ -77,8 +77,14 @@ internal interface IFieldLoadEffectsFactory
 }
 
 internal sealed class FieldLoadEffectsFactory(
-    ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IVersionMarkReader marks, IFieldRepository fields,
-    IOverwrittenContainerFinder overwritten, IStaticAccessInitializerClassifier staticInitializers)
+    ICalledMethodResolver calledMethods,
+    IPureMathCallClassifier pureCalls,
+    IVersionMarkReader marks,
+    IFieldRepository fields,
+    IOverwrittenContainerFinder overwritten,
+    IStaticAccessInitializerClassifier staticInitializers,
+    ISlotDeclaredTypeReader slots,
+    IAddressTakenVariableFinder addressTaken)
     : IFieldLoadEffectsFactory
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
@@ -88,15 +94,22 @@ internal sealed class FieldLoadEffectsFactory(
     private readonly IOverwrittenContainerFinder _overwritten = overwritten ?? throw new ArgumentNullException(nameof(overwritten));
     private readonly IStaticAccessInitializerClassifier _staticInitializers =
         staticInitializers ?? throw new ArgumentNullException(nameof(staticInitializers));
+    private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
-    public IFieldLoadEffects Create(CilMethodBody body) =>
-        new FieldLoadEffects(_calledMethods, _pureCalls, _marks, _fields, _overwritten, _staticInitializers, body);
+    public IFieldLoadEffects Create(CilMethodBody body)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        return new FieldLoadEffects(_calledMethods, _pureCalls, _marks, _fields, _overwritten, _staticInitializers, _slots, body,
+            _addressTaken.Find(body.Instructions));
+    }
 }
 
 // A loop version's marks (InBoundsIndex, NonZeroAddress) return their first argument and change nothing.
 internal sealed class FieldLoadEffects(
     ICalledMethodResolver calledMethods, IPureMathCallClassifier pureCalls, IVersionMarkReader marks, IFieldRepository fields,
-    IOverwrittenContainerFinder overwritten, IStaticAccessInitializerClassifier staticInitializers, CilMethodBody body) : IFieldLoadEffects
+    IOverwrittenContainerFinder overwritten, IStaticAccessInitializerClassifier staticInitializers, ISlotDeclaredTypeReader slots,
+    CilMethodBody body, HashSet<Slot> exposed) : IFieldLoadEffects
 {
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
     private readonly IPureMathCallClassifier _pureCalls = pureCalls ?? throw new ArgumentNullException(nameof(pureCalls));
@@ -105,8 +118,9 @@ internal sealed class FieldLoadEffects(
     private readonly IOverwrittenContainerFinder _overwritten = overwritten ?? throw new ArgumentNullException(nameof(overwritten));
     private readonly IStaticAccessInitializerClassifier _staticInitializers =
         staticInitializers ?? throw new ArgumentNullException(nameof(staticInitializers));
+    private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
     private readonly CilMethodBody _body = body ?? throw new ArgumentNullException(nameof(body));
-    private readonly HashSet<Slot> _exposed = [.. ExposedSlots.Of(body.Instructions)];
+    private readonly HashSet<Slot> _exposed = exposed ?? throw new ArgumentNullException(nameof(exposed));
 
     public FieldLoadEffect Of(int index)
     {
@@ -126,7 +140,7 @@ internal sealed class FieldLoadEffects(
                 // A managed pointer may point into a slot whose address the method takes.
                 return new FieldLoadEffect.SlotStore(slot)
                 {
-                    Overwrites = exposed.Contains(slot) ? _overwritten.Find(SlotTypes.Of(body, slot)) : null,
+                    Overwrites = exposed.Contains(slot) ? _overwritten.Find(_slots.Read(body, slot)) : null,
                 };
             case CilOperation.StoreArrayElement or CilOperation.StoreRectangularArrayElement:
                 // The decoder gives stelem its element type and a rectangular store its array type.

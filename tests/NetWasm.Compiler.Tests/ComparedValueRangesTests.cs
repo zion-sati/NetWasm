@@ -120,7 +120,8 @@ public sealed class ComparedValueRangesTests
     // The range analysis, counting its runs and keeping the offsets the last one was asked for.
     private sealed class Counting : IIntegerRangeAnalysis
     {
-        private readonly IntegerRangeAnalysis _ranges = new(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance);
+        private readonly IntegerRangeAnalysis _ranges =
+            IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance);
 
         public int Runs { get; private set; }
 

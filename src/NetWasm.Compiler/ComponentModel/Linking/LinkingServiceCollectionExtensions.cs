@@ -26,10 +26,17 @@ internal static class LinkingServiceCollectionExtensions
             ManagedCompilerOptimizationOverridesParser>();
         services.AddSingleton<IWasmInlineAnnotationFilter, WasmInlineAnnotationFilter>();
         services.AddSingleton<IWasmCoreModuleInlineAnnotationEditor, WasmCoreModuleInlineAnnotationEditor>();
+        services.AddSingleton<IWasmOffsetSectionGuard, WasmOffsetSectionGuard>();
+        services.AddSingleton<IWasmFunctionSignatureReader, WasmFunctionSignatureReader>();
+        services.AddSingleton<IWasmLoopBodyPlanner, WasmLoopBodyPlanner>();
+        services.AddSingleton<IWasmLoopBodyWriter, WasmLoopBodyWriter>();
+        services.AddSingleton<IWasmLoopBodyLayout, WasmLoopBodyLayout>();
+        services.AddSingleton<IWasmCodeSectionRebuilder, WasmCodeSectionRebuilder>();
         services.AddSingleton<IWasmLoopBranchLayout, WasmLoopBranchLayout>();
         services.AddSingleton<IWasmCoreModuleLoopBranchLayoutEditor, WasmCoreModuleLoopBranchLayoutEditor>();
         services.AddSingleton<IWasmCommutativeOperandOrder, WasmCommutativeOperandOrder>();
         services.AddSingleton<IWasmCoreModuleCommutativeOperandOrderEditor, WasmCoreModuleCommutativeOperandOrderEditor>();
+        services.AddSingleton<IWasmDebugLineScanner, WasmDebugLineScanner>();
         services.AddSingleton<IWasmDebugInformationWriter, WasmDebugInformationWriter>();
         services.AddSingleton<IWasmCoreModuleMerger, WasmCoreModuleMerger>();
         services.AddSingleton<IComponentCoreModuleMergeRunner, WasmCoreModuleMergeRunner>();

@@ -196,6 +196,37 @@ public sealed class ByRefLoopVersionerTests
         Assert.Same(body, Versioner().Rewrite(body));
     }
 
+    // `while (bound - i >= 1)`: the count left is the one bound no reader has checked to stand alone, so the versioner
+    // does: one whose add or conversion would take a value from below the condition keeps the loop.
+    [Theory]
+    [InlineData("an argument", true)]
+    [InlineData("an add short of an operand", false)]
+    [InlineData("a conversion of nothing", false)]
+    public void ARemainingCountIsTestedOnlyWhereItsBoundStandsAlone(string bound, bool tested)
+    {
+        var code = new CilBuilder()
+            .Op(CilOperation.LoadInt32, 0).Local(CilOperation.StoreLocal, 0)
+            .Branch(CilOperation.Branch, "condition")
+            .Label("head");
+        Xor(code, 0);
+        code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add).Local(CilOperation.StoreLocal, 0)
+            .Label("condition");
+        _ = bound switch
+        {
+            "an add short of an operand" => code.Op(CilOperation.LoadInt32, 1).Op(CilOperation.Add),
+            "a conversion of nothing" => code.Op(CilOperation.ConvertInt32).Local(CilOperation.LoadArgument, 1),
+            _ => code.Local(CilOperation.LoadArgument, 1),
+        };
+        var body = new CilMethodBody(Owner, 4, [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4],
+            code.Local(CilOperation.LoadLocal, 0).Op(CilOperation.Subtract).Op(CilOperation.LoadInt32, 1)
+                .Branch(CilOperation.BranchIfGreaterThanOrEqualSigned, "head").Local(CilOperation.LoadLocal, 1).Return().Build())
+        {
+            LocalSignatureTypes = [Int32, Int32, Int32],
+        };
+
+        Assert.Equal(tested, !ReferenceEquals(body, Versioner().Rewrite(body)));
+    }
+
     // A loop holding loops is versioned where a failed test runs the twin: each loop it holds whose counter starts at a
     // constant and whose range and references the outer loop leaves alone is tested ahead of the nest with it, so the
     // nest's copy marks every read and the loops held are not versioned on their own; a loop held in turn rides along
@@ -237,11 +268,11 @@ public sealed class ByRefLoopVersionerTests
     public void ItRejectsMissingCollaboratorsAndBodies()
     {
         Assert.Throws<ArgumentNullException>(() => Versioner().Rewrite(null!));
-        Assert.Throws<ArgumentNullException>(() => new ByRefLoopVersioner(null!, new Methods(), Readers(), InFunctionLoopVersionFallback.Instance, true));
-        Assert.Throws<ArgumentNullException>(() => new ByRefLoopVersioner(new Intrinsics(), null!, Readers(), InFunctionLoopVersionFallback.Instance, true));
-        Assert.Throws<ArgumentNullException>(() => new ByRefLoopVersioner(new Intrinsics(), new Methods(), null!,
+        Assert.Throws<ArgumentNullException>(() => ByRefLoopVersionerFactory.Create(null!, new Methods(), Readers(), InFunctionLoopVersionFallback.Instance, true));
+        Assert.Throws<ArgumentNullException>(() => ByRefLoopVersionerFactory.Create(new Intrinsics(), null!, Readers(), InFunctionLoopVersionFallback.Instance, true));
+        Assert.Throws<ArgumentNullException>(() => ByRefLoopVersionerFactory.Create(new Intrinsics(), new Methods(), null!,
             InFunctionLoopVersionFallback.Instance, true));
-        Assert.Throws<ArgumentNullException>(() => new ByRefLoopVersioner(new Intrinsics(), new Methods(), Readers(), null!, true));
+        Assert.Throws<ArgumentNullException>(() => ByRefLoopVersionerFactory.Create(new Intrinsics(), new Methods(), Readers(), null!, true));
     }
 
     // i in local 0, sum in local 1; first is argument 0 and count argument 1.
@@ -333,11 +364,11 @@ public sealed class ByRefLoopVersionerTests
     private static CilMethodBody Body(ImmutableArray<CilInstruction> code) =>
         new(Owner, 4, [CliValueKind.I4, CliValueKind.I4], code) { LocalSignatureTypes = [Int32, Int32] };
 
-    private static ByRefLoopVersioner Versioner(bool enabled = true, ILoopVersionFallback? fallback = null) =>
-        new(new Intrinsics(), new Methods(), Readers(), fallback ?? InFunctionLoopVersionFallback.Instance, enabled);
+    private static IByRefLoopVersioner Versioner(bool enabled = true, ILoopVersionFallback? fallback = null) =>
+        ByRefLoopVersionerFactory.Create(new Intrinsics(), new Methods(), Readers(), fallback ?? InFunctionLoopVersionFallback.Instance, enabled);
 
     private static ByRefLoopConditionReaders Readers() =>
-        new(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()), new RemainingCountConditionReader(), new FallingCounterConditionReader());
+        new(new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()), new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()), new FallingCounterConditionReader(CounterUpdateReaderFactory.FallingFirst()));
 
     private static MethodInstanceModel Method(
         int token, string name, CliTypeIdentity returns, CliTypeIdentity[] parameters, CliTypeIdentity[] arguments)

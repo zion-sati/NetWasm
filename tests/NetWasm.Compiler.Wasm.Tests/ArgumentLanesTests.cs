@@ -5,7 +5,9 @@ using System.Collections.Immutable;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 using NetWasm.Compiler.Wasm.Emission.StructResults;
+using NetWasm.Compiler.Wasm.Tests.FieldArguments;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
@@ -67,9 +69,23 @@ public sealed class ArgumentLanesTests
         Assert.Empty(plan.Locals);
     }
 
-    private static ArgumentLanePlan Find(ImmutableArray<CilInstruction> instructions, ImmutableArray<ImmutableArray<CliValueKind>> stacks) =>
-        ArgumentLanes.Find(Method(instructions, stacks), static type => type == Pair ? PairShape : null, static _ => (0, Float32),
-            static _ => true, static _ => false);
+    private static ArgumentLanePlan Find(ImmutableArray<CilInstruction> instructions, ImmutableArray<ImmutableArray<CliValueKind>> stacks)
+    {
+        var method = Method(instructions, stacks);
+        var preservation = new LanePreservationClassifier();
+        return new ArgumentLaneFinder(new Pairs(), new CallsThatHaveBodies(true), new ArgumentProducerFinder(preservation),
+            new TemporaryLanePlanner(new FirstField(), preservation)).Find(method, new LocalReferenceReader().Read(method), new HashSet<int>());
+    }
+
+    private sealed class Pairs : IStructResultClassifier
+    {
+        public StructResultShape? Classify(CliTypeIdentity type) => type == Pair ? PairShape : null;
+    }
+
+    private sealed class FirstField : IInstanceFieldPlaceReader
+    {
+        public InstanceFieldPlace? Read(CilInstruction instruction) => new(0, 4, Float32);
+    }
 
     private static CilInstruction Call(int offset)
     {

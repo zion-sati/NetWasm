@@ -113,7 +113,7 @@ public sealed class AddressInductionRewriterTests
     [Fact]
     public void ConstructorRequiresItsCollaborators()
     {
-        var layouts = new MethodBranchLayoutReader();
+        var layouts = new MethodBranchLayoutReader(new NonFallthroughEntryFinder());
         var addressed = new AddressTakenVariableFinder();
         var loops = Loops();
         Assert.Throws<ArgumentNullException>(() => new AddressInductionRewriter(null!, new Intrinsics(), layouts, addressed, loops, true));
@@ -626,7 +626,7 @@ public sealed class AddressInductionRewriterTests
     ];
 
     private static AddressInductionRewriter Rewriter(bool enabled = true) =>
-        new(new Resolver(), new Intrinsics(), new MethodBranchLayoutReader(), new AddressTakenVariableFinder(), Loops(), enabled);
+        new(new Resolver(), new Intrinsics(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new AddressTakenVariableFinder(), Loops(), enabled);
 
     private static CountedLoopFinder Loops() =>
         new(new InnermostLoopFinder(), new QuietLoopProver(new Intrinsics()), new LoopCounterFinder());

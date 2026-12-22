@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -18,17 +19,20 @@ public sealed class WitDocumentReaderTests
         var json = new WitDocumentJsonReader();
         var coreBindings = new WitCoreBindingResolver(
             tools,
-            new NetWasm.Compiler.ComponentModel.Worlds.WitWorldSpecifierFormatter());
+            new NetWasm.Compiler.ComponentModel.Worlds.WitWorldSpecifierFormatter(),
+            new WitCoreBindingApplier(new WitCoreBindingInventoryReader()));
 
         Assert.Throws<ArgumentNullException>(() => new WitDocumentReader(null!));
         Assert.Throws<ArgumentNullException>(() => new WitDocumentReader(null!, json));
         Assert.Throws<ArgumentNullException>(() => new WitDocumentReader(tools, null!));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitDocumentReader(null!, json, coreBindings));
+            new WitDocumentReader(null!, json, coreBindings, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitDocumentReader(tools, null!, coreBindings));
+            new WitDocumentReader(tools, null!, coreBindings, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitDocumentReader(tools, json, null!));
+            new WitDocumentReader(tools, json, null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() =>
+            new WitDocumentReader(tools, json, coreBindings, null!));
     }
 
     [Fact]
@@ -38,7 +42,7 @@ public sealed class WitDocumentReaderTests
             "contract.wit", 0, NormalizedDocument, string.Empty));
 
         var document = reader.Read("contract.wit");
-        var world = document.SelectWorld("example:smoke/smoke@1.0.0");
+        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "example:smoke/smoke@1.0.0");
 
         Assert.Equal("example:smoke@1.0.0", world.Package);
         Assert.Equal("smoke", world.Name);
@@ -98,66 +102,11 @@ public sealed class WitDocumentReaderTests
         var reader = new WitDocumentReader(
             new StubTools("contract.wit", 0, "normalized", string.Empty),
             json,
-            coreBindings);
+            coreBindings, new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         Assert.Same(expected, reader.Read("contract.wit", "main"));
         Assert.Equal("contract.wit", coreBindings.Path);
         Assert.Equal(expected.Worlds[0], coreBindings.World);
-    }
-
-    [Fact]
-    public void SelectWorldRequiresOneUnambiguousWorld()
-    {
-        var document = new WitDocument([], [], [], [], "{}");
-
-        var exception = Assert.Throws<CompilerException>(() => document.SelectWorld(null));
-
-        Assert.Equal("NW1009", exception.Diagnostic.Id);
-        Assert.Contains("exactly one world", exception.Diagnostic.Message,
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SelectWorldMatchesByNameAndRejectsMissingOrAmbiguousNames()
-    {
-        var selected = new WitWorld(0, "main", "example:test@1.0.0", [], []);
-        var document = new WitDocument([], [], [selected], [], "{}");
-
-        Assert.Equal(selected, document.SelectWorld("main"));
-        Assert.Equal(selected, document.SelectWorld(null));
-        Assert.Equal(selected, document.SelectWorld("example:test/main@1.0.0"));
-        Assert.Equal(selected, document.SelectWorld("example:test/main@1.0.0"));
-
-        var missing = Assert.Throws<CompilerException>(() =>
-            document.SelectWorld("missing"));
-        Assert.Contains("was not found or is ambiguous", missing.Diagnostic.Message,
-            StringComparison.Ordinal);
-
-        var ambiguous = new WitDocument(
-            [],
-            [],
-            [selected, selected with { Id = 1, Package = "other:test@1.0.0" }],
-            [],
-            "{}");
-        var duplicate = Assert.Throws<CompilerException>(() =>
-            ambiguous.SelectWorld("main"));
-        Assert.Contains("was not found or is ambiguous", duplicate.Diagnostic.Message,
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SelectWorldRejectsMissingWorldInUnversionedPackage()
-    {
-        var selected = new WitWorld(0, "main", "example:test", [], []);
-        var document = new WitDocument([], [], [selected], [], "{}");
-
-        Assert.Equal(selected, document.SelectWorld("example:test/main"));
-        var exception = Assert.Throws<CompilerException>(() =>
-            document.SelectWorld("missing"));
-
-        Assert.Equal("NW1009", exception.Diagnostic.Id);
-        Assert.Contains("was not found or is ambiguous", exception.Diagnostic.Message,
-            StringComparison.Ordinal);
     }
 
     [Fact]

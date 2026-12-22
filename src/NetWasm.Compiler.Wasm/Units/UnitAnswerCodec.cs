@@ -793,7 +793,7 @@ internal static class UnitAnswerCodec
     private static void RootMap(UnitModelWriter writer, MethodRootMap map)
     {
         writer.Entity(map.Method);
-        writer.Bytes(UnitRootMapFormat.Write(map).AsSpan());
+        writer.Bytes(UnitRootMapWriter.Write(map).AsSpan());
         writer.Int(map.AnchorPlan.Anchors.Length);
         foreach (var anchor in map.AnchorPlan.Anchors) writer.Type(anchor.BackingType);
     }
@@ -809,7 +809,7 @@ internal static class UnitAnswerCodec
             var type = reader.Type()!;
             types[type.CanonicalName] = type;
         }
-        return UnitRootMapFormat.Read(format, method, name => types.GetValueOrDefault(name))
+        return UnitRootMapReader.Read(format, method, name => types.GetValueOrDefault(name))
             ?? throw new InvalidDataException("A unit answer's root map names an unknown anchor type.");
     }
 }

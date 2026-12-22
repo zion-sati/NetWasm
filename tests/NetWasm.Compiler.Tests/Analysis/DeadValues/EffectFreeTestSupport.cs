@@ -41,7 +41,7 @@ internal static class EffectFreeTestSupport
             MethodInstance = method,
             EffectFreeCallees = effectFreeCallees ?? [],
         };
-        var validated = new TypedStackValidator(new Repository(), new Repository(), new Repository(), new StackTypeCompatibilityValidator())
+        var validated = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(new Repository(), new Repository(), new Repository())
             .Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
         return new ManagedMethodBody(method, validated);
     }

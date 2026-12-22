@@ -421,8 +421,16 @@ public sealed partial class ReceiverFlowSummarizerTests
         var factory = new ReceiverFlowSummarizerFactory(calls, typeOperands, fields, delegates, siteKeys, runtimeFields,
             reflectionObjects, identities, inlineArrays);
         Assert.Throws<ArgumentNullException>("isDispatchSite", () => factory.Create(null!));
-        Assert.Throws<ArgumentNullException>("inlineArrays", () => new ReceiverFlowSummarizer(calls, typeOperands, fields,
-            delegates, siteKeys, static _ => false, new NoReachingStores(), runtimeFields, reflectionObjects, identities, null!));
+        var droppedLoads = new DroppedLoadFinder();
+        var addressCalls = new AddressCallClassifier();
+        var addressUses = new AddressUseResolver(new AddressMemoryFinder());
+        ReceiverFlowSummarizer Summarizer(IReceiverFlowInlineArrays? arrays, IDroppedLoadFinder? dropped, IAddressCallClassifier? addressed,
+            IAddressUseResolver? used) => new(calls, typeOperands, fields, delegates, siteKeys, static _ => false, new NoReachingStores(),
+            runtimeFields, reflectionObjects, identities, arrays!, dropped!, addressed!, used!);
+        Assert.Throws<ArgumentNullException>("inlineArrays", () => Summarizer(null, droppedLoads, addressCalls, addressUses));
+        Assert.Throws<ArgumentNullException>("droppedLoads", () => Summarizer(inlineArrays, null, addressCalls, addressUses));
+        Assert.Throws<ArgumentNullException>("addressCalls", () => Summarizer(inlineArrays, droppedLoads, null, addressUses));
+        Assert.Throws<ArgumentNullException>("addressUses", () => Summarizer(inlineArrays, droppedLoads, addressCalls, null));
         Assert.Throws<ArgumentNullException>("summarizers", () => new ReceiverFlowFingerprinter(null!));
     }
 
@@ -711,7 +719,8 @@ public sealed partial class ReceiverFlowSummarizerTests
         var managed = new ManagedMethodBody(method, new(graph, entries, entries));
         var summarizer = new ReceiverFlowSummarizer(new Calls(calls), new TypeOperands(), new NoFields(), new NoDelegates(),
             new SiteKeys(), isDispatchSite, new NoReachingStores(), new NoRuntimeFields(), new NoReflectionObjects(),
-            new NoTypeIdentities(), new InlineArrays());
+            new NoTypeIdentities(), new InlineArrays(), new DroppedLoadFinder(), new AddressCallClassifier(),
+            new AddressUseResolver(new AddressMemoryFinder()));
         return summarizer.Summarize(managed, guarded);
     }
 

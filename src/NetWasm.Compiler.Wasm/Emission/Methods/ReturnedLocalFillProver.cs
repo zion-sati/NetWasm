@@ -23,10 +23,10 @@ internal interface IReturnedLocalFillProver
 // a write marks bytes, a read needs them marked, and a pushed field address carries that field's bytes on, so a nested
 // struct's field stores, loads and initobj write and read within it. Any other reference to the local than ldloca keeps
 // it, and an address an instruction of unknown stack effect drops stays unconsumed, so the local is not kept.
-internal sealed class ReturnedLocalFillProver(IInstructionStackEffectResolver effects, IReturnBufferAddressUseClassifier uses,
+internal sealed class ReturnedLocalFillProver(IStackEffectResolver effects, IReturnBufferAddressUseClassifier uses,
     IValueLayoutProvider values) : IReturnedLocalFillProver
 {
-    private readonly IInstructionStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly IReturnBufferAddressUseClassifier _uses = uses ?? throw new ArgumentNullException(nameof(uses));
     private readonly IValueLayoutProvider _values = values ?? throw new ArgumentNullException(nameof(values));
 
@@ -42,7 +42,7 @@ internal sealed class ReturnedLocalFillProver(IInstructionStackEffectResolver ef
         for (var index = 0; index < tail; index++)
         {
             var instruction = instructions[index];
-            var address = ReturnBufferLocals.Refers(instruction, local);
+            var address = CilOperandReader.RefersToLocal(instruction, local);
             if (address && instruction.Operation != CilOperation.LoadLocalAddress) return false;
             if (_effects.Resolve(instruction) is not var (pops, pushes))
             {

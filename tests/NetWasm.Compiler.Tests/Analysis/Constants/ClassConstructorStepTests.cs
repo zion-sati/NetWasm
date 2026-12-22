@@ -78,16 +78,16 @@ public sealed class ClassConstructorStepTests
         Assert.Throws<ArgumentNullException>(() => Step().Read(Static(CilOperation.LoadStaticField, Own), null, null!));
     }
 
-    private static ClassConstructorStep Step() => new(new Fields());
+    private static ClassConstructorStep Step() => new(new Fields(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader());
 
     private static CilInstruction Static(CilOperation operation, FieldDefinitionModel field) =>
         InstanceConstructorStepTests.Instruction(operation, new CilOperand.FieldInstance(new(field, Owner, Object)));
 
-    private static (ConstructorBlockReading Reading, bool[] Failures) Reading(ConstructorValue[]? stack = null)
+    private static (ConstructorBlockState Reading, bool[] Failures) Reading(ConstructorValue[]? stack = null)
     {
         var failures = new bool[2];
         return (new(OwnType, new Dictionary<EntityKey, int> { [Own.Key] = 0, [Second.Key] = 1 }, new bool[2], [.. stack ?? []],
-            [], failures, static _ => { }), failures);
+            [], failures), failures);
     }
 
     private sealed class Fields : IFieldRepository

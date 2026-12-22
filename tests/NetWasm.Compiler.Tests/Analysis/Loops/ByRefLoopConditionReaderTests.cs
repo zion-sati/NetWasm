@@ -25,7 +25,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([Integer], [.. Rising(4)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal((0, 1, 4, 0, 1), (read.Counter, read.UpdateFrom, read.UpdateTo, read.ReadsFrom, read.ReadsTo));
         Assert.Equal(["LoadArgument 1"], Text(read.Bound));
@@ -41,7 +41,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([Native], [.. Rising(1, native: true)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Empty(read.Failure);
         Assert.Equal(5, read.UpdateTo);
@@ -52,7 +52,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([Native], [.. Rising(2, native: true)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal(["LoadArgument 1", $"LoadInt32 {int.MaxValue - 1}", "ConvertNativeInt", "CompareGreaterThanSigned"],
             Text(read.Failure));
@@ -85,7 +85,7 @@ public sealed class ByRefLoopConditionReaderTests
         var condition = code.Length - 2;
         var loop = Loop([Integer, Integer], [.. code[..(condition - 1)]], [.. code[(condition - 1)..]]);
 
-        Assert.True(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop) is null, shape);
+        Assert.True(new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop) is null, shape);
     }
 
     [Fact]
@@ -97,7 +97,7 @@ public sealed class ByRefLoopConditionReaderTests
             Targets = new HashSet<int> { 0, 3 },
         };
 
-        Assert.Null(new BoundedCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        Assert.Null(new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop));
     }
 
     [Theory]
@@ -108,7 +108,7 @@ public sealed class ByRefLoopConditionReaderTests
         var loop = Loop([Integer], [.. Rising(8)], [Argument(1), Load(0), Simple(CilOperation.Subtract), Constant(constant),
             Back(inclusive ? CilOperation.BranchIfGreaterThanOrEqualSigned : CilOperation.BranchIfGreaterThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new RemainingCountConditionReader().Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal((0, 0, 1), (read.Counter, read.ReadsFrom, read.ReadsTo));
         Assert.Equal(["LoadArgument 1"], Text(read.Bound));
@@ -124,7 +124,7 @@ public sealed class ByRefLoopConditionReaderTests
         var loop = Loop([Native], [.. Rising(4, native: true)], [Argument(1), Load(0), Simple(CilOperation.Subtract), Constant(4),
             Simple(CilOperation.ConvertNativeInt), Back(CilOperation.BranchIfGreaterThanOrEqualSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new RemainingCountConditionReader().Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal(["LoadArgument 1", "LoadLocal 0", "BitwiseOr", "LoadInt32 0", "ConvertNativeInt", "CompareLessThanSigned"],
             Text(read.Failure));
@@ -137,7 +137,7 @@ public sealed class ByRefLoopConditionReaderTests
             Simple(CilOperation.Subtract), Simple(CilOperation.Nop), Constant(8), Simple(CilOperation.Nop),
             Back(CilOperation.BranchIfGreaterThanOrEqualSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new RemainingCountConditionReader().Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal(["LoadArgument 1", "Nop"], Text(read.Bound));
     }
@@ -173,7 +173,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([counter], [.. Rising(8, native: counter == Native)], condition);
 
-        Assert.True(new RemainingCountConditionReader().Read(loop) is null, shape);
+        Assert.True(new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()).Read(loop) is null, shape);
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class ByRefLoopConditionReaderTests
         var loop = Loop([Integer], [.. Falling(8)], [Argument(1), Load(0), Simple(CilOperation.Subtract), Constant(8),
             Back(CilOperation.BranchIfGreaterThanOrEqualSigned)]);
 
-        Assert.Null(new RemainingCountConditionReader().Read(loop));
+        Assert.Null(new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()).Read(loop));
     }
 
     [Theory]
@@ -194,7 +194,7 @@ public sealed class ByRefLoopConditionReaderTests
         var loop = Loop([Integer], [.. Falling(8), Simple(CilOperation.Nop)], [Load(0), Constant(constant),
             Back(inclusive ? CilOperation.BranchIfGreaterThanOrEqualSigned : CilOperation.BranchIfGreaterThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new FallingCounterConditionReader().Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new FallingCounterConditionReader(CounterUpdateReaderFactory.FallingFirst()).Read(loop));
 
         Assert.Equal((0, 1, 4, 5, 6), (read.Counter, read.UpdateFrom, read.UpdateTo, read.ReadsFrom, read.ReadsTo));
         Assert.Equal([$"LoadInt32 {constant}"], Text(read.Bound));
@@ -211,7 +211,7 @@ public sealed class ByRefLoopConditionReaderTests
         var loop = Loop([Native], [Simple(CilOperation.Nop), .. Falling(1, native: true)], [Load(0), Constant(0),
             Simple(CilOperation.ConvertNativeInt), Back(CilOperation.BranchIfGreaterThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new FallingCounterConditionReader().Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new FallingCounterConditionReader(CounterUpdateReaderFactory.FallingFirst()).Read(loop));
 
         Assert.Equal(["LoadInt32 0", "ConvertNativeInt"], Text(read.Bound));
         Assert.Equal(["LoadInt32 0", "ConvertNativeInt"], Text(read.LowestBase));
@@ -249,7 +249,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([counter], body, condition);
 
-        Assert.True(new FallingCounterConditionReader().Read(loop) is null, shape);
+        Assert.True(new FallingCounterConditionReader(CounterUpdateReaderFactory.FallingFirst()).Read(loop) is null, shape);
     }
 
     [Theory]
@@ -259,7 +259,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([Integer], [.. Rising(step)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanOrEqualSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new InclusiveCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new InclusiveCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal((0, 1, 4, 0, 1), (read.Counter, read.UpdateFrom, read.UpdateTo, read.ReadsFrom, read.ReadsTo));
         Assert.Equal(["LoadArgument 1"], Text(read.Bound));
@@ -276,7 +276,7 @@ public sealed class ByRefLoopConditionReaderTests
     {
         var loop = Loop([Native], [.. Rising(1, native: true)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanOrEqualSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new InclusiveCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new InclusiveCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop));
 
         Assert.Equal(["LoadArgument 1", $"LoadInt32 {int.MaxValue - 1}", "ConvertNativeInt", "CompareGreaterThanSigned"],
             Text(read.Failure));
@@ -297,7 +297,7 @@ public sealed class ByRefLoopConditionReaderTests
         var condition = code.Length - 2;
         var loop = Loop([Integer, Integer], [.. code[..(condition - 1)]], [.. code[(condition - 1)..]]);
 
-        Assert.True(new InclusiveCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop) is null, shape);
+        Assert.True(new InclusiveCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(loop) is null, shape);
     }
 
     [Theory]
@@ -309,7 +309,7 @@ public sealed class ByRefLoopConditionReaderTests
         var loop = Loop([Integer], [.. Falling(step)], [Load(0), Argument(1),
             Back(inclusive ? CilOperation.BranchIfGreaterThanOrEqualSigned : CilOperation.BranchIfGreaterThanSigned)]);
 
-        var read = Assert.IsType<ByRefLoopCondition>(new DescendingCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop));
+        var read = Assert.IsType<ByRefLoopCondition>(new DescendingCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.FallingBeforeCondition()).Read(loop));
 
         Assert.Equal((0, 1, 4, 0, 1), (read.Counter, read.UpdateFrom, read.UpdateTo, read.ReadsFrom, read.ReadsTo));
         Assert.Equal(["LoadArgument 1"], Text(read.Bound));
@@ -339,7 +339,7 @@ public sealed class ByRefLoopConditionReaderTests
         var condition = code.Length - 2;
         var loop = Loop([counter, Integer], [.. code[..(condition - 1)]], [.. code[(condition - 1)..]]);
 
-        Assert.True(new DescendingCounterConditionReader(new StandaloneExpressionClassifier()).Read(loop) is null, shape);
+        Assert.True(new DescendingCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.FallingBeforeCondition()).Read(loop) is null, shape);
     }
 
     // `i + 3 < bound`, `i - 1 < bound`, `i + 3 <= bound` and `i - 1 >= bound`: what follows the counter's load changes it
@@ -354,13 +354,13 @@ public sealed class ByRefLoopConditionReaderTests
         var expressions = new StandaloneExpressionClassifier();
         (IByRefLoopConditionReader reader, (CilOperation, CilOperand)[] update, CilOperation offset, CilOperation back) = shape switch
         {
-            "i + 3 < bound" => (new BoundedCounterConditionReader(expressions), Rising(1), CilOperation.Add,
+            "i + 3 < bound" => (new BoundedCounterConditionReader(expressions, CounterUpdateReaderFactory.Rising()), Rising(1), CilOperation.Add,
                 CilOperation.BranchIfLessThanSigned),
-            "i - 1 < bound" => (new BoundedCounterConditionReader(expressions), Rising(1), CilOperation.Subtract,
+            "i - 1 < bound" => (new BoundedCounterConditionReader(expressions, CounterUpdateReaderFactory.Rising()), Rising(1), CilOperation.Subtract,
                 CilOperation.BranchIfLessThanSigned),
-            "i + 3 <= bound" => (new InclusiveCounterConditionReader(expressions), Rising(1), CilOperation.Add,
+            "i + 3 <= bound" => (new InclusiveCounterConditionReader(expressions, CounterUpdateReaderFactory.Rising()), Rising(1), CilOperation.Add,
                 CilOperation.BranchIfLessThanOrEqualSigned),
-            _ => ((IByRefLoopConditionReader)new DescendingCounterConditionReader(expressions), Falling(1), CilOperation.Subtract,
+            _ => ((IByRefLoopConditionReader)new DescendingCounterConditionReader(expressions, CounterUpdateReaderFactory.FallingBeforeCondition()), Falling(1), CilOperation.Subtract,
                 CilOperation.BranchIfGreaterThanOrEqualSigned),
         };
         var loop = Loop([Integer], [.. update],
@@ -377,36 +377,39 @@ public sealed class ByRefLoopConditionReaderTests
         var expressions = new RefusingExpressions();
         (IByRefLoopConditionReader Reader, ByRefLoop Loop)[] readers =
         [
-            (new BoundedCounterConditionReader(expressions),
+            (new BoundedCounterConditionReader(expressions, CounterUpdateReaderFactory.Rising()),
                 Loop([Integer], [.. Rising(1)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanSigned)])),
-            (new InclusiveCounterConditionReader(expressions),
+            (new InclusiveCounterConditionReader(expressions, CounterUpdateReaderFactory.Rising()),
                 Loop([Integer], [.. Rising(1)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanOrEqualSigned)])),
-            (new DescendingCounterConditionReader(expressions),
+            (new DescendingCounterConditionReader(expressions, CounterUpdateReaderFactory.FallingBeforeCondition()),
                 Loop([Integer], [.. Falling(1)], [Load(0), Argument(1), Back(CilOperation.BranchIfGreaterThanOrEqualSigned)])),
         ];
 
         Assert.All(readers, pair => Assert.Null(pair.Reader.Read(pair.Loop)));
         Assert.Equal(3, expressions.Asked.Count);
         Assert.All(expressions.Asked, bound => Assert.Equal(["LoadArgument 1"], Text(bound)));
-        Assert.Throws<ArgumentNullException>(() => new BoundedCounterConditionReader(null!));
-        Assert.Throws<ArgumentNullException>(() => new InclusiveCounterConditionReader(null!));
-        Assert.Throws<ArgumentNullException>(() => new DescendingCounterConditionReader(null!));
+        Assert.Throws<ArgumentNullException>(() => new BoundedCounterConditionReader(null!, CounterUpdateReaderFactory.Rising()));
+        Assert.Throws<ArgumentNullException>(() => new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), null!));
+        Assert.Throws<ArgumentNullException>(() => new InclusiveCounterConditionReader(null!, CounterUpdateReaderFactory.Rising()));
+        Assert.Throws<ArgumentNullException>(() => new InclusiveCounterConditionReader(new StandaloneExpressionClassifier(), null!));
+        Assert.Throws<ArgumentNullException>(() => new DescendingCounterConditionReader(null!, CounterUpdateReaderFactory.FallingBeforeCondition()));
+        Assert.Throws<ArgumentNullException>(() => new DescendingCounterConditionReader(new StandaloneExpressionClassifier(), null!));
     }
 
     [Fact]
     public void EveryReaderRejectsAMissingLoop()
     {
-        Assert.Throws<ArgumentNullException>(() => new BoundedCounterConditionReader(new StandaloneExpressionClassifier()).Read(null!));
-        Assert.Throws<ArgumentNullException>(() => new RemainingCountConditionReader().Read(null!));
-        Assert.Throws<ArgumentNullException>(() => new FallingCounterConditionReader().Read(null!));
-        Assert.Throws<ArgumentNullException>(() => new InclusiveCounterConditionReader(new StandaloneExpressionClassifier()).Read(null!));
-        Assert.Throws<ArgumentNullException>(() => new DescendingCounterConditionReader(new StandaloneExpressionClassifier()).Read(null!));
+        Assert.Throws<ArgumentNullException>(() => new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(null!));
+        Assert.Throws<ArgumentNullException>(() => new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()).Read(null!));
+        Assert.Throws<ArgumentNullException>(() => new FallingCounterConditionReader(CounterUpdateReaderFactory.FallingFirst()).Read(null!));
+        Assert.Throws<ArgumentNullException>(() => new InclusiveCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()).Read(null!));
+        Assert.Throws<ArgumentNullException>(() => new DescendingCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.FallingBeforeCondition()).Read(null!));
     }
 
     [Fact]
     public void TheFirstReaderThatRecognizesTheLoopReadsIt()
     {
-        var readers = new ByRefLoopConditionReaders(new RemainingCountConditionReader(), new BoundedCounterConditionReader(new StandaloneExpressionClassifier()));
+        var readers = new ByRefLoopConditionReaders(new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()), new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()));
         var below = Loop([Integer], [.. Rising(1)], [Load(0), Argument(1), Back(CilOperation.BranchIfLessThanSigned)]);
         var neither = Loop([Integer], [.. Rising(1)], [Load(0), Argument(1), Back(CilOperation.BranchIfEqual)]);
 

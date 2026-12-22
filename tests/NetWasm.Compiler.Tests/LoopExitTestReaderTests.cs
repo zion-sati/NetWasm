@@ -72,7 +72,7 @@ public sealed class LoopExitTestReaderTests
         var end = method.BlockStarts[block] + method.Graph.Blocks[block].Instructions.Length - 1;
 
         Assert.Equal(new LoopExitTest(Enum.Parse<ComparisonRelation>(relation), false, end - 1, null),
-            new LoopExitTestReader(operands).Read(method, LoopFixture.Loop(method), block));
+            new LoopExitTestReader(operands).Read(method, LoopFixture.Loop(method).Blocks, block));
         Assert.Empty(operands.Asked);
     }
 
@@ -86,7 +86,7 @@ public sealed class LoopExitTestReaderTests
         var method = Method(code => code.Local(CilOperation.LoadLocal, 1).Branch(CilOperation.Branch, "test").Label("test")
             .Branch(branch, "start"));
 
-        Assert.Null(new LoopExitTestReader(operands).Read(method, LoopFixture.Loop(method), Ending(method, branch)));
+        Assert.Null(new LoopExitTestReader(operands).Read(method, LoopFixture.Loop(method).Blocks, Ending(method, branch)));
         Assert.Empty(operands.Asked);
     }
 
@@ -101,7 +101,7 @@ public sealed class LoopExitTestReaderTests
             ? Operands(code).Op(CilOperation.CompareLessThanSigned).Branch(branch, "start")
             : Operands(code).Branch(branch, "start"));
 
-        Assert.Null(new LoopExitTestReader(new Pairs(null)).Read(method, LoopFixture.Loop(method), Ending(method, branch)));
+        Assert.Null(new LoopExitTestReader(new Pairs(null)).Read(method, LoopFixture.Loop(method).Blocks, Ending(method, branch)));
     }
 
     // The reader is given exiting blocks, which have a successor in the loop and one outside and so end in a conditional
@@ -113,7 +113,7 @@ public sealed class LoopExitTestReaderTests
             .Branch(CilOperation.Branch, "start"));
 
         Assert.Throws<KeyNotFoundException>(() =>
-            new LoopExitTestReader(new Pairs(Sentinel)).Read(method, LoopFixture.Loop(method), Ending(method, CilOperation.Branch)));
+            new LoopExitTestReader(new Pairs(Sentinel)).Read(method, LoopFixture.Loop(method).Blocks, Ending(method, CilOperation.Branch)));
     }
 
     [Fact]
@@ -122,8 +122,9 @@ public sealed class LoopExitTestReaderTests
         var method = Method(code => Operands(code).Branch(CilOperation.BranchIfLessThanSigned, "start"));
         var reader = new LoopExitTestReader(new Pairs(Sentinel));
 
-        Assert.Throws<ArgumentNullException>(() => reader.Read(null!, LoopFixture.Loop(method), 0));
+        Assert.Throws<ArgumentNullException>(() => reader.Read(null!, LoopFixture.Loop(method).Blocks, 0));
         Assert.Throws<ArgumentNullException>(() => reader.Read(method, null!, 0));
+        Assert.Throws<ArgumentNullException>(() => new LoopExitTestReader(null!));
     }
 
     // Reads the test of the block ending in the branch, checking the operands asked for end where the branch's or the
@@ -134,7 +135,7 @@ public sealed class LoopExitTestReaderTests
         var method = Method(test);
         var block = Ending(method, branch);
 
-        var read = new LoopExitTestReader(operands).Read(method, LoopFixture.Loop(method), block);
+        var read = new LoopExitTestReader(operands).Read(method, LoopFixture.Loop(method).Blocks, block);
 
         var end = method.BlockStarts[block] + method.Graph.Blocks[block].Instructions.Length - 1;
         Assert.Equal(new[] { (method.BlockStarts[block], end - operandsEndBefore) }, operands.Asked);

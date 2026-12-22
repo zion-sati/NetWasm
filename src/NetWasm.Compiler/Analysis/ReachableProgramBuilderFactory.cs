@@ -26,6 +26,7 @@ internal sealed class ReachableProgramBuilderFactory(IAnalysisStepRecorder steps
             delegateBindings,
             objectDispatchSharing,
             siteTargets,
+            new AdmittedDispatchTargetSelector(),
             _steps,
             preinitializedTypes,
             verifiesRoundReuse);

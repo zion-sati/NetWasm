@@ -34,6 +34,7 @@ internal static class InstructionEmissionServiceCollectionExtensions
         services.AddSingleton<IValueCopyEmitter>(provider =>
             new SmallValueCopyEmitter(provider.GetRequiredService<BulkValueCopyEmitter>()));
         services.AddSingleton<IImplicitExceptionEmitter, ImplicitExceptionEmitter>();
+        services.AddSingleton<IReceiverNullProver, ReceiverNullProver>();
         services.AddSingleton<IRectangularArrayFailureEmitter, RectangularArrayFailureEmitter>();
         services.AddSingleton<IExceptionPayloadBlockEmitter,
             ExceptionPayloadBlockEmitter>();

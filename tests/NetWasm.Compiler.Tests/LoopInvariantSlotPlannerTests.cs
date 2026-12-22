@@ -36,9 +36,10 @@ public sealed class LoopInvariantSlotPlannerTests
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var origins = new StackValueOriginAnalysis();
         var accesses = new ObjectReferenceAccesses(new Calls(), new NoIntrinsics());
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotPlanner(null!, origins, accesses, null, null, null, 1));
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotPlanner(dominance, null!, accesses, null, null, null, 1));
-        Assert.Throws<ArgumentNullException>(() => new LoopInvariantSlotPlanner(dominance, origins, null!, null, null, null, 1));
+        Assert.Throws<ArgumentNullException>(() => LoopInvariantSlotPlannerFactory.Create(null!, origins, accesses, new SlotDeclaredTypeReader(new ArgumentTypeReader()), null, null, null, 1));
+        Assert.Throws<ArgumentNullException>(() => LoopInvariantSlotPlannerFactory.Create(dominance, null!, accesses, new SlotDeclaredTypeReader(new ArgumentTypeReader()), null, null, null, 1));
+        Assert.Throws<ArgumentNullException>(() => LoopInvariantSlotPlannerFactory.Create(dominance, origins, null!, new SlotDeclaredTypeReader(new ArgumentTypeReader()), null, null, null, 1));
+        Assert.Throws<ArgumentNullException>(() => LoopInvariantSlotPlannerFactory.Create(dominance, origins, accesses, null!, null, null, null, 1));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
         Assert.Throws<ArgumentOutOfRangeException>(() => Planner(budget: -1).Plan(Flow(Code.Sum())));
     }
@@ -145,7 +146,7 @@ public sealed class LoopInvariantSlotPlannerTests
     [InlineData("pointer element", false)]
     [InlineData("function pointer element", false)]
     [InlineData("not an address", false)]
-    [InlineData("no method instance", false)]
+    [InlineData("no method instance", true)]
     [InlineData("missing parameter", false)]
     [InlineData("open struct this", false)]
     [InlineData("class this", false)]
@@ -366,7 +367,7 @@ public sealed class LoopInvariantSlotPlannerTests
             : instruction;
 
     // The for loop: i = 0; br condition; head: sum += read; body; i++; condition: if (i < n) goto head; epilogue; ret.
-    private static class Code
+    internal static class Code
     {
         public const int Head = 3;
         public const int Condition = Head + 10;
@@ -404,29 +405,29 @@ public sealed class LoopInvariantSlotPlannerTests
         }
     }
 
-    private static (CilOperation, CilOperand) Arg(int index) => (CilOperation.LoadArgument, Index(index));
+    internal static (CilOperation, CilOperand) Arg(int index) => (CilOperation.LoadArgument, Index(index));
 
     // *slot = 1, through an address argument or local.
-    private static (CilOperation, CilOperand)[] Store(int slot, bool local = false) =>
+    internal static (CilOperation, CilOperand)[] Store(int slot, bool local = false) =>
         [local ? Local(slot) : Arg(slot), Int(1), (CilOperation.StoreObject, Element)];
 
-    private static (CilOperation, CilOperand) Local(int index) => (CilOperation.LoadLocal, Index(index));
+    internal static (CilOperation, CilOperand) Local(int index) => (CilOperation.LoadLocal, Index(index));
 
-    private static (CilOperation, CilOperand) Int(int value) => (CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
+    internal static (CilOperation, CilOperand) Int(int value) => (CilOperation.LoadInt32, new CilOperand.ConstantI4(value));
 
-    private static (CilOperation, CilOperand) Call(MethodInstanceModel method) => (CilOperation.Call, new CilOperand.MethodInstance(method));
+    internal static (CilOperation, CilOperand) Call(MethodInstanceModel method) => (CilOperation.Call, new CilOperand.MethodInstance(method));
 
-    private static (CilOperation, CilOperand) Pop() => (CilOperation.Pop, None);
+    internal static (CilOperation, CilOperand) Pop() => (CilOperation.Pop, None);
 
-    private static (CilOperation, CilOperand) Ret() => (CilOperation.Return, None);
+    internal static (CilOperation, CilOperand) Ret() => (CilOperation.Return, None);
 
-    private static CilOperand None { get; } = new CilOperand.None();
+    internal static CilOperand None { get; } = new CilOperand.None();
 
-    private static CilOperand.Index Index(int index) => new(index);
+    internal static CilOperand.Index Index(int index) => new(index);
 
     private static CilOperand.BranchTarget Target(int offset) => new(offset);
 
-    private static MethodInstanceModel Method(int token, string name, CliTypeIdentity declaring, bool isStatic, params CliTypeIdentity[] parameters) =>
+    internal static MethodInstanceModel Method(int token, string name, CliTypeIdentity declaring, bool isStatic, params CliTypeIdentity[] parameters) =>
         Returning(token, name, declaring, isStatic, CliTypeIdentity.FromStackKind(CliValueKind.Void), parameters);
 
     private static MethodInstanceModel Returning(
@@ -449,7 +450,7 @@ public sealed class LoopInvariantSlotPlannerTests
 
     // Integer locals (the counter, the sum and the rest) but for local 2, a reference, unless kinds says otherwise;
     // arguments take their declared types' kinds, and this a reference or an address.
-    private static ValidatedControlFlowGraph Flow(
+    internal static ValidatedControlFlowGraph Flow(
         (CilOperation Operation, CilOperand Operand)[] code,
         MethodInstanceModel? method = null,
         ImmutableArray<CliTypeIdentity> localTypes = default,
@@ -572,8 +573,8 @@ public sealed class LoopInvariantSlotPlannerTests
     public void AReducedBodysArgumentNoCallerPassesNullIsNotCopiedAgain(bool recorded)
     {
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        var planner = new LoopInvariantSlotPlanner(dominance, new StackValueOriginAnalysis(),
-            new ObjectReferenceAccesses(new Calls(), new NoIntrinsics()),
+        var planner = LoopInvariantSlotPlannerFactory.Create(dominance, new StackValueOriginAnalysis(),
+            new ObjectReferenceAccesses(new Calls(), new NoIntrinsics()), new SlotDeclaredTypeReader(new ArgumentTypeReader()),
             ObjectNullCheckEliminatorFactory.Planner(dominance, new Calls(), new NoIntrinsics()), null, null, 256);
 
         var plan = planner.Plan(Flow(Code.Sum(), nonNull: recorded ? [0] : []));
@@ -582,12 +583,12 @@ public sealed class LoopInvariantSlotPlannerTests
         else Assert.Equal(new InvariantSlot(true, 0, null, false), Assert.Single(Assert.Single(plan).Slots));
     }
 
-    private static LoopInvariantSlotPlanner Planner(
+    private static ILoopInvariantSlotPlanner Planner(
         bool objects = true, bool addresses = true, Proves? proves = null, int budget = 256, ILoopElementRangePlanner? ranges = null)
     {
         proves ??= new Proves();
-        return new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackValueOriginAnalysis(),
-            new ObjectReferenceAccesses(new Calls(), new NoIntrinsics()), objects ? proves : null, addresses ? proves : null, ranges, budget);
+        return LoopInvariantSlotPlannerFactory.Create(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new StackValueOriginAnalysis(),
+            new ObjectReferenceAccesses(new Calls(), new NoIntrinsics()), new SlotDeclaredTypeReader(new ArgumentTypeReader()), objects ? proves : null, addresses ? proves : null, ranges, budget);
     }
 
     // A loop's element ranges join its slots: their arrays are tested for null ahead of the range test, and a loop with

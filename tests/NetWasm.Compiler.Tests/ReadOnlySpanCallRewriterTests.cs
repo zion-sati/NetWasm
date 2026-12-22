@@ -278,7 +278,7 @@ public sealed class ReadOnlySpanCallRewriterTests
         public CilMethodBody Rewrite(CilMethodBody body) =>
             new CreateSpanCallRewriter(
                 new FixedCalledMethodResolver(_target),
-                new ReadOnlySpanDataResolver(new NoDefinitions()))
+                new ReadOnlySpanDataResolver(new CreateSpanTargetReader(), new NoDefinitions()), new NonFallthroughEntryFinder())
                 .Rewrite(body);
     }
 

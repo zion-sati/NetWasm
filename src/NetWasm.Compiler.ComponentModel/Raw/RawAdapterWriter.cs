@@ -21,9 +21,7 @@ public sealed record RawAdapterWriteRequest(
 /// <summary>Emits a dependency-free adapter from validated raw binding plans.</summary>
 public interface IRawAdapterWriter
 {
-    byte[] Write(RawValidatedBindingPlan plan);
-
-    byte[] WriteDeployment(RawAdapterWriteRequest request);
+    byte[] Write(RawAdapterWriteRequest request);
 }
 
 /// <summary>Emits selected-only, source-bound raw WIT binding plans.</summary>
@@ -47,13 +45,7 @@ public sealed class RawAdapterWriter(
     private readonly IWitInterfaceSpecifierFormatter _interfaces = interfaces ??
         throw new ArgumentNullException(nameof(interfaces));
 
-    public byte[] Write(RawValidatedBindingPlan plan)
-    {
-        ArgumentNullException.ThrowIfNull(plan);
-        return WriteDeployment(new RawAdapterWriteRequest([plan]));
-    }
-
-    public byte[] WriteDeployment(RawAdapterWriteRequest request)
+    public byte[] Write(RawAdapterWriteRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
         var context = CreateContext(request);

@@ -23,10 +23,12 @@ using NetWasm.Compiler.Wasm.Emission.Values;
 using NetWasm.Compiler.Wasm.Emission.Arrays;
 using NetWasm.Compiler.Wasm.Emission.CallLifetimes;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 
 namespace NetWasm.Compiler.Wasm.Tests;
 
 using static EmitterTestSupport;
+using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
 
 public sealed class ManagedMethodBodyEmitterTests
 {
@@ -178,7 +180,7 @@ public sealed class ManagedMethodBodyEmitterTests
             sequences,
             new StackTraceMethodIdProvider(),
             null!,
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             new RecordingAggregatePromotionPlanner(
                 AddressTakenAggregatePromotionPlan.Empty),
             new RecordingManagedByRefPromotionPlanner(
@@ -189,7 +191,7 @@ public sealed class ManagedMethodBodyEmitterTests
             sequences,
             new StackTraceMethodIdProvider(),
             heap,
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             null!,
             new RecordingManagedByRefPromotionPlanner(
                 ManagedByRefAggregatePromotionPlan.Empty),
@@ -199,7 +201,7 @@ public sealed class ManagedMethodBodyEmitterTests
             sequences,
             new StackTraceMethodIdProvider(),
             heap,
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             new RecordingAggregatePromotionPlanner(
                 AddressTakenAggregatePromotionPlan.Empty),
             null!,
@@ -209,7 +211,7 @@ public sealed class ManagedMethodBodyEmitterTests
             sequences,
             new StackTraceMethodIdProvider(),
             heap,
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             new RecordingAggregatePromotionPlanner(
                 AddressTakenAggregatePromotionPlan.Empty),
             new RecordingManagedByRefPromotionPlanner(
@@ -231,7 +233,7 @@ public sealed class ManagedMethodBodyEmitterTests
             new RecordingSequenceEmitter([]),
             new StackTraceMethodIdProvider(),
             new RecordingHeapSampler(),
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             new RecordingAggregatePromotionPlanner(
                 AddressTakenAggregatePromotionPlan.Empty),
             new RecordingManagedByRefPromotionPlanner(
@@ -257,7 +259,7 @@ public sealed class ManagedMethodBodyEmitterTests
             new RecordingSequenceEmitter([]),
             new StackTraceMethodIdProvider(),
             new RecordingHeapSampler(),
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             new RecordingAggregatePromotionPlanner(
                 AddressTakenAggregatePromotionPlan.Empty),
             new RecordingManagedByRefPromotionPlanner(
@@ -383,25 +385,26 @@ public sealed class ManagedMethodBodyEmitterTests
                     layouts,
                     CreateArgumentTypes(program),
                     types,
-                    new ExceptionGroupEnumerator()),
-                new ExceptionGroupEnumerator(),
+                    ExceptionGroupShapes.Captures()),
+                ExceptionGroupShapes.Enumerator(),
                 frameEntry,
                 new GeneratedFunctionWriterFactory(),
-                new InstructionCountingWriterFactory(), new TerminalBranchValueFramePlanner(CreateArgumentSignatureTypes(program)),
+                new InstructionCountingWriterFactory(), TerminalBranchValueFramePlannerFactory.Create(CreateArgumentSignatureTypes(program)),
                 new ArrayMetadataCachingPlanner(types, UnmarkedOrigins.Instance),
                 new ArrayLengthRunPlanner(types, UnmarkedOrigins.Instance),
                 new ArrayMetadataSnapshotEmitter(layouts, layouts, new RectangularArrayLayoutProvider(layouts, layouts), addresses),
-                new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysis(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
-                new ScalarCallLifetimePlanner(new ControlFlowGraphBuilderFactory().Create(),
+                new ArrayStoreCheckPlanner(types, new ExactArrayStoreAnalysisFactory().Create(new UnusedTypeDefinitionResolver(), new UnusedFieldRepository())),
+                ScalarCallLifetimePlannerFactory.Create(new ControlFlowGraphBuilderFactory().Create(),
                     new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
                     CallingInstructionClassifier.Instance),
-                new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader())), new AuthoritativeRootLayoutPlanner(), new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
-                new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), layouts),
-                new LazyRootFramePlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
+                new AuthoritativeRootSourceSelector(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new DeferredRootSelector()), new AuthoritativeRootLayoutPlanner(), new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+                new RootFrameEntryClearPlanner(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), layouts, new DeferredRootSelector()),
+                LazyRootFramePlannerFactory.Create(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                     new FallbackPublicationClassifier()),
-                new RootValueElisionPlanner(new StructuredBlockPredecessorReader()),
+                new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
-                new NetWasm.Compiler.GarbageCollection.RootSlotAllocator(),
+                new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
+                new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
                 TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
                 new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal()),
             new ManagedMethodSequenceEmitter(
@@ -415,7 +418,7 @@ public sealed class ManagedMethodBodyEmitterTests
                 new StructuredControlFlowEmitter(
                     new StructuredConditionValueEmitter(layouts),
                     new ControlFlowDispatcherEmitter(
-                        new DispatcherBranchTablePlanner()),
+                        DispatcherFixtures.Planner()),
                     new ArrayLoopEntryNullCheckEmitter(addresses, new ImplicitExceptionEmitter(layouts)),
                     new LazyRootFrameEmitter(layouts, WasmRuntimeImports.CreateCatalog())),
                 new StructuredLeaveEmitter(),
@@ -434,7 +437,7 @@ public sealed class ManagedMethodBodyEmitterTests
                 new ScalarCallPreservationEmitter(layouts, new ValueFrameAddressEmitter(layouts))),
             new StackTraceMethodIdProvider(),
             heap,
-            new AddressTakenScalarPromotionPlanner(),
+            AddressTakenScalarPromotionPlannerFactory.Create(),
             new RecordingAggregatePromotionPlanner(
                 AddressTakenAggregatePromotionPlan.Empty),
             new RecordingManagedByRefPromotionPlanner(
@@ -568,10 +571,10 @@ OptionalFunctionIndex managedThrowFunction = default,
         AddressTakenScalarPromotionPlan result) :
         IAddressTakenScalarPromotionPlanner
     {
-        public AddressTakenScalarPromotionRequest? Request { get; private set; }
+        public AddressTakenPromotionRequest? Request { get; private set; }
 
         public AddressTakenScalarPromotionPlan Plan(
-            AddressTakenScalarPromotionRequest request)
+            AddressTakenPromotionRequest request)
         {
             Request = request;
             return result;
@@ -582,10 +585,10 @@ OptionalFunctionIndex managedThrowFunction = default,
         AddressTakenAggregatePromotionPlan result) :
         IAddressTakenAggregatePromotionPlanner
     {
-        public AddressTakenAggregatePromotionRequest? Request { get; private set; }
+        public AddressTakenPromotionRequest? Request { get; private set; }
 
         public AddressTakenAggregatePromotionPlan Plan(
-            AddressTakenAggregatePromotionRequest request)
+            AddressTakenPromotionRequest request)
         {
             Request = request;
             return result;

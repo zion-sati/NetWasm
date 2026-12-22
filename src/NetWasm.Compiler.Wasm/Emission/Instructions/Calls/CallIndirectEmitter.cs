@@ -16,7 +16,7 @@ using NetWasm.Compiler.Wasm.Emission.StructResults;
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Calls;
 
 // A managed calli calls the static method whose address the pointer holds, found by searching the addresses of the
-// methods its signature admits (CallIndirectTargetSignature); a pointer to no such method stops the program
+// methods its signature admits (ICallIndirectTargetMatcher); a pointer to no such method stops the program
 // (ManagedExceptionKind.DispatchMiss).
 internal sealed class CallIndirectEmitter(
     ITargetLayout layouts,
@@ -25,7 +25,8 @@ internal sealed class CallIndirectEmitter(
     IValueFrameAddressEmitter valueFrames,
     INativeAbiCallEmitter nativeCalls,
     IValueTypeArgumentConventionFactory argumentConventions,
-    IValueTypeResultConventionFactory resultConventions) : InstructionCommandProvider
+    IValueTypeResultConventionFactory resultConventions,
+    ICallIndirectTargetMatcher targets) : InstructionCommandProvider
 {
     public override ImmutableArray<InstructionCommand> Commands =>
     [
@@ -42,6 +43,8 @@ internal sealed class CallIndirectEmitter(
         var callSite = request.Instruction.Operand as CilOperand.CallSite ??
             throw new InvalidOperationException("calli has no call-site signature");
         var signature = callSite.Signature;
+        // The arguments and, on top, the function pointer.
+        var consumed = signature.IndirectCallStackEffect().Pops;
         if (callSite.Unmanaged)
         {
             // Native code is called through its pointer by the trampoline for the call's C ABI
@@ -50,8 +53,8 @@ internal sealed class CallIndirectEmitter(
             nativeCalls.Emit(new(
                 request,
                 native.Lowering,
-                request.Stack.Count - signature.ParameterTypes.Length - 1,
-                signature.ParameterTypes.Length + 1,
+                request.Stack.Count - consumed,
+                consumed,
                 HostCall: false,
                 request.Header.MethodInstance?.CanonicalName ?? request.Header.Method.Name)
             {
@@ -65,13 +68,13 @@ internal sealed class CallIndirectEmitter(
         var returnOffset = returnsValue
             ? request.Context.ValueLayout.TemporaryOffsets[request.Instruction.Offset]
             : 0;
-        var argumentBase = request.Stack.Count - signature.ParameterTypes.Length - 1;
+        var argumentBase = request.Stack.Count - consumed;
         var functionSlot = argumentBase + signature.ParameterTypes.Length;
         // The table is ordered by string hashes, which differ between processes; ordered by name, the target kept for
         // an address two targets share is the same in every compile.
         var compatible = request.Target.CallableMethods.Read().Values
             .Where(target => target.Definition.IsStatic &&
-                CallIndirectTargetSignature.Admits(target.Signature, signature))
+                targets.Matches(target.Signature, signature))
             .OrderBy(target => target.CanonicalName, StringComparer.Ordinal)
             .Select(target => (Address: functionIndices.Resolve(new FunctionAddress(target)), Target: target))
             .DistinctBy(entry => entry.Address)
@@ -116,7 +119,7 @@ internal sealed class CallIndirectEmitter(
                     signature.ReturnType)))));
             }
         }
-        request.Stack.RemoveRange(argumentBase, signature.ParameterTypes.Length + 1);
+        request.Stack.RemoveRange(argumentBase, consumed);
         if (returnsValue)
         {
             valueFrames.Emit(code, request.Context, returnOffset);

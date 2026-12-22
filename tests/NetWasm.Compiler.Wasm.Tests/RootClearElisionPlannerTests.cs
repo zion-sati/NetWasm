@@ -14,11 +14,14 @@ using static EmitterTestSupport;
 public sealed class RootClearElisionPlannerTests
 {
     [Fact]
-    public void RejectsAMissingReader() =>
-        Assert.Throws<ArgumentNullException>(() => new RootClearElisionPlanner(null!));
+    public void RejectsAMissingCollaborator()
+    {
+        Assert.Throws<ArgumentNullException>(() => new RootClearElisionPlanner(null!, new DeferredRootSelector()));
+        Assert.Throws<ArgumentNullException>(() => new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), null!));
+    }
 
     private readonly IRootClearElisionPlanner _planner =
-        Assert.IsAssignableFrom<IRootClearElisionPlanner>(new RootClearElisionPlanner(new StructuredBlockPredecessorReader()));
+        Assert.IsAssignableFrom<IRootClearElisionPlanner>(new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()));
     private static readonly RootSource Source = new(RootSourceKind.Local, 0);
 
     [Fact]

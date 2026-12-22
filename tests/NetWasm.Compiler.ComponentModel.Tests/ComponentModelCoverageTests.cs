@@ -254,15 +254,15 @@ public sealed class ComponentModelCoverageTests
             new WasmCoreModuleValidator(new NoopPackageOperations()),
             new NoopInlineAnnotations(), new NoopLoopBranchLayout(), new NoopOperandOrder()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            null!, coreLinker, new SystemFileMover(), new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
+            null!, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            packageOperations, null!, new SystemFileMover(), new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
+            packageOperations, null!, new SystemFileMover(), PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            packageOperations, coreLinker, null!, new PlainCoreModuleImportValidator(), new RecordingDebugInformation()));
+            packageOperations, coreLinker, null!, PlainCoreModuleImports.Validator(), new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
             packageOperations, coreLinker, new SystemFileMover(), null!, new RecordingDebugInformation()));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageExecution(
-            packageOperations, coreLinker, new SystemFileMover(), new PlainCoreModuleImportValidator(), null!));
+            packageOperations, coreLinker, new SystemFileMover(), PlainCoreModuleImports.Validator(), null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackageOperationRunner(null!));
         Assert.Throws<ArgumentNullException>(() => new ComponentPackager(
             null!, packageFactory, packageExecution, capability));

@@ -25,19 +25,20 @@ public sealed class CountedWalkTests
     [InlineData(CilOperation.EndFinally, false)]
     [InlineData(CilOperation.EndFilter, false)]
     public void AWalkIsOneTheInstructionBeforeItsHeadFallsInto(CilOperation before, bool found) =>
-        Assert.Equal(found ? 1 : 0, CountedWalks.Find(Walk(before), new OperandMethods()).Count());
+        Assert.Equal(found ? 1 : 0, new CountedWalkFinder(new OperandMethods()).Find(Walk(before)).Count());
 
     // A program's own System.Runtime.CompilerServices.Unsafe, such as a polyfill, steps the address however it wrote, so
     // its Add makes no walk.
     [Fact]
     public void AProgramsOwnUnsafeAddMakesNoWalk() =>
-        Assert.Empty(CountedWalks.Find(Walk(CilOperation.Nop, Assembly), new OperandMethods()));
+        Assert.Empty(new CountedWalkFinder(new OperandMethods()).Find(Walk(CilOperation.Nop, Assembly)));
 
     [Fact]
     public void TheWalkUnrollerRequiresItsResolvers()
     {
-        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(null!, new NoVectorMethods(), true));
-        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(new OperandMethods(), null!, true));
+        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(null!, new NoVectorMethods(), new IntegerFoldFinder(new AddressTakenVariableFinder()), true));
+        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(new CountedWalkFinder(new OperandMethods()), null!, new IntegerFoldFinder(new AddressTakenVariableFinder()), true));
+        Assert.Throws<ArgumentNullException>(() => new WalkLoopUnroller(new CountedWalkFinder(new OperandMethods()), new NoVectorMethods(), null!, true));
     }
 
     // The unrolled walk's copies of the body keep its instructions' call sites.
@@ -46,7 +47,7 @@ public sealed class CountedWalkTests
     {
         var body = CallSiteStamps.Stamp(Walk(CilOperation.Nop));
 
-        var unrolled = new WalkLoopUnroller(new OperandMethods(), new MarkMethods(), enabled: true).Rewrite(body);
+        var unrolled = new WalkLoopUnroller(new CountedWalkFinder(new OperandMethods()), new MarkMethods(), new IntegerFoldFinder(new AddressTakenVariableFinder()), enabled: true).Rewrite(body);
 
         Assert.NotSame(body, unrolled);
         // sum's load, the element's load and the add are copied for each unrolled element.

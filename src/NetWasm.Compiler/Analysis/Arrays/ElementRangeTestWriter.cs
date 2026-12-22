@@ -27,7 +27,7 @@ internal sealed record ElementRangeTest(ImmutableArray<CilInstruction> Failure, 
 // not negative and highest + MaxOffset is below the array's length. One test of lowest plus the smallest MinOffset
 // covers every run's, and each run's upper test reads highest + MaxOffset + 1 > length. The bases push ints, computed as
 // the loop computes them; the sums and comparisons are longs, exact for any int base and an offset within
-// CountedElementAccessFinder's bounds, so a sum that would wrap an int fails as it should. Where the counter starts at a
+// CountedIndexReader's bounds, so a sum that would wrap an int fails as it should. Where the counter starts at a
 // constant (initial) on every entry, a base's load of it is that constant: an inner loop's range tested ahead of the
 // loop holding it. Each failure is or-ed into one value, so the test branches once.
 internal sealed class ElementRangeTestWriter : IElementRangeTestWriter

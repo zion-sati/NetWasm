@@ -29,7 +29,7 @@ internal sealed class ReachableMethodAnalysisPool : IDisposable
         new(ReferenceEqualityComparer.Instance);
     // Set when a slot completes or a worker stops, for a closure waiting on either.
     private readonly ManualResetEventSlim _progress = new(false);
-    // How many times a worker that ran out of work spins for more before it leaves (LargeStackThreads spins as long).
+    // How many times a worker that ran out of work spins for more before it leaves (LargeStackWorkRunner spins as long).
     private const int SpinLimit = 50;
     private int _activeWorkers;
     private int _closed;

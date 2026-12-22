@@ -4,6 +4,7 @@
 using System;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Core.Types;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
 
@@ -78,8 +79,9 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 state),
             new RuntimeTypeTableBuilder(program, types.Target, state, identities,
                 new RuntimeTypeAssemblyResolver(typeDefinitions), _implementedInterfaces.Create(metadata),
-                new RuntimeTypeTableEncoder(), new ProgramAssemblyNames(metadata), new ProgramManifestResources(metadata, program)),
-            new MemberDescriptorDataBuilder(
+                new RuntimeTypeTableEncoder(), new ProgramAssemblyNames(metadata), new ProgramManifestResources(metadata, program),
+                new NullableTypeResolver()),
+            MemberDescriptorDataBuilderFactory.Create(
                 typeFinder,
                 typeDefinitions,
                 fields,
@@ -111,8 +113,12 @@ internal sealed class ManagedStaticDataBuilderFactory(
                 state),
             new EnumMetadataCollector(
                 typeDefinitions, identities, types, program.EnumMetadataRequirements, state),
-            new EnumMetadataBuilder(state, types.Target),
-            new StructMarshallingDataCollector(typeDefinitions, fields, metadata.Methods, identityBaseTypes,
+            new EnumMetadataBuilder(
+                state,
+                new EnumUnderlyingTypeCodeReader(),
+                new EnumMemberLayouter(state),
+                new EnumRuntimeDescriptorWriter(state, types.Target)),
+            StructMarshallingDataCollectorFactory.Create(typeDefinitions, fields, metadata.Methods, identityBaseTypes,
                 new CompilationNativeStructSource(typeDefinitions, fields), program, types, state),
             new StructMarshallingDataBuilder(program, types, state),
             program.UninitializedObjectTypes,

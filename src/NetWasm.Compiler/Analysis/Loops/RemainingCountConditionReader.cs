@@ -13,8 +13,10 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // bound - minimum: bound - i starts within int's range and falls by the step on each iteration, from at least minimum, so
 // it stays within range, and the condition fails before the counter could pass int.MaxValue. A negative bound or counter
 // fails the test, and the loop runs as written. A minimum below 1 is left alone: bound - minimum could pass int.MaxValue.
-internal sealed class RemainingCountConditionReader : IByRefLoopConditionReader
+internal sealed class RemainingCountConditionReader(ICounterUpdateReader updates) : IByRefLoopConditionReader
 {
+    private readonly ICounterUpdateReader _updates = updates ?? throw new ArgumentNullException(nameof(updates));
+
     public ByRefLoopCondition? Read(ByRefLoop loop)
     {
         ArgumentNullException.ThrowIfNull(loop);
@@ -38,7 +40,7 @@ internal sealed class RemainingCountConditionReader : IByRefLoopConditionReader
             instructions[load] is not { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var counter } } ||
             widened != (loop.Body.Locals[counter] == CliValueKind.NativeInt) ||
             (inclusive.Value ? value : (long)value + 1) is not (>= 1 and <= int.MaxValue and var minimum) ||
-            CounterUpdates.Rising(loop, counter) is not var (update, store, _))
+            _updates.Read(loop, counter) is not var (update, store, _))
         {
             return null;
         }

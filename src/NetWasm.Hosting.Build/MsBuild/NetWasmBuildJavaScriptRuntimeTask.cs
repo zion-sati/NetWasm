@@ -15,15 +15,22 @@ namespace NetWasm.Hosting.Build.MsBuild;
 public sealed class NetWasmBuildJavaScriptRuntimeTask : Microsoft.Build.Utilities.Task
 {
     private readonly IJavaScriptBundler _bundler;
+    private readonly IJavaScriptFacadeWriter _facades;
+    private readonly IJavaScriptRuntimeManifestReader _manifests;
 
     public NetWasmBuildJavaScriptRuntimeTask()
-        : this(new ProcessJavaScriptBundler())
+        : this(new ProcessJavaScriptBundler(), new JavaScriptFacadeWriter(), new JavaScriptRuntimeManifestReader())
     {
     }
 
-    internal NetWasmBuildJavaScriptRuntimeTask(IJavaScriptBundler bundler)
+    internal NetWasmBuildJavaScriptRuntimeTask(
+        IJavaScriptBundler bundler,
+        IJavaScriptFacadeWriter facades,
+        IJavaScriptRuntimeManifestReader manifests)
     {
         _bundler = bundler ?? throw new ArgumentNullException(nameof(bundler));
+        _facades = facades ?? throw new ArgumentNullException(nameof(facades));
+        _manifests = manifests ?? throw new ArgumentNullException(nameof(manifests));
     }
 
     [Required] public string NodePath { get; set; } = string.Empty;
@@ -52,12 +59,12 @@ public sealed class NetWasmBuildJavaScriptRuntimeTask : Microsoft.Build.Utilitie
                     Path.GetFullPath(HostingJavaScriptRoot)]);
             if (File.Exists(manifest) && File.Exists(inputs) && File.ReadAllText(inputs) == stamp)
             {
-                JavaScriptRuntimeManifest.Read(manifest);
+                _manifests.Read(manifest);
                 ManifestPath = manifest;
                 return true;
             }
             var facades = Path.Combine(root, "facades");
-            JavaScriptRuntime.WriteFacades(facades, Path.GetFullPath(HostingJavaScriptRoot));
+            _facades.Write(facades, Path.GetFullPath(HostingJavaScriptRoot));
             // Each build replaces the files, so no runtime of an earlier build
             // can be published beside the current one.
             if (Directory.Exists(output))
@@ -70,7 +77,7 @@ public sealed class NetWasmBuildJavaScriptRuntimeTask : Microsoft.Build.Utilitie
                 facades,
                 output,
                 Minify));
-            JavaScriptRuntimeManifest.Read(manifest);
+            _manifests.Read(manifest);
             File.WriteAllText(inputs, stamp);
             ManifestPath = manifest;
             return true;

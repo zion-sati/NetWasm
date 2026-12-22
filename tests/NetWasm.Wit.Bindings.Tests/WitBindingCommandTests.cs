@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.ComponentModel.Worlds;
 using System.Collections.Immutable;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Wit.Bindings;
@@ -22,7 +23,7 @@ public sealed class WitBindingCommandTests
             new FixedGenerator("generated source"),
             new WitBindingSourceAccessibilityRewriter(),
             files,
-            TextWriter.Null);
+            TextWriter.Null, new WitWorldSelector(new WitWorldSpecifierFormatter()));
 #pragma warning restore CA1859
 
         var result = command.Run([]);
@@ -44,19 +45,21 @@ public sealed class WitBindingCommandTests
         var output = TextWriter.Null;
 
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(null!, inputs, documents, bindings, accessibility, files, output));
+            new WitBindingCommand(null!, inputs, documents, bindings, accessibility, files, output, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(options, null!, documents, bindings, accessibility, files, output));
+            new WitBindingCommand(options, null!, documents, bindings, accessibility, files, output, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(options, inputs, null!, bindings, accessibility, files, output));
+            new WitBindingCommand(options, inputs, null!, bindings, accessibility, files, output, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(options, inputs, documents, null!, accessibility, files, output));
+            new WitBindingCommand(options, inputs, documents, null!, accessibility, files, output, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(options, inputs, documents, bindings, null!, files, output));
+            new WitBindingCommand(options, inputs, documents, bindings, null!, files, output, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(options, inputs, documents, bindings, accessibility, null!, output));
+            new WitBindingCommand(options, inputs, documents, bindings, accessibility, null!, output, new WitWorldSelector(new WitWorldSpecifierFormatter())));
         Assert.Throws<ArgumentNullException>(() =>
-            new WitBindingCommand(options, inputs, documents, bindings, accessibility, files, null!));
+            new WitBindingCommand(options, inputs, documents, bindings, accessibility, files, null!, new WitWorldSelector(new WitWorldSpecifierFormatter())));
+        Assert.Throws<ArgumentNullException>(() =>
+            new WitBindingCommand(options, inputs, documents, bindings, accessibility, files, output, null!));
     }
 
     [Fact]
@@ -74,7 +77,7 @@ public sealed class WitBindingCommandTests
             new FixedGenerator("public sealed class Resource\n{\n    public void Dispose() { }\n}\n"),
             new WitBindingSourceAccessibilityRewriter(),
             files,
-            TextWriter.Null);
+            TextWriter.Null, new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         _ = command.Run([]);
 
@@ -96,7 +99,7 @@ public sealed class WitBindingCommandTests
             new FixedGenerator("generated source"),
             new WitBindingSourceAccessibilityRewriter(),
             files,
-            output);
+            output, new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         _ = command.Run([]);
 
@@ -118,7 +121,7 @@ public sealed class WitBindingCommandTests
             new FixedGenerator("generated source"),
             new WitBindingSourceAccessibilityRewriter(),
             new RecordingTextFiles(),
-            TextWriter.Null);
+            TextWriter.Null, new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         _ = command.Run([]);
 
@@ -137,7 +140,7 @@ public sealed class WitBindingCommandTests
             bindings,
             new WitBindingSourceAccessibilityRewriter(),
             new RecordingTextFiles(),
-            TextWriter.Null);
+            TextWriter.Null, new WitWorldSelector(new WitWorldSpecifierFormatter()));
 
         _ = command.Run([]);
 

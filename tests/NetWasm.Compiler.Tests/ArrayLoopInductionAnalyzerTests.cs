@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Arrays;
+using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.ComponentModel.Optimization;
@@ -58,7 +61,7 @@ public sealed class ArrayLoopInductionAnalyzerTests
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
 
-        var proof = Assert.Single(new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance)
+        var proof = Assert.Single(new ArrayLoopInductionAnalyzerFactory().Create(dominance)
             .Analyze(method.ControlFlow));
 
         Assert.Equal(3, proof.Lookahead);
@@ -68,7 +71,7 @@ public sealed class ArrayLoopInductionAnalyzerTests
     public void EmptyNaturalLoopSetHasNoInductionProofs()
     {
         var fixture = Create(0, 1);
-        var analyzer = new ArrayLoopInductionAnalyzer(new FrozenLoops([]), new FrozenDominance(
+        var analyzer = Analyzer(new FrozenLoops([]), new FrozenDominance(
             DominatorTree.FromImmediateDominators([], new Dictionary<int, int?>())));
         Assert.Empty(analyzer.Analyze(fixture.Flow));
     }
@@ -169,17 +172,26 @@ public sealed class ArrayLoopInductionAnalyzerTests
         };
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        return (new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance),
+        return (new ArrayLoopInductionAnalyzerFactory().Create(dominance),
             new ValidatedControlFlowGraph(graph,
-                graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty), []));
+                graph.Blocks.ToImmutableDictionary(block => block.Index, _ => ImmutableArray<CliValueKind>.Empty),
+                fixture.Flow.InstructionEntryStacks.ToImmutableDictionary(entry => entry.Key + 5, entry => entry.Value)));
     }
 
     [Fact]
     public void RejectsMissingAnalysisDependencies()
     {
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(null!, dominance));
-        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), null!));
+        var loops = new ControlFlowNaturalLoopAnalyzer(dominance);
+        var methods = new LoopMethodBuilder();
+        var tests = new LoopExitTestReader(new OperandPairReader(new IntegerConstantReader()));
+        var steps = new CounterStepReader(new OperandPairReader(new IntegerConstantReader()), new IntegerConstantReader(), new SlotAccessReader());
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(null!, dominance, methods, tests, steps));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(loops, null!, methods, tests, steps));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(loops, dominance, null!, tests, steps));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(loops, dominance, methods, null!, steps));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzer(loops, dominance, methods, tests, null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayLoopInductionAnalyzerFactory().Create(null!));
     }
 
     [Theory]
@@ -208,6 +220,21 @@ public sealed class ArrayLoopInductionAnalyzerTests
     {
         var fixture = Create(initial, step);
         Assert.Empty(fixture.Analyzer.Analyze(fixture.Flow));
+    }
+
+    // The step is the counter step reader's +1, whichever operand the counter is: i = 1 + i and i = i - -1 step by one,
+    // i = i - 1 and i = 1 - i do not.
+    [Theory]
+    [InlineData(CilOperation.Add, 1, true, true)]
+    [InlineData(CilOperation.Subtract, -1, false, true)]
+    [InlineData(CilOperation.Subtract, 1, false, false)]
+    [InlineData(CilOperation.Subtract, 1, true, false)]
+    public void TheStepIsTheCounterStepReadersPlusOne(CilOperation update, int step, bool constantFirst, bool proves)
+    {
+        var fixture = Create(0, step, update: update, constantFirst: constantFirst);
+        var proofs = fixture.Analyzer.Analyze(fixture.Flow);
+        Assert.Equal(proves ? 1 : 0, proofs.Length);
+        Assert.All(proofs, proof => Assert.Equal(12, proof.IncrementOffset));
     }
 
     [Fact]
@@ -247,6 +274,21 @@ public sealed class ArrayLoopInductionAnalyzerTests
         // The outer loop's round is an induction of its own, bounded by count's local.
         var proof = Assert.Single(CompiledLoops(statements), static proof => proof.ArrayLocal >= 0);
         Assert.Equal(initial, proof.Initial);
+    }
+
+    // Roslyn keeps the step's operands in source order: index = 1 + index and index = index - -1 step by one and prove
+    // the loop; index = index - 1 and index = index + -1 step down and do not.
+    [Theory]
+    [InlineData("index = 1 + index", true)]
+    [InlineData("index = index - -1", true)]
+    [InlineData("index = index - 1", false)]
+    [InlineData("index = index + -1", false)]
+    public void CompiledStepsProveOnlyByStepsOfPlusOne(string step, bool proves)
+    {
+        var loops = CompiledLoops($$"""
+            for (var index = 0; index < values.Length; {{step}}) result += values[index];
+            """);
+        Assert.Equal(proves ? 1 : 0, loops.Count(static proof => proof.ArrayLocal >= 0));
     }
 
     // A second write that reaches the guard without passing the first leaves the entry value unknown.
@@ -293,7 +335,7 @@ public sealed class ArrayLoopInductionAnalyzerTests
                 LoopVectorization: ManagedLoopVectorization.Disabled)));
         var method = compilation.Program.Methods.Values.Single(m => m.Method.Definition.LoopTwinOf is null && m.Method.Definition.Name == "Run");
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
-        return new ArrayLoopInductionAnalyzer(new ControlFlowNaturalLoopAnalyzer(dominance), dominance)
+        return new ArrayLoopInductionAnalyzerFactory().Create(dominance)
             .Analyze(method.ControlFlow);
     }
 
@@ -305,7 +347,8 @@ public sealed class ArrayLoopInductionAnalyzerTests
     }
 
     internal static (IArrayLoopInductionAnalyzer Analyzer, ValidatedControlFlowGraph Flow) Create(
-        int initial, int step, bool unsigned = false, bool expose = false, int exposedLocal = 0)
+        int initial, int step, bool unsigned = false, bool expose = false, int exposedLocal = 0,
+        CilOperation update = CilOperation.Add, bool constantFirst = false)
     {
         var definition = new MethodDefinitionModel(
             new(ValidationTestData.Assembly, 0x06000001),
@@ -322,9 +365,9 @@ public sealed class ArrayLoopInductionAnalyzerTests
             (CilOperation.LoadLocal, new CilOperand.Index(0)),
             (CilOperation.LoadArrayElement, new CilOperand.TypeIdentity(CliTypeIdentity.FromStackKind(CliValueKind.I4))),
             (CilOperation.Pop, new CilOperand.None()),
-            (CilOperation.LoadLocal, new CilOperand.Index(0)),
-            (CilOperation.LoadInt32, new CilOperand.ConstantI4(step)),
-            (CilOperation.Add, new CilOperand.None()),
+            constantFirst ? (CilOperation.LoadInt32, new CilOperand.ConstantI4(step)) : (CilOperation.LoadLocal, new CilOperand.Index(0)),
+            constantFirst ? (CilOperation.LoadLocal, new CilOperand.Index(0)) : (CilOperation.LoadInt32, new CilOperand.ConstantI4(step)),
+            (update, new CilOperand.None()),
             (CilOperation.StoreLocal, new CilOperand.Index(0)),
             (CilOperation.Branch, new CilOperand.BranchTarget(14)),
             (CilOperation.LoadLocal, new CilOperand.Index(0)),
@@ -366,7 +409,16 @@ public sealed class ArrayLoopInductionAnalyzerTests
         }.ToImmutableDictionary();
         var validated = new ValidatedControlFlowGraph(graph,
             graph.Blocks.ToImmutableDictionary(b => b.Index, _ => ImmutableArray<CliValueKind>.Empty), stacks);
-        return (new ArrayLoopInductionAnalyzer(new FrozenLoops(loops), new FrozenDominance(facts)), validated);
+        return (Analyzer(new FrozenLoops(loops), new FrozenDominance(facts)), validated);
+    }
+
+    // The analyzer over the given loops and dominance, with the shared loop readers.
+    private static ArrayLoopInductionAnalyzer Analyzer(IControlFlowNaturalLoopAnalyzer loops, IControlFlowDominanceAnalyzer dominance)
+    {
+        var integers = new IntegerConstantReader();
+        var operands = new OperandPairReader(integers);
+        return new(loops, dominance, new LoopMethodBuilder(), new LoopExitTestReader(operands),
+            new CounterStepReader(operands, integers, new SlotAccessReader()));
     }
 
     private sealed class FrozenLoops(ImmutableArray<ImmutableHashSet<int>> facts) : IControlFlowNaturalLoopAnalyzer

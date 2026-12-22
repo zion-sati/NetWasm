@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System.Collections.Immutable;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -115,6 +116,6 @@ public sealed class LoopCounterFinderTests
             "Loop", true, MethodSignatureModel.Create(CliValueKind.Void), 0);
         var body = new CilMethodBody(owner, 3, [CliValueKind.I4, CliValueKind.NativeInt, CliValueKind.I8, CliValueKind.I4],
             [.. code.Select((instruction, offset) => new CilInstruction(offset, offset + 1, instruction.Operation, instruction.Operand))]);
-        return (body, new MethodBranchLayoutReader().Read(body), code.Length - 2);
+        return (body, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body), code.Length - 2);
     }
 }

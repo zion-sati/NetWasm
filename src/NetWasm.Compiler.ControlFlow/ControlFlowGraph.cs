@@ -117,6 +117,7 @@ public sealed record ControlFlowGraph
     private ImmutableHashSet<int>? _protectedEntries;
     private ImmutableHashSet<int>? _handlerEntries;
     private ExceptionRegionBlocks? _regionBlocks;
+    private ExceptionRegionRanges? _regionRanges;
     private LeaveEdges? _finallyEdges;
 
     internal ControlFlowGraph(
@@ -166,6 +167,10 @@ public sealed record ControlFlowGraph
     // The method's exception regions against its blocks, indexed once.
     internal ExceptionRegionBlocks RegionBlocks =>
         Volatile.Read(ref _regionBlocks) ?? Publish(ref _regionBlocks, new ExceptionRegionBlocks(MethodBody, Blocks));
+
+    // The method's exception regions as sorted offset ranges, sorted once.
+    internal ExceptionRegionRanges RegionRanges =>
+        Volatile.Read(ref _regionRanges) ?? Publish(ref _regionRanges, new ExceptionRegionRanges(MethodBody.ExceptionRegions));
 
     // Where a leave runs through the finally handlers it exits (FinallyLeaveEdges), which the normal edges skip: for
     // dataflow that follows what a finally reads and stores. Structuring takes a leave and its finally from the

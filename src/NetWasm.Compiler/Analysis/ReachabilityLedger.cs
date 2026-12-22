@@ -152,9 +152,9 @@ internal sealed class ReachabilityLedger
     internal ImmutableDictionary<string, MethodInstanceModel>.Builder JavaScriptConversions { get; } =
         ImmutableDictionary.CreateBuilder<string, MethodInstanceModel>(StringComparer.Ordinal);
 
-    // The program exports a [JSExport] (JavaScriptExportFailureRooting.cs).
+    // The program exports a [JSExport] (JavaScriptExportFailureRooter.cs).
     internal bool HasJavaScriptExportBoundary { get; set; }
 
-    // The program builds a JSException holding a JavaScript error (JavaScriptExportFailureRooting.cs).
+    // The program builds a JSException holding a JavaScript error (JavaScriptExportFailureRooter.cs).
     internal bool ProducesJavaScriptErrors { get; set; }
 }

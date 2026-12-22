@@ -329,7 +329,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
         var document = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit);
         var bindings = NetWasm.Wit.Bindings.WitBindingCompositionRoot.Create()
-            .Generate(document, document.SelectWorld("wasi:cli/imports@0.3.2"));
+            .Generate(document, new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "wasi:cli/imports@0.3.2"));
         var assembly = CompileExecutable(assets, true, StreamProgram, bindings);
         var entry = ReadEntryPoint(assembly);
         var compilation = NetWasmCompiler.Compile(new CompilerOptions(
@@ -348,7 +348,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
             Path.Combine(assets.Root, "eng", "build-netwasm-runtime.sh"),
             "--runtime-layout", layout, "--output", runtime,
             "--target", "wasm32", "--configuration", "release");
-        var world = document.SelectWorld("netwasm:command/command@1.0.0");
+        var world = new WitWorldSelector(new WitWorldSpecifierFormatter()).SelectWorld(document, "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
@@ -488,8 +488,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit)
-            .SelectWorld("netwasm:command/command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
@@ -2966,8 +2965,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         var toolchainWit = Path.Combine(assets.Root, "src", "NetWasm.Toolchain", "wit");
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit)
-            .SelectWorld("netwasm:command/command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(toolchainWit), "netwasm:command/command@1.0.0");
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, toolchainWit,
             services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world), component,
@@ -3097,8 +3095,7 @@ public sealed class ManagedExecutableAsyncMainCompilationTests
         File.Copy(Path.Combine(toolchain, "diagnostic-wit", "world.wit"), Path.Combine(wit, "world.wit"));
         using var services = new ServiceCollection().AddNetWasmCompiler()
             .BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
-        var world = services.GetRequiredService<IWitDocumentReader>().Read(wit)
-            .SelectWorld("netwasm:component/diagnostic-command@1.0.0");
+        var world = services.GetRequiredService<IWitWorldSelector>().SelectWorld(services.GetRequiredService<IWitDocumentReader>().Read(wit), "netwasm:component/diagnostic-command@1.0.0");
         var worldSpecifier = services.GetRequiredService<IWitWorldSpecifierFormatter>().Format(world);
         services.GetRequiredService<IComponentPackager>().Package(new(
             application, wit, worldSpecifier, component,

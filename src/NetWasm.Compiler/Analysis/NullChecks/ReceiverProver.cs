@@ -41,6 +41,8 @@ internal static class ConstructorReceivers
 internal sealed class ReceiverProver(
     IConstructedReceiverPlanner planner,
     ICalledMethodResolver calledMethods,
+    IInstanceMethodReferenceReader references,
+    IInvokedMethodReader invoked,
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     bool enabled) : IReceiverProver
@@ -48,6 +50,8 @@ internal sealed class ReceiverProver(
     private readonly IConstructedReceiverPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ??
         throw new ArgumentNullException(nameof(calledMethods));
+    private readonly IInstanceMethodReferenceReader _references = references ?? throw new ArgumentNullException(nameof(references));
+    private readonly IInvokedMethodReader _invoked = invoked ?? throw new ArgumentNullException(nameof(invoked));
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
 
@@ -64,7 +68,7 @@ internal sealed class ReceiverProver(
         foreach (var method in bodies)
         {
             var instance = ConstructorReceivers.IsClassInstanceMethod(method.Method);
-            var references = InstanceMethodReferences.Of(method.Body, _calledMethods).ToArray();
+            var references = _references.Read(method.Body).ToArray();
             if (!instance && references.Length == 0) continue;
             var constructed = _planner.Plan(method.ControlFlow, thisIsNonNull: false);
             var withThis = instance ? _planner.Plan(method.ControlFlow, thisIsNonNull: true) : constructed;
@@ -91,7 +95,7 @@ internal sealed class ReceiverProver(
             }
             if (instance && withThis.Except(constructed) is { IsEmpty: false } offsets) thisAccesses.Add((method, offsets));
         }
-        foreach (var target in InstanceMethodReferences.Invoked(program))
+        foreach (var target in _invoked.Read(program))
         {
             if (ConstructorReceivers.IsClassInstanceMethod(target)) disproven.Add(target.Definition.Key);
         }

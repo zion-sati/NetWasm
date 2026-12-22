@@ -4,6 +4,8 @@
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.RectangularAddresses;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
@@ -490,6 +492,35 @@ public sealed class ObjectConstructionEmitterTests
             instruction.Operand == WasmInstructionOperand.PrefixedPair(WasmOpcodes.MemoryFill, 0)));
     }
 
+    // The constructor fills the vector's storage; its value is the v128 read back from there.
+    [Fact]
+    public void AConstructedVectorIsReadBackFromItsStorage()
+    {
+        var request = CreateInstructionRequest(
+            CilOperation.NewObject,
+            operand: new CilOperand.Entity(ConstructorKey),
+            context: CreateValueContext(0));
+
+        Emit(
+            (IInstructionCommandProvider)CreateEmitter(
+                new RecordingLayoutProvider(valueSize: 16),
+                static (_, _, _) => { },
+                types: new ValueTypeResolver(CliTypeIdentity.Named(Assembly, "Test", "Lanes", isValueType: true, CliValueKind.V128))),
+            request,
+            CreateFunctionIndexResolver(new FakeProgram()));
+
+        Assert.Equal([CliValueKind.V128], request.Stack);
+        var written = ((RecordingInstructionWriter)GetCodeWriter(request)).ToInstructions();
+        var read = new RecordingInstructionWriter();
+        ManagedMemoryEmitter.EmitVectorLoad(read, 0, 16);
+        Assert.Equal(
+        [
+            WasmInstruction.WithOperand(WasmOpcodes.LocalGet, WasmInstructionOperand.Unsigned((uint)request.Context.ObjectTemporary)),
+            .. read.ToInstructions(),
+        ], written[^(read.ToInstructions().Length + 2)..^1]);
+        Assert.Equal(WasmOpcodes.LocalSet, written[^1].Opcode);
+    }
+
     // The constructor's call is the newobj's call of the program as read, of a reference or a value; the allocation's
     // runtime calls are none.
     [Theory]
@@ -645,8 +676,11 @@ public sealed class ObjectConstructionEmitterTests
         IImplicitExceptionEmitter exceptions = new ImplicitExceptionEmitter(layouts);
         IRootPublicationEmitter roots = new RecordingRootPublicationEmitter(safepoint);
         var conversions = new NativeIntegerConversionEmitter(layouts);
+        var runtimeImports = WasmRuntimeImports.CreateCatalog();
         return new ObjectConstructionEmitter(program, program, typeClassifier ?? program, layouts, addresses, layouts, layouts, layouts, types ?? CreateTypeIdentities(program),
-            WasmRuntimeImports.CreateCatalog(),
+            runtimeImports,
+            new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(runtimeImports)),
+            new RunAllocationEmitter(layouts, addresses, new RuntimeImportCallEmitter(runtimeImports), roots, new ConditionalExceptionEmitter(exceptions)),
             exceptions,
             roots,
             new NativeIntegerConstructionEmitter(layouts, conversions),

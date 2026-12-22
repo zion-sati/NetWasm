@@ -36,7 +36,8 @@ internal sealed class ConstantStaticFieldRewriter(
     IFieldRepository fields,
     ITypeIdentityResolver typeIdentities,
     ITypeDefinitionResolver typeDefinitions,
-    IStaticConstructorStoreReader stores) : IMethodRewriteRule
+    IStaticConstructorStoreReader stores,
+    IConstantFieldStorageReader storages) : IMethodRewriteRule
 {
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -69,7 +70,7 @@ internal sealed class ConstantStaticFieldRewriter(
         {
             return null;
         }
-        if (StaticFieldConstantLoads.Storage(field.SignatureType, typeDefinitions) is not { } storage) return null;
+        if (storages.Read(field.SignatureType) is not { } storage) return null;
         var (reference, type) = storage;
         var owner = typeDefinitions.ResolveTypeIdentity(typeIdentities.GetTypeIdentity(field.DeclaringType));
         var initialization = stores.Read(owner);

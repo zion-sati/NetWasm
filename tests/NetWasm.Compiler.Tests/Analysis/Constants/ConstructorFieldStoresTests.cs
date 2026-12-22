@@ -224,11 +224,12 @@ public sealed class ConstructorFieldStoresTests
         new ConstructorObjectKeeping(InstanceFlow()).Keeps(Body(Constructor, code), keeps ?? (_ => false));
 
     private static ImmutableHashSet<EntityKey> First(Code[] code, CilExceptionRegion[]? regions = null) =>
-        new ClassConstructorFieldStores(Walk(), new ClassConstructorStep(FieldRepository())).StoredFirst(Body(ClassConstructor, code, regions: regions), [Static.Key]);
+        new ClassConstructorFieldStores(Walk(), new ClassConstructorStep(FieldRepository(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader())).StoredFirst(Body(ClassConstructor, code, regions: regions), [Static.Key]);
 
-    private static InstanceConstructorFieldFlow InstanceFlow() => new(Walk(), new InstanceConstructorStepFactory(FieldRepository()));
+    private static InstanceConstructorFieldFlow InstanceFlow() => new(Walk(), new InstanceConstructorStepFactory(FieldRepository(), new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader()));
 
-    private static ConstructorFieldWalk Walk() => new(new StackEffectResolver(new Calls()), new Calls());
+    private static ConstructorFieldWalk Walk() =>
+        new(new StackEffectResolver(new Calls()), new Calls(), new UnsetFieldFailer(), new ConstructorEscapeRecorder(new UnsetFieldFailer()));
 
     private static Fields FieldRepository() => new([Own, Inherited, Static, Other, Count]);
 

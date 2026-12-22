@@ -40,8 +40,7 @@ internal static class LoopFixture
     {
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);
         var dominators = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()).Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
-        var starts = graph.Blocks.Select(block => CilInstructionIndex.Of(body.Instructions, block.Instructions[0])).ToArray();
-        return new(body, graph, dominators, starts, Producers(body, graph));
+        return new LoopMethodBuilder().Build(graph, dominators, Validated(graph).InstructionEntryStacks);
     }
 
     // The producers of the body's values, from its validated entry stacks.

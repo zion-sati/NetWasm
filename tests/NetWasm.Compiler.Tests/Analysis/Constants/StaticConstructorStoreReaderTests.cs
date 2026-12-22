@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata;
@@ -371,7 +372,7 @@ public sealed class StaticConstructorStoreReaderTests
     {
         var reads = new Bodies(Body([I(CilOperation.LoadInt32, new CilOperand.ConstantI4(1)), Store(A),
             I(CilOperation.Return)]));
-        var reader = new StaticConstructorStoreReader(new Facts(withInitializer: true), new Facts(withInitializer: true), reads);
+        var reader = new StaticConstructorStoreReader(new Facts(withInitializer: true), new Facts(withInitializer: true), reads, new BranchTargetFinder());
 
         var first = reader.Read(Owner());
         var second = reader.Read(Owner());
@@ -387,8 +388,12 @@ public sealed class StaticConstructorStoreReaderTests
     private static StaticConstructorStores Read(params CilInstruction[] instructions) =>
         Reader(Body(instructions)).Read(Owner());
 
+    [Fact]
+    public void NeedsTheBranchTargets() =>
+        Assert.Throws<ArgumentNullException>(() => new StaticConstructorStoreReader(new Facts(true), new Facts(true), new Bodies(null), null!));
+
     private static StaticConstructorStoreReader Reader(CilMethodBody? body, bool withInitializer = true) =>
-        new(new Facts(withInitializer), new Facts(withInitializer), new Bodies(body));
+        new(new Facts(withInitializer), new Facts(withInitializer), new Bodies(body), new BranchTargetFinder());
 
     private static TypeDefinitionModel Owner(bool withInitializer = true) =>
         new(OwnerKey, "Fixture", "Owner", false, [A, B, C], withInitializer ? [Initializer.Key] : []);

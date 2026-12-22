@@ -25,7 +25,7 @@ internal sealed class CallReceiverRecorder(ICalledMethodResolver calledMethods) 
         {
             return;
         }
-        var depth = callee.Signature.ParameterTypes.Length + 1;
+        var depth = callee.ArgumentCount;
         if (stack.Length >= depth && stack[^depth] == CliValueKind.ManagedReference && origins[^depth].Slot is { } target &&
             !facts.Exposed.Contains(target))
         {

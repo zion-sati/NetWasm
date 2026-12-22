@@ -18,7 +18,7 @@ internal sealed class PreinitializedTypeResolver(
     IMethodRepository methods,
     ITypeRepository types,
     IFieldRepository fields,
-    ITypeDefinitionResolver typeDefinitions,
+    IConstantFieldStorageReader storages,
     IStaticConstructorStoreReader stores) : IPreinitializedTypeResolver
 {
     public PreinitializedType? Resolve(EntityKey initializer)
@@ -31,7 +31,7 @@ internal sealed class PreinitializedTypeResolver(
         {
             var field = fields.GetField(key);
             if (!field.InitialData.IsDefaultOrEmpty ||
-                StaticFieldConstantLoads.Storage(field.SignatureType, typeDefinitions) is not { } storage ||
+                storages.Read(field.SignatureType) is not { } storage ||
                 !Holds(storage.Reference, storage.Type, value))
             {
                 return null;

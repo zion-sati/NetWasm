@@ -205,9 +205,10 @@ public sealed class ConstantReturnTests
         var graphs = new ControlFlowGraphBuilderFactory().Create();
         var flow = Flow();
         var running = new RunningBodyClassifier(new Registry(null), new Queries(null));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(null!, flow, running));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, null!, running));
-        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, null!));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(null!, flow, running, new ReachedInstructionFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, null!, running, new ReachedInstructionFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, null!, new ReachedInstructionFinder()));
+        Assert.Throws<ArgumentNullException>(() => new ConstantReturnFinder(graphs, flow, running, null!));
         Assert.Throws<ArgumentNullException>(() => Finder().Find(null!));
         Assert.Throws<ArgumentNullException>(() => new ConstantReturnProgramReducer(null!, new Recording()));
         Assert.Throws<ArgumentNullException>(() => new ConstantReturnProgramReducer(Finder(), null!));
@@ -303,7 +304,8 @@ public sealed class ConstantReturnTests
 
     private static ConstantReturnFinder Finder(Registry? registry = null, Queries? queries = null) =>
         new(new ControlFlowGraphBuilderFactory().Create(), Flow(),
-            new RunningBodyClassifier(registry ?? new Registry(null), queries ?? new Queries(null)));
+            new RunningBodyClassifier(registry ?? new Registry(null), queries ?? new Queries(null)),
+            new ReachedInstructionFinder());
 
     private sealed class Queries(EntityKey? query) : IProgramFactQueries
     {

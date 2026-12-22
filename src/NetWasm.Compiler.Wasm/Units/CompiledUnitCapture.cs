@@ -3,8 +3,6 @@
 
 using NetWasm.Compiler.ControlFlow;
 using System;
-using System.Collections.Concurrent;
-using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
@@ -15,140 +13,6 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Units;
-
-/// <summary>
-/// One compile's compiled units: where they are kept, the last compile's store, the
-/// module's function symbols once planned, and what this compile restored and emitted.
-/// Units are off without a directory. Disposing the state releases the store.
-/// </summary>
-internal sealed class CompiledUnitState(string? directory) : IDisposable
-{
-    private readonly ConcurrentDictionary<string, (MethodRootMap RootMap, UnitFingerprint? Input)> _inputs =
-        new(StringComparer.Ordinal);
-
-    private WasmFunctionSymbols _symbols = WasmFunctionSymbols.Empty;
-    private FrozenDictionary<string, uint>.AlternateLookup<ReadOnlySpan<char>> _bySymbol = WasmFunctionSymbols.Empty.BySpan;
-
-    internal string? Directory { get; } = directory;
-    // Whether restored methods are emitted as well and compared.
-    internal bool Verifies { get; init; }
-    // The target and how methods are structured; part of every unit's input.
-    internal string Policy { get; init; } = "";
-    // By assembly name, a fingerprint of the shapes of the assembly and every assembly it
-    // references, directly or not: a unit depends on those of each assembly its method names.
-    internal FrozenDictionary<string, UnitFingerprint> AssemblyShapes { get; init; } =
-        FrozenDictionary<string, UnitFingerprint>.Empty;
-    // The pipeline's structuring, for outlines whose units turn out stale.
-    internal IWasmMethodLowerer? Structuring { get; init; }
-    // The analyzed bodies by method identity: a unit's input is its method's analyzed body.
-    internal FrozenDictionary<string, ManagedMethodBody> Bodies { get; init; } =
-        FrozenDictionary<string, ManagedMethodBody>.Empty;
-
-    internal static FrozenDictionary<string, ManagedMethodBody> Index(
-        IEnumerable<ManagedMethodBody> methods, IEnumerable<ManagedMethodBody> constructed)
-    {
-        var bodies = new Dictionary<string, ManagedMethodBody>(StringComparer.Ordinal);
-        foreach (var body in methods.Concat(constructed)) bodies[body.Method.CanonicalName] = body;
-        return bodies.ToFrozenDictionary(StringComparer.Ordinal);
-    }
-
-    // A method's emission input: its analyzed body, the structuring policy and its root map.
-    // Fingerprinted once per root map: restoring the root map, outlining and restoring the
-    // method all ask.
-    internal UnitFingerprint? InputOf(string identity, MethodRootMap rootMap)
-    {
-        if (_inputs.TryGetValue(identity, out var known) && ReferenceEquals(known.RootMap, rootMap))
-            return known.Input;
-        var input = Fingerprint(identity, rootMap);
-        _inputs[identity] = (rootMap, input);
-        return input;
-    }
-
-    private UnitFingerprint? Fingerprint(string identity, MethodRootMap rootMap)
-    {
-        if (!Bodies.TryGetValue(identity, out var body)) return null;
-        var input = new UnitFingerprintBuilder();
-        input.Add(body);
-        input.Add(Policy);
-        input.Add(rootMap);
-        var assemblies = new HashSet<string>(StringComparer.Ordinal);
-        UnitAssemblies.Collect(body, assemblies);
-        input.Add(assemblies.Count);
-        foreach (var name in assemblies.Order(StringComparer.Ordinal))
-        {
-            input.Add(name);
-            var shape = AssemblyShapes.GetValueOrDefault(name);
-            input.Add((long)shape.First);
-            input.Add((long)shape.Second);
-        }
-        return input.Finish();
-    }
-
-    internal WasmFunctionSymbols Symbols
-    {
-        get => _symbols;
-        set
-        {
-            _symbols = value;
-            _bySymbol = value.BySpan;
-        }
-    }
-
-    // The units the last compile kept, opened before methods are structured.
-    internal UnitStore Store { get; set; } = UnitStore.Empty;
-    // What this compile keeps, once emission has published it; the pipeline commits it.
-    internal UnitStoreChange? Change { get; set; }
-    // Each method's function index in this compile's module, once its functions are bound.
-    internal byte[]? FunctionIndices { get; set; }
-    // The compile's instruction target, as the module emitter built it.
-    internal InstructionModuleTarget? Target { get; set; }
-    // The compile to keep once its result's facts are known (they are empty until then).
-    internal UnitKeptCompile? Kept { get; set; }
-    // The last compile to replay each emitted method against, when verification checks the
-    // early cutoff's replay; set only when the cutoff applies.
-    internal UnitReplay? Replay { get; set; }
-    // Units restored in this compile; they stay where they are.
-    internal ConcurrentBag<UnitLocation> Carried { get; } = [];
-    // Units emitted in this compile, already in the store's segment format.
-    internal EmittedUnitSegments EmittedSegments { get; init; } = new();
-    // The program's identities by canonical name, built once if a query needs one.
-    internal Lazy<UnitQueryArguments>? Program { get; set; }
-    // Methods restored from their units in this compile.
-    internal int Restored;
-    // Methods emitted in this compile while units were on.
-    internal int Emitted;
-    // Methods not structured before planning.
-    internal int Outlined;
-    // Methods whose root maps were taken from their units.
-    internal int RestoredRootMaps;
-    // The facts each analyzed method's root map was built from, by method identity.
-    internal ConcurrentDictionary<string, ImmutableArray<UnitDependency>> RootMapDependencies { get; } =
-        new(StringComparer.Ordinal);
-    // The units methods' root maps were taken from, by method identity.
-    internal ConcurrentDictionary<string, UnitLocation> RootMapSources { get; } = new(StringComparer.Ordinal);
-    // Why units were not reused.
-    internal int MissingUnits;
-    internal int InputChanged;
-    internal int UnresolvedSymbols;
-    internal int UnbuildableQueries;
-    internal int ProviderFailures;
-    internal int ChangedAnswers;
-    internal int CorruptUnits;
-    internal ConcurrentDictionary<UnitQueryKind, int> UnbuildableKinds { get; } = new();
-    // How many recorded queries of each kind answered differently, once per segment query.
-    internal ConcurrentDictionary<UnitQueryKind, int> ChangedKinds { get; } = new();
-    // A few unbuildable query keys, for the summary.
-    internal ConcurrentDictionary<string, byte> UnbuildableKeys { get; } = new(StringComparer.Ordinal);
-
-    public void Dispose()
-    {
-        Store.Dispose();
-        Store = UnitStore.Empty;
-    }
-
-    // The function index a symbol names in this module, read without copying the symbol.
-    internal bool TryResolve(ReadOnlySpan<char> symbol, out uint index) => _bySymbol.TryGetValue(symbol, out index);
-}
 
 internal interface ICompiledUnitSymbolBinder
 {
@@ -184,8 +48,8 @@ internal sealed class CompiledUnitSymbolBinder(
         if (state.Directory is null)
             return;
         state.Symbols = symbols.Build(plan, data, imports);
-        var functions = new List<KeyValuePair<string, int>>(state.Bodies.Count);
-        foreach (var (identity, body) in state.Bodies)
+        var functions = new List<KeyValuePair<string, int>>(state.Inputs.Bodies.Count);
+        foreach (var (identity, body) in state.Inputs.Bodies)
         {
             if (plan.FunctionIndices.TryGetConstructedMethod(identity, out var index) ||
                 plan.FunctionIndices.TryGetMethod(body.Method.Definition.Key, out index))
@@ -194,7 +58,7 @@ internal sealed class CompiledUnitSymbolBinder(
             }
         }
         state.FunctionIndices = UnitFunctionIndices.Write(functions, imports.Count);
-        state.Program = new(() => UnitQueryArguments.Of(state.Bodies.Values),
+        state.Program = new(() => UnitQueryArguments.Of(state.Inputs.Bodies.Values),
             System.Threading.LazyThreadSafetyMode.ExecutionAndPublication);
     }
 }
@@ -221,7 +85,7 @@ internal sealed class CompiledUnitPreparer(CompiledUnitState state) : ICompiledU
 internal sealed class CompiledUnitCapturer(
     CompiledUnitState state,
     IWasmIndexOperandScanner scanner,
-    IExceptionGroupEnumerator exceptionGroups) : ICompiledUnitCapturer
+    IUnitExceptionGroupDescriber exceptionGroups) : ICompiledUnitCapturer
 {
     // The facts a root map taken from a unit was built from; none if that unit cannot be read.
     private ImmutableArray<UnitDependency>? KeptRootMapDependencies(UnitLocation source)
@@ -280,9 +144,9 @@ internal sealed class CompiledUnitCapturer(
             }
             relocations.Add(new(operand.Offset, operand.Length, operand.Space, symbol, operand.IsSigned33));
         }
-        if (!state.Bodies.TryGetValue(identity, out var body) || state.InputOf(identity, rootMap) is not { } input)
+        if (!state.Inputs.Bodies.TryGetValue(identity, out var body) || state.Inputs.Of(identity, rootMap) is not { } input)
             return;
-        var groups = UnitExceptionGroups.Of(method, body.Body.ExceptionRegions, exceptionGroups);
+        var groups = exceptionGroups.Describe(method, body.Body.ExceptionRegions);
         // The root map is kept with the facts its analysis read: recorded in this compile, or
         // those of the unit it was taken from.
         ImmutableArray<UnitDependency>? rootMapDependencies =
@@ -302,7 +166,7 @@ internal sealed class CompiledUnitCapturer(
             EnvironmentKey = emission.EnvironmentKey,
             BlockEmissionCounts = emission.Record.Emission.OriginalBlockEmissionCounts,
             ExceptionGroups = groups,
-            RootMap = rootMapDependencies is null ? null : UnitRootMapFormat.Write(rootMap),
+            RootMap = rootMapDependencies is null ? null : UnitRootMapWriter.Write(rootMap),
             RootMapDependencies = rootMapDependencies ?? [],
         });
     }
@@ -372,7 +236,7 @@ internal sealed class CompiledUnitPublisher(CompiledUnitState state) : ICompiled
         // Emitted units are in the segments already, as emission captured them; merged units follow.
         foreach (var unit in kept)
         {
-            if (merge[unit.Segment]) emittedSegments.Write(segments[unit.Segment]!.Record(unit.Offset).ToUnit());
+            if (merge[unit.Segment]) emittedSegments.Write(UnitRecordReader.Read(segments[unit.Segment]!.Record(unit.Offset)));
         }
         var added = emittedSegments.Segments(store.NextSequence);
         var manifestSegments = new List<UnitManifestSegment>();

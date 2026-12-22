@@ -16,8 +16,10 @@ internal interface IUnwrittenLocalReadDetector
 }
 
 // A local's liveness at the start, with each whole-local clear counted as a store of the local.
-internal sealed class UnwrittenLocalReadDetector : IUnwrittenLocalReadDetector
+internal sealed class UnwrittenLocalReadDetector(ICilSlotLivenessAnalyzer liveness) : IUnwrittenLocalReadDetector
 {
+    private readonly ICilSlotLivenessAnalyzer _liveness = liveness ?? throw new ArgumentNullException(nameof(liveness));
+
     public bool Detects(CilMethodBody body)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -44,7 +46,7 @@ internal sealed class UnwrittenLocalReadDetector : IUnwrittenLocalReadDetector
             }
         }
         var locals = Enumerable.Range(0, body.Locals.Length).Select(static local => (false, local)).ToList();
-        var liveness = CilSlotLiveness.Compute(writes.ToImmutable(), indices, locals);
+        var liveness = _liveness.Analyze(writes.ToImmutable(), indices, locals);
         return locals.Any(local => liveness.IsLive(local, 0));
     }
 }

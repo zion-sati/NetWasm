@@ -15,16 +15,18 @@ using static EmitterTestSupport;
 public sealed class AuthoritativeRootSourceSelectorTests
 {
     private static AuthoritativeRootSourceSelector Create() => new(
-        new RootClearElisionPlanner(new StructuredBlockPredecessorReader()),
-        new RootValueElisionPlanner(new StructuredBlockPredecessorReader()));
+        new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+        new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
+        new DeferredRootSelector());
 
     [Fact]
     public void RejectsMissingInputs()
     {
-        var planner = new RootClearElisionPlanner(new StructuredBlockPredecessorReader());
-        var values = new RootValueElisionPlanner(new StructuredBlockPredecessorReader());
-        Assert.Throws<ArgumentNullException>(() => new AuthoritativeRootSourceSelector(null!, values));
-        Assert.Throws<ArgumentNullException>(() => new AuthoritativeRootSourceSelector(planner, null!));
+        var planner = new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector());
+        var values = new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector());
+        Assert.Throws<ArgumentNullException>(() => new AuthoritativeRootSourceSelector(null!, values, new DeferredRootSelector()));
+        Assert.Throws<ArgumentNullException>(() => new AuthoritativeRootSourceSelector(planner, null!, new DeferredRootSelector()));
+        Assert.Throws<ArgumentNullException>(() => new AuthoritativeRootSourceSelector(planner, values, null!));
         var arrays = new ArrayMetadataCachingPlan([], []);
         Assert.Throws<ArgumentNullException>(() => Create().Select(null!, CreateMethodEmissionContext(), arrays));
         Assert.Throws<ArgumentNullException>(() => Create().Select(StoreThenLoop(), null!, arrays));
@@ -133,7 +135,7 @@ public sealed class AuthoritativeRootSourceSelectorTests
         var roots = new MethodRootMap(EntryKey, ImmutableDictionary<RootSource, int>.Empty.Add(local, 0),
             ImmutableDictionary<int, SafepointRootMap>.Empty.Add(2, new SafepointRootMap(2, [local], [])));
         var selector = new AuthoritativeRootSourceSelector(
-            new RootClearElisionPlanner(new StructuredBlockPredecessorReader()), new NoValueFacts());
+            new RootClearElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()), new NoValueFacts(), new DeferredRootSelector());
 
         Assert.Contains(local, selector.Select(StoreThenLoop(), Context(roots), new ArrayMetadataCachingPlan([], [])));
     }

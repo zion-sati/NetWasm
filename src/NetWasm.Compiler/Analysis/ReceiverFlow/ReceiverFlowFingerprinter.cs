@@ -16,41 +16,6 @@ internal interface IReceiverFlowFingerprinter
     InputFingerprint Fingerprint(ManagedMethodBody body, Func<string, bool> isDispatchSite);
 }
 
-/// <summary>Makes the summarizer the receiver flow uses, over the program's dispatched calls given.</summary>
-internal interface IReceiverFlowSummarizerFactory
-{
-    ReceiverFlowSummarizer Create(Func<string, bool> isDispatchSite);
-}
-
-internal sealed class ReceiverFlowSummarizerFactory(
-    ICalledMethodResolver calls,
-    ITypeOperandResolver typeOperands,
-    IFieldRepository fields,
-    IDelegateTypeRecognizer delegates,
-    IDispatchSiteKeyBuilder siteKeys,
-    IRuntimeWrittenFields runtimeFields,
-    IReflectionObjectBounds reflectionObjects,
-    ITypeIdentityResolver typeIdentities,
-    IReceiverFlowInlineArrays inlineArrays) : IReceiverFlowSummarizerFactory
-{
-    private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
-    private readonly ITypeOperandResolver _typeOperands = typeOperands ?? throw new ArgumentNullException(nameof(typeOperands));
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
-    private readonly IDelegateTypeRecognizer _delegates = delegates ?? throw new ArgumentNullException(nameof(delegates));
-    private readonly IDispatchSiteKeyBuilder _siteKeys = siteKeys ?? throw new ArgumentNullException(nameof(siteKeys));
-    private readonly IRuntimeWrittenFields _runtimeFields = runtimeFields ?? throw new ArgumentNullException(nameof(runtimeFields));
-    private readonly IReflectionObjectBounds _reflectionObjects =
-        reflectionObjects ?? throw new ArgumentNullException(nameof(reflectionObjects));
-    private readonly ITypeIdentityResolver _typeIdentities =
-        typeIdentities ?? throw new ArgumentNullException(nameof(typeIdentities));
-    private readonly IReceiverFlowInlineArrays _inlineArrays = inlineArrays ?? throw new ArgumentNullException(nameof(inlineArrays));
-
-    public ReceiverFlowSummarizer Create(Func<string, bool> isDispatchSite) =>
-        new(_calls, _typeOperands, _fields, _delegates, _siteKeys,
-            isDispatchSite ?? throw new ArgumentNullException(nameof(isDispatchSite)), new ReachingStores(StoredSlots.Locals),
-            _runtimeFields, _reflectionObjects, _typeIdentities, _inlineArrays);
-}
-
 /// <summary>
 /// Summarizes a body as the receiver flow does, over the same services, and fingerprints the summary: a full compile
 /// fingerprints every analyzed method against its settled program, and the early cutoff an edited method against the

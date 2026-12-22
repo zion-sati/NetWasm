@@ -53,7 +53,7 @@ internal sealed class StateMachineBodyBuilder(
                 {
                     Operation: CilOperation.Call,
                     Operand: CilOperand.MethodInstance { Value: { Definition.Name: "Start", MethodArguments.Length: 1 } start },
-                } && AsyncStateMachineKickoffs.TakesBuilder(start.DeclaringType))
+                } && AsyncMethodBuilders.TakesBuilder(start.DeclaringType))
             {
                 return start.MethodArguments[0];
             }

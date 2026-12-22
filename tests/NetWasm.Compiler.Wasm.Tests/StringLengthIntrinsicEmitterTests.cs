@@ -4,6 +4,7 @@
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions.Runtime;
+using NetWasm.Compiler.Wasm.Emission.Instructions;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 using NetWasm.Compiler.Wasm.Encoding;
 
@@ -28,7 +29,7 @@ public sealed class StringLengthIntrinsicEmitterTests
         new StringLengthIntrinsicEmitter(
             layouts,
             exceptions,
-            CreateAddressInstructions(layouts)).Emit(request, writer);
+            CreateAddressInstructions(layouts), new ReceiverNullProver()).Emit(request, writer);
 
         Assert.Equal(1, exceptions.Calls);
         Assert.Equal(ManagedExceptionKind.NullReference, exceptions.Kind);
@@ -56,7 +57,7 @@ public sealed class StringLengthIntrinsicEmitterTests
         request = request with { Call = request.Call with { Instruction = WithNonNullProof(request.Instruction, stale: false) } };
         var writer = new RecordingInstructionWriter();
 
-        new StringLengthIntrinsicEmitter(layouts, exceptions, CreateAddressInstructions(layouts)).Emit(request, writer);
+        new StringLengthIntrinsicEmitter(layouts, exceptions, CreateAddressInstructions(layouts), new ReceiverNullProver()).Emit(request, writer);
 
         Assert.Equal(0, exceptions.Calls);
         Assert.Equal(

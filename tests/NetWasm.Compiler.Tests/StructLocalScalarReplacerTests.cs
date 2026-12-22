@@ -835,8 +835,8 @@ public sealed class StructLocalScalarReplacerTests
     [Fact]
     public void AVectorFieldIsReadWholeAtItsWidthAndByItsLanes()
     {
-        var vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
-        var vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
+        var vector4 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector4", isValueType: true);
+        var vector2 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector2", isValueType: true);
         var holder = new Struct("Holder", 10, ("V", vector4));
         var lane = new FieldInstanceModel(
             new FieldDefinitionModel(new(Assembly, 0x04000200), new(Assembly, 0x02000200), "X", CliValueKind.F4, false)

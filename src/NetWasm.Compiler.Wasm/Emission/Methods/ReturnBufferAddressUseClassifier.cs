@@ -35,9 +35,9 @@ internal readonly record struct AddressUse(AddressUseKind Kind, ByteRange Range)
 // again (each copy is judged where it is consumed), and a field store (as its object), load or address writes, reads
 // or addresses that field's bytes within them. A field outside them, the address as the value a ref field stores (an
 // alias the rule cannot follow) and every other consumer may not take it.
-internal sealed class ReturnBufferAddressUseClassifier(IFieldByteRangeReader fields) : IReturnBufferAddressUseClassifier
+internal sealed class ReturnBufferAddressUseClassifier(IInstanceFieldPlaceReader fields) : IReturnBufferAddressUseClassifier
 {
-    private readonly IFieldByteRangeReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IInstanceFieldPlaceReader _fields = fields ?? throw new ArgumentNullException(nameof(fields));
 
     public AddressUse? Classify(CilInstruction consumer, int depth, ByteRange range)
     {
@@ -51,7 +51,7 @@ internal sealed class ReturnBufferAddressUseClassifier(IFieldByteRangeReader fie
             case CilOperation.StoreField when depth != 1:
                 return null;
             case CilOperation.StoreField or CilOperation.LoadField or CilOperation.LoadFieldAddress:
-                if (_fields.Read(consumer) is not (var offset, var length) || offset < 0 || length <= 0 ||
+                if (_fields.Read(consumer) is not { Offset: var offset, Size: var length } || offset < 0 || length <= 0 ||
                     offset + length > range.Size)
                 {
                     return null;

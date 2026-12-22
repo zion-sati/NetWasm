@@ -8,6 +8,8 @@ using System.Reflection.Emit;
 using System.Reflection.PortableExecutable;
 using System.Text;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.NativeStubs;
+using NetWasm.Compiler.Metadata.NativeStructs;
 using NetWasm.TestInfrastructure;
 
 namespace NetWasm.Compiler.Metadata.Tests;
@@ -33,9 +35,9 @@ public sealed class ManagedAssemblyTests
         _ = owner.CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        using var assembly = ManagedAssembly.Parse("memory/generic-attribute.dll", image.ToArray(),
+        using var assembly = ManagedAssemblyTestFactory.Parse("memory/generic-attribute.dll", image.ToArray(),
             AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(),
-            new NativeImportDeclarationReader());
+            NativeImportReaders.Create());
 
         Assert.Equal(0, assembly.Types.Values.Single(type => type.FullName == "Fixture.Owner")
             .InlineArrayLength);
@@ -61,8 +63,8 @@ public sealed class ManagedAssemblyTests
         _ = packedType.CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        using var assembly = ManagedAssembly.Parse("memory/layout.dll", image.ToArray(),
-            AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+        using var assembly = ManagedAssemblyTestFactory.Parse("memory/layout.dll", image.ToArray(),
+            AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
         Assert.Equal(0, assembly.Fields.Values.Single(field => field.Name == "First").ExplicitOffset);
         Assert.Equal(2, assembly.Fields.Values.Single(field => field.Name == "Second").ExplicitOffset);
         Assert.Null(assembly.Fields.Values.Single(field => field.Name == "Value").ExplicitOffset);
@@ -80,8 +82,8 @@ public sealed class ManagedAssemblyTests
         _ = module.DefineType("Fixture.Owner", attributes).CreateType();
         using var image = new MemoryStream();
         builder.Save(image);
-        using var assembly = ManagedAssembly.Parse("memory/initialization.dll", image.ToArray(),
-            AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+        using var assembly = ManagedAssemblyTestFactory.Parse("memory/initialization.dll", image.ToArray(),
+            AssemblyIdentityAliases.Empty, new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
 
         Assert.Equal(beforeFieldInit, assembly.Types.Values.Single(type => type.FullName == "Fixture.Owner").IsBeforeFieldInit);
     }
@@ -228,11 +230,11 @@ public sealed class ManagedAssemblyTests
         using var assets = TestAssets.Create();
         var image = File.ReadAllBytes(assets.Application);
 
-        using var assembly = ManagedAssembly.Parse(
+        using var assembly = ManagedAssemblyTestFactory.Parse(
             "memory/application.dll",
             image,
             AssemblyIdentityAliases.Empty,
-            new ValueTypeDefinitionStackKindResolver(), new NativeImportDeclarationReader());
+            new ValueTypeDefinitionStackKindResolver(), NativeImportReaders.Create());
 
         Assert.Equal("Fixture.Application", assembly.Identity.Name);
     }
@@ -269,7 +271,7 @@ public sealed class ManagedAssemblyTests
             var handle = parsed.Reader.TypeDefinitions.Single(candidate =>
                 parsed.Reader.GetString(parsed.Reader.GetTypeDefinition(candidate).Name) ==
                 "LocalEnum");
-            var identity = new SignatureTypeProvider(parsed.Identity, parsed.Reader)
+            var identity = SignatureTypeProviderFactory.Create(parsed.Identity, parsed.Reader)
                 .GetTypeFromDefinition(parsed.Reader, handle, 0x11);
             Assert.Equal("primitive:i4", identity.StackStorageType?.CanonicalName);
         }
@@ -840,4 +842,26 @@ public sealed class ManagedAssemblyTests
         throw new InvalidOperationException("metadata blob was not found in the image");
     }
 
+
+    [Fact]
+    public void ItsPartsAreRequired()
+    {
+        using var assembly = NetWasm.Compiler.Metadata.Tests.Assemblies.CompiledAssembly.Of("public class Empty { }");
+        using var parsed = assembly.Parse();
+        var definitions = assembly.Definitions();
+        var structs = new NetWasm.Compiler.Metadata.Assemblies.StructStubs.AssemblyStructSource(definitions);
+        var layer = new NetWasm.Compiler.Metadata.Assemblies.StructStubs.CrossAssemblyStructStubLayer(
+            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.NativeStructStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()),
+            new NetWasm.Compiler.Metadata.Assemblies.StructStubs.FunctionPointerStubLayer(new NativeStructLayoutPlannerFactory(), new NativeMarshallingStubPlanner()));
+        var resources = new NetWasm.Compiler.Metadata.Assemblies.ManifestResourceReader();
+
+        Assert.Throws<ArgumentNullException>("path", () => new ManagedAssembly(null!, assembly.Bytes, assembly.Image, definitions, parsed.Metadata, structs, layer, resources));
+        Assert.Throws<ArgumentNullException>("image", () => new ManagedAssembly("a", null!, assembly.Image, definitions, parsed.Metadata, structs, layer, resources));
+        Assert.Throws<ArgumentNullException>("peReader", () => new ManagedAssembly("a", assembly.Bytes, null!, definitions, parsed.Metadata, structs, layer, resources));
+        Assert.Throws<ArgumentNullException>("definitions", () => new ManagedAssembly("a", assembly.Bytes, assembly.Image, null!, parsed.Metadata, structs, layer, resources));
+        Assert.Throws<ArgumentNullException>("metadata", () => new ManagedAssembly("a", assembly.Bytes, assembly.Image, definitions, null!, structs, layer, resources));
+        Assert.Throws<ArgumentNullException>("structs", () => new ManagedAssembly("a", assembly.Bytes, assembly.Image, definitions, parsed.Metadata, null!, layer, resources));
+        Assert.Throws<ArgumentNullException>("structStubs", () => new ManagedAssembly("a", assembly.Bytes, assembly.Image, definitions, parsed.Metadata, structs, null!, resources));
+        Assert.Throws<ArgumentNullException>("resources", () => new ManagedAssembly("a", assembly.Bytes, assembly.Image, definitions, parsed.Metadata, structs, layer, null!));
+    }
 }

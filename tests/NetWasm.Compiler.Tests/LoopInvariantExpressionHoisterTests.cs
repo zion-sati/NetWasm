@@ -287,14 +287,39 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static int Store(CilMethodBody body, int local) => body.Instructions.ToList().FindIndex(instruction =>
         instruction.Operation == CilOperation.StoreLocal && instruction.Operand == new CilOperand.Index(local));
 
-    private static LoopInvariantExpressionHoister Hoister(bool enabled) =>
-        new(new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void EveryCollaboratorIsRequired(int missing)
+    {
+        object?[] collaborators =
+        [
+            new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>()), new PureMathCallClassifier(),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+            new WrittenSlotFinder(),
+        ];
+        collaborators[missing] = null;
+
+        Assert.Throws<ArgumentNullException>(() => LoopInvariantExpressionHoisterFactory.Create(
+            (ICalledMethodResolver)collaborators[0]!, (IRuntimeIntrinsicRegistry)collaborators[1]!, (IPureMathCallClassifier)collaborators[2]!,
+            (IMethodBranchLayoutReader)collaborators[3]!, (IRoslynLoopFinder)collaborators[4]!, (IHandlerInstructionFinder)collaborators[5]!,
+            (ISkippableLoopInstructionFinder)collaborators[6]!, (IWrittenSlotFinder)collaborators[7]!, enabled: true));
+    }
+
+    private static ILoopInvariantExpressionHoister Hoister(bool enabled) =>
+        LoopInvariantExpressionHoisterFactory.Create(new OperandCalledMethodResolver(), new Intrinsics(new Dictionary<EntityKey, RuntimeIntrinsic>
         {
             [GetElement.Definition.Key] = RuntimeIntrinsic.SimdGetElement,
             [StaticVectorElement(Int64).Definition.Key] = RuntimeIntrinsic.SimdGetElement,
             [AsInt64.Definition.Key] = RuntimeIntrinsic.SimdReinterpret,
-        }), new PureMathCallClassifier(), new MethodBranchLayoutReader(), new RoslynLoopFinder(), new HandlerInstructionFinder(),
-        new SkippableLoopInstructionFinder(), enabled);
+        }), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(),
+        new SkippableLoopInstructionFinder(), new WrittenSlotFinder(), enabled);
 
     // Each body leaves one value that the loop adds to local 1; local 2 is a
     // temporary, local 3 a local the loop leaves alone, local 4 a vector,
@@ -470,7 +495,7 @@ public sealed class LoopInvariantExpressionHoisterTests
         var signature = MethodSignatureModel.Create(Int32, Int32, Int32, CliTypeIdentity.SzArray(Int32));
         var method = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Run", true, signature, 1);
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
         return new(method, 4, [CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.I4, CliValueKind.V128,
             CliValueKind.I8, CliValueKind.ManagedAddress], instructions)
         {
@@ -503,7 +528,7 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static MethodInstanceModel VectorElement()
     {
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
         var signature = MethodSignatureModel.Create(Int64, Int32);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000003), new(Assembly, 0x02000003), "get_Item", false,
             signature, 1);
@@ -514,7 +539,7 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static MethodInstanceModel StaticVectorElement(CliTypeIdentity element)
     {
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [element]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [element]);
         var signature = MethodSignatureModel.Create(element, vector, Int32);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000004), new(Assembly, 0x02000004), "GetElement", true,
             signature, 1);
@@ -535,7 +560,7 @@ public sealed class LoopInvariantExpressionHoisterTests
     private static MethodInstanceModel VectorReinterpretation()
     {
         var vector = CliTypeIdentity.GenericInstantiation(
-            CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
+            CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector`1", isValueType: true), [Int64]);
         var signature = MethodSignatureModel.Create(vector, vector);
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000006), new(Assembly, 0x02000006), "AsVectorInt64", true,
             signature, 1);

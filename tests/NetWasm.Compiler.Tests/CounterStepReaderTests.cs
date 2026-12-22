@@ -40,9 +40,12 @@ public sealed class CounterStepReaderTests
         var pairs = new Pairs(new OperandPair(0, 1));
         var reader = new CounterStepReader(pairs, new Constants(code, constant), new SlotAccessReader());
 
-        Assert.Equal(counter, reader.Read(producers, 0, code.Length - 1) is { } slot
+        var step = reader.Read(producers, 0, code.Length - 1);
+        Assert.Equal(counter, step is { Slot: var slot }
             ? (slot.IsArgument ? "argument " : "local ") + slot.Index
             : null);
+        // The step adds the constant, or subtracts it.
+        Assert.Equal(counter is null ? null : (int?)(operation == CilOperation.Add ? constant : -constant), step?.Step);
         // Operands are asked for only of an addition or subtraction, ending just before it.
         Assert.Equal(operation is CilOperation.Add or CilOperation.Subtract ? new[] { (0, 1) } : [], pairs.Asked);
     }
@@ -97,9 +100,14 @@ public sealed class CounterStepReaderTests
     }
 
     [Fact]
-    public void NullProducersThrow() =>
+    public void NullArgumentsThrow()
+    {
         Assert.Throws<ArgumentNullException>(() =>
             new CounterStepReader(new Pairs(null), new Constants([], 1), new SlotAccessReader()).Read(null!, 0, 0));
+        Assert.Throws<ArgumentNullException>(() => new CounterStepReader(null!, new Constants([], 1), new SlotAccessReader()));
+        Assert.Throws<ArgumentNullException>(() => new CounterStepReader(new Pairs(null), null!, new SlotAccessReader()));
+        Assert.Throws<ArgumentNullException>(() => new CounterStepReader(new Pairs(null), new Constants([], 1), null!));
+    }
 
     // operand, operand, operation, stloc 2; or ldarg 2, ldc 1, operation, the other argument's product, starg 1,
     // starg 2.

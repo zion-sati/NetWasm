@@ -32,7 +32,7 @@ public sealed class FieldContainersTests
         var field = new EntityKey(Assembly, 0x04000001);
         var containers = new FieldContainers(
             new Types(new TypeDefinitionModel(type, @namespace, name, isValueType, [field], []) { IsEnum = isEnum }),
-            new Fields(new FieldDefinitionModel(field, type, "Value", CliValueKind.I4, false)));
+            new Fields(new FieldDefinitionModel(field, type, "Value", CliValueKind.I4, false)), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
 
         Assert.Equal(expected, containers.Of(Body(Pair), (true, 0), new CilOperand.Entity(field)).ToString());
     }
@@ -46,7 +46,7 @@ public sealed class FieldContainersTests
         var type = new EntityKey(Assembly, 0x02000002);
         var definition = new FieldDefinitionModel(new EntityKey(Assembly, 0x04000001), type, "A", CliValueKind.I4, false);
         var containers = new FieldContainers(new Types(new TypeDefinitionModel(type, "Fixture", "Pair`1", isValueType, [definition.Key], [])),
-            new Fields());
+            new Fields(), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
         var instantiated = CliTypeIdentity.GenericInstantiation(CliTypeIdentity.Named(Assembly, "Fixture", "Pair`1", isValueType),
             [CliTypeIdentity.FromStackKind(CliValueKind.I4)]);
         var operand = new CilOperand.FieldInstance(new(definition, instantiated, CliTypeIdentity.FromStackKind(CliValueKind.I4)));
@@ -57,7 +57,7 @@ public sealed class FieldContainersTests
     [Fact]
     public void AnOperandNamingNoFieldMayLiveAnywhere() =>
         Assert.Equal(FieldContainer.Unknown,
-            new FieldContainers(new Types(), new Fields()).Of(Body(Pair), (true, 0), new CilOperand.Index(0)));
+            new FieldContainers(new Types(), new Fields(), new SlotDeclaredTypeReader(new ArgumentTypeReader())).Of(Body(Pair), (true, 0), new CilOperand.Index(0)));
 
     [Theory]
     [InlineData("byref", "Struct")]
@@ -75,7 +75,7 @@ public sealed class FieldContainersTests
         var field = new EntityKey(Assembly, 0x04000001);
         var containers = new FieldContainers(
             new Types(new TypeDefinitionModel(type, "Fixture", "Pair", true, [field], [])),
-            new Fields(new FieldDefinitionModel(field, type, "A", CliValueKind.I4, false)));
+            new Fields(new FieldDefinitionModel(field, type, "A", CliValueKind.I4, false)), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
         var body = slot switch
         {
             "byref" => Body(Pair),
@@ -108,7 +108,7 @@ public sealed class FieldContainersTests
         var field = new EntityKey(Assembly, 0x04000001);
         var containers = new FieldContainers(
             new Types(new TypeDefinitionModel(type, "Fixture", "Pair", true, [field], [])),
-            new Fields(new FieldDefinitionModel(field, type, "A", CliValueKind.I4, false)));
+            new Fields(new FieldDefinitionModel(field, type, "A", CliValueKind.I4, false)), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
         var body = new CilMethodBody(
             new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Probe", false,
                 new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [PairValue, Pair]), 0),

@@ -149,7 +149,7 @@ public sealed class FiniteLoopProverTests
         var operands = new OperandPairReader(constants);
         var slots = new SlotAccessReader();
         return new FiniteLoopProver(new LoopWriteSummarizer(slots), new LoopExitTestReader(operands),
-            new CounterStepReader(operands, constants, slots), constants, slots);
+            new CounterStepReader(operands, constants, slots), constants, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader()));
     }
 
     [Fact]
@@ -165,6 +165,18 @@ public sealed class FiniteLoopProverTests
         Assert.Throws<ArgumentNullException>(() => prover.Finishes(new LoopMethod(body, graph, dominators, [], LoopFixture.Producers(body, graph)), null!, new Ranges(body, null)));
         Assert.Throws<ArgumentNullException>(() => prover.Finishes(new LoopMethod(body, graph, dominators, [], LoopFixture.Producers(body, graph)),
             new NaturalLoop(0, [0], new Blocks(false)), null!));
+
+        var constants = new IntegerConstantReader();
+        var operands = new OperandPairReader(constants);
+        var slots = new SlotAccessReader();
+        var writes = new LoopWriteSummarizer(slots);
+        var tests = new LoopExitTestReader(operands);
+        var steps = new CounterStepReader(operands, constants, slots);
+        Assert.Throws<ArgumentNullException>(() => new FiniteLoopProver(null!, tests, steps, constants, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader())));
+        Assert.Throws<ArgumentNullException>(() => new FiniteLoopProver(writes, null!, steps, constants, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader())));
+        Assert.Throws<ArgumentNullException>(() => new FiniteLoopProver(writes, tests, null!, constants, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader())));
+        Assert.Throws<ArgumentNullException>(() => new FiniteLoopProver(writes, tests, steps, null!, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader())));
+        Assert.Throws<ArgumentNullException>(() => new FiniteLoopProver(writes, tests, steps, constants, null!, new SlotDeclaredTypeReader(new ArgumentTypeReader())));
     }
 
     private static CilMethodBody Shape(string shape) => shape switch

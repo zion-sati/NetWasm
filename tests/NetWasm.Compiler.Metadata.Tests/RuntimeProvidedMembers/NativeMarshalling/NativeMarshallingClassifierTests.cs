@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.NativeStructs;
 using NetWasm.Compiler.Core.NativeInterop;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.NativeMarshalling;
@@ -31,7 +32,8 @@ public sealed class NativeMarshallingClassifierTests
             SignatureType = CliTypeIdentity.Modified(cyclic, modifier, false),
         };
         var classifier = new NativeMarshallingClassifier(new Definitions(definition), null!, null!, new Fields(field), null!,
-            new NativeStructCopierFactory(new CompilationNativeStructSource(new Definitions(definition), new Fields(field))));
+            new NativeStructCopierFactory(new NativeStructLayoutPlannerFactory().Create(
+                new CompilationNativeStructSource(new Definitions(definition), new Fields(field)))));
         var stubDefinition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000001), "Fill", true,
             new(CliValueKind.Void, [CliValueKind.ManagedReference]), 0);
         var signature = new MethodSignatureModel(CliTypeIdentity.FromStackKind(CliValueKind.Void), [CliTypeIdentity.SzArray(cyclic)]);

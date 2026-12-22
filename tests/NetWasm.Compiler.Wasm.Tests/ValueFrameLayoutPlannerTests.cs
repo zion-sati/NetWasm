@@ -57,9 +57,9 @@ public sealed class ValueFrameLayoutPlannerTests
     {
         var fixture = new PlannerFixture(target);
         var single = CliTypeIdentity.FromStackKind(CliValueKind.F4);
-        var vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
-        var vector3 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector3", isValueType: true);
-        var vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
+        var vector2 = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector2", isValueType: true);
+        var vector3 = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector3", isValueType: true);
+        var vector4 = CliTypeIdentity.Named(CoreLib, "System.Numerics", "Vector4", isValueType: true);
         var body = new CilMethodBody(fixture.BodyMethod, 1,
             [CliValueKind.F4, CliValueKind.V128, CliValueKind.F4, CliValueKind.V128, CliValueKind.F4, CliValueKind.V128],
             [.. Enumerable.Range(0, 6).Select(local =>

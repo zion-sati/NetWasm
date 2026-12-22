@@ -24,11 +24,11 @@ internal interface ILoopEffectSummarizer
 internal sealed class LoopEffectSummarizer(
     ITypeRepository types,
     IMethodRepository methods,
-    IFieldRepository fields) : ILoopEffectSummarizer
+    IStaticFieldOwnerReader owners) : ILoopEffectSummarizer
 {
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IMethodRepository _methods = methods ?? throw new ArgumentNullException(nameof(methods));
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IStaticFieldOwnerReader _owners = owners ?? throw new ArgumentNullException(nameof(owners));
 
     public LoopEffectSummary Summarize(LoopMethod method, IInstructionEffectClassifier effects, StackDictionary entryStacks, IEnumerable<int> blocks)
     {
@@ -47,7 +47,7 @@ internal sealed class LoopEffectSummarizer(
                     case InstructionEffect.Observable:
                         return new(false, owners);
                     case InstructionEffect.StaticFieldRead:
-                        var owner = StaticFieldInitializationClassifier.Owner(instructions[index], _fields);
+                        var owner = _owners.Read(instructions[index]);
                         if (_types.GetTypeDefinition(owner.Type).FindStaticConstructor(_methods) is not null)
                         {
                             owners.Add(owner.InitializationKey);

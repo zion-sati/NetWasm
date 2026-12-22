@@ -65,6 +65,22 @@ public static class CilStackEffects
         _ => null,
     };
 
+    // What a control transfer whose effect is fixed pops and pushes, which Of leaves out: an unconditional branch and a
+    // rethrow take nothing, a two-operand branch its two operands, a throw and an endfilter their one. Null for a leave,
+    // an endfinally and a return, whose effect depends on the stack or the method (each walk counts them its own way),
+    // and for any other instruction.
+    public static (int Pops, int Pushes)? OfControlTransfer(CilInstruction instruction) => instruction.Operation switch
+    {
+        CilOperation.Branch or CilOperation.Rethrow => (0, 0),
+        CilOperation.BranchIfEqual or CilOperation.BranchIfNotEqual or CilOperation.BranchIfGreaterThanSigned or
+            CilOperation.BranchIfGreaterThanUnsigned or CilOperation.BranchIfGreaterThanOrEqualSigned or
+            CilOperation.BranchIfGreaterThanOrEqualUnsigned or CilOperation.BranchIfLessThanSigned or
+            CilOperation.BranchIfLessThanUnsigned or CilOperation.BranchIfLessThanOrEqualSigned or
+            CilOperation.BranchIfLessThanOrEqualUnsigned => (2, 0),
+        CilOperation.Throw or CilOperation.EndFilter => (1, 0),
+        _ => null,
+    };
+
     private static int? Rank(CilInstruction instruction) =>
         instruction.Operand is CilOperand.TypeIdentity { Value.ArrayRank: > 0 and var rank } ? rank : null;
 }

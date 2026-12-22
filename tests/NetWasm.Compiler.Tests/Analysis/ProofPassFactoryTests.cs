@@ -88,5 +88,5 @@ public sealed class ProofPassFactoryTests
 
     private static FieldLoadEffectsFactory Effects(MethodFacts calls) =>
         new(calls, new PureMathCallClassifier(), NoVersionMarks.Instance, calls, new OverwrittenContainerFinder(),
-            FixedStaticAccessInitializers.Running);
+            FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder());
 }

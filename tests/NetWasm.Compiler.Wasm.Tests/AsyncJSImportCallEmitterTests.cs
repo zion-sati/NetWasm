@@ -3,6 +3,8 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
+using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.Instructions;
@@ -114,7 +116,8 @@ public sealed class AsyncJSImportCallEmitterTests
                 WasmRuntimeImports.CreateCatalog(),
                 arguments,
                 transferred,
-                new ImplicitExceptionEmitter(layouts)),
+                new ImplicitExceptionEmitter(layouts),
+                new ObjectAllocationCallEmitter(new AddressInstructionEmitter(layouts), new RuntimeImportCallEmitter(WasmRuntimeImports.CreateCatalog()))),
         }.Cast<ICallEmitter>().Single();
         var code = new RecordingInstructionWriter();
 

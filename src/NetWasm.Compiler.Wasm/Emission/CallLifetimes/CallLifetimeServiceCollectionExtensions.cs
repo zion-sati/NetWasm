@@ -10,7 +10,7 @@ internal static class CallLifetimeServiceCollectionExtensions
 {
     public static IServiceCollection AddScalarCallPreservation(this IServiceCollection services)
     {
-        services.AddSingleton<IScalarCallLifetimePlanner>(_ => new ScalarCallLifetimePlanner(
+        services.AddSingleton<IScalarCallLifetimePlanner>(_ => ScalarCallLifetimePlannerFactory.Create(
             new ControlFlowGraphBuilderFactory().Create(),
             new ControlFlowNaturalLoopAnalyzer(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder())),
             CallingInstructionClassifier.Instance));

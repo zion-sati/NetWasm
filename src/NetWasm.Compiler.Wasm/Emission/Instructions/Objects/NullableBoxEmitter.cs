@@ -5,6 +5,7 @@ using System;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Support;
 using NetWasm.Compiler.Wasm.Encoding;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission.Planning;
 
 namespace NetWasm.Compiler.Wasm.Emission.Instructions.Objects;
@@ -14,7 +15,7 @@ internal sealed class NullableBoxEmitter(
     IAddressInstructionEmitter addresses,
     ITypeLayoutProvider typeLayouts,
     IValueLayoutProvider values,
-    IRuntimeImportResolver runtimeImports,
+    IObjectAllocationCallEmitter allocationCalls,
     IImplicitExceptionEmitter exceptions) : INullableBoxEmitter
 {
     private static readonly CliTypeIdentity BooleanType =
@@ -74,7 +75,7 @@ internal sealed class NullableBoxEmitter(
             WasmOpcodes.If,
             WasmInstructionOperand.BlockType(WasmOpcodes.EmptyBlockType)));
 
-        ObjectAllocationCall.Emit(code, addresses, runtimeImports, allocation, boxed);
+        allocationCalls.Emit(code, allocation, boxed);
         code.Write(WasmInstruction.WithOperand(
             WasmOpcodes.LocalTee,
             WasmInstructionOperand.Unsigned((uint)targetLocal)));

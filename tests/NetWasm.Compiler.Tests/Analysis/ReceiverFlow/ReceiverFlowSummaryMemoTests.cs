@@ -143,11 +143,13 @@ public sealed class ReceiverFlowSummaryMemoTests
         public void Summarized(ManagedMethodBody body, ReceiverFlowSummary summary) => Count++;
     }
 
-    private static ReceiverFlowServices Services() => new(Unused<ICalledMethodResolver>(),
-        Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(), Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(),
-        Unused<ITypeRelationshipClassifier>(), Unused<ITypeRelationshipKeyResolver>(), new NoIntrinsics(),
-        Unused<IRuntimeWrittenFields>(), Unused<IReflectionObjectBounds>(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
-        Unused<IReceiverFlowInlineArrays>(), Unused<IReceiverFlowBaseTypes>(), Unused<ITypeIdentityResolver>());
+    private static ReceiverFlowServices Services() => new(
+        new ReceiverFlowSummarizerFactory(Unused<ICalledMethodResolver>(), Unused<ITypeOperandResolver>(), Unused<IFieldRepository>(),
+            Unused<IDelegateTypeRecognizer>(), Unused<IDispatchSiteKeyBuilder>(), Unused<IRuntimeWrittenFields>(),
+            Unused<IReflectionObjectBounds>(), Unused<ITypeIdentityResolver>(), Unused<IReceiverFlowInlineArrays>()),
+        Unused<IAddressCallClassifier>(), Unused<IDelegateTypeRecognizer>(), Unused<ITypeRelationshipClassifier>(),
+        Unused<ITypeRelationshipKeyResolver>(), new NoIntrinsics(), new TypeNumbering(), Unused<IReceiverFlowFieldLayouts>(),
+        Unused<IReceiverFlowBaseTypes>(), new ReceiverFlowArgumentTypeReader(new ArgumentTypeReader()));
 
     private sealed class NoIntrinsics : IRuntimeIntrinsicRegistry
     {

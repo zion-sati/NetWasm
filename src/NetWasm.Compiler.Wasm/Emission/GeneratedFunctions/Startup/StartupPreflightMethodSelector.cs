@@ -36,7 +36,7 @@ internal sealed class StartupPreflightMethodSelector(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        var loadsSymbols = StartupPreflightPlacement.LoadsSymbols(request);
+        var loadsSymbols = request.LoadsSymbols;
         var found = new EntityKey?[Preflights.Length];
         foreach (var key in request.Methods.Keys)
         {

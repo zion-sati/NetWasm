@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Constants;
+using NetWasm.Compiler.Analysis.Constants.SpanParameters;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -32,8 +33,9 @@ public sealed class CallArgumentConstantCollectorTests
     [Fact]
     public void RejectsMissingResolverAndBody()
     {
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects()));
-        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(null!, Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader())));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), null!, new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader())));
+        Assert.Throws<ArgumentNullException>(() => new CallArgumentConstantCollector(new MethodFacts(), Flow(), Constants(), Effects(), null!));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(null!, NonNullCalls.None));
         Assert.Throws<ArgumentNullException>(() => AsCollector(Collector()).Collect(Managed(), null!));
     }
@@ -486,11 +488,11 @@ public sealed class CallArgumentConstantCollectorTests
 
     private static ICallArgumentConstantCollector AsCollector(ICallArgumentConstantCollector collector) => collector;
 
-    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects());
+    private static CallArgumentConstantCollector Collector() => new(new MethodFacts(), Flow(), Constants(), Effects(), new SpanAddressReadDecider(new SpanPropertyReadReader(new MethodFacts()), new SpanFieldReadReader()));
 
     private static StackEffectResolver Effects() => new(new MethodFacts());
 
     private static ConstantValueFlow Constants() => new(new StackEffectResolver(new MethodFacts()));
 
-    private static NonNullValueFlow Flow() => new(new MethodFacts(), new StackEffectResolver(new MethodFacts()));
+    private static INonNullValueFlow Flow() => NonNullValueFlowFactory.Create(new MethodFacts(), new StackEffectResolver(new MethodFacts()));
 }

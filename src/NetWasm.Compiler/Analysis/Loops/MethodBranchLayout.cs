@@ -17,7 +17,7 @@ internal sealed record MethodBranchLayout(
     Dictionary<int, int> Indices,
     int[] Targets,
     Dictionary<int, List<int>> Sources,
-    HashSet<int> Landings,
+    IReadOnlySet<int> Landings,
     int[] LandedBefore,
     (int Start, int End)[] Blocks,
     int[] Stops);

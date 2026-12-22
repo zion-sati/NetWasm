@@ -252,15 +252,12 @@ public sealed class KnownLengthMemmoveRewriterTests
     [Fact]
     public void RejectsNulls()
     {
-        var program = new Program();
         var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var called = new OperandCalledMethodResolver();
-        var stores = new ReachingStores(StoredSlots.Locals);
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(null!, stacks, called, stores, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, null!, called, stores, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, stacks, null!, stores, true));
-        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, stacks, called, null!, true));
+        var lengths = KnownLengthAnalyzerFactory.Create(Stacks(), called);
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(null!, called, lengths, true));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, null!, lengths, true));
+        Assert.Throws<ArgumentNullException>(() => new KnownLengthMemmoveRewriter(graphs, called, null!, true));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -413,12 +410,15 @@ public sealed class KnownLengthMemmoveRewriterTests
         return new(new MethodInstanceModel(definition, String, [], signature));
     }
 
-    private static KnownLengthMemmoveRewriter Rewriter(bool enabled = true, IReachingStores? stores = null)
+    private static KnownLengthMemmoveRewriter Rewriter(bool enabled = true, IReachingStores? stores = null) =>
+        new(new ControlFlowGraphBuilderFactory().Create(), new OperandCalledMethodResolver(),
+            new KnownLengthAnalyzer(Stacks(), stores ?? new ReachingStores(StoredSlots.Locals), new AddressTakenLocalFinder(),
+                new StringLengthCallClassifier(new OperandCalledMethodResolver())), enabled);
+
+    private static ITypedStackValidator Stacks()
     {
         var program = new Program();
-        return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            new OperandCalledMethodResolver(), stores ?? new ReachingStores(StoredSlots.Locals), enabled);
+        return new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
     }
 
     private static CilMethodBody Body(CliTypeIdentity[] locals, Func<CilBuilder, CilBuilder> write)

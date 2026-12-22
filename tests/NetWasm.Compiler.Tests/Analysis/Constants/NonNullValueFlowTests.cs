@@ -52,6 +52,20 @@ public sealed class NonNullValueFlowTests
             nonNullArguments: [0]), NoSites).Returns);
     }
 
+    // Only references are followed: a number that crosses blocks in a local has nothing to hold.
+    [Fact]
+    public void ALocalThatIsNoReferenceIsNotFollowed()
+    {
+        var body = Body(Method(1),
+            [Int(1), StoreLocal(0), Branch(CilOperation.Branch, 3), LoadLocal(0), Pop(), New(Owner), Ret()],
+            locals: [Int32]);
+
+        var flow = Flow().Solve(body, NoSites);
+
+        Assert.Null(flow.Local(Block(body, 3), 0));
+        Assert.Empty(flow.Returns!);
+    }
+
     // A reference field's load is not null where the field is never null, which the flow leaves to the field's need.
     [Fact]
     public void AFieldLoadNeedsItsFieldNeverNull()
@@ -277,7 +291,7 @@ public sealed class NonNullValueFlowTests
     {
         var method = Method(2, returns: Void);
         var body = Body(method, [Int(1), Call(Method(1)), Pop(), Pop(), Ret()]);
-        var flow = new NonNullValueFlow(new Resolved(Method(9, parameters: [Int32])), new StackEffectResolver(new Calls()));
+        var flow = NonNullValueFlowFactory.Create(new Resolved(Method(9, parameters: [Int32])), new StackEffectResolver(new Calls()));
 
         var error = Assert.Throws<InvalidOperationException>(() => flow.Solve(body, NoSites));
 
@@ -287,8 +301,8 @@ public sealed class NonNullValueFlowTests
     [Fact]
     public void RejectsMissingInputs()
     {
-        Assert.Throws<ArgumentNullException>(() => new NonNullValueFlow(null!, new StackEffectResolver(new Calls())));
-        Assert.Throws<ArgumentNullException>(() => new NonNullValueFlow(new Calls(), null!));
+        Assert.Throws<ArgumentNullException>(() => NonNullValueFlowFactory.Create(null!, new StackEffectResolver(new Calls())));
+        Assert.Throws<ArgumentNullException>(() => NonNullValueFlowFactory.Create(new Calls(), null!));
         Assert.Throws<ArgumentNullException>(() => Flow().Solve(null!, NoSites));
         Assert.Throws<ArgumentNullException>(() => Flow().Solve(Body(Method(1), [Null(), Ret()]), null!));
     }

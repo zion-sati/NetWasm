@@ -16,6 +16,7 @@ internal sealed class ArrayLoopUnroller(
     ITypedStackValidator stacks,
     IArrayLoopUnrollingPlanner planner,
     IElementIndexLocalFinder indexLocals,
+    IIntegerFoldFinder folds,
     bool enabled) : IArrayLoopUnroller
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -23,6 +24,7 @@ internal sealed class ArrayLoopUnroller(
     private readonly IArrayLoopUnrollingPlanner _planner = planner ?? throw new ArgumentNullException(nameof(planner));
     private readonly IElementIndexLocalFinder _indexLocals =
         indexLocals ?? throw new ArgumentNullException(nameof(indexLocals));
+    private readonly IIntegerFoldFinder _folds = folds ?? throw new ArgumentNullException(nameof(folds));
 
     public CilMethodBody Rewrite(CilMethodBody body)
     {
@@ -73,7 +75,7 @@ internal sealed class ArrayLoopUnroller(
             // handler can see them part way: array loops are planned only in
             // methods without protected regions.
             var payload = plan.Body[..^4];
-            var folds = IntegerFolds.Find(payload, body.Instructions, body.Locals, local =>
+            var folds = _folds.Find(payload, body.Instructions, body.Locals, local =>
                     local != plan.IndexLocal && local != plan.ArrayLocal && local != plan.LengthLocal)
                 .Select(fold => (Statement: fold, Partials: Enumerable.Range(1, plan.Factor - 1).Select(_ =>
                 {

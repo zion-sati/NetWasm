@@ -3,6 +3,7 @@
 
 using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.ControlFlow.ExactArrayStores;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Wasm.Emission.Arrays;
@@ -15,6 +16,11 @@ internal static class ArrayMetadataServiceCollectionExtensions
         services.AddSingleton<IArrayAccessOriginCollector, ArrayAccessOriginCollector>();
         services.AddSingleton<IArrayMetadataCachingPlanner, ArrayMetadataCachingPlanner>();
         services.AddSingleton<IArrayLengthRunPlanner, ArrayLengthRunPlanner>();
+        services.AddSingleton<IExactElementTypeProver, ExactElementTypeProver>();
+        services.AddSingleton<IExactArrayPushProver, ExactArrayPushProver>();
+        services.AddSingleton<IExactSlotTransfer, ExactSlotTransfer>();
+        services.AddSingleton<IInstructionSuccessorFinder, InstructionSuccessorFinder>();
+        services.AddSingleton<IExactArrayStateSolver, ExactArrayStateSolver>();
         services.AddSingleton<IExactArrayStoreAnalysis, ExactArrayStoreAnalysis>();
         services.AddSingleton<IArrayStoreCheckPlanner, ArrayStoreCheckPlanner>();
         services.AddSingleton<IArrayMetadataSnapshotEmitter, ArrayMetadataSnapshotEmitter>();

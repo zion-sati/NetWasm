@@ -141,7 +141,7 @@ public sealed class ComponentWorkflowContractTests
                     new ComponentPackageOperationRunner(tools),
                     linker,
                     new SystemFileMover(),
-                    new PlainCoreModuleImportValidator(),
+                    PlainCoreModuleImports.Validator(),
                     new RecordingDebugInformation()),
                 capability)),
             new ComponentPackageRequest(
@@ -213,7 +213,7 @@ public sealed class ComponentWorkflowContractTests
                     new ComponentPackageOperationRunner(new RecordingWasmTools()),
                     linker,
                     new SystemFileMover(),
-                    new PlainCoreModuleImportValidator(),
+                    PlainCoreModuleImports.Validator(),
                     new RecordingDebugInformation()),
                 new RecordingCapability())),
             new ComponentPackageRequest(

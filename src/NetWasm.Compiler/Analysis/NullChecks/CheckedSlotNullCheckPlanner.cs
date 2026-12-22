@@ -36,7 +36,8 @@ internal sealed class CheckedSlotNullCheckPlanner(
     IControlFlowDominanceAnalyzer dominance,
     IStackEffectResolver stackEffects,
     ICalledMethodResolver calledMethods,
-    IRuntimeIntrinsicRegistry intrinsics) : IObjectNullCheckPlanner
+    IObjectReferenceAccesses accesses,
+    IAddressTakenVariableFinder addressTaken) : IObjectNullCheckPlanner
 {
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
@@ -44,18 +45,14 @@ internal sealed class CheckedSlotNullCheckPlanner(
         throw new ArgumentNullException(nameof(stackEffects));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ??
         throw new ArgumentNullException(nameof(calledMethods));
-    private readonly ObjectReferenceAccesses _accesses = new(calledMethods, intrinsics ??
-        throw new ArgumentNullException(nameof(intrinsics)));
+    private readonly IObjectReferenceAccesses _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
     public ImmutableHashSet<int> Plan(ValidatedControlFlowGraph controlFlow)
     {
         ArgumentNullException.ThrowIfNull(controlFlow);
         var graph = controlFlow.Graph;
-        var exposed = graph.MethodBody.Instructions
-            .Where(static instruction => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
-            .Select(static instruction => new Slot(instruction.Operation == CilOperation.LoadArgumentAddress,
-                ((CilOperand.Index)instruction.Operand).Value))
-            .ToHashSet();
+        var exposed = _addressTaken.Find(graph.MethodBody.Instructions);
         var tree = DominatorTreeWalk.Of(graph, _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks));
         var stores = StoreBlocks(graph, tree, exposed);
         var finallyStored = FinallyStored(graph.MethodBody);

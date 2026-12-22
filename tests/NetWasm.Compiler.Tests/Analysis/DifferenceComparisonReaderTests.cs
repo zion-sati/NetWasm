@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.ThreeWayTests;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -246,7 +247,8 @@ public sealed class DifferenceComparisonReaderTests
             LocalSignatureTypes = [Int32, left, right],
         };
 
-    private static IntegerRangeAnalysis Ranges() => new(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
+    private static IntegerRangeAnalysis Ranges() =>
+        IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance);
 
     private static ThreeWayCompareTestFolder Folder()
     {
@@ -254,7 +256,8 @@ public sealed class DifferenceComparisonReaderTests
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
             new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()),
-            [new SelectChainComparisonReader(), new DifferenceComparisonReader(Ranges())]);
+            [new SelectChainComparisonReader(), new DifferenceComparisonReader(Ranges())],
+            new ThreeWayTestReader(), new ThreeWayTestDecider(new IntegerComparisonOperationDecider()));
     }
 
     private sealed class Calls : ICalledMethodResolver

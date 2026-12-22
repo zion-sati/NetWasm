@@ -24,7 +24,7 @@ internal sealed class MetadataTypeResolver(
                 : typeDefinitions.ResolveTypeIdentity(CliTypeIdentity.Named(
                     canonicalAssembly, "", definition.FullName, definition.IsValueType));
         }
-        var provider = new SignatureTypeProvider(
+        var provider = SignatureTypeProviderFactory.Create(
             source.Identity,
             source.Reader,
             source.AssemblyIdentityAliases);

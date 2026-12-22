@@ -103,7 +103,7 @@ public sealed class LoopFinishReaderTests
         reader.Read(method, LoopFixture.Validated(method), Forest(method));
 
     private static ComparedValueRangesFactory Ranges() =>
-        new(new IntegerRangeAnalysis(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance));
+        new(IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new Calls()), NoDeclaredValueRanges.Instance));
 
     // Answers by loop header, false for one it was not given; records the headers it was asked about, in order.
     private sealed class Prover(Dictionary<int, bool> answers) : IFiniteLoopProver

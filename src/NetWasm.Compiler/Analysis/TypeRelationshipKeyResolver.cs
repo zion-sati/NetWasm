@@ -24,8 +24,17 @@ internal sealed class TypeRelationshipKeyResolver(
     ITypeDefinitionResolver typeDefinitions,
     ITypeIdentityResolver identities,
     IImplementedInterfaceResolver interfaces,
-    IBaseTypeResolver baseTypes) : ITypeRelationshipKeyResolver
+    IBaseTypeResolver baseTypes,
+    IReducedArrayElementResolver reducedElements) : ITypeRelationshipKeyResolver
 {
+    private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
+    private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
+    private readonly ITypeIdentityResolver _identities = identities ?? throw new ArgumentNullException(nameof(identities));
+    private readonly IImplementedInterfaceResolver _interfaces = interfaces ?? throw new ArgumentNullException(nameof(interfaces));
+    private readonly IBaseTypeResolver _baseTypes = baseTypes ?? throw new ArgumentNullException(nameof(baseTypes));
+    private readonly IReducedArrayElementResolver _reducedElements = reducedElements ??
+        throw new ArgumentNullException(nameof(reducedElements));
+
     private const string ArrayKey = "array";
     private const string ObjectKey = "identity:primitive:object";
     private static readonly ImmutableArray<string> ArrayInterfaces =
@@ -69,13 +78,13 @@ internal sealed class TypeRelationshipKeyResolver(
             // T[] implements IList<U> where T[] converts to U[]: a reference element converts to its hierarchy's
             // types, an integral or enum element to the elements of the same reduced type (which share no key, so
             // they admit any argument), and any other value element only to its own type.
-            var reduced = element.IsValueType ? TypeRelationshipClassifier.GetReducedArrayElementType(element, typeDefinitions) : null;
+            var reduced = element.IsValueType ? _reducedElements.Resolve(element) : null;
             var admitted = !element.IsValueType
                 ? HierarchyKeys(element)
                 : reduced is null ? OwnKey(element) : null;
             foreach (var name in ArrayInterfaces)
             {
-                AddArguments(arguments, DefinitionKey(types.FindType(name).Key), admitted);
+                AddArguments(arguments, DefinitionKey(_types.FindType(name).Key), admitted);
             }
             // Array targets share the array key and are filed by their element (ArgumentKey), an integral or enum one
             // by its reduced type, so an array admits exactly the elements it converts to.
@@ -160,14 +169,14 @@ internal sealed class TypeRelationshipKeyResolver(
             {
                 yield return current;
             }
-            foreach (var implemented in interfaces.GetInterfaces(current))
+            foreach (var implemented in _interfaces.GetInterfaces(current))
             {
                 if (visited.Add(implemented))
                 {
                     pending.Push(implemented);
                 }
             }
-            if (baseTypes.Resolve(current) is { } baseType && visited.Add(baseType))
+            if (_baseTypes.Resolve(current) is { } baseType && visited.Add(baseType))
             {
                 pending.Push(baseType);
             }
@@ -177,7 +186,7 @@ internal sealed class TypeRelationshipKeyResolver(
     private IReadOnlySet<string>? AdmittedArguments(CliTypeIdentity instantiation)
     {
         var argument = instantiation.TypeArguments[0];
-        var variances = typeDefinitions.ResolveTypeIdentity(instantiation).GenericParameterVariances;
+        var variances = _typeDefinitions.ResolveTypeIdentity(instantiation).GenericParameterVariances;
         var variance = variances.IsDefaultOrEmpty ? CliGenericVariance.Invariant : variances[0];
         if (!argument.IsValueType && variance == CliGenericVariance.Contravariant)
         {
@@ -196,7 +205,7 @@ internal sealed class TypeRelationshipKeyResolver(
     {
         if (type.Shape is CliTypeShape.SzArray or CliTypeShape.Array &&
             type.ElementType is { IsValueType: true } element &&
-            TypeRelationshipClassifier.GetReducedArrayElementType(element, typeDefinitions) is { } reduced)
+            _reducedElements.Resolve(element) is { } reduced)
         {
             return ReducedKey(reduced);
         }
@@ -221,7 +230,7 @@ internal sealed class TypeRelationshipKeyResolver(
         var keys = new HashSet<string>(StringComparer.Ordinal) { ArrayKey };
         foreach (var name in ArrayInterfaces)
         {
-            keys.Add(DefinitionKey(types.FindType(name).Key));
+            keys.Add(DefinitionKey(_types.FindType(name).Key));
         }
         Volatile.Write(ref _elementKeys, keys);
         return keys;
@@ -251,10 +260,10 @@ internal sealed class TypeRelationshipKeyResolver(
             return resolved;
         }
         var keys = new HashSet<string>(StringComparer.Ordinal) { ArrayKey, ObjectKey };
-        AddHierarchy(keys, identities.GetTypeIdentity(types.FindType("System.Array").Key));
+        AddHierarchy(keys, _identities.GetTypeIdentity(_types.FindType("System.Array").Key));
         foreach (var name in ArrayInterfaces)
         {
-            keys.Add(DefinitionKey(types.FindType(name).Key));
+            keys.Add(DefinitionKey(_types.FindType(name).Key));
         }
         Volatile.Write(ref _resolvedArrayKeys, keys);
         return keys;
@@ -272,7 +281,7 @@ internal sealed class TypeRelationshipKeyResolver(
             keys.Add(Key(current));
             if (current.Shape is not (CliTypeShape.SzArray or CliTypeShape.Array))
             {
-                foreach (var implemented in interfaces.GetInterfaces(current))
+                foreach (var implemented in _interfaces.GetInterfaces(current))
                 {
                     if (visited.Add(implemented))
                     {
@@ -280,7 +289,7 @@ internal sealed class TypeRelationshipKeyResolver(
                     }
                 }
             }
-            if (baseTypes.Resolve(current) is { } baseType && visited.Add(baseType))
+            if (_baseTypes.Resolve(current) is { } baseType && visited.Add(baseType))
             {
                 pending.Push(baseType);
             }
@@ -291,7 +300,7 @@ internal sealed class TypeRelationshipKeyResolver(
     {
         CliTypeShape.SzArray or CliTypeShape.Array => ArrayKey,
         CliTypeShape.Named or CliTypeShape.GenericInstantiation =>
-            DefinitionKey(typeDefinitions.ResolveTypeIdentity(type).Key),
+            DefinitionKey(_typeDefinitions.ResolveTypeIdentity(type).Key),
         _ => "identity:" + type.CanonicalName,
     };
 

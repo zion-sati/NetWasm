@@ -111,7 +111,7 @@ public sealed class InstructionEffectClassifierFactoryTests
             EffectFreeCallees = effectFreeCallees ?? [],
         };
         var repository = new Repository();
-        return new TypedStackValidator(repository, repository, repository, new StackTypeCompatibilityValidator())
+        return new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(repository, repository, repository)
             .Validate(new ControlFlowGraphBuilderFactory().Create().Build(body));
     }
 

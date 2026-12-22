@@ -195,13 +195,14 @@ public sealed class ConstructorFieldWalkTests
 
     private static Code Nop() => (CilOperation.Nop, null);
 
-    private static ConstructorFieldWalk Walk() => new(new StackEffectResolver(new Calls()), new Calls());
+    private static ConstructorFieldWalk Walk() =>
+        new(new StackEffectResolver(new Calls()), new Calls(), new UnsetFieldFailer(), new ConstructorEscapeRecorder(new UnsetFieldFailer()));
 
     // ldarg.0 is the object, a call of Set stores First, the locals go through the reading; with eats, ldarg.2 leaves
     // nothing. The walk reads the rest.
     private sealed class Script(bool eats = false) : IConstructorInstructionStep
     {
-        public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockReading reading)
+        public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockState reading)
         {
             switch (instruction.Operation, instruction.Operand)
             {
@@ -214,10 +215,12 @@ public sealed class ConstructorFieldWalkTests
                     reading.Stack.Add(reading.Locals[local]);
                     return true;
                 case (CilOperation.StoreLocal, CilOperand.Index { Value: var local }):
-                    reading.StoreLocal(local);
+                    reading.Locals[local] = reading.Stack[^1];
+                    reading.Stack.RemoveAt(reading.Stack.Count - 1);
+                    if (reading.Locals[local] != ConstructorValue.Other) reading.SpilledLocals.Add(local);
                     return true;
                 case (CilOperation.Call, _) when callee == Set:
-                    reading.Store(First);
+                    reading.Stored[reading.Fields[First]] = true;
                     return true;
                 default:
                     return false;
@@ -229,7 +232,7 @@ public sealed class ConstructorFieldWalkTests
     {
         public List<(CilOperation Operation, MethodInstanceModel? Callee)> Offered { get; } = [];
 
-        public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockReading reading)
+        public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockState reading)
         {
             Offered.Add((instruction.Operation, callee));
             return reads(instruction.Operation);

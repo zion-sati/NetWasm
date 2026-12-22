@@ -224,10 +224,11 @@ public sealed class LoopInvariantReadHoisterRuleTests
     private static LoopInvariantReadHoister Hoister()
     {
         var facts = new Facts();
-        return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running),
-            new MethodBranchLayoutReader(), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+        return new(new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, facts, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
             new LoopReadEffectSummarizer(new LoopExitFinder()),
-            new InvariantReadRunFinder(new FieldContainers(facts, facts), facts, facts, new StackEffectResolver(new NoCalls())),
-            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(), facts), true);
+            new InvariantReadRunFinder(new InvariantRunReader(new FieldContainers(facts, facts, new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts, facts),
+                new BlockEndStackEffectResolver(new StackEffectResolver(new NoCalls()))),
+            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader())), facts), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), true);
     }
 }

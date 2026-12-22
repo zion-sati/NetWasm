@@ -12,15 +12,20 @@ namespace NetWasm.Compiler.Tests;
 // The three loop hoisters cost what their method's instructions do, on each shape that once made one of them
 // quadratic: statements side by side, each a forward jump that is no loop (the expression and call hoisters scanned
 // from each jump to the method's end); a deep nest of loops (each loop walked all of its inner ones); a loop whose
-// test reads many values (each read walked the test before it); pure calls nested in one another (each call walked
-// the calls in its arguments, and each division walked the quotients under it to learn its operands' kind); and long
-// runs no expression comes from, with no branch or failing before their branch (the expression hoister read such a run
-// again from each of its instructions). Four times the shape takes about four times as long, not sixteen.
+// test reads many values (each read walked the test before it, for the jumps that land there and for what may change
+// the value); pure calls nested in one another (each call walked the calls in its arguments, and each division walked
+// the quotients under it to learn its operands' kind); and long runs no expression comes from, with no branch or failing before their branch (the expression hoister read such a run
+// again from each of its instructions). Sixteen times the shape takes up to some 26 times as long, the larger body missing
+// the caches more, and would take 256 times as long if a hoister were quadratic.
 //
 // It runs alone: tests beside it would charge their time to one size and not the other.
 [Collection(nameof(HoisterTimings))]
-public sealed class LoopInvariantHoisterScalingTests
+public sealed class LoopInvariantHoisterScalingTests(ITestOutputHelper output)
 {
+    // The limit lies as far below a quadratic hoister's time as above the slowest linear one's.
+    private const int Growth = 16;
+    private const int Limit = 80;
+
     private static readonly CliTypeIdentity Float64 = CliTypeIdentity.Primitive("f8", CliValueKind.F8);
     private static readonly MethodInstanceModel Sqrt = SqrtMethod();
     private static readonly CilOperand Field = new CilOperand.Entity(Fields.Key);
@@ -43,7 +48,7 @@ public sealed class LoopInvariantHoisterScalingTests
         var (make, size) = Shapes[shape];
         var rewrite = Hoisters[hoister];
         var small = make(size);
-        var large = make(4 * size);
+        var large = make(Growth * size);
         rewrite(large);
         // The sizes take turns, each after a collection, and each keeps its best time, so neither pays for the other's
         // garbage or for a busy moment of the host.
@@ -53,7 +58,8 @@ public sealed class LoopInvariantHoisterScalingTests
             smallTicks = Math.Min(smallTicks, Time(rewrite, small));
             largeTicks = Math.Min(largeTicks, Time(rewrite, large));
         }
-        Assert.True(largeTicks < smallTicks * 8, $"{shape}, {hoister}: {size}: {smallTicks} ticks; {4 * size}: {largeTicks}");
+        output.WriteLine($"{shape}, {hoister}: {(double)largeTicks / smallTicks:F1} times as long");
+        Assert.True(largeTicks < smallTicks * Limit, $"{shape}, {hoister}: {size}: {smallTicks} ticks; {Growth * size}: {largeTicks}");
     }
 
     // The shapes of calls are CoreLib's Math.Sqrt, a call the hoisters may move only because the classifier finds it
@@ -61,11 +67,23 @@ public sealed class LoopInvariantHoisterScalingTests
     [Fact]
     public void TheCallsAreOnesTheHoistersMove() => Assert.True(new PureMathCallClassifier().IsPure(Sqrt));
 
+    // The walk to a moved read goes on over the reads moved before it, so the shape must move them all.
+    [Fact]
+    public void EveryReadOfTheMovedTestReadsMoves()
+    {
+        var instructions = Hoisters["read"](Shapes["moved test reads"].Make(8)).Instructions;
+        var jump = instructions.ToList().FindIndex(static instruction => instruction.Operation == CilOperation.Branch);
+        // The same read moves once, and each place that read it reads its local.
+        Assert.Single(instructions.Take(jump), static instruction => instruction.Operation == CilOperation.LoadStaticField);
+        Assert.DoesNotContain(instructions.Skip(jump), static instruction => instruction.Operation == CilOperation.LoadStaticField);
+    }
+
     private static readonly Dictionary<string, (Func<int, CilMethodBody> Make, int Size)> Shapes = new()
     {
         ["statements"] = (IfElses, 4_000),
         ["nest"] = (Nest, 500),
-        ["test reads"] = (TestReads, 4_000),
+        ["test reads"] = (count => TestReads(count, new(CilOperation.Pop, new CilOperand.None())), 4_000),
+        ["moved test reads"] = (count => TestReads(count, new(CilOperation.StoreLocal, new CilOperand.Index(1))), 4_000),
         ["sum"] = (Sum, 2_500),
         ["nested calls"] = (NestedCalls, 2_000),
         ["inner call of an outer move"] = (InnerCallOfAnOuterMove, 2_000),
@@ -78,14 +96,15 @@ public sealed class LoopInvariantHoisterScalingTests
     private static Dictionary<string, Func<CilMethodBody, CilMethodBody>> CreateHoisters()
     {
         var fields = new Fields();
-        var read = new LoopInvariantReadHoister(new FieldLoadEffectsFactory(new Calls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running),
-            new MethodBranchLayoutReader(), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
+        var read = new LoopInvariantReadHoister(new FieldLoadEffectsFactory(new Calls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()),
+            new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(),
             new LoopReadEffectSummarizer(new LoopExitFinder()),
-            new InvariantReadRunFinder(new FieldContainers(new NoTypes(), fields), fields, new NoTypes(), new StackEffectResolver(new Calls())),
-            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(), fields), true);
-        var expression = new LoopInvariantExpressionHoister(new Calls(), new NoIntrinsics(), new PureMathCallClassifier(), new MethodBranchLayoutReader(),
-            new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(), true);
-        var call = new LoopInvariantCallHoister(new Calls(), new PureMathCallClassifier(), new MethodBranchLayoutReader(), new RoslynLoopFinder(), true);
+            new InvariantReadRunFinder(new InvariantRunReader(new FieldContainers(new NoTypes(), fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())), fields, new NoTypes()),
+                new BlockEndStackEffectResolver(new StackEffectResolver(new Calls()))),
+            new HoistableReadSelector(new AnticipatedReadProver(), new LoopEntryProver(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader())), fields), new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder(), true);
+        var expression = LoopInvariantExpressionHoisterFactory.Create(new Calls(), new NoIntrinsics(), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()),
+            new RoslynLoopFinder(), new HandlerInstructionFinder(), new SkippableLoopInstructionFinder(), new WrittenSlotFinder(), true);
+        var call = LoopInvariantCallHoisterFactory.Create(new Calls(), new PureMathCallClassifier(), new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new RoslynLoopFinder(), new WrittenSlotFinder(), true);
         return new() { ["read"] = read.Rewrite, ["expression"] = expression.Rewrite, ["call"] = call.Rewrite };
     }
 
@@ -134,8 +153,9 @@ public sealed class LoopInvariantHoisterScalingTests
         return Body("Nest", code);
     }
 
-    // One loop whose test reads S count times before the read it branches on.
-    private static CilMethodBody TestReads(int count)
+    // One loop whose test reads S count times before the read it branches on, and takes each value off the stack: a pop
+    // keeps the reads after it in the loop, and a store lets every read move.
+    private static CilMethodBody TestReads(int count, (CilOperation, CilOperand) take)
     {
         var code = Prefix();
         var jump = code.Count;
@@ -144,7 +164,7 @@ public sealed class LoopInvariantHoisterScalingTests
         for (var read = 0; read < count; read++)
         {
             code.Add((CilOperation.LoadStaticField, Field));
-            code.Add((CilOperation.Pop, new CilOperand.None()));
+            code.Add(take);
         }
         code.Add((CilOperation.LoadStaticField, Field));
         code.Add((CilOperation.BranchIfTrue, new CilOperand.BranchTarget(jump + 1)));

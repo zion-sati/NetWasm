@@ -54,6 +54,14 @@ public sealed class RoslynLoopFinderTests
             Op(CilOperation.Nop), Op(CilOperation.Nop), Local(CilOperation.LoadLocal, 0), Int(10),
             To(CilOperation.BranchIfLessThanSigned, 3), Op(CilOperation.Return))));
 
+    // A branch from after the branch back into the body is a second way in too: br test; body: nop; test: ldloc 0;
+    // ldc 10; blt body; ldc 0; brtrue body; ret.
+    [Fact]
+    public void ALoopEnteredFromAfterItsEndIsNoLoop() =>
+        Assert.Empty(Finder.Find(LayoutOf(To(CilOperation.Branch, 2), Op(CilOperation.Nop), Local(CilOperation.LoadLocal, 0),
+            Int(10), To(CilOperation.BranchIfLessThanSigned, 1), Int(0), To(CilOperation.BranchIfTrue, 1),
+            Op(CilOperation.Return))));
+
     // An outer loop's jump comes first though its inner loop is shorter, and loops side by side come in order; past the
     // budget, which takes the shortest first, too.
     [Fact]

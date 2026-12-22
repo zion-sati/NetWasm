@@ -52,7 +52,7 @@ internal sealed class ConstantOperandReader(
 
     private static bool IsBytePointerConstructor(MethodInstanceModel? constructor) =>
         constructor is { Definition.Name: ".ctor", Definition.IsStatic: false } &&
-        ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(constructor.DeclaringType, out var element) &&
+        ReadOnlySpanElements.TryGetReadOnlySpanElement(constructor.DeclaringType, out var element) &&
         element.CanonicalName == "primitive:u1" &&
         constructor.Signature.ParameterSignatureTypes is [{ Shape: CliTypeShape.UnmanagedPointer }, { StackKind: CliValueKind.I4 }];
 

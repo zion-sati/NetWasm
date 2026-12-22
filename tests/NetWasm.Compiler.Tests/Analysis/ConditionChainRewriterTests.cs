@@ -3,6 +3,7 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 
@@ -19,8 +20,11 @@ public sealed class ConditionChainRewriterTests
     {
         var program = new Program();
         var validator = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
-        Assert.Throws<ArgumentNullException>(() => new ConditionChainRewriter(null!, validator));
-        Assert.Throws<ArgumentNullException>(() => new ConditionChainRewriter(new ControlFlowGraphBuilderFactory().Create(), null!));
+        var values = new PureValueReader(new PureInstructionEffectReader(new ArgumentKindReader()), new IntegerConstantReader());
+        Assert.Throws<ArgumentNullException>(() => new ConditionChainRewriter(null!, validator, values, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionChainRewriter(new ControlFlowGraphBuilderFactory().Create(), null!, values, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionChainRewriter(new ControlFlowGraphBuilderFactory().Create(), validator, null!, new BranchEntryCounter()));
+        Assert.Throws<ArgumentNullException>(() => new ConditionChainRewriter(new ControlFlowGraphBuilderFactory().Create(), validator, values, null!));
         Assert.Throws<ArgumentNullException>(() => Rewriter().Rewrite(null!));
     }
 
@@ -124,7 +128,7 @@ public sealed class ConditionChainRewriterTests
         var result = Rewriter().Rewrite(body);
 
         Assert.NotSame(body, result);
-        Assert.Equal(1, result.Instructions.Count(instruction => BranchShapes.IsForwardConditionalBranch(instruction)));
+        Assert.Equal(1, result.Instructions.Count(instruction => BranchCondition.IsForward(instruction)));
         _ = Validate(result);
     }
 
@@ -200,7 +204,8 @@ public sealed class ConditionChainRewriterTests
     {
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
-            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program));
+            new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
+            new PureValueReader(new PureInstructionEffectReader(new ArgumentKindReader()), new IntegerConstantReader()), new BranchEntryCounter());
     }
 
     private static ValidatedControlFlowGraph Validate(CilMethodBody body)

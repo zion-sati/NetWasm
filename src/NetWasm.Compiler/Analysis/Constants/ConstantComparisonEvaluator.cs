@@ -58,7 +58,7 @@ internal sealed class ConstantComparisonEvaluator : IConstantComparisonEvaluator
 
     private static bool IsByteSpan(CliTypeIdentity parameter, ImmutableArray<CliTypeIdentity> methodArguments)
     {
-        if (!ReadOnlySpanDataResolver.TryGetReadOnlySpanElement(parameter, out var element)) return false;
+        if (!ReadOnlySpanElements.TryGetReadOnlySpanElement(parameter, out var element)) return false;
         if (element.Shape == CliTypeShape.GenericMethodParameter)
         {
             if ((uint)element.GenericParameterIndex >= (uint)methodArguments.Length) return false;

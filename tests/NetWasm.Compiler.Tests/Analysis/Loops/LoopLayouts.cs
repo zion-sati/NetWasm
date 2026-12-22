@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -31,7 +32,7 @@ internal static class LoopLayouts
     public static MethodBranchLayout LayoutOf(params (CilOperation Operation, CilOperand Operand)[] code) => LayoutOf([], code);
 
     public static MethodBranchLayout LayoutOf(CilExceptionRegion[] regions, params (CilOperation Operation, CilOperand Operand)[] code) =>
-        new MethodBranchLayoutReader().Read(Body(regions, code));
+        new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(Body(regions, code));
 
     public static CilExceptionRegion Catch(int tryOffset, int tryLength, int handlerOffset, int handlerLength) =>
         new(CilExceptionRegionKind.Catch, tryOffset, tryLength, handlerOffset, handlerLength, null, null);

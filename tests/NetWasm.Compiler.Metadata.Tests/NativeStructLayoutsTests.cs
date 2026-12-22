@@ -4,7 +4,9 @@
 using System.Collections.Immutable;
 using System.Runtime.InteropServices;
 using NetWasm.Compiler.Core;
+using NetWasm.Compiler.Metadata.NativeStubs;
 using NetWasm.Compiler.Core.NativeInterop;
+using NetWasm.Compiler.Metadata.NativeStructs;
 
 namespace NetWasm.Compiler.Metadata.Tests;
 
@@ -27,7 +29,7 @@ public sealed class NativeStructLayoutsTests
         var source = new NativeStructSource();
         var flagged = source.Add("Flagged", fields: [("A", Int32, null), ("B", Bool, null), ("C", Int32, null)]);
 
-        var layout = NativeStructLayouts.Plan(flagged, source, 4)!;
+        var layout = Plan(flagged, source, 4)!;
 
         Assert.Equal((12, 4, true), (layout.Size, layout.Alignment, layout.Converts));
         Assert.Equal([0, 4, 8], layout.Fields.Select(field => field.Offset));
@@ -44,7 +46,7 @@ public sealed class NativeStructLayoutsTests
         var source = new NativeStructSource();
         var flag = source.Add("ByteFlag", fields: [("A", Int32, null), ("B", Bool, marshalAs)]);
 
-        var layout = NativeStructLayouts.Plan(flag, source, 4)!;
+        var layout = Plan(flag, source, 4)!;
 
         Assert.Equal(size, layout.Size);
         Assert.Equal(native, layout.Fields[1].Conversion!.Native.CanonicalName);
@@ -61,7 +63,7 @@ public sealed class NativeStructLayoutsTests
         var source = new NativeStructSource();
         var pair = source.Add("Pair", unicode: unicode, fields: [("X", Byte, null), ("C", Char, marshalAs)]);
 
-        var layout = NativeStructLayouts.Plan(pair, source, 4)!;
+        var layout = Plan(pair, source, 4)!;
 
         Assert.Equal((size, offset), (layout.Size, layout.Fields[1].Offset));
     }
@@ -73,7 +75,7 @@ public sealed class NativeStructLayoutsTests
         var flagged = source.Add("Flagged", fields: [("A", Int32, null), ("B", Bool, null), ("C", Int32, null)]);
         var outer = source.Add("Outer", fields: [("Inner", flagged, null), ("Flag", Bool, null)]);
 
-        var layout = NativeStructLayouts.Plan(outer, source, 4)!;
+        var layout = Plan(outer, source, 4)!;
 
         Assert.Equal(16, layout.Size);
         Assert.Equal(12, layout.Fields[1].Offset);
@@ -88,10 +90,10 @@ public sealed class NativeStructLayoutsTests
         var wrapper = source.Add("Wrapper", fields: [("Flag", flag, null)]);
         var measure = source.Add("Measure", fields: [("D", Double, null), ("B", Bool, null)]);
 
-        Assert.Equal("primitive:i4", NativeStructLayouts.Plan(flag, source, 4)!.Scalar!.CanonicalName);
-        Assert.Equal("primitive:i4", NativeStructLayouts.Plan(wrapper, source, 4)!.Scalar!.CanonicalName);
-        Assert.Equal((16, 8), NativeStructLayouts.Plan(measure, source, 4) is { } layout ? (layout.Size, layout.Alignment) : default);
-        Assert.Null(NativeStructLayouts.Plan(measure, source, 4)!.Scalar);
+        Assert.Equal("primitive:i4", Plan(flag, source, 4)!.Scalar!.CanonicalName);
+        Assert.Equal("primitive:i4", Plan(wrapper, source, 4)!.Scalar!.CanonicalName);
+        Assert.Equal((16, 8), Plan(measure, source, 4) is { } layout ? (layout.Size, layout.Alignment) : default);
+        Assert.Null(Plan(measure, source, 4)!.Scalar);
     }
 
     [Fact]
@@ -100,8 +102,8 @@ public sealed class NativeStructLayoutsTests
         var source = new NativeStructSource();
         var flag = source.Add("PointerFlag", fields: [("P", NativeInt, null), ("B", Bool, null)]);
 
-        var narrow = NativeStructLayouts.Plan(flag, source, 4)!;
-        var wide = NativeStructLayouts.Plan(flag, source, 8)!;
+        var narrow = Plan(flag, source, 4)!;
+        var wide = Plan(flag, source, 8)!;
 
         Assert.Equal((8, 4), (narrow.Size, narrow.Fields[1].Offset));
         Assert.Equal((16, 8), (wide.Size, wide.Fields[1].Offset));
@@ -115,8 +117,8 @@ public sealed class NativeStructLayoutsTests
         var explicitLayout = source.Add("Explicit", layout: CliTypeLayoutKind.Explicit,
             fields: [("B", Bool, null), ("X", Byte, null)], offsets: [4, 0]);
 
-        var packedLayout = NativeStructLayouts.Plan(packed, source, 4)!;
-        var explicitPlan = NativeStructLayouts.Plan(explicitLayout, source, 4)!;
+        var packedLayout = Plan(packed, source, 4)!;
+        var explicitPlan = Plan(explicitLayout, source, 4)!;
 
         Assert.Equal((5, 1), (packedLayout.Size, packedLayout.Fields[1].Offset));
         Assert.Equal((8, 4), (explicitPlan.Size, explicitPlan.Fields[0].Offset));
@@ -128,7 +130,7 @@ public sealed class NativeStructLayoutsTests
         var source = new NativeStructSource();
         var point = source.Add("Point", fields: [("X", Int32, null), ("Y", Int32, null)]);
 
-        Assert.False(NativeStructLayouts.Plan(point, source, 4)!.Converts);
+        Assert.False(Plan(point, source, 4)!.Converts);
     }
 
     [Fact]
@@ -147,7 +149,7 @@ public sealed class NativeStructLayoutsTests
         var holdsVariant = source.Add("HoldsVariant", fields: [("V", variant, null)]);
 
         Assert.All(new[] { text, variant, wideChar, auto, complex, foreign, holder, holdsAuto, holdsVariant },
-            type => Assert.Null(NativeStructLayouts.Plan(type, source, 4)));
+            type => Assert.Null(Plan(type, source, 4)));
     }
 
     [Fact]
@@ -157,21 +159,22 @@ public sealed class NativeStructLayoutsTests
         var flagged = source.Add("Flagged", fields: [("A", Int32, null), ("B", Bool, null), ("C", Int32, null)]);
         var flag = source.Add("Flag", fields: [("B", Bool, null)]);
         var point = source.Add("Point", fields: [("X", Int32, null), ("Y", Int32, null)]);
-        NativeStructLayout? Structs(CliTypeIdentity type) => NativeStructLayouts.Plan(type, source, 4);
+        var structs = new NativeStructLayoutPlannerFactory().Create(source);
+        var stubs = new NativeMarshallingStubPlanner();
         var import = new NativeImportDeclaration("mule", "f", default, IsVarArg: false, HasMarshalling: false, null);
         var voidType = CliTypeIdentity.FromStackKind(CliValueKind.Void);
 
-        var byValue = NativeMarshallingStubSignature.Lower(
-            new MethodSignatureModel(Int32, [flagged, flag, CliTypeIdentity.ManagedByReference(flag), point]), import, Structs)!;
-        var indirectResult = NativeMarshallingStubSignature.Lower(new MethodSignatureModel(flagged, [Int32]), import, Structs)!;
-        var scalarResult = NativeMarshallingStubSignature.Lower(new MethodSignatureModel(flag, [Int32]), import, Structs)!;
+        var byValue = stubs.Plan(
+            new MethodSignatureModel(Int32, [flagged, flag, CliTypeIdentity.ManagedByReference(flag), point]), import, structs)!;
+        var indirectResult = stubs.Plan(new MethodSignatureModel(flagged, [Int32]), import, structs)!;
+        var scalarResult = stubs.Plan(new MethodSignatureModel(flag, [Int32]), import, structs)!;
 
         Assert.Equal(["primitive:nativeint", "primitive:i4", "primitive:nativeint", point.CanonicalName],
             byValue.ParameterSignatureTypes.Select(type => type.CanonicalName));
         Assert.Equal(voidType, indirectResult.ReturnSignatureType);
         Assert.Equal(["primitive:nativeint", "primitive:i4"], indirectResult.ParameterSignatureTypes.Select(type => type.CanonicalName));
         Assert.Equal(("primitive:i4", 1), (scalarResult.ReturnSignatureType.CanonicalName, scalarResult.ParameterSignatureTypes.Length));
-        Assert.Null(NativeMarshallingStubSignature.Lower(new MethodSignatureModel(point, [point]), import, Structs));
+        Assert.Null(stubs.Plan(new MethodSignatureModel(point, [point]), import, structs));
     }
 
     private static readonly CliTypeIdentity String = CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, false);
@@ -188,15 +191,15 @@ public sealed class NativeStructLayoutsTests
         var onAutomatic = source.Add("OnAutomatic", valueType: false, fields: [("R", Int32, null)]);
         source.Bases[onAutomatic] = automatic;
 
-        var layout = NativeStructLayouts.PlanStructure(child, source, 4, source).Layout!;
+        var layout = PlanStructure(child, source, 4, source).Layout!;
 
         // The base's int and 4-byte BOOL, then the ANSI char and the double, as desktop .NET lays them out.
         Assert.Equal([("X", 0), ("F", 4), ("Y", 8), ("Z", 16)], layout.Fields.Select(field => (field.Field.Name, field.Offset)));
         Assert.Equal((24, true), (layout.Size, layout.Converts));
-        Assert.Null(NativeStructLayouts.Plan(child, source, 4));
-        Assert.Equal((null, true), (NativeStructLayouts.PlanStructure(automatic, source, 4, source).Layout,
-            NativeStructLayouts.PlanStructure(automatic, source, 4, source).Rejected));
-        Assert.True(NativeStructLayouts.PlanStructure(onAutomatic, source, 4, source).Rejected);
+        Assert.Null(Plan(child, source, 4));
+        Assert.Equal((null, true), (PlanStructure(automatic, source, 4, source).Layout,
+            PlanStructure(automatic, source, 4, source).Rejected));
+        Assert.True(PlanStructure(onAutomatic, source, 4, source).Rejected);
     }
 
     // A formatted class embeds at its own layout's size and alignment, and a ByValArray of structures holds its
@@ -217,7 +220,7 @@ public sealed class NativeStructLayoutsTests
         var holdsUnknown = source.Add("HoldsUnknown",
             fields: [("U", CliTypeIdentity.Named(Assembly, "Native", "Unknown", false), null)]);
 
-        var layout = NativeStructLayouts.PlanStructure(holder, source, 4, source).Layout!;
+        var layout = PlanStructure(holder, source, 4, source).Layout!;
 
         Assert.Equal([null, NativeReferenceKind.EmbeddedClass, NativeReferenceKind.ArrayStructure],
             layout.Fields.Select(field => field.Reference?.Kind));
@@ -227,10 +230,10 @@ public sealed class NativeStructLayoutsTests
             layout.Fields[2].Reference!.Count, layout.Fields[2].Reference!.ElementSize));
         Assert.Equal(64, layout.Size);
         Assert.All(new[] { holdsAutomatic, holdsInterface }, type =>
-            Assert.Equal((null, true), (NativeStructLayouts.PlanStructure(type, source, 4, source).Layout,
-                NativeStructLayouts.PlanStructure(type, source, 4, source).Rejected)));
-        Assert.Equal((null, false), (NativeStructLayouts.PlanStructure(holdsUnknown, source, 4, source).Layout,
-            NativeStructLayouts.PlanStructure(holdsUnknown, source, 4, source).Rejected));
+            Assert.Equal((null, true), (PlanStructure(type, source, 4, source).Layout,
+                PlanStructure(type, source, 4, source).Rejected)));
+        Assert.Equal((null, false), (PlanStructure(holdsUnknown, source, 4, source).Layout,
+            PlanStructure(holdsUnknown, source, 4, source).Rejected));
     }
 
     // A ByValArray of an enum holds its underlying values; one with a subtype is not converted.
@@ -242,7 +245,7 @@ public sealed class NativeStructLayoutsTests
         source.Change(shade, definition => definition with { IsEnum = true, EnumUnderlyingType = Byte });
         var shades = source.Add("Shades", fields: [("Items", CliTypeIdentity.SzArray(shade), UnmanagedType.ByValArray)], sizeConst: 3);
 
-        var items = NativeStructLayouts.PlanStructure(shades, source, 4, source).Layout!.Fields[0];
+        var items = PlanStructure(shades, source, 4, source).Layout!.Fields[0];
 
         Assert.Equal((NativeReferenceKind.ArrayEnum, 3, 1, shade), (items.Reference!.Kind, items.Size,
             items.Reference.ElementSize, items.Reference.Element));
@@ -262,9 +265,9 @@ public sealed class NativeStructLayoutsTests
         source.Bases[onRejecting] = rejecting;
         var plain = source.Add("Plain", valueType: false, fields: [("T", Int32, null)]);
 
-        var invalid = NativeStructLayouts.PlanStructure(onAutomatic, source, 4, source);
-        var rejected = NativeStructLayouts.PlanStructure(onRejecting, source, 4, source);
-        var planned = NativeStructLayouts.PlanStructure(plain, source, 4, source);
+        var invalid = PlanStructure(onAutomatic, source, 4, source);
+        var rejected = PlanStructure(onRejecting, source, 4, source);
+        var planned = PlanStructure(plain, source, 4, source);
 
         Assert.Equal((null, true), (invalid.Layout, invalid.InvalidBase));
         Assert.Equal((true, false), (rejected.Rejected, rejected.InvalidBase));
@@ -287,12 +290,12 @@ public sealed class NativeStructLayoutsTests
         var holder = source.Add("Holder", fields: [("A", Int32, null), ("Safe", safe, null), ("DerivedSafe", derivedSafe, null),
             ("Critical", critical, null), ("DerivedCritical", derivedCritical, null)]);
 
-        var layout = NativeStructLayouts.PlanStructure(holder, source, pointerSize, source).Layout!;
+        var layout = PlanStructure(holder, source, pointerSize, source).Layout!;
 
         Assert.Equal([null, NativeReferenceKind.SafeHandle, NativeReferenceKind.SafeHandle, NativeReferenceKind.CriticalHandle,
             NativeReferenceKind.CriticalHandle], layout.Fields.Select(field => field.Reference?.Kind));
         Assert.Equal([4, pointerSize, pointerSize, pointerSize, pointerSize], layout.Fields.Select(field => field.Size));
-        Assert.Null(NativeStructLayouts.Plan(holder, source, pointerSize));
+        Assert.Null(Plan(holder, source, pointerSize));
 
         static CliTypeIdentity Handle(string ns, string name) => CliTypeIdentity.Named(Assembly, ns, name, false);
     }
@@ -309,8 +312,8 @@ public sealed class NativeStructLayoutsTests
         var unicode = source.Add("UnicodeTexts", unicode: true, fields: [("Default", String, null), ("Inline", String, UnmanagedType.ByValTStr)],
             sizeConst: 3);
 
-        var layout = NativeStructLayouts.PlanStructure(texts, source, pointerSize, source).Layout!;
-        var wide = NativeStructLayouts.PlanStructure(unicode, source, pointerSize, source).Layout!;
+        var layout = PlanStructure(texts, source, pointerSize, source).Layout!;
+        var wide = PlanStructure(unicode, source, pointerSize, source).Layout!;
 
         Assert.Equal([null, NativeReferenceKind.Utf8Pointer, NativeReferenceKind.Utf16Pointer, NativeReferenceKind.Utf8Pointer,
             NativeReferenceKind.Utf8Inline], layout.Fields.Select(field => field.Reference?.Kind));
@@ -320,7 +323,7 @@ public sealed class NativeStructLayoutsTests
         Assert.Equal([NativeReferenceKind.Utf16Pointer, NativeReferenceKind.Utf16Inline], wide.Fields.Select(field => field.Reference!.Kind));
         Assert.Equal((pointerSize, 6), (wide.Fields[1].Offset, wide.Fields[1].Size));
         // A stub takes none of them.
-        Assert.Null(NativeStructLayouts.Plan(texts, source, pointerSize));
+        Assert.Null(Plan(texts, source, pointerSize));
     }
 
     [Fact]
@@ -333,14 +336,14 @@ public sealed class NativeStructLayoutsTests
         var plainArray = source.Add("PlainArray", fields: [("Items", CliTypeIdentity.SzArray(Int32), null)]);
         var holdsObject = source.Add("HoldsObject", fields: [("O", Object, null)]);
 
-        var items = NativeStructLayouts.PlanStructure(numbers, source, 4, source).Layout!.Fields[1];
-        var values = NativeStructLayouts.PlanStructure(flags, source, 4, source).Layout!.Fields[0];
+        var items = PlanStructure(numbers, source, 4, source).Layout!.Fields[1];
+        var values = PlanStructure(flags, source, 4, source).Layout!.Fields[0];
 
         Assert.Equal((4, 16, NativeReferenceKind.ArrayCopy, 4), (items.Offset, items.Size, items.Reference!.Kind, items.Reference.Count));
         Assert.Equal((12, NativeReferenceKind.ArrayBoolean, 4), (values.Size, values.Reference!.Kind, values.Reference.ElementSize));
         Assert.All(new[] { plainArray, holdsObject }, type =>
-            Assert.Equal((null, true), (NativeStructLayouts.PlanStructure(type, source, 4, source).Layout,
-                NativeStructLayouts.PlanStructure(type, source, 4, source).Rejected)));
+            Assert.Equal((null, true), (PlanStructure(type, source, 4, source).Layout,
+                PlanStructure(type, source, 4, source).Rejected)));
     }
 
     [Fact]
@@ -352,8 +355,8 @@ public sealed class NativeStructLayoutsTests
         var ansi = source.Add("AnsiBuffer", declaredSize: 3, fields: [("FixedElementField", Char, null)]);
         var ansiHolder = source.Add("AnsiHolder", fields: [("A", Int32, null), ("Chars", ansi, null)]);
 
-        var layout = NativeStructLayouts.Plan(holder, source, 4)!;
-        var ansiLayout = NativeStructLayouts.Plan(ansiHolder, source, 4)!;
+        var layout = Plan(holder, source, 4)!;
+        var ansiLayout = Plan(ansiHolder, source, 4)!;
 
         Assert.Equal((true, true), (layout.Converts, layout.CopiesWhole));
         Assert.Equal((6, true), (layout.Fields[1].Size, layout.Fields[1].Nested!.CopiesWhole));
@@ -373,7 +376,7 @@ public sealed class NativeStructLayoutsTests
         var primitives = source.Add("Primitives", fields: [.. names.Select(name =>
             (name, CliTypeIdentity.Primitive(name, CliValueKind.I4), (UnmanagedType?)null))]);
 
-        var layout = NativeStructLayouts.Plan(primitives, source, pointerSize)!;
+        var layout = Plan(primitives, source, pointerSize)!;
 
         Assert.Equal([1, 1, 2, 2, 4, 4, 4, 8, 8, 8, pointerSize, pointerSize], layout.Fields.Select(field => field.Size));
         Assert.Equal([0, 1, 2, 4, 8, 12, 16, 24, 32, 40, 48, 48 + pointerSize], layout.Fields.Select(field => field.Offset));
@@ -396,7 +399,7 @@ public sealed class NativeStructLayoutsTests
             ("Function", functionPointer, null), ("Volatile", volatileInt, null), ("Point", point, null),
             ("Restated", Int32, UnmanagedType.I4)]);
 
-        var layout = NativeStructLayouts.Plan(holder, source, pointerSize)!;
+        var layout = Plan(holder, source, pointerSize)!;
 
         Assert.Equal([pointerSize, pointerSize, 4, 8, 4], layout.Fields.Select(field => field.Size));
         Assert.Equal(("primitive:i4", "primitive:i4"), (layout.Fields[2].Type.CanonicalName, layout.Fields[4].Type.CanonicalName));
@@ -416,7 +419,7 @@ public sealed class NativeStructLayoutsTests
         source.Change(sizeless, definition => definition with { IsEnum = true, EnumUnderlyingType = Object });
         var holdsSizeless = source.Add("HoldsSizeless", fields: [("E", sizeless, null)]);
 
-        Assert.All(new[] { unplaced, widened, holdsSizeless }, type => Assert.Null(NativeStructLayouts.Plan(type, source, 4)));
+        Assert.All(new[] { unplaced, widened, holdsSizeless }, type => Assert.Null(Plan(type, source, 4)));
     }
 
     // An enum field takes its underlying type's native size, a bool or char enum (which IL allows) included.
@@ -436,7 +439,7 @@ public sealed class NativeStructLayoutsTests
         });
         var holdsShade = source.Add("HoldsShade", fields: [("E", shade, null)]);
 
-        var field = NativeStructLayouts.Plan(holdsShade, source, 4)!.Fields[0];
+        var field = Plan(holdsShade, source, 4)!.Fields[0];
 
         Assert.Equal((0, size, null), (field.Offset, field.Size, field.Conversion));
     }
@@ -458,14 +461,14 @@ public sealed class NativeStructLayoutsTests
         var holdsWidened = source.Add("HoldsWidened", fields: [("W", widened, null)]);
         var builder = source.Add("Builder", fields: [("B", CliTypeIdentity.Named(Assembly, "System.Text", "StringBuilder", false), null)]);
 
-        var layout = NativeStructLayouts.PlanStructure(texts, source, 4, source).Layout!;
+        var layout = PlanStructure(texts, source, 4, source).Layout!;
 
         Assert.Equal([NativeReferenceKind.Utf8Pointer, NativeReferenceKind.Utf16Pointer], layout.Fields.Select(field => field.Reference!.Kind));
         Assert.All(new[] { bstr, empty, grid, cycleType, holdsWidened }, type =>
-            Assert.Equal((null, false), (NativeStructLayouts.PlanStructure(type, source, 4, source).Layout,
-                NativeStructLayouts.PlanStructure(type, source, 4, source).Rejected)));
-        Assert.Equal((null, true), (NativeStructLayouts.PlanStructure(builder, source, 4, source).Layout,
-            NativeStructLayouts.PlanStructure(builder, source, 4, source).Rejected));
+            Assert.Equal((null, false), (PlanStructure(type, source, 4, source).Layout,
+                PlanStructure(type, source, 4, source).Rejected)));
+        Assert.Equal((null, true), (PlanStructure(builder, source, 4, source).Layout,
+            PlanStructure(builder, source, 4, source).Rejected));
     }
 
     // A ByValArray of booleans is 4-byte BOOLs (Bool) or bytes (U1, I1); of chars, UTF-16 code units (U2, I2, or a
@@ -494,7 +497,7 @@ public sealed class NativeStructLayoutsTests
         var holder = source.Add("Holder", unicode: unicode,
             fields: [("Items", CliTypeIdentity.SzArray(elementType), UnmanagedType.ByValArray)], sizeConst: 3, subtype: subtype);
 
-        var field = NativeStructLayouts.PlanStructure(holder, source, 4, source).Layout?.Fields[0];
+        var field = PlanStructure(holder, source, 4, source).Layout?.Fields[0];
 
         Assert.Equal(kind, field?.Reference?.Kind.ToString());
         Assert.Equal(3 * elementSize, field?.Size ?? 0);
@@ -510,8 +513,8 @@ public sealed class NativeStructLayoutsTests
         var unknowns = source.Add("Unknowns", fields: [("Items", CliTypeIdentity.SzArray(unknown), UnmanagedType.ByValArray)], sizeConst: 2);
 
         Assert.All(new[] { classes, unknowns }, type =>
-            Assert.Equal((null, false), (NativeStructLayouts.PlanStructure(type, source, 4, source).Layout,
-                NativeStructLayouts.PlanStructure(type, source, 4, source).Rejected)));
+            Assert.Equal((null, false), (PlanStructure(type, source, 4, source).Layout,
+                PlanStructure(type, source, 4, source).Rejected)));
     }
 
     // A formatted class whose base is not readable here is not converted, and is not known to be invalid.
@@ -522,10 +525,16 @@ public sealed class NativeStructLayoutsTests
         var derived = source.Add("Derived", valueType: false, fields: [("X", Int32, null)]);
         source.Bases[derived] = CliTypeIdentity.Named(new AssemblyIdentity("Other"), "Other", "Base", false);
 
-        var plan = NativeStructLayouts.PlanStructure(derived, source, 4, source);
+        var plan = PlanStructure(derived, source, 4, source);
 
         Assert.Equal((null, false, false), (plan.Layout, plan.Rejected, plan.InvalidBase));
     }
+
+    private static NativeStructLayout? Plan(CliTypeIdentity type, INativeStructSource source, int pointerSize) =>
+        new NativeStructLayoutPlannerFactory().Create(source).Plan(type, pointerSize);
+
+    private static NativeStructurePlan PlanStructure(CliTypeIdentity type, INativeStructSource source, int pointerSize,
+        IMetadataIdentityBaseTypeResolver baseTypes) => NativeStructurePlannerFactory.Create(source, baseTypes).Plan(type, pointerSize);
 
     private static int Align(int value, int alignment) => (value + alignment - 1) / alignment * alignment;
 }

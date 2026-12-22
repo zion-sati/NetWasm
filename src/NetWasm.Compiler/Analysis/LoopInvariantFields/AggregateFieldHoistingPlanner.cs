@@ -14,15 +14,20 @@ namespace NetWasm.Compiler.Analysis.LoopInvariantFields;
 internal sealed class AggregateFieldHoistingPlanner(
     IControlFlowGraphBuilderFactory graphBuilders,
     IControlFlowGraphAnalyzerFactory graphAnalyzers,
-    IFieldProjectionResolver projections,
+    IAggregateFieldUseReader uses,
+    ILoopPreheaderReader preheaders,
+    ILoopStableLocalDecider stableLocals,
     LoopInvariantFieldHoistingPolicy policy) : IAggregateFieldHoistingPlanner
 {
     private readonly IControlFlowGraphBuilderFactory _graphBuilders = graphBuilders ??
         throw new ArgumentNullException(nameof(graphBuilders));
     private readonly IControlFlowGraphAnalyzerFactory _graphAnalyzers = graphAnalyzers ??
         throw new ArgumentNullException(nameof(graphAnalyzers));
-    private readonly IFieldProjectionResolver _projections = projections ??
-        throw new ArgumentNullException(nameof(projections));
+    private readonly IAggregateFieldUseReader _uses = uses ?? throw new ArgumentNullException(nameof(uses));
+    private readonly ILoopPreheaderReader _preheaders = preheaders ??
+        throw new ArgumentNullException(nameof(preheaders));
+    private readonly ILoopStableLocalDecider _stableLocals = stableLocals ??
+        throw new ArgumentNullException(nameof(stableLocals));
     private readonly LoopInvariantFieldHoistingPolicy _policy = policy switch
     {
         LoopInvariantFieldHoistingPolicy.Disabled or
@@ -55,8 +60,8 @@ internal sealed class AggregateFieldHoistingPlanner(
             .SelectMany(block => block.Instructions.Select(instruction =>
                 new KeyValuePair<int, int>(instruction.Offset, block.Index)))
             .ToImmutableDictionary();
-        var addressUses = ReadAddressUses(body, graph);
-        var stores = ReadStores(body);
+        var fieldUses = _uses.Read(graph);
+        var sites = new LocalStoreSites(ReadStores(body), blockByOffset, analysis.Dominators);
         var claimedOffsets = new HashSet<int>();
         var hoists = ImmutableArray.CreateBuilder<AggregateFieldHoist>();
 
@@ -64,20 +69,12 @@ internal sealed class AggregateFieldHoistingPlanner(
                      .OrderBy(loop => loop.Count)
                      .ThenBy(loop => loop.Min()))
         {
-            if (!TryResolvePreheader(graph, loop, out var header, out var preheader))
+            if (_preheaders.Read(graph, loop) is not { } preheader)
             {
                 continue;
             }
 
-            var preheaderBlock = graph.GetBlock(preheader);
-            if (preheaderBlock.Terminator.Operation != CilOperation.Branch ||
-                preheaderBlock.Terminator.Operand is not CilOperand.BranchTarget target ||
-                target.Offset != graph.GetBlock(header).StartOffset)
-            {
-                continue;
-            }
-
-            var candidates = addressUses.Valid
+            var candidates = fieldUses.Uses
                 .Where(pair =>
                     loop.Contains(blockByOffset[pair.Key]) &&
                     !claimedOffsets.Contains(pair.Key) &&
@@ -85,7 +82,7 @@ internal sealed class AggregateFieldHoistingPlanner(
                 .Select(pair => new ProjectionOccurrence(
                     pair.Key,
                     pair.Value.Projection.Instruction.Offset,
-                    pair.Value.SourceLocalIndex,
+                    pair.Value.Local,
                     pair.Value.Projection))
                 .GroupBy(occurrence => new ProjectionKey(
                     occurrence.SourceLocalIndex,
@@ -100,15 +97,8 @@ internal sealed class AggregateFieldHoistingPlanner(
             {
                 var occurrences = candidateGroup.OrderBy(value => value.AddressOffset).ToArray();
                 var localIndex = candidateGroup.Key.SourceLocalIndex;
-                if (addressUses.InvalidLocals.Contains(localIndex) ||
-                    !IsStableLocal(
-                        localIndex,
-                        stores,
-                        blockByOffset,
-                        analysis,
-                        loop,
-                        preheader,
-                        preheaderBlock.Terminator.Offset))
+                if (fieldUses.OtherwiseAddressed.Contains(localIndex) ||
+                    !_stableLocals.IsStable(localIndex, sites, loop, preheader))
                 {
                     continue;
                 }
@@ -116,7 +106,7 @@ internal sealed class AggregateFieldHoistingPlanner(
                 var first = occurrences[0];
                 var cachedLocalIndex = checked(body.LocalSignatureTypes.Length + hoists.Count);
                 hoists.Add(new AggregateFieldHoist(
-                    preheaderBlock.Terminator.Offset,
+                    preheader.Terminator.Offset,
                     localIndex,
                     cachedLocalIndex,
                     first.Projection.Field.FieldType,
@@ -138,119 +128,13 @@ internal sealed class AggregateFieldHoistingPlanner(
             : new AggregateFieldHoistingPlan(hoists.ToImmutable());
     }
 
-    private AddressUseSnapshot ReadAddressUses(
-        CilMethodBody body,
-        ControlFlowGraph graph)
-    {
-        var valid = ImmutableDictionary.CreateBuilder<int, AddressUse>();
-        var invalidLocals = ImmutableHashSet.CreateBuilder<int>();
-        foreach (var block in graph.Blocks)
-        {
-            for (var index = 0; index < block.Instructions.Length; index++)
-            {
-                var address = block.Instructions[index];
-                if (address.Operation != CilOperation.LoadLocalAddress ||
-                    address.Operand is not CilOperand.Index local)
-                {
-                    continue;
-                }
-
-                if ((uint)local.Value >= (uint)body.LocalSignatureTypes.Length ||
-                    index + 1 >= block.Instructions.Length ||
-                    address.NextOffset != block.Instructions[index + 1].Offset)
-                {
-                    invalidLocals.Add(local.Value);
-                    continue;
-                }
-
-                var projection = _projections.Resolve(
-                    body.LocalSignatureTypes[local.Value],
-                    block.Instructions[index + 1]);
-                if (projection is null)
-                {
-                    invalidLocals.Add(local.Value);
-                    continue;
-                }
-
-                valid.Add(address.Offset, new AddressUse(local.Value, projection));
-            }
-        }
-
-        return new(valid.ToImmutable(), invalidLocals.ToImmutable());
-    }
-
     private static ImmutableDictionary<int, ImmutableArray<CilInstruction>> ReadStores(
         CilMethodBody body) => body.Instructions
-        .Where(instruction =>
-            instruction.Operation == CilOperation.StoreLocal &&
-            instruction.Operand is CilOperand.Index)
+        .Where(instruction => instruction.Operation == CilOperation.StoreLocal)
         .GroupBy(instruction => ((CilOperand.Index)instruction.Operand).Value)
         .ToImmutableDictionary(
             group => group.Key,
             group => group.ToImmutableArray());
-
-    private static bool IsStableLocal(
-        int localIndex,
-        ImmutableDictionary<int, ImmutableArray<CilInstruction>> stores,
-        ImmutableDictionary<int, int> blockByOffset,
-        ControlFlowGraphAnalysis analysis,
-        ImmutableHashSet<int> loop,
-        int preheader,
-        int preheaderTerminatorOffset)
-    {
-        if (!stores.TryGetValue(localIndex, out var localStores) ||
-            localStores.Length != 1)
-        {
-            return false;
-        }
-
-        var store = localStores[0];
-        var storeBlock = blockByOffset[store.Offset];
-        return !loop.Contains(storeBlock) &&
-            analysis.Dominators[preheader].Contains(storeBlock) &&
-            (storeBlock != preheader || store.Offset < preheaderTerminatorOffset);
-    }
-
-    private static bool TryResolvePreheader(
-        ControlFlowGraph graph,
-        ImmutableHashSet<int> loop,
-        out int header,
-        out int preheader)
-    {
-        var headers = loop
-            .Where(block => graph.Predecessors[block].Any(predecessor =>
-                !loop.Contains(predecessor)))
-            .ToArray();
-        if (headers.Length != 1)
-        {
-            header = default;
-            preheader = default;
-            return false;
-        }
-
-        header = headers[0];
-        var preheaders = graph.Predecessors[header]
-            .Where(predecessor => !loop.Contains(predecessor))
-            .ToArray();
-        if (preheaders.Length != 1 ||
-            graph.Successors[preheaders[0]].Length != 1 ||
-            graph.Successors[preheaders[0]][0] != header)
-        {
-            preheader = default;
-            return false;
-        }
-
-        preheader = preheaders[0];
-        return true;
-    }
-
-    private sealed record AddressUse(
-        int SourceLocalIndex,
-        FieldProjection Projection);
-
-    private sealed record AddressUseSnapshot(
-        ImmutableDictionary<int, AddressUse> Valid,
-        ImmutableHashSet<int> InvalidLocals);
 
     private readonly record struct ProjectionOccurrence(
         int AddressOffset,

@@ -114,7 +114,7 @@ internal sealed class BitCastCallRewriter(
 
     // The static class whose As reinterprets a Vector128 or Vector instantiation.
     private static string? Vector(CliTypeIdentity type) =>
-        type is { Shape: CliTypeShape.GenericInstantiation, ElementType.FullName: { } definition }
+        type is { Shape: CliTypeShape.GenericInstantiation, ElementType.CoreLibFullName: { } definition }
             ? definition switch
             {
                 "System.Runtime.Intrinsics.Vector128`1" => "System.Runtime.Intrinsics.Vector128",

@@ -112,7 +112,8 @@ public sealed class MethodDependencyResolverTests
             new FixedTypeDefinitionResolver([]),
             new UnusedTypeIdentityResolver(),
             new EmptyImplementedInterfaceResolver(),
-            new NullBaseTypeResolver());
+            new NullBaseTypeResolver(),
+            new ReducedArrayElementResolver(new FixedTypeDefinitionResolver([])));
 
         Assert.False(classifier.Classify(candidate, target).RequiresVariantMethodResolution);
     }
@@ -125,7 +126,8 @@ public sealed class MethodDependencyResolverTests
             new FixedTypeDefinitionResolver([]),
             new UnusedTypeIdentityResolver(),
             new EmptyImplementedInterfaceResolver(),
-            new NullBaseTypeResolver());
+            new NullBaseTypeResolver(),
+            new ReducedArrayElementResolver(new FixedTypeDefinitionResolver([])));
         var element = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
         var same = CliTypeIdentity.SzArray(element);
         var different = CliTypeIdentity.SzArray(

@@ -6,6 +6,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers;
 using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync;
 using NetWasm.TestInfrastructure;
+using NetWasm.Compiler.Metadata.RuntimeProvidedMembers.RuntimeAsync.Instances;
 
 namespace NetWasm.Compiler.Metadata.Tests.RuntimeAsync;
 
@@ -126,7 +127,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             MethodInstance = method,
             LocalSignatureTypes = problem == "reference" ? [integer] : [],
         };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -173,7 +174,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             new(10, 11, CilOperation.Return, new CilOperand.None()),
         ])
         { MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -210,7 +211,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             PinnedLocals = [0],
             MethodInstance = method,
         };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -295,7 +296,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             LocalSignatureTypes = [CliTypeIdentity.UnmanagedPointer(integer), modified],
             MethodInstance = method,
         };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -338,7 +339,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             LocalSignatureTypes = [parameter, typeParameter],
             MethodInstance = method,
         };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -383,7 +384,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             LocalSignatureTypes = [integer],
             MethodInstance = method,
         };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -419,7 +420,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             new(2, 3, CilOperation.Return, new CilOperand.None()),
         ])
         { MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([stub]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -442,7 +443,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         new SelfGuardedActivation(() => _members, new RuntimeAsyncCatchEmitter(() => _members)), new EntryGuardedBody());
 
     // The production direct calls: through a request, or at a separate body where the callee has one.
-    private RuntimeAsyncDirectSiteEmitter DirectSites() => new(() => _members, new Stubs([]), new SeparateRuntimeAsyncBodies());
+    private RuntimeAsyncDirectSiteEmitter DirectSites() => new(() => _members, new RuntimeAsyncBodyResolver(new Stubs([])), new SeparateRuntimeAsyncBodies());
 
     private sealed class Stubs(ImmutableArray<MethodDefinitionModel> stubs) : IMethodRepository
     {
@@ -500,7 +501,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                 new(6, 7, CilOperation.Return, new CilOperand.None())];
         }
         var body = new CilMethodBody(definition, 2, [], instructions) { MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -683,7 +684,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
         });
     }
 
-    private RuntimeAsyncBodyBuilder Builder(bool marksSuspendPaths = false) => new(() => _members, () => _frames,
+    private IRuntimeAsyncBodyBuilder Builder(bool marksSuspendPaths = false) => RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames,
         _definitions, new CilBodyLayout(), new Symbols(), new Stubs([]), _fields, new MetadataStackTypeResolver(_definitions),
         new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites(), marksSuspendPaths);
 
@@ -733,7 +734,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                 new(2, 3, CilOperation.Return, new CilOperand.None()),
             ];
         var body = new CilMethodBody(definition, 2, [], instructions) { MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields, new MetadataStackTypeResolver(_definitions), new NothingSuspends(), Guards(), DirectSites());
 
         var called = builder.Build(method, body).Instructions
@@ -778,7 +779,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             new(4, 5, CilOperation.Return, new CilOperand.None()),
         ])
         { MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -831,7 +832,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             new(4, 5, CilOperation.Return, new CilOperand.None()),
         ])
         { MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -892,7 +893,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             LocalSignatureTypes = [valueTask],
             MethodInstance = method,
         };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -909,7 +910,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
     [Fact]
     public void RejectsMissingArguments()
     {
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
         var definition = new MethodDefinitionModel(new(Assembly, 0x06000001), new(Assembly, 0x02000002), "M", true,
@@ -975,7 +976,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
             new CilExceptionRegion(kind, 1, 3, 4, 1, caught, null) { CatchTypeIdentity = caught is null ? null : exception },
             new CilExceptionRegion(kind, 1, 7, 8, 1, caught, null) { CatchTypeIdentity = caught is null ? null : exception });
         var body = new CilMethodBody(definition, 4, [], instructions) { ExceptionRegions = regions, MethodInstance = method };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 
@@ -1034,7 +1035,7 @@ public sealed class RuntimeAsyncBodyBuilderTests : IDisposable
                     NextOffset = instruction.NextOffset + 1,
                 })]
             };
-        var builder = new RuntimeAsyncBodyBuilder(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
+        var builder = RuntimeAsyncBodyBuilderFactory.Create(() => _members, () => _frames, _definitions, new CilBodyLayout(), new Symbols(),
             new Stubs([]), _fields,
             new MetadataStackTypeResolver(_definitions), new AnyRuntimeAsyncMethodMaySuspend(), Guards(), DirectSites());
 

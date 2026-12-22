@@ -46,10 +46,15 @@ internal interface IArrayElementAccessFinder
 
 // ldelem, stelem and ldelema of a primitive of 2, 4 or 8 bytes that the bounds proof covers, at `i`, `i + k` or
 // `i - k` with a constant k, of an array a local or argument holds that the loop does not store and nothing takes
-// the address of, loaded inside the loop with no branch into or out of the access.
-internal sealed class ArrayElementAccessFinder(IStackEffectResolver stack, IRuntimeIntrinsicRegistry intrinsics) : IArrayElementAccessFinder
+// the address of, loaded inside the loop with no branch into or out of the access. A store's value is read back by
+// IValueStartFinder and the index by ISequenceCounterIndexReader.
+internal sealed class ArrayElementAccessFinder(
+    IValueStartFinder values,
+    ISequenceCounterIndexReader indexes,
+    IRuntimeIntrinsicRegistry intrinsics) : IArrayElementAccessFinder
 {
-    private readonly IStackEffectResolver _stack = stack ?? throw new ArgumentNullException(nameof(stack));
+    private readonly IValueStartFinder _values = values ?? throw new ArgumentNullException(nameof(values));
+    private readonly ISequenceCounterIndexReader _indexes = indexes ?? throw new ArgumentNullException(nameof(indexes));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
 
     public ImmutableArray<ArrayElementAccess> Find(
@@ -66,6 +71,7 @@ internal sealed class ArrayElementAccessFinder(IStackEffectResolver stack, IRunt
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(addressed);
         var instructions = body.Instructions;
+        var sequence = new InstructionSequence(instructions);
         var written = Enumerable.Range(head, back - head)
             .Where(index => instructions[index].Operation is CilOperation.StoreLocal or CilOperation.StoreArgument)
             .Select(index => (instructions[index].Operation == CilOperation.StoreArgument, ((CilOperand.Index)instructions[index].Operand).Value))
@@ -88,20 +94,20 @@ internal sealed class ArrayElementAccessFinder(IStackEffectResolver stack, IRunt
                 continue;
             }
             // A store's value comes after its index.
-            var indexEnd = Previous(instructions, operation, head);
+            var indexEnd = sequence.Previous(operation, head);
             if (kind == ArrayElementAccessKind.Store)
             {
-                if (ValueStart(instructions, indexEnd, head) is not { } valueStart) continue;
-                indexEnd = Previous(instructions, valueStart, head);
+                if (_values.Find(instructions, indexEnd, head) is not { } valueStart) continue;
+                indexEnd = sequence.Previous(valueStart, head);
             }
             // A versioned loop's copy marks the index (ldloc array; call InBoundsIndex.Of): the mark goes with the index.
             var markEnd = indexEnd;
             if (IsMark(instructions[indexEnd]))
             {
-                indexEnd = Previous(instructions, Previous(instructions, indexEnd, head), head);
+                indexEnd = sequence.Previous(sequence.Previous(indexEnd, head), head);
             }
-            if (Index(instructions, indexEnd, head, counter) is not var (indexStart, offset)) continue;
-            var array = Previous(instructions, indexStart, head);
+            if (_indexes.Read(sequence, indexEnd, head, counter) is not var (indexStart, offset)) continue;
+            var array = sequence.Previous(indexStart, head);
             if (array < head || Variable(instructions[array]) is not { } variable || written.Contains(variable) ||
                 addressed.Contains(variable) ||
                 Enumerable.Range(array + 1, operation - array).Any(next => layout.Sources.ContainsKey(next) ||
@@ -112,49 +118,6 @@ internal sealed class ArrayElementAccessFinder(IStackEffectResolver stack, IRunt
             accesses.Add(new(array, indexStart, markEnd, operation, offset, kind.Value, element, variable));
         }
         return accesses.ToImmutable();
-    }
-
-    // The first instruction of the one value that ends at end, or null where the stack effects do not say.
-    private int? ValueStart(ImmutableArray<CilInstruction> instructions, int end, int head)
-    {
-        var need = 1;
-        for (var index = end; index >= head; index--)
-        {
-            if (instructions[index].Operation == CilOperation.Nop) continue;
-            if (_stack.Resolve(instructions[index]) is not var (pops, pushes)) return null;
-            need -= pushes;
-            if (need < 0) return null;
-            need += pops;
-            if (need == 0) return index;
-        }
-        return null;
-    }
-
-    // The counter, or the counter plus or minus a constant k, ending at end: its first instruction and the offset;
-    // null otherwise.
-    private static (int Start, int Offset)? Index(ImmutableArray<CilInstruction> instructions, int end, int head, int counter)
-    {
-        if (end < head) return null;
-        if (instructions[end] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } })
-        {
-            return local == counter ? (end, 0) : null;
-        }
-        if (instructions[end].Operation is not (CilOperation.Add or CilOperation.Subtract)) return null;
-        var constant = Previous(instructions, end, head);
-        var load = Previous(instructions, constant, head);
-        return load >= head &&
-            instructions[constant] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: > int.MinValue and var k } } &&
-            instructions[load] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var read } } && read == counter
-            ? (load, instructions[end].Operation == CilOperation.Add ? k : -k)
-            : null;
-    }
-
-    // The instruction before index, past any nops, or one before first when there is none.
-    private static int Previous(ImmutableArray<CilInstruction> instructions, int index, int first)
-    {
-        do index--;
-        while (index >= first && instructions[index].Operation == CilOperation.Nop);
-        return index;
     }
 
     private static (bool Argument, int Index)? Variable(CilInstruction instruction) => instruction switch

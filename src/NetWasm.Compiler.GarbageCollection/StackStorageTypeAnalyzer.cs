@@ -16,7 +16,8 @@ public sealed class StackStorageTypeAnalyzer(
     IFieldRepository fields,
     IMethodRepository methods,
     IValueLayoutProvider layouts,
-    IStackStorageContinuationAnalyzer continuations) : IStackStorageTypeAnalyzer
+    IStackStorageContinuationAnalyzer continuations,
+    IExceptionalTransferClassifier transfers) : IStackStorageTypeAnalyzer
 {
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
@@ -24,6 +25,8 @@ public sealed class StackStorageTypeAnalyzer(
     private readonly IValueLayoutProvider _layouts = layouts ?? throw new ArgumentNullException(nameof(layouts));
     private readonly IStackStorageContinuationAnalyzer _continuations =
         continuations ?? throw new ArgumentNullException(nameof(continuations));
+    private readonly IExceptionalTransferClassifier _transfers = transfers ??
+        throw new ArgumentNullException(nameof(transfers));
 
     public StackStorageAnalysis Analyze(ManagedMethodBody method)
     {
@@ -95,7 +98,7 @@ public sealed class StackStorageTypeAnalyzer(
         var initialLocals = method.Body.LocalSignatureTypes.Where((_, local) => slots[local] >= 0).Select(type =>
         {
             var closed = type.Substitute(method.Method.DeclaringType.TypeArguments, method.Method.MethodArguments);
-            while (closed.Shape == CliTypeShape.Modified) closed = closed.ElementType!;
+            closed = closed.Unmodified();
             // A local of address kind has an address type: the decoder takes a local's kind from its type.
             return new StorageIdentity(closed, false, false, [closed.ElementType!],
                 closed.ElementType!.StackKind != CliValueKind.ManagedAddress);
@@ -131,7 +134,7 @@ public sealed class StackStorageTypeAnalyzer(
                 var instruction = block.Instructions[index];
                 result[instruction.Offset] = [.. stack.Select(Describe)];
                 localResult[instruction.Offset] = localStorage ??= new(localSlots, [.. locals.Select(Describe)]);
-                if (CilSafepointClassifier.MayTransferControlExceptionally(instruction))
+                if (_transfers.MayTransfer(instruction))
                 {
                     foreach (var successor in flow.Exceptional[blockIndex])
                     {
@@ -323,7 +326,7 @@ public sealed class StackStorageTypeAnalyzer(
                     ? instance.DeclaringType.IsValueType
                         ? CliTypeIdentity.ManagedByReference(instance.DeclaringType)
                         : instance.DeclaringType
-                    : instance.Signature.ParameterSignatureTypes[argument - (instance.Definition.IsStatic ? 0 : 1)];
+                    : instance.Signature.ParameterSignatureTypes[argument - instance.FirstParameterArgument];
                 break;
             case CilOperation.LoadLocal:
             case CilOperation.LoadLocalAddress:
@@ -369,10 +372,7 @@ public sealed class StackStorageTypeAnalyzer(
                 return null;
         }
         type = type.Substitute(instance.DeclaringType.TypeArguments, instance.MethodArguments);
-        while (type.Shape == CliTypeShape.Modified)
-        {
-            type = type.ElementType!;
-        }
+        type = type.Unmodified();
         return instruction.Operation is CilOperation.LoadArgumentAddress or CilOperation.LoadLocalAddress or
             CilOperation.LoadFieldAddress or CilOperation.LoadStaticFieldAddress or CilOperation.Unbox or
             CilOperation.LoadArrayElementAddress or CilOperation.LoadRectangularArrayElementAddress

@@ -15,15 +15,17 @@ namespace NetWasm.Compiler.Analysis.Loops;
 internal sealed class ReadHoistingMethod
 {
     internal ReadHoistingMethod(CilMethodBody body, MethodBranchLayout layout, IFieldLoadEffects effects, bool[] handlers,
-        ISkippableLoopInstructionFinder skippable)
+        HashSet<Slot> exposed, ISkippableLoopInstructionFinder skippable, ISlotDeclaredTypeReader slots)
     {
         Body = body;
         Layout = layout;
         Effects = effects;
         Instructions = body.Instructions;
+        Sequence = new(Instructions);
         var instructions = Instructions;
         _handlers = handlers;
         _skippable = skippable;
+        _slots = slots;
         ExceptionEntries = body.ExceptionRegions
             .SelectMany(static region => (int?[])(region.Kind switch
             {
@@ -33,7 +35,7 @@ internal sealed class ReadHoistingMethod
             }))
             .OfType<int>()
             .ToHashSet();
-        Exposed = [.. ExposedSlots.Of(instructions)];
+        Exposed = exposed;
         Addressed = instructions
             .Where(static instruction => instruction.Operation is CilOperation.LoadFieldAddress or CilOperation.LoadStaticFieldAddress)
             .Select(static instruction => CilOperands.FieldKey(instruction.Operand))
@@ -44,12 +46,15 @@ internal sealed class ReadHoistingMethod
     internal MethodBranchLayout Layout { get; }
     internal IFieldLoadEffects Effects { get; }
     internal ImmutableArray<CilInstruction> Instructions { get; }
+    // The instructions read past nops.
+    internal InstructionSequence Sequence { get; }
     internal HashSet<int> ExceptionEntries { get; }
     internal HashSet<Slot> Exposed { get; }
     internal HashSet<EntityKey> Addressed { get; }
 
     private readonly bool[] _handlers;
     private readonly ISkippableLoopInstructionFinder _skippable;
+    private readonly ISlotDeclaredTypeReader _slots;
     private readonly Dictionary<int, bool[]> _rare = [];
 
     // Whether an iteration that goes on may skip the instruction.
@@ -67,23 +72,10 @@ internal sealed class ReadHoistingMethod
 
     private LoopInvariantReadHoister.SameInstructions? _sameRuns;
 
-    // The slot's declared type. `this` of an instance method is the type that declares the method, as the body's method
-    // instance names it: an instance of a class, or the address of a struct; undeclared where the body names no instance.
-    internal CliTypeIdentity? SlotType(Slot slot) =>
-        slot == (true, 0) && !Body.Method.IsStatic
-            ? Body.MethodInstance?.DeclaringType is { } declaring
-                ? declaring.IsValueType ? CliTypeIdentity.ManagedByReference(declaring) : declaring
-                : null
-            : SlotTypes.Of(Body, slot);
+    // The slot's declared type (ISlotDeclaredTypeReader).
+    internal CliTypeIdentity? SlotType(Slot slot) => _slots.Read(Body, slot);
 
     // A volatile static read keeps its place (unaligned. cannot prefix one). A loop's reads follow its entry jump, so
     // an instruction comes before each.
     internal bool Volatile(int index) => Instructions[index - 1].Operation == CilOperation.Volatile;
-
-    internal int NextAfterNops(int index)
-    {
-        var next = index + 1;
-        while (next < Instructions.Length && Instructions[next].Operation == CilOperation.Nop) next++;
-        return next;
-    }
 }

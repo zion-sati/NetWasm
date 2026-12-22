@@ -18,10 +18,12 @@ namespace NetWasm.Compiler.Analysis.Arrays;
 // proves nothing.
 internal sealed class InBoundsIndexAccessPlanner(
     IStackValueOriginAnalysis origins,
-    IRuntimeIntrinsicRegistry intrinsics) : IArrayBoundsCheckEliminationPlanner
+    IRuntimeIntrinsicRegistry intrinsics,
+    IAddressTakenVariableFinder addressTaken) : IArrayBoundsCheckEliminationPlanner
 {
     private readonly IStackValueOriginAnalysis _origins = origins ?? throw new ArgumentNullException(nameof(origins));
     private readonly IRuntimeIntrinsicRegistry _intrinsics = intrinsics ?? throw new ArgumentNullException(nameof(intrinsics));
+    private readonly IAddressTakenVariableFinder _addressTaken = addressTaken ?? throw new ArgumentNullException(nameof(addressTaken));
 
     private readonly record struct Slot(bool IsArgument, int Index);
 
@@ -32,11 +34,7 @@ internal sealed class InBoundsIndexAccessPlanner(
         var instructions = graph.MethodBody.Instructions;
         if (!instructions.Any(IsMark)) return [];
         var values = _origins.Analyze(controlFlow);
-        var exposed = instructions
-            .Where(static instruction => instruction.Operation is CilOperation.LoadLocalAddress or CilOperation.LoadArgumentAddress)
-            .Select(static instruction => new Slot(instruction.Operation == CilOperation.LoadArgumentAddress,
-                ((CilOperand.Index)instruction.Operand).Value))
-            .ToHashSet();
+        var exposed = _addressTaken.Find(instructions);
         var indices = new Dictionary<int, int>(instructions.Length);
         for (var index = 0; index < instructions.Length; index++) indices[instructions[index].Offset] = index;
         var blockOf = new int[instructions.Length];
@@ -63,7 +61,7 @@ internal sealed class InBoundsIndexAccessPlanner(
                 values.Producer(mark, markStack.Length - 1) is not { } markedLoad ||
                 Loaded(instructions[arrayLoad]) is not { } slot ||
                 Loaded(instructions[markedLoad]) != slot ||
-                exposed.Contains(slot) ||
+                exposed.Contains((slot.IsArgument, slot.Index)) ||
                 blockOf[arrayLoad] != blockOf[markedLoad] ||
                 StoredBetween(instructions, slot, Math.Min(arrayLoad, markedLoad), Math.Max(arrayLoad, markedLoad)))
             {

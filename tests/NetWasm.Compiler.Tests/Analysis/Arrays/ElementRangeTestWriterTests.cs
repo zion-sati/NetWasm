@@ -82,9 +82,9 @@ public sealed class ElementRangeTestWriterTests
     public void SumsInLongs()
     {
         var test = new ElementRangeTestWriter().Write(Below with { HighestOffset = int.MaxValue }, null,
-            [new ElementRun(Argument(0), 0, CountedElementAccessFinder.MaximumOffset)]);
+            [new ElementRun(Argument(0), 0, CountedIndexReader.MaximumOffset)]);
 
-        Assert.Contains($"LoadInt64 {(long)int.MaxValue + CountedElementAccessFinder.MaximumOffset + 1}", Text(test.Failure));
+        Assert.Contains($"LoadInt64 {(long)int.MaxValue + CountedIndexReader.MaximumOffset + 1}", Text(test.Failure));
     }
 
     [Fact]

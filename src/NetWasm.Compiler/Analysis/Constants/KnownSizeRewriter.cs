@@ -64,7 +64,7 @@ internal sealed class KnownSizeRewriter(ICalledMethodResolver calledMethods, int
         "primitive:char" or "primitive:i2" or "primitive:u2" => 2,
         "primitive:i4" or "primitive:u4" or "primitive:f4" => 4,
         "primitive:i8" or "primitive:u8" or "primitive:f8" => 8,
-        _ when type is { Shape: CliTypeShape.GenericInstantiation, ElementType.FullName: { } vector } => vector switch
+        _ when type is { Shape: CliTypeShape.GenericInstantiation, ElementType.CoreLibFullName: { } vector } => vector switch
         {
             "System.Runtime.Intrinsics.Vector64`1" => 8,
             "System.Runtime.Intrinsics.Vector128`1" or "System.Numerics.Vector`1" => 16,

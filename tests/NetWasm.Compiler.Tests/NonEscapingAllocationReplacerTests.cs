@@ -182,7 +182,7 @@ public sealed class NonEscapingAllocationReplacerTests
     {
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(), Validator(), program, program, program, program, program,
-            new StackValueConsumerFinder(new StackEffectResolver(program)), enabled: true);
+            new StackValueConsumerFinder(new StackEffectResolver(program)), new NonFallthroughEntryFinder(), enabled: true);
     }
 
     private static ITypedStackValidator Validator()

@@ -29,9 +29,10 @@ internal sealed class DefaultComparerSelector(
     ITypeDefinitionResolver typeDefinitions,
     ITypeFinder types,
     ISymbolFormatter symbols,
-    ITypeRelationshipClassifier relationships) : IDefaultComparerSelector
+    ITypeRelationshipClassifier relationships,
+    INullableTypeResolver nullableTypes) : IDefaultComparerSelector
 {
-    private readonly NullableTypeResolver _nullableTypes = new();
+    private readonly INullableTypeResolver _nullableTypes = nullableTypes ?? throw new ArgumentNullException(nameof(nullableTypes));
     private readonly ITypeDefinitionResolver _typeDefinitions = typeDefinitions ?? throw new ArgumentNullException(nameof(typeDefinitions));
     private readonly ITypeFinder _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly ISymbolFormatter _symbols = symbols ?? throw new ArgumentNullException(nameof(symbols));

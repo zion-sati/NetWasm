@@ -694,7 +694,7 @@ public sealed class ReturnBufferLocalFinderTests
     private static ReturnBufferLocalFinder Finder(CliTypeIdentity? read = null)
     {
         var fixture = new Fixture(read ?? Pub);
-        var uses = new ReturnBufferAddressUseClassifier(new FieldByteRangeReader(fixture, fixture));
+        var uses = new ReturnBufferAddressUseClassifier(new InstanceFieldPlaceReader(fixture, fixture));
         return new ReturnBufferLocalFinder(new ReturnedLocalReader(fixture, fixture, fixture),
             new ReturnedLocalFillProver(new InstructionStackEffectResolver(fixture), uses, fixture));
     }

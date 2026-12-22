@@ -27,8 +27,17 @@ public sealed class TimeZoneSourcePathResolver : ITimeZoneSourcePathResolver
 {
     private readonly string _packageRoot;
     private readonly IPinnedPlatformAssetPathResolver _assets;
+    private readonly IJavaScriptClosureIntegrityVerifier _closures;
 
     public TimeZoneSourcePathResolver(string packageRoot, IPinnedPlatformAssetPathResolver assets)
+        : this(packageRoot, assets, JavaScriptClosureIntegrityVerifierFactory.Create())
+    {
+    }
+
+    internal TimeZoneSourcePathResolver(
+        string packageRoot,
+        IPinnedPlatformAssetPathResolver assets,
+        IJavaScriptClosureIntegrityVerifier closures)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(packageRoot);
         if (!Path.IsPathFullyQualified(packageRoot))
@@ -40,12 +49,13 @@ public sealed class TimeZoneSourcePathResolver : ITimeZoneSourcePathResolver
 
         _packageRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(packageRoot));
         _assets = assets ?? throw new ArgumentNullException(nameof(assets));
+        _closures = closures ?? throw new ArgumentNullException(nameof(closures));
     }
 
     public TimeZoneSourcePaths Resolve()
     {
         var integrity = _assets.Resolve(ToolchainPlatformAssetIds.TimeZoneClosureIntegrity);
-        JavaScriptClosureIntegrityVerifier.Verify(
+        _closures.Verify(
             _packageRoot,
             Path.GetRelativePath(_packageRoot, integrity.AbsolutePath),
             allowBundleCommand: false,

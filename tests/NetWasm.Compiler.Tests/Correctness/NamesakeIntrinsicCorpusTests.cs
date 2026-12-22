@@ -12,8 +12,10 @@ namespace NetWasm.Compiler.Tests.Correctness;
 // Against desktop .NET 11 at every level, each namesake doing what CoreLib's would not: Math.Sqrt (which counts its
 // calls), MathF.Abs, BitOperations.PopCount, BitConverter.DoubleToInt64Bits, Unsafe.SizeOf, Math.Max in a reduction
 // loop (the smaller), Unsafe.Add in an elementwise loop (no offset), Unsafe.BitCast (default), Unsafe.As of a local
-// (throws), MemoryExtensions.SequenceEqual of literal bytes (always equal) and SpanHelpers.Memmove of a known length
-// (copies nothing).
+// (throws), MemoryExtensions.SequenceEqual of literal bytes (always equal), SpanHelpers.Memmove of a known length
+// (copies nothing) and Vector128, whose Create keeps its value in the first lane only whose GetElement counts from the
+// last and whose struct is 24 bytes, with an elementwise loop beside it that the compiler vectorizes with CoreLib's own
+// Vector128.
 public sealed class NamesakeIntrinsicCorpusTests(CorrectnessTestRunner runner)
 {
     [Theory]
@@ -26,7 +28,7 @@ public sealed class NamesakeIntrinsicCorpusTests(CorrectnessTestRunner runner)
             "NamesakeIntrinsicCorpus",
             "NetWasm.Correctness.NamesakeIntrinsic",
             Source,
-            [.. Enumerable.Range(0, 11)])
+            [.. Enumerable.Range(0, 14)])
         {
             Optimization = optimization,
             ExecuteOptimizedWasm = optimization != FinalWasmOptimization.None,
@@ -81,6 +83,27 @@ public sealed class NamesakeIntrinsicCorpusTests(CorrectnessTestRunner runner)
             }
         }
 
+        namespace System.Runtime.Intrinsics
+        {
+            public struct Vector128<T> where T : struct
+            {
+                public T First;
+                public T Second;
+                public long Third;
+                public long Fourth;
+            }
+
+            public static class Vector128
+            {
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static Vector128<T> Create<T>(T value) where T : struct => new() { First = value, Third = 7, Fourth = 11 };
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                public static T GetElement<T>(this Vector128<T> vector, int index) where T : struct =>
+                    index == 0 ? vector.Second : vector.First;
+            }
+        }
+
         namespace System.Numerics
         {
             public static class BitOperations
@@ -128,6 +151,9 @@ public sealed class NamesakeIntrinsicCorpusTests(CorrectnessTestRunner runner)
                         8 => Viewed(input),
                         9 => System.MemoryExtensions.SequenceEqual<byte>("abc"u8, "abd"u8) ? 1 : 2,
                         10 => Moved(input),
+                        11 => Laned(input),
+                        12 => Scaled(input),
+                        13 => Sized(input),
                         _ => throw new System.ArgumentOutOfRangeException(nameof(input)),
                     };
                     return result * 100 + System.Math.Calls;
@@ -181,6 +207,33 @@ public sealed class NamesakeIntrinsicCorpusTests(CorrectnessTestRunner runner)
                     var target = new byte[8];
                     System.SpanHelpers.Memmove(ref target[0], ref source[0], 8);
                     return target[3] + input;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Laned(int input)
+                {
+                    var vector = System.Runtime.Intrinsics.Vector128.Create(input + 3);
+                    return System.Runtime.Intrinsics.Vector128.GetElement(vector, 0) * 10 + System.Runtime.Intrinsics.Vector128.GetElement(vector, 1) +
+                        (int)(vector.Third * 100 + vector.Fourth * 1000);
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Sized(int input)
+                {
+                    var items = new System.Runtime.Intrinsics.Vector128<int>[3 + input % 2];
+                    return System.Runtime.InteropServices.MemoryMarshal.AsBytes(new System.Span<System.Runtime.Intrinsics.Vector128<int>>(items)).Length;
+                }
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Scaled(int input)
+                {
+                    var source = new int[64];
+                    var target = new int[64];
+                    for (var i = 0; i < source.Length; i++) source[i] = i * 3 + input;
+                    for (var i = 0; i < source.Length; i++) target[i] = source[i] * 5 + 1;
+                    var sum = 0;
+                    foreach (var value in target) sum = sum * 31 + value;
+                    return sum;
                 }
 
                 public static int Trace() => 0;

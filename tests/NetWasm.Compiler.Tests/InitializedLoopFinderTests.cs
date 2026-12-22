@@ -18,7 +18,7 @@ public sealed class InitializedLoopFinderTests
     {
         var (method, header) = Method(code => Read(code, LoopFixture.InitializedField).Loop(0, static inner => inner));
 
-        var found = new InitializedLoopFinder(Program).Find(method, Needs(header, Key(LoopFixture.InitializedField)));
+        var found = new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program)).Find(method, Needs(header, Key(LoopFixture.InitializedField)));
 
         Assert.Equal([header], found);
     }
@@ -28,7 +28,7 @@ public sealed class InitializedLoopFinderTests
     {
         var (method, header) = Method(code => code.Loop(0, static inner => Read(inner, LoopFixture.InitializedField)));
 
-        Assert.Empty(new InitializedLoopFinder(Program).Find(method, Needs(header, Key(LoopFixture.InitializedField))));
+        Assert.Empty(new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program)).Find(method, Needs(header, Key(LoopFixture.InitializedField))));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class InitializedLoopFinderTests
         var (method, header) = Method(code => Read(code.Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfFalse, "skip"),
             LoopFixture.InitializedField).Label("skip").Loop(0, static inner => inner));
 
-        Assert.Empty(new InitializedLoopFinder(Program).Find(method, Needs(header, Key(LoopFixture.InitializedField))));
+        Assert.Empty(new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program)).Find(method, Needs(header, Key(LoopFixture.InitializedField))));
     }
 
     // The header's own access runs at the start of each iteration, not before the loop.
@@ -51,7 +51,7 @@ public sealed class InitializedLoopFinderTests
             .Local(CilOperation.LoadLocal, 0).Op(CilOperation.LoadInt32, 10).Branch(CilOperation.BranchIfLessThanSigned, "start"));
 
         Assert.Contains(LoopFixture.IndexOf(method.Body, CilOperation.LoadStaticField), method.Indices(header));
-        Assert.Empty(new InitializedLoopFinder(Program).Find(method, Needs(header, Key(LoopFixture.InitializedField))));
+        Assert.Empty(new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program)).Find(method, Needs(header, Key(LoopFixture.InitializedField))));
     }
 
     [Fact]
@@ -59,7 +59,7 @@ public sealed class InitializedLoopFinderTests
     {
         var (method, header) = Method(code => Read(code, LoopFixture.InitializedField).Loop(0, static inner => inner));
 
-        var found = new InitializedLoopFinder(Program).Find(method,
+        var found = new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program)).Find(method,
             Needs(header, Key(LoopFixture.InitializedField), Key(LoopFixture.PlainField)));
 
         Assert.Empty(found);
@@ -70,24 +70,28 @@ public sealed class InitializedLoopFinderTests
     {
         var (method, _) = Method(code => code.Loop(0, static inner => inner));
 
-        Assert.Empty(new InitializedLoopFinder(Program).Find(method, new Dictionary<int, IReadOnlySet<(EntityKey, CliTypeIdentity?)>>()));
+        Assert.Empty(new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program)).Find(method, new Dictionary<int, IReadOnlySet<(EntityKey, CliTypeIdentity?)>>()));
     }
 
     [Fact]
     public void NullArgumentsThrow()
     {
         var (method, header) = Method(code => code.Loop(0, static inner => inner));
-        var finder = new InitializedLoopFinder(Program);
+        var finder = new InitializedLoopFinder(new StaticFieldAccessClassifier(), new StaticFieldOwnerReader(Program));
 
         Assert.Throws<ArgumentNullException>(() => finder.Find(null!, Needs(header)));
         Assert.Throws<ArgumentNullException>(() => finder.Find(method, null!));
+        Assert.Equal("accesses", Assert.Throws<ArgumentNullException>(() =>
+            new InitializedLoopFinder(null!, new StaticFieldOwnerReader(Program))).ParamName);
+        Assert.Equal("owners", Assert.Throws<ArgumentNullException>(() =>
+            new InitializedLoopFinder(new StaticFieldAccessClassifier(), null!)).ParamName);
     }
 
     private static CilBuilder Read(CilBuilder code, EntityKey field) =>
         code.Op(CilOperation.LoadStaticField, new CilOperand.Entity(field)).Op(CilOperation.Pop);
 
-    private static (EntityKey, CliTypeIdentity?) Key(EntityKey field) => StaticFieldInitializationClassifier
-        .Owner(new CilInstruction(0, 1, CilOperation.LoadStaticField, new CilOperand.Entity(field)), Program).InitializationKey;
+    private static (EntityKey, CliTypeIdentity?) Key(EntityKey field) => new StaticFieldOwnerReader(Program)
+        .Read(new CilInstruction(0, 1, CilOperation.LoadStaticField, new CilOperand.Entity(field))).InitializationKey;
 
     private static Dictionary<int, IReadOnlySet<(EntityKey, CliTypeIdentity?)>> Needs(int header, params (EntityKey, CliTypeIdentity?)[] keys) =>
         new() { [header] = keys.ToHashSet() };

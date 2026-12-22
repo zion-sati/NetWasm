@@ -19,7 +19,8 @@ public sealed class ArrayElementAccessFinderTests
     private static readonly CliTypeIdentity Byte = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
     private static readonly MethodInstanceModel Mark = Method(1);
     private static readonly MethodInstanceModel Unknown = Method(2);
-    private static readonly ArrayElementAccessFinder Finder = new(new Stack(), new Intrinsics());
+    private static readonly ArrayElementAccessFinder Finder = new(new ValueStartFinder(new Stack()), new SequenceCounterIndexReader(),
+        new Intrinsics());
 
     private static (CilOperation, CilOperand) Element(CilOperation operation, CliTypeIdentity element) =>
         (operation, new CilOperand.TypeIdentity(element));
@@ -44,7 +45,7 @@ public sealed class ArrayElementAccessFinderTests
                 or CilOperation.LoadArrayElementAddress && !unproven.Contains(instruction.Offset))
             .Select(instruction => instruction.Offset);
         var proof = new ArrayBoundsProof(body.Instructions, body.Locals, body.LocalSignatureTypes, [.. accesses]);
-        return Finder.Find(body, proof, new MethodBranchLayoutReader().Read(body), 1, back, 0, addressed ?? []);
+        return Finder.Find(body, proof, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body), 1, back, 0, addressed ?? []);
     }
 
     [Fact]
@@ -147,11 +148,13 @@ public sealed class ArrayElementAccessFinderTests
     {
         var (body, back) = Loop([Op(CilOperation.Nop)]);
         var proof = new ArrayBoundsProof(body.Instructions, body.Locals, body.LocalSignatureTypes, []);
-        var layout = new MethodBranchLayoutReader().Read(body);
+        var layout = new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(body);
         ImmutableHashSet<(bool, int)> addressed = [];
 
-        Assert.Throws<ArgumentNullException>(() => new ArrayElementAccessFinder(null!, new Intrinsics()));
-        Assert.Throws<ArgumentNullException>(() => new ArrayElementAccessFinder(new Stack(), null!));
+        Assert.Throws<ArgumentNullException>(() => new ArrayElementAccessFinder(null!, new SequenceCounterIndexReader(), new Intrinsics()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayElementAccessFinder(new ValueStartFinder(new Stack()), null!, new Intrinsics()));
+        Assert.Throws<ArgumentNullException>(() => new ArrayElementAccessFinder(new ValueStartFinder(new Stack()),
+            new SequenceCounterIndexReader(), null!));
         Assert.Throws<ArgumentNullException>(() => Finder.Find(null!, proof, layout, 1, back, 0, addressed));
         Assert.Throws<ArgumentNullException>(() => Finder.Find(body, null!, layout, 1, back, 0, addressed));
         Assert.Throws<ArgumentNullException>(() => Finder.Find(body, proof, null!, 1, back, 0, addressed));

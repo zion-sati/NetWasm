@@ -19,14 +19,14 @@ public sealed class LocalAddressDereferenceFolderTests
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity UInt64 = CliTypeIdentity.Primitive("u8", CliValueKind.I8);
     private static readonly CliTypeIdentity Vector = CliTypeIdentity.GenericInstantiation(
-        CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Int32]);
+        CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Int32]);
     private static readonly CliTypeIdentity Other = CliTypeIdentity.Named(Assembly, "Fixture", "Other", isValueType: true);
     private static readonly CliTypeIdentity Shape = CliTypeIdentity.Named(Assembly, "Fixture", "Shape", isValueType: false);
     private static readonly CliTypeIdentity Text = CliTypeIdentity.Named(Assembly, "Fixture", "Text", isValueType: false);
     private static readonly CliTypeIdentity Single = CliTypeIdentity.Primitive("f4", CliValueKind.F4);
-    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
-    private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
-    private static readonly CliTypeIdentity Vector3 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector3", isValueType: true);
+    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector4", isValueType: true);
+    private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector2", isValueType: true);
+    private static readonly CliTypeIdentity Vector3 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector3", isValueType: true);
 
     public static TheoryData<CliTypeIdentity, CilOperation> Zeros() => new()
     {
@@ -734,11 +734,15 @@ public sealed class LocalAddressDereferenceFolderTests
         var stacks = new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program);
         var matchers = Matchers(program);
         var origins = new StackValueOriginAnalysis();
+        var variables = new AddressedVariableReader(new SlotDeclaredTypeReader(new ArgumentTypeReader()));
+        var narrowing = new NarrowingConversionSelector();
 
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(null!, stacks, matchers, origins, true));
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, null!, matchers, origins, true));
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, null!, origins, true));
-        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, matchers, null!, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(null!, stacks, matchers, origins, variables, narrowing, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, null!, matchers, origins, variables, narrowing, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, null!, origins, variables, narrowing, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, matchers, null!, variables, narrowing, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, matchers, origins, null!, narrowing, true));
+        Assert.Throws<ArgumentNullException>(() => new LocalAddressDereferenceFolder(graphs, stacks, matchers, origins, variables, null!, true));
     }
 
     private static LocalAddressDereferenceFolder Folder() => Folder(Matchers(new Program()));
@@ -748,7 +752,8 @@ public sealed class LocalAddressDereferenceFolderTests
         var program = new Program();
         return new(new ControlFlowGraphBuilderFactory().Create(),
             new TypedStackValidatorFactory(new StackTypeCompatibilityValidator()).Create(program, program, program),
-            matchers, new StackValueOriginAnalysis(), enabled: true);
+            matchers, new StackValueOriginAnalysis(), new AddressedVariableReader(new SlotDeclaredTypeReader(new ArgumentTypeReader())),
+            new NarrowingConversionSelector(), enabled: true);
     }
 
     private static AddressedVariableAccessMatcherRegistry Matchers(Program program) =>

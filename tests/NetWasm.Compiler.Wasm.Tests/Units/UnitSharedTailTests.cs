@@ -23,7 +23,7 @@ public sealed class UnitSharedTailTests
         var tail = encoded.AsSpan(UnitAnswerCodec.TailStart(first.Kind, encoded));
 
         Assert.Equal(1, Occurrences(bytes, tail));
-        using var segment = UnitSegment.Over(1, new PinnedUnitSegmentMemory(Pinned(bytes)))!;
+        using var segment = UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(Pinned(bytes)))!;
         Assert.Equal(encoded, segment.Query(0).Value.ToArray());
         Assert.Equal(Encode(second), segment.Query(1).Value.ToArray());
         Assert.NotEqual(encoded, Encode(second));
@@ -223,7 +223,7 @@ public sealed class UnitSharedTailTests
         var value = BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(row + 32));
         BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(row + 32), (value & 0xFFFFFFFFL) | (4L << 32));
 
-        using var segment = UnitSegment.Over(1, new PinnedUnitSegmentMemory(Pinned(bytes)))!;
+        using var segment = UnitSegmentReader.Read(1, new PinnedUnitSegmentMemory(Pinned(bytes)))!;
         Assert.Throws<InvalidDataException>(() => segment.Query(0));
     }
 

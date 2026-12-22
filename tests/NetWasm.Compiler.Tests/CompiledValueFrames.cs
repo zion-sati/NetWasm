@@ -43,7 +43,7 @@ internal static class CompiledValueFrames
                 values, CreateInstanceFields(layouts)),
             new SimdValueFrameSlotAlignmentResolver()).Create(structured);
         var planner = Assert.IsAssignableFrom<ITerminalBranchValueFramePlanner>(
-            new TerminalBranchValueFramePlanner(new ArgumentSignatureTypeResolver(identities)));
+            TerminalBranchValueFramePlannerFactory.Create(new ArgumentSignatureTypeResolver(identities)));
         return (layout, planner.Plan(structured, layout, roots, copyTails: true));
     }
 }

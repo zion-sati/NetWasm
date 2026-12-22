@@ -66,7 +66,8 @@ public sealed class InstanceConstructorFieldFlowTests
 
     private sealed class Steps : IInstanceConstructorStepFactory
     {
-        public IConstructorInstructionStep Made { get; } = new InstanceConstructorStep(new InstanceConstructorStepTests.Fields(), _ => null, _ => true);
+        public IConstructorInstructionStep Made { get; } = new InstanceConstructorStep(new InstanceConstructorStepTests.Fields(),
+            new ConstructorFieldAccessRecorder(), new ConstructorEscapeRecorder(new UnsetFieldFailer()), new ConstructorCallReader(), _ => null, _ => true);
 
         public Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?>? Chained { get; private set; }
 

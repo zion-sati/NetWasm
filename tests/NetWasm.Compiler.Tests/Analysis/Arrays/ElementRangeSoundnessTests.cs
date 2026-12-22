@@ -121,30 +121,30 @@ public sealed class ElementRangeSoundnessTests
     {
         foreach (var step in new[] { 1, 2, 3 })
         {
-            yield return new($"i < n, step {step}", new BoundedCounterConditionReader(new StandaloneExpressionClassifier()),
+            yield return new($"i < n, step {step}", new BoundedCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()),
                 Loop([Read(), .. Rising(step)], [Load(Counter), Argument(BoundArgument), Back(CilOperation.BranchIfLessThanSigned)]), null,
                 step == 1);
         }
         foreach (var step in new[] { 1, 2 })
         {
-            yield return new($"i <= n, step {step}", new InclusiveCounterConditionReader(new StandaloneExpressionClassifier()),
+            yield return new($"i <= n, step {step}", new InclusiveCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.Rising()),
                 Loop([Read(), .. Rising(step)], [Load(Counter), Argument(BoundArgument), Back(CilOperation.BranchIfLessThanOrEqualSigned)]),
                 null, step == 1);
-            yield return new($"i >= n falling, step {step}", new DescendingCounterConditionReader(new StandaloneExpressionClassifier()),
+            yield return new($"i >= n falling, step {step}", new DescendingCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.FallingBeforeCondition()),
                 Loop([Read(), .. Falling(step)], [Load(Counter), Argument(BoundArgument), Back(CilOperation.BranchIfGreaterThanOrEqualSigned)]),
                 null, step == 1);
-            yield return new($"i > n falling, step {step}", new DescendingCounterConditionReader(new StandaloneExpressionClassifier()),
+            yield return new($"i > n falling, step {step}", new DescendingCounterConditionReader(new StandaloneExpressionClassifier(), CounterUpdateReaderFactory.FallingBeforeCondition()),
                 Loop([Read(), .. Falling(step)], [Load(Counter), Argument(BoundArgument), Back(CilOperation.BranchIfGreaterThanSigned)]),
                 null, step == 1);
         }
         foreach (var (step, constant, inclusive) in new[] { (8, 8, true), (8, 7, false), (4, 4, true), (1, 1, true), (1, 0, false) })
         {
             var branch = inclusive ? CilOperation.BranchIfGreaterThanOrEqualSigned : CilOperation.BranchIfGreaterThanSigned;
-            yield return new($"n - i >= {constant}{(inclusive ? "" : " exclusive")}, step {step}", new RemainingCountConditionReader(),
+            yield return new($"n - i >= {constant}{(inclusive ? "" : " exclusive")}, step {step}", new RemainingCountConditionReader(CounterUpdateReaderFactory.Rising()),
                 Loop([Read(), .. Rising(step)],
                     [Argument(BoundArgument), Load(Counter), Simple(CilOperation.Subtract), Constant(constant), Back(branch)]),
                 null, false);
-            yield return new($"i >= {constant}{(inclusive ? "" : " exclusive")} falling first, step {step}", new FallingCounterConditionReader(),
+            yield return new($"i >= {constant}{(inclusive ? "" : " exclusive")} falling first, step {step}", new FallingCounterConditionReader(CounterUpdateReaderFactory.FallingFirst()),
                 Loop([.. Falling(step), Read()], [Load(Counter), Constant(constant), Back(branch)]), constant, false);
         }
     }

@@ -27,8 +27,12 @@ internal interface IStaticReferenceTypeAnalyzer
 // and the code that follows only them are analyzed like any other code.
 internal sealed class StaticReferenceTypeAnalyzer(
     ICalledMethodResolver calls,
-    IFieldRepository fields) : IStaticReferenceTypeAnalyzer
+    IFieldRepository fields,
+    ISlotDeclaredTypeReader slots,
+    IPushedValueCounter pushes) : IStaticReferenceTypeAnalyzer
 {
+    private readonly IPushedValueCounter _pushes = pushes ?? throw new ArgumentNullException(nameof(pushes));
+
     private static readonly CliTypeIdentity String =
         CliTypeIdentity.Primitive("string", CliValueKind.ManagedReference, isValueType: false);
 
@@ -118,7 +122,7 @@ internal sealed class StaticReferenceTypeAnalyzer(
             stack[^2] is { Shape: CliTypeShape.SzArray, ElementType: { } elementType }
                 ? elementType
                 : null;
-        var produced = Produced(instruction);
+        var produced = _pushes.Count(instruction);
         var preserved = Math.Max(0, outgoing - produced);
         stack.RemoveRange(preserved, stack.Count - preserved);
         while (stack.Count < outgoing)
@@ -140,15 +144,12 @@ internal sealed class StaticReferenceTypeAnalyzer(
         : ReferenceEquals(incoming, NullLiteral) || Equals(existing, incoming) ? existing
         : null;
 
-    // Whether the instruction leaves one value on top: the stack heights decide what it consumed.
-    private int Produced(CilInstruction instruction) => StackPushes.Of(instruction, calls);
-
     private CliTypeIdentity? Declared(CilMethodBody body, CilInstruction instruction) => instruction switch
     {
         { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var local } }
             when local < body.LocalSignatureTypes.Length => body.LocalSignatureTypes[local],
         { Operation: CilOperation.LoadArgument, Operand: CilOperand.Index { Value: var argument } } =>
-            Argument(body, argument),
+            slots.Read(body, (true, argument)),
         { Operation: CilOperation.LoadField or CilOperation.LoadStaticField, Operand: CilOperand.FieldInstance field } =>
             field.Value.FieldType,
         { Operation: CilOperation.LoadField or CilOperation.LoadStaticField, Operand: CilOperand.Entity field } =>
@@ -165,18 +166,4 @@ internal sealed class StaticReferenceTypeAnalyzer(
         { Operation: CilOperation.LoadNull } => NullLiteral,
         _ => null,
     };
-
-    private static CliTypeIdentity? Argument(CilMethodBody body, int argument)
-    {
-        if (body.MethodInstance is not { } method)
-        {
-            return null;
-        }
-        var parameter = method.Definition.IsStatic ? argument : argument - 1;
-        return parameter < 0
-            ? method.DeclaringType
-            : parameter < method.Signature.ParameterSignatureTypes.Length
-                ? method.Signature.ParameterSignatureTypes[parameter]
-                : null;
-    }
 }

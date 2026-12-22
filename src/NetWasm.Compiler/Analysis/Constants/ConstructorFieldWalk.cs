@@ -21,9 +21,9 @@ internal interface IConstructorFieldWalk
 
 internal interface IConstructorInstructionStep
 {
-    // Reads one instruction into the block's reading, given the method a call, callvirt or newobj resolves to (null for
+    // Reads one instruction into the block's state, given the method a call, callvirt or newobj resolves to (null for
     // any other instruction and for a call that resolves to none); whether it read it. The walk reads the rest.
-    bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockReading reading);
+    bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockState state);
 }
 
 // The fields a constructor stores before anything else can see its object, and whether its object may be seen.
@@ -41,10 +41,16 @@ internal readonly record struct ConstructorFieldFlowResult(ImmutableHashSet<Enti
 // Cost: blocks are read again only when their entry changes, and an entry only loses fields and turns slots and locals
 // to may-be-the-object, so each block is read at most once more than it has fields, slots and locals, each read linear
 // in its instructions.
-internal sealed class ConstructorFieldWalk(IStackEffectResolver effects, ICalledMethodResolver calls) : IConstructorFieldWalk
+internal sealed class ConstructorFieldWalk(
+    IStackEffectResolver effects,
+    ICalledMethodResolver calls,
+    IUnsetFieldFailer unsetFields,
+    IConstructorEscapeRecorder escapes) : IConstructorFieldWalk
 {
     private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
     private readonly ICalledMethodResolver _calls = calls ?? throw new ArgumentNullException(nameof(calls));
+    private readonly IUnsetFieldFailer _unsetFields = unsetFields ?? throw new ArgumentNullException(nameof(unsetFields));
+    private readonly IConstructorEscapeRecorder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
 
     public ConstructorFieldFlowResult Walk(ManagedMethodBody method, IReadOnlyCollection<EntityKey> fields, IConstructorInstructionStep step)
     {
@@ -133,9 +139,9 @@ internal sealed class ConstructorFieldWalk(IStackEffectResolver effects, ICalled
         State? Read(int index, bool[]? failures)
         {
             var entered = entries[index]!;
-            var reading = new ConstructorBlockReading(owner, indexes, (bool[])entered.Stored.Clone(), [.. entered.Stack],
-                (ConstructorValue[])entered.Locals.Clone(), failures, Spill);
-            var stack = reading.Stack;
+            var state = new ConstructorBlockState(owner, indexes, (bool[])entered.Stored.Clone(), [.. entered.Stack],
+                (ConstructorValue[])entered.Locals.Clone(), failures);
+            var stack = state.Stack;
             var instructions = graph.Blocks[index].Instructions;
             for (var position = 0; position < instructions.Length; position++)
             {
@@ -143,15 +149,15 @@ internal sealed class ConstructorFieldWalk(IStackEffectResolver effects, ICalled
                 var callee = instruction.Operation is CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject
                     ? _calls.Resolve(instruction)
                     : null;
-                if (step.Read(instruction, callee, reading)) continue;
+                if (step.Read(instruction, callee, state)) continue;
                 switch (instruction.Operation)
                 {
                     case CilOperation.Duplicate:
                         stack.Add(stack[^1]);
                         continue;
                     case CilOperation.Return:
-                        reading.Fail();
-                        escaped |= reading.Escaped;
+                        _unsetFields.Fail(state);
+                        Leave(state);
                         return null;
                     // A branch runs no code and hands nothing on: it only pops what it tests.
                     case CilOperation.Branch:
@@ -167,19 +173,19 @@ internal sealed class ConstructorFieldWalk(IStackEffectResolver effects, ICalled
                         continue;
                     // A constructor that throws abandons its object; only a throw of the object itself shows it.
                     case CilOperation.Throw:
-                        if (stack[^1] != ConstructorValue.Other) reading.Escape();
+                        if (stack[^1] != ConstructorValue.Other) _escapes.Record(state);
                         stack.RemoveAt(stack.Count - 1);
                         continue;
                 }
                 if (_effects.Resolve(instruction) is { } effect && effect.Pops <= stack.Count)
                 {
-                    if (stack.Skip(stack.Count - effect.Pops).Any(static held => held != ConstructorValue.Other)) reading.Escape();
+                    if (stack.Skip(stack.Count - effect.Pops).Any(static held => held != ConstructorValue.Other)) _escapes.Record(state);
                     stack.RemoveRange(stack.Count - effect.Pops, effect.Pops);
                     for (var push = 0; push < effect.Pushes; push++) stack.Add(ConstructorValue.Other);
                 }
                 else
                 {
-                    reading.Escape();
+                    _escapes.Record(state);
                     IEnumerable<int> heights = position + 1 < instructions.Length
                         ? [stacks[instructions[position + 1].Offset].Length]
                         : graph.Successors[index].Select(successor => stacks[graph.Blocks[successor].StartOffset].Length);
@@ -187,8 +193,15 @@ internal sealed class ConstructorFieldWalk(IStackEffectResolver effects, ICalled
                     stack.AddRange(Enumerable.Repeat(ConstructorValue.Other, heights.FirstOrDefault()));
                 }
             }
-            escaped |= reading.Escaped;
-            return new(reading.Stored, [.. stack], reading.Locals);
+            Leave(state);
+            return new(state.Stored, [.. stack], state.Locals);
+        }
+
+        // Takes what the block's reading found: whether the object was seen, and the locals given it.
+        void Leave(ConstructorBlockState state)
+        {
+            escaped |= state.Escaped;
+            foreach (var local in state.SpilledLocals) Spill(local);
         }
     }
 

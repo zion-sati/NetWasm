@@ -5,7 +5,7 @@ using System.Collections.Immutable;
 
 namespace NetWasm.Compiler.Wasm.Outlining;
 
-// How a region moves into a function of its own (WasmOutlineRegionAnalyzer). Depth is the region's depth in the body.
+// How a region moves into a function of its own (IWasmOutlineRegionAnalyzer). Depth is the region's depth in the body.
 // Inputs are the body's locals the function takes, in local order; Outputs, the ones it gives back for the body to read
 // on after a branch out of the region, each one an input too. Locals are the other body locals the region uses, which
 // the function declares. Returns says whether the region returns from the body, and Exits names the constructs it

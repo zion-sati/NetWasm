@@ -172,13 +172,13 @@ public sealed class StaticTypeObjectRewriterTests
         var objectType = Instruction(0, CilOperation.GetObjectType);
         var exact = Instruction(0, CilOperation.GetObjectType, new CilOperand.ExactType(Leaf));
 
-        Assert.True(CilSafepointClassifier.RequiresUnconditionalRootDecision(dynamicType));
-        Assert.True(CilSafepointClassifier.RequiresUnconditionalRootDecision(objectType));
-        Assert.False(CilSafepointClassifier.RequiresUnconditionalRootDecision(constant));
-        Assert.False(CilSafepointClassifier.RequiresUnconditionalRootDecision(exact));
-        Assert.True(CilSafepointClassifier.MayTransferControlExceptionally(dynamicType));
-        Assert.False(CilSafepointClassifier.MayTransferControlExceptionally(constant));
-        Assert.True(CilSafepointClassifier.MayTransferControlExceptionally(exact));
+        Assert.True(new UnconditionalSafepointClassifier().RequiresRootDecision(dynamicType));
+        Assert.True(new UnconditionalSafepointClassifier().RequiresRootDecision(objectType));
+        Assert.False(new UnconditionalSafepointClassifier().RequiresRootDecision(constant));
+        Assert.False(new UnconditionalSafepointClassifier().RequiresRootDecision(exact));
+        Assert.True(new ExceptionalTransferClassifier().MayTransfer(dynamicType));
+        Assert.False(new ExceptionalTransferClassifier().MayTransfer(constant));
+        Assert.True(new ExceptionalTransferClassifier().MayTransfer(exact));
     }
 
     private static ExactObjectTypeRewriter Rule(CilMethodBody body, MethodFacts? facts = null)

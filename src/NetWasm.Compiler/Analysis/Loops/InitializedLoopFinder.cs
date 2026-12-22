@@ -15,9 +15,11 @@ internal interface IInitializedLoopFinder
     IReadOnlySet<int> Find(LoopMethod method, IReadOnlyDictionary<int, IReadOnlySet<(EntityKey Type, CliTypeIdentity? Instantiation)>> needs);
 }
 
-internal sealed class InitializedLoopFinder(IFieldRepository fields) : IInitializedLoopFinder
+internal sealed class InitializedLoopFinder(IStaticFieldAccessClassifier accesses, IStaticFieldOwnerReader owners)
+    : IInitializedLoopFinder
 {
-    private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IStaticFieldAccessClassifier _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IStaticFieldOwnerReader _owners = owners ?? throw new ArgumentNullException(nameof(owners));
 
     // A loop stays quiet only when each type it needs is initialized before its header: a static field access in a
     // block that strictly dominates the header ran first, initializing the type or throwing before the loop. One walk
@@ -61,6 +63,6 @@ internal sealed class InitializedLoopFinder(IFieldRepository fields) : IInitiali
 
     private IEnumerable<(EntityKey Type, CliTypeIdentity? Instantiation)> Accesses(LoopMethod method, int block) =>
         method.Indices(block)
-            .Where(index => StaticFieldInitializationClassifier.IsStaticFieldAccess(method.Body.Instructions[index]))
-            .Select(index => StaticFieldInitializationClassifier.Owner(method.Body.Instructions[index], _fields).InitializationKey);
+            .Where(index => _accesses.Classify(method.Body.Instructions[index]))
+            .Select(index => _owners.Read(method.Body.Instructions[index]).InitializationKey);
 }

@@ -2,9 +2,6 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using System;
-using System.Collections.Frozen;
-using System.Collections.Generic;
-using System.Linq;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -60,8 +57,15 @@ internal interface ICompilationInputRecorder
 
 internal sealed class CompilationInputDetector(
     ICompilationInputReader inputs,
-    NetWasm.Compiler.Wasm.Units.IUnitInputsLoader loader) : ICompilationInputDetector
+    NetWasm.Compiler.Wasm.Units.IUnitInputsLoader loader,
+    ICompilationInputComparer comparer,
+    IInputChangeReportWriter reports) : ICompilationInputDetector
 {
+    private readonly ICompilationInputReader _inputs = inputs ?? throw new ArgumentNullException(nameof(inputs));
+    private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsLoader _loader = loader ?? throw new ArgumentNullException(nameof(loader));
+    private readonly ICompilationInputComparer _comparer = comparer ?? throw new ArgumentNullException(nameof(comparer));
+    private readonly IInputChangeReportWriter _reports = reports ?? throw new ArgumentNullException(nameof(reports));
+
     // Whether managed optimizations analyze each method alone: at O0 or none, without overrides
     // (overrides naming the defaults are none).
     internal static bool AnalysesMethodsLocally(CompilerOptions options) =>
@@ -76,29 +80,40 @@ internal sealed class CompilationInputDetector(
         if (CompiledUnitPolicy.DirectoryFor(options) is not { } directory)
             return null;
         var started = Stopwatch.GetTimestamp();
-        var previous = loader.Load(directory) is { } kept
+        var previous = _loader.Load(directory) is { } kept
             ? CompilationInputsFormat.Read(kept)
             : CompilationInputs.Empty;
-        var current = inputs.Read(metadata, previous);
-        var changes = CompilationInputChanges.Between(previous, current);
+        var current = _inputs.Read(metadata, previous);
+        var changes = _comparer.Compare(previous, current);
         var elapsed = Stopwatch.GetElapsedTime(started);
         return new(directory, previous, current, changes)
         {
             MethodLocalAnalysis = AnalysesMethodsLocally(options),
-            Report = changes.Describe() + "read in " +
+            Report = _reports.Write(changes) + "read in " +
                 elapsed.TotalMilliseconds.ToString("F1", CultureInfo.InvariantCulture) + " ms\n",
         };
     }
 }
 
 internal sealed class CompilationInputRecorder(
-    NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter committer) : ICompilationInputRecorder
+    NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter committer,
+    IMethodContributionAttacher contributions,
+    IContributionReportWriter contributionReports,
+    IEarlyCutoffJudge cutoffs) : ICompilationInputRecorder
 {
+    private readonly NetWasm.Compiler.Wasm.Units.IUnitInputsCommitter _committer =
+        committer ?? throw new ArgumentNullException(nameof(committer));
+    private readonly IMethodContributionAttacher _contributions =
+        contributions ?? throw new ArgumentNullException(nameof(contributions));
+    private readonly IContributionReportWriter _contributionReports =
+        contributionReports ?? throw new ArgumentNullException(nameof(contributionReports));
+    private readonly IEarlyCutoffJudge _cutoffs = cutoffs ?? throw new ArgumentNullException(nameof(cutoffs));
+
     public void Record(CompilationInputObservation observation)
     {
         ArgumentNullException.ThrowIfNull(observation);
         var current = observation.Current with { Contributions = observation.Previous.Contributions };
-        committer.Commit(observation.Directory, CompilationInputsFormat.Write(current), observation.Report);
+        _committer.Commit(observation.Directory, CompilationInputsFormat.Write(current), observation.Report);
     }
 
     public void Record(CompilationInputObservation? observation, ReachableProgram program)
@@ -106,77 +121,10 @@ internal sealed class CompilationInputRecorder(
         ArgumentNullException.ThrowIfNull(program);
         if (observation is null)
             return;
-        var current = WithContributions(observation.Current, program);
-        committer.Commit(observation.Directory, CompilationInputsFormat.Write(current),
-            observation.Report + DescribeContributions(observation.Previous, current, observation.Changes) +
-            DescribeCutoff(observation, current));
-    }
-
-    // The compile's inputs with what each analyzed method contributed.
-    private static CompilationInputs WithContributions(CompilationInputs current, ReachableProgram program)
-    {
-        var contributions = new Dictionary<string, MethodContributionRecord>(
-            program.MethodContributions.Count, StringComparer.Ordinal);
-        foreach (var (name, contribution) in program.MethodContributions)
-        {
-            contributions[name] = new(contribution.Definition.Assembly.Name,
-                contribution.Definition.MetadataToken, contribution.Fingerprint)
-            {
-                FlowSites = contribution.FlowSites,
-            };
-        }
-        return current with { Contributions = contributions.ToFrozenDictionary(StringComparer.Ordinal) };
-    }
-
-    internal static string DescribeCutoff(CompilationInputObservation observation, CompilationInputs current)
-    {
-        var (applies, reason) = CutoffVerdict(observation, current);
-        return $"early cutoff: {(applies ? "yes" : "no")} ({reason})\n";
-    }
-
-    // Why the early cutoff cannot apply whatever the edited methods add, or null: it needs an
-    // earlier compile, only method bodies changed, and method-local analysis.
-    internal static string? CutoffPreconditions(CompilationInputObservation observation)
-    {
-        ArgumentNullException.ThrowIfNull(observation);
-        if (observation.Previous.Assemblies.IsEmpty)
-            return "no earlier compile";
-        if (!observation.Changes.IsBodiesOnly)
-            return "an assembly was added, removed or changed shape";
-        if (!observation.MethodLocalAnalysis)
-            return "managed optimizations analyze across methods";
-        return null;
-    }
-
-    // Whether the early cutoff applies: only bodies changed, and every analyzed instance of
-    // an edited method adds to the program what it added last time, so nothing beyond the
-    // edited methods' own code can differ from the last compile's module.
-    internal static (bool Applies, string Reason) CutoffVerdict(CompilationInputObservation observation,
-        CompilationInputs current)
-    {
-        ArgumentNullException.ThrowIfNull(current);
-        if (CutoffPreconditions(observation) is { } unmet)
-            return (false, unmet);
-        var edited = EditedContributions.Bodies(observation.Changes);
-        if (edited.Count == 0)
-            return (true, "nothing changed");
-        var contributions = EditedContributions.Compare(edited, observation.Previous.Contributions, current.Contributions);
-        if (contributions.Obstacle is { } obstacle)
-            return (false, obstacle);
-        return (true, $"{contributions.Kept} analyzed instances of {edited.Count} edited bodies keep their contributions");
-    }
-
-    // Whether every analyzed instance of an edited method added what it added last time.
-    internal static string DescribeContributions(
-        CompilationInputs previous, CompilationInputs current, CompilationInputChanges changes)
-    {
-        var edited = EditedContributions.Bodies(changes);
-        if (edited.Count == 0 || previous.Contributions.Count == 0)
-            return "contributions: no edited methods to compare\n";
-        var contributions = EditedContributions.Compare(edited, previous.Contributions, current.Contributions);
-        var kept = contributions.Kept;
-        List<string> changed = [.. contributions.Changed, .. contributions.Gone.Select(name => name + " (no longer analyzed)")];
-        return $"contributions: {kept} kept, {changed.Count} changed" +
-            (changed.Count == 0 ? "" : ": " + string.Join(", ", changed)) + "\n";
+        var current = _contributions.Attach(observation.Current, program);
+        _committer.Commit(observation.Directory, CompilationInputsFormat.Write(current),
+            observation.Report +
+            _contributionReports.Describe(observation.Previous, current, observation.Changes) +
+            _cutoffs.Judge(observation, current).Report);
     }
 }

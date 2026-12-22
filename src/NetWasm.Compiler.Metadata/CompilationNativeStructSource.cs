@@ -7,7 +7,7 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Metadata;
 
-// Any value type of the compilation, as a struct's native layout reads it (NativeStructLayouts).
+// Any value type of the compilation, as a struct's native layout reads it (NativeStructLayoutPlanner).
 internal sealed class CompilationNativeStructSource(ITypeDefinitionResolver definitions, IFieldRepository fields)
     : INativeStructSource
 {

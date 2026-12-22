@@ -27,7 +27,7 @@ public sealed class MetadataMethodResolverTests
         var declaringType = libraryAssembly.Types[method.DeclaringType.MetadataToken];
         var member = sourceAssembly.Reader.GetMemberReference(referenceHandle);
         var referenceSignature = member.DecodeMethodSignature(
-            new SignatureTypeProvider(sourceAssembly.Identity, sourceAssembly.Reader),
+            SignatureTypeProviderFactory.Create(sourceAssembly.Identity, sourceAssembly.Reader),
             genericContext: null);
         var methodForReference = method with
         {

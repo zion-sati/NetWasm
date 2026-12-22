@@ -19,33 +19,44 @@ namespace NetWasm.Compiler.Analysis.Constants;
 // instructions are left to the walk's stack-effect rule.
 internal sealed class InstanceConstructorStep(
     IFieldRepository fields,
+    IConstructorFieldAccessRecorder accesses,
+    IConstructorEscapeRecorder escapes,
+    IConstructorCallReader calls,
     Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> chained,
     Func<MethodInstanceModel, bool> keeps) : IConstructorInstructionStep
 {
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly IConstructorFieldAccessRecorder _accesses = accesses ?? throw new ArgumentNullException(nameof(accesses));
+    private readonly IConstructorEscapeRecorder _escapes = escapes ?? throw new ArgumentNullException(nameof(escapes));
+    private readonly IConstructorCallReader _calls = calls ?? throw new ArgumentNullException(nameof(calls));
     private readonly Func<MethodInstanceModel, ImmutableHashSet<EntityKey>?> _chained = chained ?? throw new ArgumentNullException(nameof(chained));
     private readonly Func<MethodInstanceModel, bool> _keeps = keeps ?? throw new ArgumentNullException(nameof(keeps));
     // The followed fields a base type declares, found on the first base constructor call.
     private EntityKey[]? _inherited;
 
-    public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockReading reading)
+    public bool Read(CilInstruction instruction, MethodInstanceModel? callee, ConstructorBlockState state)
     {
         ArgumentNullException.ThrowIfNull(instruction);
-        ArgumentNullException.ThrowIfNull(reading);
-        var stack = reading.Stack;
+        ArgumentNullException.ThrowIfNull(state);
+        var stack = state.Stack;
         switch (instruction.Operation)
         {
             case CilOperation.LoadArgument:
                 stack.Add(((CilOperand.Index)instruction.Operand).Value == 0 ? ConstructorValue.This : ConstructorValue.Other);
                 return true;
             case CilOperation.LoadLocal:
-                stack.Add(reading.Locals[((CilOperand.Index)instruction.Operand).Value]);
+                stack.Add(state.Locals[((CilOperand.Index)instruction.Operand).Value]);
                 return true;
             case CilOperation.StoreLocal:
-                reading.StoreLocal(((CilOperand.Index)instruction.Operand).Value);
-                return true;
+                {
+                    var local = ((CilOperand.Index)instruction.Operand).Value;
+                    state.Locals[local] = stack[^1];
+                    stack.RemoveAt(stack.Count - 1);
+                    if (state.Locals[local] != ConstructorValue.Other) state.SpilledLocals.Add(local);
+                    return true;
+                }
             case CilOperation.LoadLocalAddress:
-                if (reading.Locals[((CilOperand.Index)instruction.Operand).Value] != ConstructorValue.Other) reading.Escape();
+                if (state.Locals[((CilOperand.Index)instruction.Operand).Value] != ConstructorValue.Other) _escapes.Record(state);
                 stack.Add(ConstructorValue.Other);
                 return true;
             case CilOperation.StoreField:
@@ -53,25 +64,25 @@ internal sealed class InstanceConstructorStep(
                     var value = stack[^1];
                     var target = stack[^2];
                     stack.RemoveRange(stack.Count - 2, 2);
-                    if (value != ConstructorValue.Other) reading.Escape();
-                    if (target == ConstructorValue.This) reading.Store(CilOperands.FieldKey(instruction.Operand));
+                    if (value != ConstructorValue.Other) _escapes.Record(state);
+                    if (target == ConstructorValue.This) _accesses.Record(CilOperands.FieldKey(instruction.Operand), isStore: true, state);
                     return true;
                 }
             case CilOperation.LoadField:
-                if (stack[^1] != ConstructorValue.Other) reading.Load(CilOperands.FieldKey(instruction.Operand));
+                if (stack[^1] != ConstructorValue.Other) _accesses.Record(CilOperands.FieldKey(instruction.Operand), isStore: false, state);
                 stack[^1] = ConstructorValue.Other;
                 return true;
             case CilOperation.Call or CilOperation.CallVirtual or CilOperation.NewObject when callee is not null:
                 {
-                    var (receiver, passesObject) = reading.Pass(instruction, callee);
+                    var (receiver, passesObject) = _calls.Read(instruction, callee, state);
                     if (instruction.Operation == CilOperation.Call && receiver == ConstructorValue.This &&
                         !callee.Definition.IsStatic && callee.Definition.Name == ".ctor")
                     {
-                        Construct(callee, reading);
+                        Construct(callee, state);
                     }
                     else if (passesObject)
                     {
-                        reading.Escape();
+                        _escapes.Record(state);
                     }
                     return true;
                 }
@@ -79,17 +90,17 @@ internal sealed class InstanceConstructorStep(
         return false;
     }
 
-    private void Construct(MethodInstanceModel callee, ConstructorBlockReading reading)
+    private void Construct(MethodInstanceModel callee, ConstructorBlockState state)
     {
-        if (callee.Definition.DeclaringType == reading.Owner)
+        if (callee.Definition.DeclaringType == state.Owner)
         {
-            foreach (var field in _chained(callee) ?? []) reading.Store(field);
-            if (!_keeps(callee)) reading.Escape();
+            foreach (var field in _chained(callee) ?? []) _accesses.Record(field, isStore: true, state);
+            if (!_keeps(callee)) _escapes.Record(state);
             return;
         }
-        _inherited ??= [.. reading.Fields.Where(field => _fields.GetField(field).DeclaringType != reading.Owner)];
-        foreach (var field in _inherited) reading.Store(field);
-        if (!IsObject(callee) && !_keeps(callee)) reading.Escape();
+        _inherited ??= [.. state.Fields.Keys.Where(field => _fields.GetField(field).DeclaringType != state.Owner)];
+        foreach (var field in _inherited) _accesses.Record(field, isStore: true, state);
+        if (!IsObject(callee) && !_keeps(callee)) _escapes.Record(state);
     }
 
     private static bool IsObject(MethodInstanceModel constructor) => constructor.DeclaringType.CanonicalName == "primitive:object";

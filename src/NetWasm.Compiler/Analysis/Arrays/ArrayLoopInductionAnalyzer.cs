@@ -6,18 +6,28 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Linq;
 using NetWasm.Compiler.ControlFlow;
+using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.Analysis.Arrays;
 
+// A counted loop as its users need it: a standalone guard holding exactly `i [+ k] < bound` with nothing on the stack
+// at its entry, which the loop exit test reader finds continuing while Less; one write of a constant reaching the guard
+// from outside the loop; and one write inside it, the counter step reader's +1, as the iteration's last effect.
 internal sealed class ArrayLoopInductionAnalyzer(
     IControlFlowNaturalLoopAnalyzer loops,
-    IControlFlowDominanceAnalyzer dominance) : IArrayLoopInductionAnalyzer
+    IControlFlowDominanceAnalyzer dominance,
+    ILoopMethodBuilder methods,
+    ILoopExitTestReader tests,
+    ICounterStepReader steps) : IArrayLoopInductionAnalyzer
 {
     private readonly IControlFlowNaturalLoopAnalyzer _loops = loops ??
         throw new ArgumentNullException(nameof(loops));
     private readonly IControlFlowDominanceAnalyzer _dominance = dominance ??
         throw new ArgumentNullException(nameof(dominance));
+    private readonly ILoopMethodBuilder _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly ILoopExitTestReader _tests = tests ?? throw new ArgumentNullException(nameof(tests));
+    private readonly ICounterStepReader _steps = steps ?? throw new ArgumentNullException(nameof(steps));
 
     public ImmutableArray<ArrayLoopInduction> Analyze(ValidatedControlFlowGraph controlFlow)
     {
@@ -28,6 +38,7 @@ internal sealed class ArrayLoopInductionAnalyzer(
         var loops = _loops.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
         if (loops.IsEmpty) return [];
         var dominators = _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
+        var method = _methods.Build(graph, dominators, controlFlow.InstructionEntryStacks);
         var result = ImmutableArray.CreateBuilder<ArrayLoopInduction>();
         foreach (var loop in loops)
         {
@@ -50,25 +61,22 @@ internal sealed class ArrayLoopInductionAnalyzer(
                 // length is once its struct is split.
                 var arrayBound = code is [{ Operation: CilOperation.LoadLocal }, { Operation: CilOperation.LoadLocal },
                 { Operation: CilOperation.LoadArrayLength }, { Operation: CilOperation.ConvertInt32 }, _];
+                // The guard ends in a conditional branch, the loop exit test reader's input, and continues while Less.
                 if (!arrayBound && code is not [{ Operation: CilOperation.LoadLocal }, { Operation: CilOperation.LoadLocal }, _] ||
                     code[0].Operation != CilOperation.LoadLocal ||
-                    code[^1].Operation is not (CilOperation.BranchIfLessThanSigned or
-                        CilOperation.BranchIfLessThanUnsigned or
-                        CilOperation.BranchIfGreaterThanOrEqualSigned or
-                        CilOperation.BranchIfGreaterThanOrEqualUnsigned) ||
-                    code[^1].Operand is not CilOperand.BranchTarget branch ||
-                    !controlFlow.EntryStacks.TryGetValue(guardIndex, out var entry) || !entry.IsEmpty)
+                    code[^1] is not { Operand: CilOperand.BranchTarget, Operation: not (CilOperation.Branch or CilOperation.Leave) } ||
+                    !controlFlow.EntryStacks.TryGetValue(guardIndex, out var entry) || !entry.IsEmpty ||
+                    _tests.Read(method, loop, guardIndex) is not { Relation: ComparisonRelation.Less })
                     continue;
                 var index = ((CilOperand.Index)code[0].Operand).Value;
                 var bound = ((CilOperand.Index)code[1].Operand).Value;
                 if (body.Locals[index] != CliValueKind.I4 ||
                     (arrayBound ? body.LocalSignatureTypes[bound].Shape != CliTypeShape.SzArray : body.Locals[bound] != CliValueKind.I4))
                     continue;
-                var taken = graph.GetBlockAtOffset(branch.Offset).Index;
-                var fallthrough = graph.GetBlockAtOffset(code[^1].NextOffset).Index;
-                var bodyEntry = code[^1].Operation is CilOperation.BranchIfLessThanSigned or
-                    CilOperation.BranchIfLessThanUnsigned ? taken : fallthrough;
-                var exit = bodyEntry == taken ? fallthrough : taken;
+                // Continuing while Less, the guard enters the body through its successor in the loop.
+                var (taken, notTaken) = graph.GetConditionalTargets(guardIndex);
+                var bodyEntry = loop.Contains(taken) ? taken : notTaken;
+                var exit = bodyEntry == taken ? notTaken : taken;
                 if (bodyEntry == guardIndex || !loop.Contains(bodyEntry) ||
                     loop.Contains(exit) || loop.Any(b => !dominators[b].Contains(guardIndex)) ||
                     // A block nothing reaches, such as the code a switch left
@@ -102,16 +110,12 @@ internal sealed class ArrayLoopInductionAnalyzer(
                     init.Block.Instructions[init.Position - 1] is not
                     { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: >= 0 } } ||
                     !dominators[guardIndex].Contains(init.Block.Index) ||
-                    increment.Position < 3 ||
                     !dominators[increment.Block.Index].Contains(bodyEntry))
                     continue;
-                var step = increment.Block.Instructions;
-                if (step[increment.Position - 3].Operation != CilOperation.LoadLocal ||
-                    step[increment.Position - 3].Operand is not CilOperand.Index read || read.Value != index ||
-                    step[increment.Position - 2] is not
-                    { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: 1 } } ||
-                    step[increment.Position - 1].Operation != CilOperation.Add)
+                var store = method.BlockStarts[increment.Block.Index];
+                if (_steps.Read(method.Producers, store, store + increment.Position) != new CounterStep((false, index), 1))
                     continue;
+                var step = increment.Block.Instructions;
                 // The update must be the last effect before returning to the
                 // condition. The length bound then proves that +1 cannot wrap.
                 var tail = step.Skip(increment.Position + 1)

@@ -27,7 +27,12 @@ public sealed class TypeNamesakeResolver : ITypeNamesakeResolver
         "System.Runtime.CompilerServices.Unsafe",
         "System.Runtime.InteropServices.MemoryMarshal",
         "System.Runtime.CompilerServices.NonZeroAddress",
-        "System.Runtime.CompilerServices.InBoundsIndex");
+        "System.Runtime.CompilerServices.InBoundsIndex",
+        // The vector types the loop rewrites call and construct (VectorLoopMethodResolver): CoreLib's own value type
+        // takes the vector representation (TypeSystem's named types by CoreLib), and every rule that recognizes it
+        // reads CoreLibFullName, so a program's own Vector128 is an ordinary struct and class.
+        "System.Runtime.Intrinsics.Vector128",
+        "System.Runtime.Intrinsics.Vector128`1");
 
     public TypeDefinitionModel? Resolve(ReadOnlySpan<TypeDefinitionModel> named, string owner)
     {

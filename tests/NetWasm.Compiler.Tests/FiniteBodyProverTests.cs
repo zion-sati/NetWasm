@@ -54,15 +54,16 @@ public sealed class FiniteBodyProverTests
     {
         var dominance = new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder());
         var reader = new Unasked();
-        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(null!, new LoopNestForestBuilder(), reader));
-        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(dominance, null!, reader));
-        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(dominance, new LoopNestForestBuilder(), null!));
+        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(null!, new LoopNestForestBuilder(), reader, new LoopMethodBuilder()));
+        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(dominance, null!, reader, new LoopMethodBuilder()));
+        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(dominance, new LoopNestForestBuilder(), null!, new LoopMethodBuilder()));
+        Assert.Throws<ArgumentNullException>(() => new FiniteBodyProver(dominance, new LoopNestForestBuilder(), reader, null!));
         Assert.Throws<ArgumentNullException>(() => Prover().Finishes(null!));
     }
 
     private static FiniteBodyProver Prover(ILoopFinishReader? reader = null) =>
         new(new ControlFlowDominanceAnalyzer(new DominatorTreeBuilder()), new LoopNestForestBuilder(),
-            reader ?? new LoopFinishReaderFactory().Create(new LoopFinishReaderTests.Calls()));
+            reader ?? new LoopFinishReaderFactory().Create(new LoopFinishReaderTests.Calls()), new LoopMethodBuilder());
 
     private static ValidatedControlFlowGraph Validated(CilBuilder code) => Validated(LoopFixture.Body(code));
 

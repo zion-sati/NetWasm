@@ -118,7 +118,7 @@ public sealed class PreinitializedTypeResolverTests
     private static PreinitializedTypeResolver Resolver(Stores stores, params FieldDefinitionModel[] fields)
     {
         var repository = new Repository(fields);
-        return new(repository, repository, repository, repository, stores);
+        return new(repository, repository, repository, new ConstantFieldStorageReader(repository), stores);
     }
 
     private static FieldDefinitionModel Field(EntityKey key, CliTypeIdentity type) =>

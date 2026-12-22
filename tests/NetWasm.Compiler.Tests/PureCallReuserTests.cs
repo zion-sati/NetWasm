@@ -18,6 +18,7 @@ public sealed class PureCallReuserTests
     private static readonly MethodInstanceModel Sin = Method("System", "Math", "Sin", 0x06000002);
     private static readonly MethodInstanceModel Cos = Method("System", "Math", "Cos", 0x06000003);
     private static readonly MethodInstanceModel Sqrt = Method("System", "Math", "Sqrt", 0x06000004);
+    private static readonly MethodInstanceModel SinF = Method("System", "MathF", "Sin", 0x06000006, single: true);
     private static readonly MethodInstanceModel Other = Method("Fixture", "Effects", "Next", 0x06000005);
     private static readonly CilOperand.FieldInstance Field = new(new(
         new FieldDefinitionModel(new(Assembly, 0x04000001), new(Assembly, 0x02000001), "x", CliValueKind.F8, IsStatic: true),
@@ -51,7 +52,7 @@ public sealed class PureCallReuserTests
         var body = Shape(shape);
 
         var depths = new RecordingDepths();
-        var rewritten = new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, enabled: true).Rewrite(body);
+        var rewritten = new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, Effects(), new AddressTakenVariableFinder(), enabled: true).Rewrite(body);
 
         Assert.Equal(calls, rewritten.Instructions.Count(static instruction => instruction.Operation == CilOperation.Call));
         Assert.Equal(calls == Calls(body), ReferenceEquals(body, rewritten));
@@ -63,9 +64,121 @@ public sealed class PureCallReuserTests
             Assert.Equal(CliValueKind.F8, local);
             Assert.Contains(rewritten.Instructions, static instruction => instruction.Operation == CilOperation.Duplicate);
         }
-        Assert.Same(body, new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, enabled: false).Rewrite(body));
-        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), null!, true));
-        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), null!, depths, true));
+        Assert.Same(body, new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, Effects(), new AddressTakenVariableFinder(), enabled: false).Rewrite(body));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), null!, Effects(), new AddressTakenVariableFinder(), true));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), null!, depths, Effects(), new AddressTakenVariableFinder(), true));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, null!, new AddressTakenVariableFinder(), true));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(null!, new PureMathCallClassifier(), depths, Effects(), new AddressTakenVariableFinder(), true));
+        Assert.Throws<ArgumentNullException>(() => new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), depths, Effects(), null!, true));
+    }
+
+    // Every instruction that only computes a value is part of a repeated call's arguments.
+    public static TheoryData<string> Computations() => new()
+    {
+        "constant int64", "constant float32", "constant float64", "subtract", "multiply", "negate", "to float32", "to float64",
+    };
+
+    [Theory]
+    [MemberData(nameof(Computations))]
+    public void ARepeatOfAComputedArgumentIsReused(string computation)
+    {
+        CilInstruction[] argument = computation switch
+        {
+            "constant int64" => [I(CilOperation.LoadInt64)],
+            "constant float32" => [I(CilOperation.LoadFloat32)],
+            "constant float64" => [I(CilOperation.LoadFloat64)],
+            "subtract" => [Arg(0), Arg(1), I(CilOperation.Subtract)],
+            "multiply" => [Arg(0), Arg(1), I(CilOperation.Multiply)],
+            "negate" => [Arg(0), I(CilOperation.Negate)],
+            "to float32" => [Arg(0), I(CilOperation.ConvertFloat32)],
+            _ => [Arg(0), I(CilOperation.ConvertFloat64)],
+        };
+        var body = Body([.. argument, Call(Sin), .. argument, Call(Sin), I(CilOperation.Multiply)]);
+
+        var rewritten = Reuser().Rewrite(body);
+
+        Assert.Equal(1, rewritten.Instructions.Count(static instruction => instruction.Operation == CilOperation.Call));
+    }
+
+    // An argument that is a call with effects is no value to reuse, however alike the two calls look.
+    [Fact]
+    public void AnArgumentThatIsAnImpureCallEndsTheWalk()
+    {
+        var body = Body([Arg(0), Call(Other), Call(Sin), Arg(0), Call(Other), Call(Sin), I(CilOperation.Multiply)]);
+
+        Assert.Same(body, Reuser().Rewrite(body));
+    }
+
+    // A call that names no method is no value the walk can vouch for.
+    [Fact]
+    public void AnArgumentThatIsAnUnresolvedCallEndsTheWalk()
+    {
+        var body = Body([Arg(0), I(CilOperation.Call), Call(Sin), Arg(0), I(CilOperation.Call), Call(Sin), I(CilOperation.Multiply)]);
+
+        Assert.Same(body, Reuser().Rewrite(body));
+    }
+
+    // A single precision call keeps its value in a single precision local.
+    [Fact]
+    public void ASinglePrecisionRepeatKeepsASinglePrecisionLocal()
+    {
+        var body = Body([Arg(0), Call(SinF), Arg(0), Call(SinF), I(CilOperation.Multiply)]);
+
+        var rewritten = Reuser().Rewrite(body);
+
+        Assert.Equal(1, rewritten.Instructions.Count(static instruction => instruction.Operation == CilOperation.Call));
+        Assert.Equal(CliValueKind.F4, Assert.Single(rewritten.Locals.Skip(body.Locals.Length)));
+        Assert.Equal(CliValueKind.F4, Assert.Single(rewritten.LocalSignatureTypes.Skip(body.LocalSignatureTypes.Length)).StackKind);
+    }
+
+    // A handler or a filter is entered from elsewhere, as a jump lands: a call before it is not the call after it.
+    [Theory]
+    [InlineData(2, -1, -1)]
+    [InlineData(-1, 2, -1)]
+    [InlineData(-1, -1, 2)]
+    public void ARegionsEntryBetweenTheCallsKeepsBoth(int tryOffset, int handlerOffset, int filterOffset)
+    {
+        var body = Shape("argument");
+        body = body with
+        {
+            ExceptionRegions =
+            [
+                new CilExceptionRegion(CilExceptionRegionKind.Catch, tryOffset < 0 ? 0 : tryOffset, 1, handlerOffset < 0 ? 3 : handlerOffset, 1,
+                    null, filterOffset < 0 ? null : filterOffset),
+            ],
+        };
+
+        Assert.Same(body, Reuser().Rewrite(body));
+    }
+
+    // The same length and the same operands are not enough: a local is no argument of that index.
+    [Fact]
+    public void ALocalAndAnArgumentOfOneIndexAreNotTheSameValue()
+    {
+        var body = Body([Arg(0), Call(Sin), Local(0), Call(Sin), I(CilOperation.Multiply)]);
+
+        Assert.Same(body, Reuser().Rewrite(body));
+    }
+
+    private static PureCallReuser Reuser() =>
+        new(new OperandCalledMethodResolver(), new PureMathCallClassifier(), new RecordingDepths(), Effects(), new AddressTakenVariableFinder(), enabled: true);
+
+    // An instruction whose stack effect is unknown ends the walk back from a call, so no window is read and nothing is
+    // reused.
+    [Fact]
+    public void AnInstructionWithoutAStackEffectLeavesTheBodyAlone()
+    {
+        var body = Shape("argument");
+
+        Assert.Same(body, new PureCallReuser(new OperandCalledMethodResolver(), new PureMathCallClassifier(), new RecordingDepths(),
+            new NoEffects(), new AddressTakenVariableFinder(), enabled: true).Rewrite(body));
+    }
+
+    private static StackEffectResolver Effects() => new(new OperandCalledMethodResolver());
+
+    private sealed class NoEffects : IStackEffectResolver
+    {
+        public (int Pops, int Pushes)? Resolve(CilInstruction instruction) => null;
     }
 
     private sealed class RecordingDepths : IStackDepthFitter
@@ -150,9 +263,10 @@ public sealed class PureCallReuserTests
 
     private static CilInstruction Call(MethodInstanceModel method) => I(CilOperation.Call, new CilOperand.MethodInstance(method));
 
-    private static MethodInstanceModel Method(string ns, string type, string name, int token)
+    private static MethodInstanceModel Method(string ns, string type, string name, int token, bool single = false)
     {
-        var signature = MethodSignatureModel.Create(Float64, Float64);
+        var precision = single ? CliTypeIdentity.Primitive("f4", CliValueKind.F4) : Float64;
+        var signature = MethodSignatureModel.Create(precision, precision);
         var definition = new MethodDefinitionModel(new(Assembly, token), new(Assembly, 0x02000002), name, true, signature, 1);
         // System's types are CoreLib's, as in a program.
         return new(definition, CliTypeIdentity.Named(ns == "System" ? CoreLib : Assembly, ns, type, isValueType: false), [], signature);

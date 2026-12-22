@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.FieldLoadReuse;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.TestInfrastructure;
@@ -29,7 +30,7 @@ public sealed class FieldLoadReuseScalingTests
     private static long Allocated(int statics)
     {
         var (body, fields) = TestedAndReadAgain(statics);
-        var reuser = new FieldLoadReuser(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running), new FieldContainers(new NoTypes(), fields), fields,
+        var reuser = FieldLoadReuserFactory.Create(new ControlFlowGraphBuilderFactory().Create(), new FieldLoadEffectsFactory(new NoCalls(), new PureMathCallClassifier(), NoVersionMarks.Instance, fields, new OverwrittenContainerFinder(), FixedStaticAccessInitializers.Running, new SlotDeclaredTypeReader(new ArgumentTypeReader()), new AddressTakenVariableFinder()), new FieldContainers(new NoTypes(), fields, new SlotDeclaredTypeReader(new ArgumentTypeReader())), fields,
             new FieldStoreOwnerFinder(new StackValueConsumerFinder(new StackEffectResolver(new NoCalls()))),
             new ExceptionalFlowFinder(), true);
         reuser.Rewrite(TestedAndReadAgain(2).Body);

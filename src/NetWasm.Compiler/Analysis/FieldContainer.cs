@@ -31,13 +31,14 @@ internal interface IFieldContainers
 
 // The kind from the definition of the field's declaring type: an enum's value lives in a primitive's storage, and an
 // element store of its underlying type may overwrite it, as an int[] may be an enum's array.
-internal sealed class FieldContainers(ITypeRepository types, IFieldRepository fields) : IFieldContainers
+internal sealed class FieldContainers(ITypeRepository types, IFieldRepository fields, ISlotDeclaredTypeReader slots) : IFieldContainers
 {
     private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
+    private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
 
     public FieldContainer Of(CilMethodBody body, Slot owner, CilOperand operand) =>
-        MayPoint(SlotTypes.Of(body, owner)) ? Of(operand) : FieldContainer.Object;
+        MayPoint(_slots.Read(body, owner)) ? Of(operand) : FieldContainer.Object;
 
     // A managed or unmanaged pointer, a modified type (an `in` parameter's byref), a native integer, which ldfld takes
     // as an address, or a type the body does not give (a struct method's `this`); not a value or an object.

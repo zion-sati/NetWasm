@@ -46,6 +46,8 @@ internal sealed class DeadLoopEliminator(
     IUniqueExitBlockFinder exits,
     ILoopWriteSummarizer writes,
     ISlotAccessReader slots,
+    ILoopMethodBuilder methods,
+    ICilSlotLivenessAnalyzer liveness,
     bool enabled) : IDeadLoopEliminator
 {
     private readonly IControlFlowGraphBuilder _graphs = graphs ?? throw new ArgumentNullException(nameof(graphs));
@@ -60,6 +62,8 @@ internal sealed class DeadLoopEliminator(
     private readonly IUniqueExitBlockFinder _exits = exits ?? throw new ArgumentNullException(nameof(exits));
     private readonly ILoopWriteSummarizer _writes = writes ?? throw new ArgumentNullException(nameof(writes));
     private readonly ISlotAccessReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+    private readonly ILoopMethodBuilder _methods = methods ?? throw new ArgumentNullException(nameof(methods));
+    private readonly ICilSlotLivenessAnalyzer _liveness = liveness ?? throw new ArgumentNullException(nameof(liveness));
 
     // What the pass knows of a loop within the budget: none of its instructions, or of its inner loops', has an effect,
     // and every type whose static fields they read is initialized before its header (Quiet); it and its inner loops
@@ -80,14 +84,9 @@ internal sealed class DeadLoopEliminator(
         var dominators = _dominance.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks);
         if (_forests.Build(graph, dominators) is not { Nests.Length: > 0 } forest) return body;
         var instructions = body.Instructions;
-        var starts = new int[graph.Blocks.Length];
-        for (var index = 0; index < graph.Blocks.Length; index++)
-        {
-            starts[index] = CilInstructionIndex.Of(instructions, graph.Blocks[index].Instructions[0]);
-        }
         var validated = _stacks.Validate(graph);
         var entryStacks = validated.InstructionEntryStacks;
-        var method = new LoopMethod(body, graph, dominators, starts, new StackSlotProducers(body, entryStacks));
+        var method = _methods.Build(graph, dominators, entryStacks);
         var finishes = _loopFinishes.Read(method, validated, forest);
         // Built for the first loop whose effects are read, as its null check proof walks the whole body.
         IInstructionEffectClassifier? effects = null;
@@ -133,21 +132,21 @@ internal sealed class DeadLoopEliminator(
         if (candidates.Count == 0) return body;
         // Liveness only of the slots those loops store: each is followed back from its reads over the blocks it is live
         // in, and a method's other locals and arguments can be live across all of its loops.
-        var liveness = CilSlotLiveness.Compute(instructions,
+        var liveness = _liveness.Analyze(instructions,
             Enumerable.Range(0, instructions.Length).ToDictionary(index => instructions[index].Offset),
             candidates.SelectMany(static candidate => candidate.Stored).Distinct());
         List<CilInstruction>[]? replacements = null;
         var gone = new HashSet<int>();
         foreach (var (loop, exit, stored) in candidates)
         {
-            if (gone.Contains(loop.Header) || stored.Any(slot => liveness.IsLive(slot, starts[exit]))) continue;
+            if (gone.Contains(loop.Header) || stored.Any(slot => liveness.IsLive(slot, method.BlockStarts[exit]))) continue;
             replacements ??= [.. instructions.Select(static instruction => new List<CilInstruction> { instruction })];
             foreach (var block in loop.Blocks)
             {
                 gone.Add(block);
                 foreach (var index in method.Indices(block)) replacements[index] = [];
             }
-            replacements[starts[loop.Header]] =
+            replacements[method.BlockStarts[loop.Header]] =
                 [new CilInstruction(-1, -1, CilOperation.Branch, new CilOperand.BranchTarget(graph.Blocks[exit].StartOffset))];
         }
         return replacements is null ? body : RenumberedInstructions.Splice(body, replacements);

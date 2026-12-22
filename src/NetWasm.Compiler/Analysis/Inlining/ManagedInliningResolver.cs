@@ -24,6 +24,9 @@ internal sealed class ManagedInliningResolver(
     IRuntimeIntrinsicRegistry intrinsics,
     IJoinedLocalAddressesFactory joinedAddresses,
     IRecursiveInlineClassifier recursion,
+    ICompilerHandledCallClassifier handledCalls,
+    IInPlaceReceiverDecider inPlaceReceivers,
+    ILocalAddressArgumentFinder localAddresses,
     int smallBodyInstructionLimit,
     int leafBodyInstructionLimit,
     int loopBodyInstructionLimit,
@@ -45,7 +48,12 @@ internal sealed class ManagedInliningResolver(
     private readonly IRecursiveInlineClassifier _recursion = recursion ?? throw new ArgumentNullException(nameof(recursion));
     private readonly IJoinedLocalAddressesFactory _joinedAddresses = joinedAddresses ??
         throw new ArgumentNullException(nameof(joinedAddresses));
-    private readonly CompilerHandledCallClassifier _handledCalls = new(intrinsics!);
+    private readonly ICompilerHandledCallClassifier _handledCalls = handledCalls ??
+        throw new ArgumentNullException(nameof(handledCalls));
+    private readonly IInPlaceReceiverDecider _inPlaceReceivers = inPlaceReceivers ??
+        throw new ArgumentNullException(nameof(inPlaceReceivers));
+    private readonly ILocalAddressArgumentFinder _localAddresses = localAddresses ??
+        throw new ArgumentNullException(nameof(localAddresses));
     private readonly ManagedMethodInliningPolicy _policy = policy switch
     {
         ManagedMethodInliningPolicy.Disabled or
@@ -72,7 +80,7 @@ internal sealed class ManagedInliningResolver(
     // examined as candidates whatever their shape.
     private readonly IMembership<(string Caller, string Callee)>? _programInlining = programInlining;
     private readonly ConcurrentDictionary<string, Candidate?> _chosenCandidates = new(StringComparer.Ordinal);
-    // Whether a value type's instance method uses its receiver only in place (InPlaceReceiver), by callee.
+    // Whether a value type's instance method uses its receiver only in place, by callee.
     private readonly ConcurrentDictionary<string, bool> _receiversInPlace = new(StringComparer.Ordinal);
 
     // .NET's JIT always inlines a legal callee of up to 16 IL bytes, about
@@ -254,7 +262,7 @@ internal sealed class ManagedInliningResolver(
             _candidates.GetOrAdd(received.Method.CanonicalName, _ => Examine(received.Method)) is { Allocates: false } candidate &&
             candidate.Plan.Body.NonNopInstructionCount <= _leafBodyInstructionLimit &&
             _receiversInPlace.GetOrAdd(received.Method.CanonicalName,
-                _ => InPlaceReceiver.Uses(candidate.Plan.Body, candidate.Plan.InstructionEntryStacks)));
+                _ => _inPlaceReceivers.UsesReceiverInPlace(candidate.Plan.Body, candidate.Plan.InstructionEntryStacks)));
 
     // Whether the method may be inlined at the call at all, whatever the policy. A method that needs the JavaScript host
     // the program lacks stays a call, so NW1023 names it at every level.
@@ -608,7 +616,7 @@ internal sealed class ManagedInliningResolver(
             {
                 if (_policy == ManagedMethodInliningPolicy.Speed && target.Definition.IsStatic &&
                     TakesPastTheBudget(
-                        LocalAddressArguments.Of(body, index, target, stacks.Value, producers ??= new(body, stacks.Value),
+                        _localAddresses.Find(producers ??= new(body, stacks.Value), index, target,
                             joined ??= _joinedAddresses.Create(body, stacks.Value)),
                         LoopSpans.Contain(LoopSpans.Of(body), instruction.Offset),
                         LoopLoadedParameters(specialized.Value)))

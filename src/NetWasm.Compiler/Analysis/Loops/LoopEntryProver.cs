@@ -10,8 +10,12 @@ namespace NetWasm.Compiler.Analysis.Loops;
 // before the entry jump, nothing else lands on the store or the jump, and the test is only a comparison of the counter
 // with a constant, in either order, that holds for it. The counter must be a 32-bit integer local, which loads the
 // constant it stored; a narrower one loads it truncated.
-internal sealed class LoopEntryProver : ILoopEntryProver
+internal sealed class LoopEntryProver(IComparisonOperationDecider<long> comparisons, ISlotDeclaredTypeReader slots) : ILoopEntryProver
 {
+    private readonly IComparisonOperationDecider<long> _comparisons =
+        comparisons ?? throw new ArgumentNullException(nameof(comparisons));
+    private readonly ISlotDeclaredTypeReader _slots = slots ?? throw new ArgumentNullException(nameof(slots));
+
     public bool Enters(CilMethodBody body, MethodBranchLayout layout, RoslynLoop loop)
     {
         ArgumentNullException.ThrowIfNull(body);
@@ -21,26 +25,13 @@ internal sealed class LoopEntryProver : ILoopEntryProver
             instructions[loop.Jump - 2] is not { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var start } } ||
             instructions[loop.Jump - 1] is not { Operation: CilOperation.StoreLocal, Operand: CilOperand.Index { Value: var counter } } ||
             layout.LandedBefore[loop.Jump + 1] != layout.LandedBefore[loop.Jump - 1] ||
-            SlotTypes.Of(body, (false, counter))?.CanonicalName is not ("primitive:i4" or "primitive:u4") ||
+            _slots.Read(body, (false, counter))?.CanonicalName is not ("primitive:i4" or "primitive:u4") ||
             Value(instructions[loop.Condition], counter, start) is not { } left ||
             Value(instructions[loop.Condition + 1], counter, start) is not { } right)
         {
             return false;
         }
-        return instructions[loop.End].Operation switch
-        {
-            CilOperation.BranchIfEqual => left == right,
-            CilOperation.BranchIfNotEqual => left != right,
-            CilOperation.BranchIfLessThanSigned => left < right,
-            CilOperation.BranchIfLessThanOrEqualSigned => left <= right,
-            CilOperation.BranchIfGreaterThanSigned => left > right,
-            CilOperation.BranchIfGreaterThanOrEqualSigned => left >= right,
-            CilOperation.BranchIfLessThanUnsigned => (uint)left < (uint)right,
-            CilOperation.BranchIfLessThanOrEqualUnsigned => (uint)left <= (uint)right,
-            CilOperation.BranchIfGreaterThanUnsigned => (uint)left > (uint)right,
-            CilOperation.BranchIfGreaterThanOrEqualUnsigned => (uint)left >= (uint)right,
-            _ => false,
-        };
+        return _comparisons.Decide(instructions[loop.End].Operation, left, right) ?? false;
     }
 
     // The counter's value on entry, or a constant; null for anything else.

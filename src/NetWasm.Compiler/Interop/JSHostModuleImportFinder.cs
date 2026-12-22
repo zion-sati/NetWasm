@@ -170,7 +170,7 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
                 var constructs = site.Operation == ManagedCallOperation.Construct;
                 var shift = constructs && !method.Definition.IsStatic ? 1 : 0;
                 if (shift != 0 && parameters.Contains(0)) return null;
-                var argumentCount = method.Signature.ParameterTypes.Length + (method.Definition.IsStatic || constructs ? 0 : 1);
+                var argumentCount = method.CallStackEffect(constructs ? CilOperation.NewObject : CilOperation.Call).Pops;
                 tuples.AddRange(ResolveArguments(caller, site.Key.InstructionOffset, argumentCount,
                     [.. parameters.Select(parameter => parameter - shift)]));
             }
@@ -266,13 +266,9 @@ internal sealed class JSHostModuleImportFinder : IJSHostModuleImportFinder
                     {
                         return null;
                     }
-                    var target = site.Target;
-                    var arguments = target.Signature.ParameterTypes.Length;
-                    return instruction.Operation == CilOperation.NewObject
-                        ? (arguments, 1)
-                        : (arguments + (target.Definition.IsStatic ? 0 : 1), target.Signature.ReturnType == CliValueKind.Void ? 0 : 1);
+                    return site.Target.CallStackEffect(instruction.Operation);
                 case CilOperation.CallIndirect when instruction.Operand is CilOperand.CallSite callSite:
-                    return (callSite.Signature.ParameterTypes.Length + 1, callSite.Signature.ReturnType == CliValueKind.Void ? 0 : 1);
+                    return callSite.Signature.IndirectCallStackEffect();
                 default:
                     return CilStackEffects.Of(instruction);
             }

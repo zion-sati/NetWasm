@@ -3,13 +3,16 @@
 
 using System.Collections.Immutable;
 using NetWasm.Compiler.Analysis;
+using NetWasm.Compiler.Analysis.Constants;
 using NetWasm.Compiler.Analysis.Generations;
+using NetWasm.Compiler.Analysis.TypeSwitches;
 using NetWasm.Compiler.ControlFlow;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Identity;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.GarbageCollection;
+using NetWasm.Compiler.Metadata;
 
 namespace NetWasm.Compiler.Tests;
 
@@ -140,7 +143,7 @@ public sealed class YoungObjectStoreTests
 
         Assert.False(Young(program, Box));
         Assert.True(Young(program, Derived));
-        Assert.Empty(YoungConstructorChains.Of(Derived, program.Methods[Derived.Definition.Key].Body));
+        Assert.Empty(new YoungConstructorChainReader().Read(Derived, program.Methods[Derived.Definition.Key].Body));
 
         static (CilOperation, CilOperand) Made(string shape) => shape switch
         {
@@ -205,15 +208,30 @@ public sealed class YoungObjectStoreTests
         Assert.Same(proven.Methods[Box.Definition.Key], Prove(proven).Methods[Box.Definition.Key]);
     }
 
+    // The prover the pipeline makes, over the compile's called methods and stack validator: Run's direct call of Derived's
+    // constructor disproves it, and Box's stays young.
+    [Fact]
+    public void TheFactorysProverReadsCallsAndValidatesWhatItProves()
+    {
+        var factory = new YoungConstructorProverFactory(new StackTables(), new ControlFlowGraphBuilderFactory(), new CallResolvers());
+        var prover = factory.Create(ValidationTestData.Types(), ValidationTestData.Fields(), ValidationTestData.Methods(), ValidationTestData.MethodInstances(),
+            ValidationTestData.Symbols());
+
+        var program = prover.Prove(Program(Body(Box, StoresToThis, StoresToThisStacks), Constructs(Box),
+            Body(Derived, StoresToThis, StoresToThisStacks),
+            Body(Other, [(CilOperation.LoadNull, None), (CilOperation.Call, new CilOperand.MethodInstance(Derived)), (CilOperation.Return, None)],
+                [[], [Reference], []])));
+
+        Assert.True(Young(program, Box));
+        Assert.False(Young(program, Derived));
+        Assert.Throws<ArgumentNullException>("stackValidators", () => new YoungConstructorProverFactory(null!, new ControlFlowGraphBuilderFactory(), new CallResolvers()));
+        Assert.Throws<ArgumentNullException>("graphBuilders", () => new YoungConstructorProverFactory(new StackTables(), null!, new CallResolvers()));
+        Assert.Throws<ArgumentNullException>("calledMethods", () => new YoungConstructorProverFactory(new StackTables(), new ControlFlowGraphBuilderFactory(), null!));
+    }
+
     [Fact]
     public void RejectsMissingDependenciesAndInput()
     {
-        var calls = new Calls();
-        var graphs = new ControlFlowGraphBuilderFactory().Create();
-        var stacks = new StackTable([]);
-        Assert.Throws<ArgumentNullException>(() => new YoungConstructorProver(null!, graphs, stacks));
-        Assert.Throws<ArgumentNullException>(() => new YoungConstructorProver(calls, null!, stacks));
-        Assert.Throws<ArgumentNullException>(() => new YoungConstructorProver(calls, graphs, null!));
         Assert.Throws<ArgumentNullException>(() => Prover().Prove(null!));
     }
 
@@ -376,7 +394,7 @@ public sealed class YoungObjectStoreTests
     public void TheFinderRejectsMissingInput()
     {
         var body = Body(Run, [(CilOperation.Return, None)], [[]]);
-        var finder = new YoungObjectStoreFinder();
+        var finder = new YoungObjectStoreFinderFactory().Create();
         Assert.Throws<ArgumentNullException>(() => finder.Find(null!, ImmutableDictionary<int, SafepointRootMap>.Empty));
         Assert.Throws<ArgumentNullException>(() => finder.Find(body, null!));
         Assert.Empty(finder.Find(body, ImmutableDictionary<int, SafepointRootMap>.Empty));
@@ -434,7 +452,8 @@ public sealed class YoungObjectStoreTests
     private static ReachableProgram Prove(ReachableProgram program) => Prover().Prove(program);
 
     private static YoungConstructorProver Prover() =>
-        new(new Calls(), new ControlFlowGraphBuilderFactory().Create(), new StackTable(null));
+        new(new YoungConstructorChainReader(), new InstanceMethodReferenceReader(new Calls()), new InvokedMethodReader(),
+            new ControlFlowGraphBuilderFactory().Create(), new StackTable(null));
 
     private static SafepointRootMap Safepoint(int offset, bool collectingConstructor = false) => new(offset, [],
         collectingConstructor ? [new RootSource(RootSourceKind.AllocationTemporary, 0)] : []);
@@ -446,15 +465,19 @@ public sealed class YoungObjectStoreTests
         return builder.Finish();
     }
 
-    private static NetWasm.Compiler.Metadata.Inputs.InputFingerprint Contribution(ManagedMethodBody body) =>
-        MethodContributionFingerprint.Of(new ReachableMethodAnalysis(body.Method, body, [], [],
+    private static NetWasm.Compiler.Metadata.Inputs.InputFingerprint Contribution(ManagedMethodBody body)
+    {
+        var fingerprinter = new MethodContributionFingerprinter(new YoungConstructorChainReader(), new CollectionReturnPathAnalyzer(),
+            new TypeSwitchGroupFactNamer(), new FieldWriteFinder(new ControlTargetFinder()), new UnconditionalSafepointClassifier());
+        return fingerprinter.Fingerprint(new ReachableMethodAnalysis(body.Method, body, [], [],
             new ReachabilityInstructionAnalysis([], [], [], [], [], [], [], [], [], [], []))
         {
             ReachableRegions = body.Body.ExceptionRegions,
         });
+    }
 
     private static ImmutableHashSet<int> Find(ManagedMethodBody body, params SafepointRootMap[] safepoints) =>
-        new YoungObjectStoreFinder().Find(body, safepoints.ToImmutableDictionary(safepoint => safepoint.IlOffset));
+        new YoungObjectStoreFinderFactory().Create().Find(body, safepoints.ToImmutableDictionary(safepoint => safepoint.IlOffset));
 
     private sealed class Calls : ICalledMethodResolver
     {
@@ -463,6 +486,17 @@ public sealed class YoungObjectStoreTests
                 CilOperation.LoadFunction or CilOperation.LoadVirtualFunction
                 ? (instruction.Operand as CilOperand.MethodInstance)?.Value
                 : null;
+    }
+
+    private sealed class CallResolvers : ICalledMethodResolverFactory
+    {
+        public ICalledMethodResolver Create(IMethodRepository methods, IMethodInstanceResolver methodInstances, ISymbolFormatter symbols) =>
+            new Calls();
+    }
+
+    private sealed class StackTables : ITypedStackValidatorFactory
+    {
+        public ITypedStackValidator Create(ITypeRepository types, IFieldRepository fields, IMethodRepository methods) => new StackTable(null);
     }
 
     // Each body's entry stacks, by method, as validation found them.

@@ -36,7 +36,7 @@ public sealed class StructuredNestingStackTests
     [Theory]
     [MemberData(nameof(Containers))]
     public void ExceptionGroupEnumerationCostsNoFrameALevel(StructuredNesting container) =>
-        AssertNoFrameALevel(container, method => _ = new ExceptionGroupEnumerator().Enumerate(InAGroup(method)).ToList());
+        AssertNoFrameALevel(container, method => _ = ExceptionGroupShapes.Enumerator().Enumerate(InAGroup(method)).ToList());
 
     [Theory]
     [MemberData(nameof(Containers))]
@@ -57,7 +57,7 @@ public sealed class StructuredNestingStackTests
     [Theory]
     [MemberData(nameof(Containers))]
     public void FilterInstructionEnumerationCostsNoFrameALevel(StructuredNesting container) =>
-        AssertNoFrameALevel(container, method => _ = FilterCapturedSlots.EnumerateInstructions(method, method.Body).ToList());
+        AssertNoFrameALevel(container, method => _ = new FilterBodyReader().Read(method, method.Body).ToList());
 
     public static TheoryData<GroupNesting> GroupNestings => [.. Enum.GetValues<GroupNesting>()];
 
@@ -76,12 +76,12 @@ public sealed class StructuredNestingStackTests
     public void NestedExceptionGroupEnumerationCostsNoFrameALevel(GroupNesting nesting) =>
         Assert.Equal(
             new StackTrace(StructuredNestingFixture.ThrownByTheBottom(
-                () => _ = new ExceptionGroupEnumerator().Enumerate(NestedGroups(nesting, Shallow, false)).ToList(),
-                () => _ = new ExceptionGroupEnumerator().Enumerate(NestedGroups(nesting, Shallow, true)).ToList()))
+                () => _ = ExceptionGroupShapes.Enumerator().Enumerate(NestedGroups(nesting, Shallow, false)).ToList(),
+                () => _ = ExceptionGroupShapes.Enumerator().Enumerate(NestedGroups(nesting, Shallow, true)).ToList()))
                 .FrameCount,
             new StackTrace(StructuredNestingFixture.ThrownByTheBottom(
-                () => _ = new ExceptionGroupEnumerator().Enumerate(NestedGroups(nesting, Deep, false)).ToList(),
-                () => _ = new ExceptionGroupEnumerator().Enumerate(NestedGroups(nesting, Deep, true)).ToList()))
+                () => _ = ExceptionGroupShapes.Enumerator().Enumerate(NestedGroups(nesting, Deep, false)).ToList(),
+                () => _ = ExceptionGroupShapes.Enumerator().Enumerate(NestedGroups(nesting, Deep, true)).ToList()))
                 .FrameCount);
 
     public enum GroupNesting

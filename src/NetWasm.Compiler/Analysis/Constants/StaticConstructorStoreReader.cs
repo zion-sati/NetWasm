@@ -18,8 +18,11 @@ namespace NetWasm.Compiler.Analysis.Constants;
 internal sealed class StaticConstructorStoreReader(
     IFieldRepository fields,
     IMethodRepository methods,
-    ICalleeMethodBodyReader methodBodies) : IStaticConstructorStoreReader
+    ICalleeMethodBodyReader methodBodies,
+    IBranchTargetFinder branchTargets) : IStaticConstructorStoreReader
 {
+    private readonly IBranchTargetFinder _branchTargets = branchTargets ?? throw new ArgumentNullException(nameof(branchTargets));
+
     private readonly ConcurrentDictionary<EntityKey, StaticConstructorStores> _stores = new();
 
     public StaticConstructorStores Read(TypeDefinitionModel owner)
@@ -98,9 +101,9 @@ internal sealed class StaticConstructorStoreReader(
     // The owner's fields every store of which stores zero: the load just before each store, past nops, pushes zero
     // and no branch or handler enters between them, where another path's value could arrive; and nothing takes the
     // field's address.
-    private static HashSet<EntityKey> ZeroFields(CilMethodBody body, CilInstruction[] operations)
+    private HashSet<EntityKey> ZeroFields(CilMethodBody body, CilInstruction[] operations)
     {
-        var entries = CilBranchTargets.Of(body.Instructions).ToList();
+        var entries = _branchTargets.Find(body.Instructions).ToList();
         foreach (var region in body.ExceptionRegions)
         {
             entries.Add(region.HandlerOffset);

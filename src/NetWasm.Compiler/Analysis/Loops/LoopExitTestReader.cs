@@ -21,7 +21,7 @@ internal interface ILoopExitTestReader
     // The comparison that keeps the loop going at the end of an exiting block, one with a successor in the loop and
     // one outside it; null when its branch reads no comparison of two operands, or of one value with zero, wholly in
     // the block.
-    LoopExitTest? Read(LoopMethod method, NaturalLoop loop, int block);
+    LoopExitTest? Read(LoopMethod method, ImmutableHashSet<int> loop, int block);
 }
 
 // The block ends in a two-operand branch, or in brtrue or brfalse of the value the instruction just before it pushes:
@@ -60,7 +60,7 @@ internal sealed class LoopExitTestReader(IOperandPairReader operands) : ILoopExi
             [CilOperation.CompareGreaterThanUnsigned] = (ComparisonRelation.Greater, true),
         }.ToFrozenDictionary();
 
-    public LoopExitTest? Read(LoopMethod method, NaturalLoop loop, int block)
+    public LoopExitTest? Read(LoopMethod method, ImmutableHashSet<int> loop, int block)
     {
         ArgumentNullException.ThrowIfNull(method);
         ArgumentNullException.ThrowIfNull(loop);
@@ -78,7 +78,7 @@ internal sealed class LoopExitTestReader(IOperandPairReader operands) : ILoopExi
                 : null,
         };
         if (taken is null) return null;
-        return loop.Blocks.Contains(method.Graph.GetConditionalTargets(block).Taken)
+        return loop.Contains(method.Graph.GetConditionalTargets(block).Taken)
             ? taken
             : taken with { Relation = Negated(taken.Relation) };
     }

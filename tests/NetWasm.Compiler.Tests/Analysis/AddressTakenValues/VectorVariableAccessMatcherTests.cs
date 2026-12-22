@@ -15,9 +15,9 @@ public sealed class VectorVariableAccessMatcherTests
     private static readonly CliTypeIdentity Int32 = CliTypeIdentity.Primitive("i4", CliValueKind.I4);
     private static readonly CliTypeIdentity Single = CliTypeIdentity.Primitive("f4", CliValueKind.F4);
     private static readonly CliTypeIdentity Vector = CliTypeIdentity.GenericInstantiation(
-        CliTypeIdentity.Named(Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Int32]);
-    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector4", isValueType: true);
-    private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(Assembly, "System.Numerics", "Vector2", isValueType: true);
+        CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Runtime.Intrinsics", "Vector128`1", isValueType: true), [Int32]);
+    private static readonly CliTypeIdentity Vector4 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector4", isValueType: true);
+    private static readonly CliTypeIdentity Vector2 = CliTypeIdentity.Named(TestCoreLib.Assembly, "System.Numerics", "Vector2", isValueType: true);
     private static readonly CilOperand LaneX = new CilOperand.Entity(new EntityKey(Assembly, 0x04000020));
     private static readonly VectorVariableAccessMatcher Matcher = new(new Lanes());
 

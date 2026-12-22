@@ -19,7 +19,7 @@ internal sealed class MetadataSignatureTypeResolver(
         {
             return source.Reader.GetTypeSpecification((TypeSpecificationHandle)handle)
                 .DecodeSignature(
-                    new SignatureTypeProvider(
+                    SignatureTypeProviderFactory.Create(
                         source.Identity,
                         source.Reader,
                         source.AssemblyIdentityAliases),

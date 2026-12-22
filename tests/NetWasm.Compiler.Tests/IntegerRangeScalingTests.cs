@@ -24,7 +24,7 @@ public sealed class IntegerRangeScalingTests(ITestOutputHelper output)
     public void TimeGrowsWithTheRangesANestHolds()
     {
         var (shallow, deep) = (Nest(200), Nest(400));
-        var analysis = new IntegerRangeAnalysis(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance);
+        var analysis = IntegerRangeAnalysisFactory.Create(new StackEffectResolver(new NoCalls()), NoDeclaredValueRanges.Instance);
         var (shallowBest, deepBest) = (double.MaxValue, double.MaxValue);
         for (var run = 0; run < 5; run++)
         {

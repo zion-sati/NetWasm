@@ -121,13 +121,7 @@ public sealed class RawBindingSessionTests
     {
         public bool Called { get; private set; }
 
-        public byte[] Write(RawValidatedBindingPlan plan)
-        {
-            Called = true;
-            return [1, 2, 3];
-        }
-
-        public byte[] WriteDeployment(RawAdapterWriteRequest request)
+        public byte[] Write(RawAdapterWriteRequest request)
         {
             Called = true;
             Assert.Equal(2, request.Plans.Length);

@@ -27,24 +27,9 @@ internal static class RuntimeAsyncBodies
     internal static MethodSignatureModel Signature(MethodSignatureModel method) =>
         new(method.ReturnSignatureType, method.ParameterSignatureTypes.Add(CliTypeIdentity.FromStackKind(CliValueKind.I4)));
 
-    // The body of the method's instance, over the same declaring type and method arguments.
-    internal static MethodInstanceModel For(IMethodRepository methods, MethodInstanceModel method) =>
-        Over(methods.GetMethod(method.Definition.RuntimeAsyncBody ??
-            throw new System.ArgumentException("not a runtime-async method with a separate body", nameof(method))), method);
-
     // The body definition's instance over the method instance's declaring type and method arguments; its signature is the
     // method instance's, whose types the stack-type resolver has settled (another assembly's enum as its integer), and the
     // mode.
     internal static MethodInstanceModel Over(MethodDefinitionModel body, MethodInstanceModel method) =>
         new(body, method.DeclaringType, method.MethodArguments, Signature(method.Signature));
-
-    // The method whose body the instance is, over the same declaring type and method arguments.
-    internal static MethodInstanceModel Of(IMethodRepository methods, MethodInstanceModel body)
-    {
-        var method = methods.GetMethod(body.Definition.RuntimeAsyncBodyOf ??
-            throw new System.ArgumentException("not a runtime-async body", nameof(body)));
-        var parameters = body.Signature.ParameterSignatureTypes;
-        return new(method, body.DeclaringType, body.MethodArguments,
-            new MethodSignatureModel(body.Signature.ReturnSignatureType, parameters.RemoveAt(parameters.Length - 1)));
-    }
 }

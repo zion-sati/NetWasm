@@ -41,6 +41,7 @@ internal sealed class NonEscapingAllocationReplacer(
     IFinalizerResolver finalizers,
     IMethodInitializationTriggerClassifier initializationTriggers,
     IStackValueConsumerFinder consumers,
+    INonFallthroughEntryFinder entries,
     bool enabled) : INonEscapingAllocationReplacer
 {
     // Constructor chains are short; deeper ones stay allocations.
@@ -55,6 +56,7 @@ internal sealed class NonEscapingAllocationReplacer(
     private readonly IMethodInitializationTriggerClassifier _initializationTriggers = initializationTriggers ??
         throw new ArgumentNullException(nameof(initializationTriggers));
     private readonly IStackValueConsumerFinder _consumers = consumers ?? throw new ArgumentNullException(nameof(consumers));
+    private readonly INonFallthroughEntryFinder _entries = entries ?? throw new ArgumentNullException(nameof(entries));
     private readonly object _finalizerLock = new();
 
     // What a constructor leaves in a field: an argument, or a constant.
@@ -78,7 +80,7 @@ internal sealed class NonEscapingAllocationReplacer(
         {
             return body;
         }
-        var entries = InstructionEntries.Of(body);
+        var entries = _entries.Find(body);
         var sites = Sites(body, entries);
         if (sites.Count == 0)
         {
@@ -94,7 +96,7 @@ internal sealed class NonEscapingAllocationReplacer(
         return groups.Length == 0 ? body : Apply(body, groups);
     }
 
-    private List<Site> Sites(CilMethodBody body, HashSet<int> entries)
+    private List<Site> Sites(CilMethodBody body, IReadOnlySet<int> entries)
     {
         var sites = new List<Site>();
         for (var index = 0; index + 1 < body.Instructions.Length; index++)
@@ -168,7 +170,7 @@ internal sealed class NonEscapingAllocationReplacer(
                     break;
                 case { Operation: CilOperation.Call } when
                     _calledMethods.Resolve(instruction) is { Definition: { IsStatic: false, Name: ".ctor" } } chained &&
-                    stack.Count == chained.Signature.ParameterTypes.Length + 1 &&
+                    stack.Count == chained.ArgumentCount &&
                     stack.Reverse().First().Object && stack.Take(chained.Signature.ParameterTypes.Length).All(static value => !value.Object) &&
                     Stores(chained, depth + 1) is { } chainedStores:
                     var arguments = stack.Reverse().Skip(1).ToArray();
@@ -205,7 +207,7 @@ internal sealed class NonEscapingAllocationReplacer(
         CilMethodBody body,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
         StackSlotProducers producers,
-        HashSet<int> entries,
+        IReadOnlySet<int> entries,
         ImmutableArray<Site> sites)
     {
         var instructions = body.Instructions;
@@ -279,7 +281,7 @@ internal sealed class NonEscapingAllocationReplacer(
     }
 
     // ldloc of a member followed by stloc, which nothing else reaches.
-    private static bool IsCopy(ImmutableArray<CilInstruction> instructions, HashSet<int> entries, HashSet<int> members, int store) =>
+    private static bool IsCopy(ImmutableArray<CilInstruction> instructions, IReadOnlySet<int> entries, HashSet<int> members, int store) =>
         store > 0 && instructions[store].Operation == CilOperation.StoreLocal && !entries.Contains(instructions[store].Offset) &&
         instructions[store - 1] is { Operation: CilOperation.LoadLocal, Operand: CilOperand.Index { Value: var source } } &&
         members.Contains(source);
@@ -289,7 +291,7 @@ internal sealed class NonEscapingAllocationReplacer(
         CilMethodBody body,
         IReadOnlyDictionary<int, ImmutableArray<CliValueKind>> entryStacks,
         StackSlotProducers producers,
-        HashSet<int> entries,
+        IReadOnlySet<int> entries,
         HashSet<int> members,
         int load)
     {

@@ -80,15 +80,16 @@ public sealed class InBoundsIndexAccessPlannerTests
     [Fact]
     public void RejectsMissingInput()
     {
-        Assert.Throws<ArgumentNullException>(() => new InBoundsIndexAccessPlanner(null!, new Intrinsics()));
-        Assert.Throws<ArgumentNullException>(() => new InBoundsIndexAccessPlanner(new StackValueOriginAnalysis(), null!));
+        Assert.Throws<ArgumentNullException>(() => new InBoundsIndexAccessPlanner(null!, new Intrinsics(), new AddressTakenVariableFinder()));
+        Assert.Throws<ArgumentNullException>(() => new InBoundsIndexAccessPlanner(new StackValueOriginAnalysis(), null!, new AddressTakenVariableFinder()));
+        Assert.Throws<ArgumentNullException>(() => new InBoundsIndexAccessPlanner(new StackValueOriginAnalysis(), new Intrinsics(), null!));
         Assert.Throws<ArgumentNullException>(() => Planner().Plan(null!));
     }
 
     private static readonly CilOperand Marked = new CilOperand.MethodInstance(Mark);
     private static readonly CilOperand Other = new CilOperand.MethodInstance(Method(0x06000004, "Same", IntType, IntType));
 
-    private static InBoundsIndexAccessPlanner Planner() => new(new StackValueOriginAnalysis(), new Intrinsics());
+    private static InBoundsIndexAccessPlanner Planner() => new(new StackValueOriginAnalysis(), new Intrinsics(), new AddressTakenVariableFinder());
 
     private static int[] Plan(ImmutableArray<CilInstruction> code) => [.. Planner().Plan(Validate(Body(code))).Order()];
 }

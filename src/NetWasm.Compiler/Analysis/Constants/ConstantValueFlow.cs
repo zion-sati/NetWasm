@@ -174,14 +174,13 @@ internal sealed class ConstantValueFlow(IStackEffectResolver effects) : IConstan
     }
 
     // The arguments a method's IL numbers: its parameters, after `this` for an instance method.
-    private static int Arguments(MethodDefinitionModel method) =>
-        method.Signature.ParameterTypes.Length + (method.IsStatic ? 0 : 1);
+    private static int Arguments(MethodDefinitionModel method) => method.ArgumentCount;
 
     // A variable's kind: a local's, or a parameter's; an instance method's `this` has none.
     private static CliValueKind? Kind(CilMethodBody body, int variable)
     {
         if (variable < body.Locals.Length) return body.Locals[variable];
-        var parameter = variable - body.Locals.Length - (body.Method.IsStatic ? 0 : 1);
+        var parameter = variable - body.Locals.Length - body.Method.FirstParameterArgument;
         return parameter >= 0 ? body.Method.Signature.ParameterTypes[parameter] : null;
     }
 

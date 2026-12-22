@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using NetWasm.Compiler.Browser.Inputs;
 using NetWasm.Compiler.Browser.Results;
 using NetWasm.Compiler.Browser.Wit;
+using NetWasm.Compiler.ComponentModel.Worlds;
 using NetWasm.Compiler.ComponentModel;
 using NetWasm.Compiler.Diagnostics;
 using NetWasm.Compiler.Metadata;
@@ -32,7 +33,8 @@ public static class BrowserCompiler
             new VirtualWitDocumentReader(
                 request.NormalizedWitDocuments,
                 request.WitCoreBindingInventories,
-                new WitDocumentJsonReader()));
+                new WitDocumentJsonReader(),
+                new WitCoreBindingApplier(new WitCoreBindingInventoryReader()), new WitWorldSelector(new WitWorldSpecifierFormatter())));
         registrations.AddSingleton<IBrowserCompilationResultProjector, BrowserCompilationResultProjector>();
         registrations.AddSingleton(new ManagedExecutableEntryPointSelectorFactory().Create());
         var metrics = collectMetrics

@@ -80,7 +80,7 @@ public sealed class FiniteLoopProverScalingTests(ITestOutputHelper output)
         var operands = new OperandPairReader(constants);
         var slots = new SlotAccessReader();
         return new FiniteLoopProver(new LoopWriteSummarizer(slots), new LoopExitTestReader(operands),
-            new CounterStepReader(operands, constants, slots), constants, slots);
+            new CounterStepReader(operands, constants, slots), constants, slots, new SlotDeclaredTypeReader(new ArgumentTypeReader()));
     }
 
     // No test here asks for a range: each is a test against zero.

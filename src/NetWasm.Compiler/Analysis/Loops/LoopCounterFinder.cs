@@ -33,6 +33,7 @@ internal sealed class LoopCounterFinder : ILoopCounterFinder
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(addressed);
         var instructions = body.Instructions;
+        var sequence = new InstructionSequence(instructions);
         var counters = ImmutableArray.CreateBuilder<LoopCounter>();
         var writes = Enumerable.Range(head, back - head)
             .Where(index => instructions[index].Operation == CilOperation.StoreLocal)
@@ -46,14 +47,14 @@ internal sealed class LoopCounterFinder : ILoopCounterFinder
                 continue;
             }
             var store = write.Single();
-            var operation = Previous(instructions, store, head);
-            var constant = Previous(instructions, operation, head);
+            var operation = sequence.Previous(store, head);
+            var constant = sequence.Previous(operation, head);
             if (constant >= head && instructions[constant].Operation is CilOperation.ConvertNativeInt or CilOperation.ConvertNativeUInt &&
                 body.Locals[local] == CliValueKind.NativeInt)
             {
-                constant = Previous(instructions, constant, head);
+                constant = sequence.Previous(constant, head);
             }
-            var load = Previous(instructions, constant, head);
+            var load = sequence.Previous(constant, head);
             if (load >= head &&
                 instructions[operation].Operation is CilOperation.Add or CilOperation.Subtract &&
                 instructions[constant] is { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: var step } } &&
@@ -66,13 +67,5 @@ internal sealed class LoopCounterFinder : ILoopCounterFinder
             }
         }
         return counters.ToImmutable();
-    }
-
-    // The instruction before index, past any nops, or one before first when there is none.
-    private static int Previous(ImmutableArray<CilInstruction> instructions, int index, int first)
-    {
-        do index--;
-        while (index >= first && instructions[index].Operation == CilOperation.Nop);
-        return index;
     }
 }

@@ -11,6 +11,7 @@ using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Delegates;
 using NetWasm.Compiler.Core.IntermediateRepresentation.Members;
 using NetWasm.Compiler.Core.Types;
+using NetWasm.Compiler.Wasm.Emission.Instructions.Objects.Allocation;
 using NetWasm.Compiler.Wasm.Emission;
 using NetWasm.Compiler.Wasm.Emission.AddressTakenValues;
 using NetWasm.Compiler.Wasm.Emission.Values;
@@ -401,6 +402,9 @@ internal static class EmitterTestSupport
         RecordingLayoutProvider layouts) => new ReferenceComparisonEmitter(layouts);
 
     internal static readonly AssemblyIdentity Assembly = new("Test");
+
+    // The assembly the vector types live in: a program's own type of a vector's name is a struct of its own.
+    internal static readonly AssemblyIdentity CoreLib = new(CoreLibrary.Name);
     internal static readonly EntityKey TypeKey = Key(0x02000001);
     internal static readonly EntityKey StringTypeKey = Key(0x02000002);
     internal static readonly EntityKey EntryKey = Key(0x06000001);
@@ -447,11 +451,10 @@ internal static class EmitterTestSupport
                 new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory())
                 .Create()
                 .Build(body);
-        var validated = new NetWasm.Compiler.ControlFlow.TypedStackValidator(
-            program,
-            program,
-            program,
-            new NetWasm.Compiler.ControlFlow.StackTypeCompatibilityValidator()).Validate(graph);
+        var validated = new NetWasm.Compiler.ControlFlow.TypedStackValidatorFactory(
+            new NetWasm.Compiler.ControlFlow.StackTypeCompatibilityValidator())
+            .Create(program, program, program)
+            .Validate(graph);
         return new ValidatedStructuredMethodBuilderFactory()
             .Create()
             .Build(validated);
@@ -464,11 +467,10 @@ internal static class EmitterTestSupport
                 new NetWasm.Compiler.ControlFlow.ControlFlowGraphBuilderFactory())
                 .Create()
                 .Build(body);
-        var validated = new NetWasm.Compiler.ControlFlow.TypedStackValidator(
-            program,
-            program,
-            program,
-            new NetWasm.Compiler.ControlFlow.StackTypeCompatibilityValidator()).Validate(graph);
+        var validated = new NetWasm.Compiler.ControlFlow.TypedStackValidatorFactory(
+            new NetWasm.Compiler.ControlFlow.StackTypeCompatibilityValidator())
+            .Create(program, program, program)
+            .Validate(graph);
         return new ValidatedStructuredMethodBuilderFactory()
             .Create()
             .Build(validated);
@@ -946,7 +948,8 @@ internal static class EmitterTestSupport
                     stackLocals,
                     interopHandles,
                     allocations,
-                    addresses)),
+                    addresses,
+                    new ObjectAllocationCallEmitter(addresses, new RuntimeImportCallEmitter(runtimeImports)))),
             new(JavaScriptImportResultKind.Scalar,
                 new ScalarJavaScriptImportResultMarshaller(
                     layouts,

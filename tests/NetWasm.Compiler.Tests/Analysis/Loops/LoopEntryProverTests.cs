@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Zion Sati and NetWasm contributors (https://github.com/zion-sati/NetWasm).
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
+using NetWasm.Compiler.Analysis;
 using NetWasm.Compiler.Analysis.Loops;
 using NetWasm.Compiler.Core;
 using static NetWasm.Compiler.Tests.Analysis.Loops.ReadHoistingTestSupport;
@@ -14,7 +15,7 @@ using Code = (CilOperation Operation, CilOperand Operand);
 // holds for the stored constant: `for (k = 1; k <= 400; k++)` enters, `for (k = 5; k < 5; k++)` does not.
 public sealed class LoopEntryProverTests
 {
-    private static readonly LoopEntryProver Prover = new();
+    private static readonly LoopEntryProver Prover = new(new IntegerComparisonOperationDecider(), new SlotDeclaredTypeReader(new ArgumentTypeReader()));
     private static readonly CliTypeIdentity U4 = CliTypeIdentity.Primitive("u4", CliValueKind.I4);
     private static readonly CliTypeIdentity U1 = CliTypeIdentity.Primitive("u1", CliValueKind.I4);
 
@@ -25,7 +26,7 @@ public sealed class LoopEntryProverTests
         var code = new Code[] { Int(first), store ?? Local(CilOperation.StoreLocal, 0), To(CilOperation.Branch, 4),
             body ?? Op(CilOperation.Nop), left, right, To(branch, 3), Op(CilOperation.Return) };
         var method = Body(code, locals: [counter ?? I4]);
-        return Prover.Enters(method, new MethodBranchLayoutReader().Read(method), new RoslynLoop(2, 4, 6));
+        return Prover.Enters(method, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(method), new RoslynLoop(2, 4, 6));
     }
 
     private static Code Counter => Local(CilOperation.LoadLocal, 0);
@@ -75,7 +76,7 @@ public sealed class LoopEntryProverTests
         Assert.False(Enters(1, Counter, Int(5), CilOperation.BranchIfLessThanSigned, I8));
         var untyped = Body([Int(1), Local(CilOperation.StoreLocal, 0), To(CilOperation.Branch, 4), Op(CilOperation.Nop), Counter,
             Int(5), To(CilOperation.BranchIfLessThanSigned, 3), Op(CilOperation.Return)]);
-        Assert.False(Prover.Enters(untyped, new MethodBranchLayoutReader().Read(untyped), new RoslynLoop(2, 4, 6)));
+        Assert.False(Prover.Enters(untyped, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(untyped), new RoslynLoop(2, 4, 6)));
     }
 
     [Fact]
@@ -88,14 +89,14 @@ public sealed class LoopEntryProverTests
         // The stored value is not a constant.
         var computed = Body([Local(CilOperation.LoadArgument, 1), Local(CilOperation.StoreLocal, 0), To(CilOperation.Branch, 4),
             Op(CilOperation.Nop), Counter, Int(5), To(CilOperation.BranchIfLessThanSigned, 3), Op(CilOperation.Return)], locals: [I4]);
-        Assert.False(Prover.Enters(computed, new MethodBranchLayoutReader().Read(computed), new RoslynLoop(2, 4, 6)));
+        Assert.False(Prover.Enters(computed, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(computed), new RoslynLoop(2, 4, 6)));
         // The test is longer than a comparison, or the jump has no room for a store before it.
         var longer = Body([Int(1), Local(CilOperation.StoreLocal, 0), To(CilOperation.Branch, 4), Op(CilOperation.Nop), Counter,
             Int(5), Op(CilOperation.Add), To(CilOperation.BranchIfTrue, 3), Op(CilOperation.Return)], locals: [I4]);
-        Assert.False(Prover.Enters(longer, new MethodBranchLayoutReader().Read(longer), new RoslynLoop(2, 4, 7)));
+        Assert.False(Prover.Enters(longer, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(longer), new RoslynLoop(2, 4, 7)));
         var first = Body([To(CilOperation.Branch, 2), Op(CilOperation.Nop), Counter, Int(5), To(CilOperation.BranchIfLessThanSigned, 1),
             Op(CilOperation.Return)], locals: [I4]);
-        Assert.False(Prover.Enters(first, new MethodBranchLayoutReader().Read(first), new RoslynLoop(0, 2, 4)));
+        Assert.False(Prover.Enters(first, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(first), new RoslynLoop(0, 2, 4)));
     }
 
     // Another way to the store or the jump may come with another value.
@@ -111,7 +112,8 @@ public sealed class LoopEntryProverTests
     public void AMissingArgumentFails()
     {
         var method = Body([Op(CilOperation.Return)]);
-        Assert.Throws<ArgumentNullException>(() => Prover.Enters(null!, new MethodBranchLayoutReader().Read(method), new RoslynLoop(0, 0, 0)));
+        Assert.Throws<ArgumentNullException>(() => Prover.Enters(null!, new MethodBranchLayoutReader(new NonFallthroughEntryFinder()).Read(method), new RoslynLoop(0, 0, 0)));
         Assert.Throws<ArgumentNullException>(() => Prover.Enters(method, null!, new RoslynLoop(0, 0, 0)));
+        Assert.Throws<ArgumentNullException>(() => new LoopEntryProver(null!, new SlotDeclaredTypeReader(new ArgumentTypeReader())));
     }
 }

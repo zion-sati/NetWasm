@@ -11,5 +11,5 @@ namespace NetWasm.Compiler.Analysis.Constants;
 internal sealed record PreinitializedType(EntityKey Owner, ImmutableArray<PreinitializedField> Fields);
 
 // A field's starting value and the type its storage holds it as: a primitive, an enum's underlying primitive, or the
-// reference type for null or a string literal (StaticFieldConstantLoads.Storage).
+// reference type for null or a string literal (IConstantFieldStorageReader).
 internal readonly record struct PreinitializedField(EntityKey Field, CliTypeIdentity Storage, StoredConstant Value);

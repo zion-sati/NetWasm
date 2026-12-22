@@ -33,11 +33,11 @@ internal sealed record EscapingSlots(ImmutableHashSet<int> Locals, ImmutableHash
 // says each instruction takes it. An address escapes when an instruction lets it, when one whose stack effect is not
 // known (or that takes more than the stack holds) meets it, or when it is still on the stack at the block's end: its
 // uses in another block are not followed.
-internal sealed class FrameAddressEscapeFinder(IFrameAddressUseClassifier uses, IInstructionStackEffectResolver effects) :
+internal sealed class FrameAddressEscapeFinder(IFrameAddressUseClassifier uses, IStackEffectResolver effects) :
     IFrameAddressEscapeFinder
 {
     private readonly IFrameAddressUseClassifier _uses = uses ?? throw new ArgumentNullException(nameof(uses));
-    private readonly IInstructionStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
+    private readonly IStackEffectResolver _effects = effects ?? throw new ArgumentNullException(nameof(effects));
 
     public EscapingSlots Find(StructuredMethod method)
     {
