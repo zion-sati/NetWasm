@@ -73,7 +73,8 @@ export function createManagedInteropCallback(request) {
     } catch (cause) {
       if (cause instanceof WebAssembly.RuntimeError) {
         const terminalEvent = request.exceptionReporter.consumeTerminalEvent();
-        if (terminalEvent !== null) {
+        // The reporter gives undefined when the trap had no managed exception behind it.
+        if (terminalEvent != null) {
           failure = new NetWasmManagedError(callback.exportName, {
             cause,
             managedType: terminalEvent.typeId,

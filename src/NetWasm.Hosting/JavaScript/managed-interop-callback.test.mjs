@@ -10,6 +10,7 @@ import {
 } from "./managed-interop-callback.mjs";
 import { createInteropHandleTable } from "./interop-handle-table.mjs";
 import { NetWasmHostError, NetWasmManagedError } from "./managed-errors.mjs";
+import { createManagedExceptionEventReporter } from "./managed-exception-reporter.mjs";
 import { createValueArrayStaging } from "./value-array-staging.mjs";
 
 const callback = (overrides = {}) => ({
@@ -23,6 +24,10 @@ const callback = (overrides = {}) => ({
 });
 const descriptor = Object.freeze({ module: callback().module, name: callback().importName });
 const reporter = (event = null) => ({ consumeTerminalEvent: () => event });
+// The reporter a host gives an export or a callback, rather than a stand-in for it.
+const hostReporter = () => createManagedExceptionEventReporter({
+  reportImmediate() {}, reportEnriched() {}, loadArtifacts: async () => null,
+});
 const memory = new WebAssembly.Memory({ initial: 1 });
 const targetLayout = {
   managedReferenceSize: 4,
@@ -209,6 +214,21 @@ test("maps callback traps and continues transient cleanup", () => {
   }));
   assert.throws(() => reporterInvoke("temporary"), error => error === reporterFailure);
   assert.equal(reporterHandles.count, 0);
+});
+
+test("throws a callback's trap itself when the host's reporter has no managed exception for it", () => {
+  const trap = new WebAssembly.RuntimeError("unreachable");
+  const exceptionReporter = hostReporter();
+  const invoke = createManagedInteropCallback(request({
+    exceptionReporter,
+    getInstance: () => ({ exports: { callback_1() { throw trap; } } }),
+  }));
+  assert.throws(() => invoke(1), error => error === trap);
+
+  exceptionReporter.reportTerminalEvent(47, "failed");
+  assert.throws(() => invoke(1), error => error instanceof NetWasmManagedError
+    && error.managedType === 47 && error.cause === trap);
+  assert.throws(() => invoke(1), error => error === trap);
 });
 
 test("rejects unavailable callback exports and missing descriptors", () => {
