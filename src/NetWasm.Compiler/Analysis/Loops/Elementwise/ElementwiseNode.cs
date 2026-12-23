@@ -16,9 +16,10 @@ internal sealed record Linear(int Scale, int Offset) : ElementwiseNode;
 internal sealed record Invariant(ImmutableArray<CilInstruction> Code, CliValueKind Kind) : ElementwiseNode;
 
 // Array[counter + Offset], of the element type Type; or, ByReference, the
-// element Offset after the one the reference Array points to.
+// element Offset after the one the reference Array points to. The body made
+// StoresBefore of its stores before it read the element.
 internal sealed record Element(CilInstruction Array, int Offset, CliTypeIdentity Type, bool ByReference = false,
-    SpanIndexer? Span = null) : ElementwiseNode;
+    SpanIndexer? Span = null, int StoresBefore = 0) : ElementwiseNode;
 
 // How the body indexed a span's reference: Unsafe.Add, after the conversion of
 // its index to a native integer, if any.

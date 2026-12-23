@@ -111,7 +111,7 @@ internal sealed class ElementwiseLoopPrefixEmitter(IVectorLoopMethodResolver met
                 element.Type,
                 testTarget);
         }
-        foreach (var (first, second) in _hazards.Find(stores)!)
+        foreach (var (first, second) in _hazards.Find(stores, loop.Folds, loop.Copies.Values)!)
         {
             prefix.Add(Copy(first));
             prefix.Add(Copy(second));

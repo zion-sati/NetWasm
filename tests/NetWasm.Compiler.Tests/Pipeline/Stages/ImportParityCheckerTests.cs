@@ -29,18 +29,22 @@ public sealed class ImportParityCheckerTests
         Assert.Empty(_verified);
     }
 
-    // The reference is the program O1 reaches; it writes no diagnostics over the compile's own.
+    // The reference is the program O1 reaches without the folds across methods, under the compile's own switches; it writes
+    // no diagnostics over the compile's own.
     [Theory]
-    [InlineData(FinalWasmOptimization.None)]
-    [InlineData(FinalWasmOptimization.O0)]
-    public void AnUnoptimizedCompileIsVerifiedAgainstO1(FinalWasmOptimization optimization)
+    [InlineData(FinalWasmOptimization.None, false)]
+    [InlineData(FinalWasmOptimization.O0, false)]
+    [InlineData(FinalWasmOptimization.O0, true)]
+    public void AnUnoptimizedCompileIsVerifiedAgainstO1(FinalWasmOptimization optimization, bool switched)
     {
+        var overrides = switched ? new WasmOptimizationOverrides(LoopUnrolling: ManagedLoopUnrolling.Enabled) : null;
         var run = StageFixtures.Run(EmissionFixtures.Options with
         {
             VerifyImportParity = true,
             Optimization = optimization,
             DiagnosticTracePath = "trace",
             DiagnosticLogPath = "log",
+            OptimizationOverrides = overrides,
         });
         run.Stage = "analysis";
 
@@ -49,6 +53,13 @@ public sealed class ImportParityCheckerTests
         var options = Assert.IsType<CompilerOptions>(Assert.Single(_prepared)[1]);
         Assert.Equal((FinalWasmOptimization.O1, null, null),
             (options.Optimization, options.DiagnosticTracePath, options.DiagnosticLogPath));
+        Assert.Equal((overrides ?? new WasmOptimizationOverrides()) with
+        {
+            ManagedMethodInlining = ManagedMethodInlining.Disabled,
+            ConstantArgumentPropagation = ManagedConstantArgumentPropagation.Disabled,
+            ConstantCallFolding = ManagedConstantCallFolding.Disabled,
+            StaticArrayPopulationElimination = ManagedStaticArrayPopulationElimination.Disabled,
+        }, options.OptimizationOverrides);
         var verified = Assert.Single(_verified);
         Assert.Same(StageFixtures.Program, verified[0]);
         Assert.Same(_reference, verified[1]);

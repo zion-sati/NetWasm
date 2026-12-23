@@ -45,7 +45,7 @@ internal sealed class ElementwiseLaneSelector(IElementwiseLaneSupportDecider sup
             .Concat(folds.SelectMany(static fold => Elements(fold.Value)))
             .Concat(copies.Values)
             .Any(static element => element.Span is not null);
-        return _hazards.Find(stores) is null || spans && stores.Count != 0 ||
+        return _hazards.Find(stores, folds, copies.Values) is null || spans && stores.Count != 0 ||
             copies.Values.Any(copy => Lane(copy.Type) != kind || stores.Any(store => SameArray(store.Array, copy.Array)))
             ? null
             : kind;

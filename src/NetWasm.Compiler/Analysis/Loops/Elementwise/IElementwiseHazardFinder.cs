@@ -9,6 +9,8 @@ namespace NetWasm.Compiler.Analysis.Loops.Elementwise;
 internal interface IElementwiseHazardFinder
 {
     // The pairs of arrays the vector loop needs to be different objects, or null
-    // when the same array is written at one offset and accessed at another.
-    List<(CilInstruction, CilInstruction)>? Find(List<Store> stores);
+    // when the body names one array for both. The vector loop makes its stores in
+    // order, each reading its value's elements just before it, then reads the
+    // folds' elements, and the copies' once it ends.
+    List<(CilInstruction, CilInstruction)>? Find(List<Store> stores, IEnumerable<Fold> folds, IEnumerable<Element> copies);
 }

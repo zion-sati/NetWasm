@@ -115,7 +115,7 @@ internal sealed class ElementwiseBodyParser(ICalledMethodResolver calledMethods,
                         {
                             return null;
                         }
-                        stack.Add(new Element(array, offset, loaded));
+                        stack.Add(new Element(array, offset, loaded, StoresBefore: stores.Count));
                         break;
                     }
                 // *p, where p walks the elements, or a span's element.

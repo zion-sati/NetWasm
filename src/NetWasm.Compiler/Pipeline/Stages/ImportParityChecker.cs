@@ -7,6 +7,10 @@ using NetWasm.Compiler.ComponentModel.Optimization;
 
 namespace NetWasm.Compiler.Pipeline.Stages;
 
+// The reference is the speed mode's program without the folds that decide a branch from what other methods pass or
+// return: where they prove a guard constant (RuntimeHelpers.TryEnsureSufficientExecutionStack is always true), they drop
+// a path the development mode keeps, with the host imports only it reaches. Every virtual call is still dispatched by
+// which receivers reach it, so a call the development mode dispatches too widely shows.
 internal sealed class ImportParityChecker(
     ICompilationPreparationBuilder preparation,
     ICompilationAnalysisBuilder analysis,
@@ -37,6 +41,13 @@ internal sealed class ImportParityChecker(
             _preparation.Prepare(metadata.Snapshot, options with
             {
                 Optimization = FinalWasmOptimization.O1,
+                OptimizationOverrides = (options.OptimizationOverrides ?? new WasmOptimizationOverrides()) with
+                {
+                    ManagedMethodInlining = ManagedMethodInlining.Disabled,
+                    ConstantArgumentPropagation = ManagedConstantArgumentPropagation.Disabled,
+                    ConstantCallFolding = ManagedConstantCallFolding.Disabled,
+                    StaticArrayPopulationElimination = ManagedStaticArrayPopulationElimination.Disabled,
+                },
                 // The reference analysis writes no diagnostics of its own over the compile's.
                 DiagnosticTracePath = null,
                 DiagnosticLogPath = null,
