@@ -5,8 +5,9 @@ checks what it loads, and the Content Security Policy a page needs.
 
 NetWasm is pre-1.0 and has had no independent security audit. A
 security-sensitive deployment needs its own review of the exact NetWasm
-version, host and capabilities it uses. Report a vulnerability privately as
-[SECURITY.md](../SECURITY.md) describes, not in a public issue.
+version, host and capabilities it uses. The [security policy](../SECURITY.md)
+says what counts as a vulnerability, how to report one privately and how fixes
+ship. Do not report one in a public issue.
 
 ## What a program can reach
 
