@@ -107,7 +107,7 @@ internal sealed class ArrayBoundsCheckEliminationPlanner(
             var nonEmpty = graph.GetBlockAtOffset(branch.Operation == CilOperation.BranchIfTrue
                 ? target.Offset
                 : branch.NextOffset);
-            if (graph.Predecessors[nonEmpty.Index] is not [var only] || only != guard.Index)
+            if (graph.SolePredecessor(nonEmpty.Index) != guard.Index)
             {
                 continue;
             }

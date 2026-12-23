@@ -71,10 +71,16 @@ internal sealed class ArrayLoopUnrollingPlanner(
         return
         [
             .. plans
-                .Where(plan => !(stacks.TryGetValue(plan.Compare.Offset, out var stack) && stack is [.., { } bound] &&
-                    RunsFewerThan(MinimumTrips, bound, plan.Compare.Operation, plan.Initial)))
-                .Select(plan => plan.Plan),
+                .Select(plan => (plan.Plan, plan.Compare, plan.Initial, Bound: BoundAt(plan.Compare.Offset)))
+                .Where(plan => !RunsFewerThan(MinimumTrips, plan.Bound, plan.Compare.Operation, plan.Initial))
+                .Select(plan => plan.Plan with
+                {
+                    TestsBound = plan.Plan.ArrayLocal < 0 && plan.Bound.Low - (plan.Plan.Factor - 1) < int.MinValue,
+                }),
         ];
+
+        IntegerRange BoundAt(int compare) =>
+            stacks.TryGetValue(compare, out var stack) && stack is [.., { } bound] ? bound : IntegerRange.Int32;
     }
 
     // Whether a loop from initial to a bound in this range runs fewer iterations than the count. An unsigned guard

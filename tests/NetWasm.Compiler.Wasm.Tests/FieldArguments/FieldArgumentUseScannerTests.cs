@@ -123,6 +123,19 @@ public sealed class FieldArgumentUseScannerTests
         Assert.False(Scan(uses, method)!.Confined);
     }
 
+    // The loop reads the argument again after whatever its other block collected.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(2, true)]
+    public void AnArgumentALoopThatStartsTheMethodReadsIsNotConfined(int next, bool confined)
+    {
+        var uses = new Uses(new() { [1] = Forward(1) });
+        var method = Method([], Block(0, new StructuredFallthroughExit(new(1)), Arg(1, CilOperation.LoadArgument)),
+            Block(1, new StructuredFallthroughExit(new(next)), At(5, CilOperation.NewObject)), Block(2, Return(90)));
+
+        Assert.Equal(confined, Scan(uses, method)!.Confined);
+    }
+
     [Fact]
     public void AMethodWithFiltersReadsOnlyAConfinedArgumentInPlace()
     {

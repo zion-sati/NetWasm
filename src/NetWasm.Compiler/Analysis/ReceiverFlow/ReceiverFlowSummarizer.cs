@@ -180,7 +180,7 @@ internal sealed class ReceiverFlowSummarizer(
             for (var local = 0; local < body.Body.LocalSignatureTypes.Length; local++)
             {
                 if (!addressed.Contains(local) && IsReference(body.Body.LocalSignatureTypes[local])) _followed.Add(local);
-                if (!addressed.Contains(local) && HoldsAddress(LocalType(local))) _addressLocals.Add(local);
+                if (!addressed.Contains(local) && HoldsAddress(body.Body.LocalSignatureTypes[local])) _addressLocals.Add(local);
             }
             for (var argument = 0; argument < ParameterCount(); argument++)
             {
@@ -205,7 +205,7 @@ internal sealed class ReceiverFlowSummarizer(
                 _stack.Clear();
                 _constrained = null;
                 _unknownEffect = false;
-                var handlerEntry = entry.Length > 0 && graph.Predecessors[block.Index].IsEmpty;
+                var handlerEntry = entry.Length > 0 && graph.HandlerEntries.Contains(block.Index);
                 for (var slot = 0; slot < entry.Length; slot++)
                 {
                     var key = new FlowNodeKey(FlowNodeKind.StackEntry, _caller, block.Index, slot);
@@ -1519,17 +1519,17 @@ internal sealed class ReceiverFlowSummarizer(
         private int ParameterCount() => body.Method.ArgumentCount;
 
         // The type of an argument as an address: a value type's this is the address of its value.
-        private CliTypeIdentity? AddressType(int argument) =>
+        private CliTypeIdentity AddressType(int argument) =>
             argument == 0 && !body.Method.Definition.IsStatic && body.Method.DeclaringType.IsValueType
                 ? CliTypeIdentity.ManagedByReference(body.Method.DeclaringType)
-                : ParameterType(argument);
+                : ParameterType(argument)!;
     }
 
     // A local or parameter of a type that holds an address followed by origin: a by-reference type of an element the
     // flow does not follow, a pointer, or a native integer.
-    private static bool HoldsAddress(CliTypeIdentity? type)
+    private static bool HoldsAddress(CliTypeIdentity type)
     {
-        type = type?.Unmodified();
+        type = type.Unmodified();
         return type is { Shape: CliTypeShape.ManagedByReference or CliTypeShape.UnmanagedPointer } &&
             FlowReferents.ReferenceElement(type) is null ||
             type is { StackKind: CliValueKind.NativeInt, IsValueType: true, Shape: CliTypeShape.Primitive };

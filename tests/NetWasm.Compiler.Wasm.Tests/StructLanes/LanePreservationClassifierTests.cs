@@ -34,4 +34,15 @@ public sealed class LanePreservationClassifierTests
             }.Order(),
         ], Enum.GetValues<CilOperation>().Where(classifier.Preserves).Distinct().Order());
     }
+
+    // UnwrittenStackValueFinder follows a value in lanes through these by their stack effects, and stops at one that has
+    // none.
+    [Fact]
+    public void EveryOperationThatKeepsLanesHasAKnownStackEffect()
+    {
+        var classifier = new LanePreservationClassifier();
+
+        Assert.All(Enum.GetValues<CilOperation>().Where(classifier.Preserves),
+            operation => Assert.NotNull(CilStackEffects.Of(new CilInstruction(0, 1, operation, new CilOperand.None()))));
+    }
 }

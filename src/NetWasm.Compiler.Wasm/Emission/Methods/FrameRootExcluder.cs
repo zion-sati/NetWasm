@@ -15,6 +15,6 @@ internal sealed class FrameRootExcluder(IRootSourceRemover sources) : IFrameRoot
     {
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(frame);
-        return frame.Storages.IsEmpty ? roots : _sources.Remove(roots, frame.Covers);
+        return frame.Storages.IsEmpty ? roots : _sources.Remove(roots, (_, source) => frame.Covers(source));
     }
 }

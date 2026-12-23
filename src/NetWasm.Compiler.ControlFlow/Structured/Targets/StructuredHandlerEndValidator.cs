@@ -12,9 +12,10 @@ internal sealed class StructuredHandlerEndValidator : IStructuredHandlerEndValid
     // A finally or fault handler is left by falling out of its end: emission writes no branch for endfinally. So an
     // endfinally ends its handler, where falling out of it reaches the handler's end: the last region of the handler,
     // or of an if arm, a loop's exit body or a labeled loop's body that ends it. Falling out of a loop's body or
-    // continuation loops back, and out of a labeled block's body reaches the block after it. A dispatcher branches
-    // out of the handler on its own, and a nested exception region's parts are its own group's. The nested sequences
-    // wait in a heap stack, each with whether falling out of it ends the handler.
+    // continuation loops back, and out of a labeled block's body reaches the block after it. In a dispatcher and in
+    // the continuations of a nested exception region, emission does write that branch, since other code of the handler
+    // may follow them. The nested sequences wait in a heap stack, each with whether falling out of it ends the
+    // handler.
     public void Validate(StructuredSequence handler, StructuredMethod method)
     {
         var pending = new Stack<(StructuredSequence Sequence, bool Ends)>();

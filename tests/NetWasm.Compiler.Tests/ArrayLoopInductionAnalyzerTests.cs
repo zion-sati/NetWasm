@@ -67,6 +67,18 @@ public sealed class ArrayLoopInductionAnalyzerTests
         Assert.Equal(3, proof.Lookahead);
     }
 
+    // The guard's own addition must stay within int at the first index for the guard to bound it.
+    [Theory]
+    [InlineData(4, int.MaxValue - 4, true)]
+    [InlineData(5, int.MaxValue - 4, false)]
+    [InlineData(1, int.MaxValue, false)]
+    public void AStartThatTakesTheOffsetGuardPastIntIsNotProven(int first, int lookahead, bool proven)
+    {
+        var (analyzer, flow) = Create(first, 1, lookahead: lookahead);
+
+        Assert.Equal(proven ? [lookahead] : [], analyzer.Analyze(flow).Select(static proof => proof.Lookahead));
+    }
+
     [Fact]
     public void EmptyNaturalLoopSetHasNoInductionProofs()
     {
@@ -348,7 +360,7 @@ public sealed class ArrayLoopInductionAnalyzerTests
 
     internal static (IArrayLoopInductionAnalyzer Analyzer, ValidatedControlFlowGraph Flow) Create(
         int initial, int step, bool unsigned = false, bool expose = false, int exposedLocal = 0,
-        CilOperation update = CilOperation.Add, bool constantFirst = false)
+        CilOperation update = CilOperation.Add, bool constantFirst = false, int lookahead = 0)
     {
         var definition = new MethodDefinitionModel(
             new(ValidationTestData.Assembly, 0x06000001),
@@ -378,6 +390,10 @@ public sealed class ArrayLoopInductionAnalyzerTests
                 new CilOperand.BranchTarget(5)),
             (CilOperation.Return, new CilOperand.None()),
         };
+        if (lookahead != 0)
+        {
+            operations.InsertRange(15, [(CilOperation.LoadInt32, new CilOperand.ConstantI4(lookahead)), (CilOperation.Add, new CilOperand.None())]);
+        }
         if (expose)
         {
             operations.Add((CilOperation.LoadLocalAddress, new CilOperand.Index(exposedLocal)));

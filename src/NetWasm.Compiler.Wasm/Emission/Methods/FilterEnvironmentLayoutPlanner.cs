@@ -96,6 +96,13 @@ internal sealed class FilterEnvironmentLayoutPlanner(
         {
             ParentRootFrameOffset = parentRootFrameOffset,
             AnchorOffsets = anchorOffsets.ToImmutable(),
+            Storage = new(0, [], [], valueLayout.TemporaryOffsets, [])
+            {
+                DirectValueLoadOffsets = valueLayout.DirectValueLoadOffsets,
+                NativeArgumentOffsets = valueLayout.NativeArgumentOffsets,
+                MemberResultOffsets = valueLayout.MemberResultOffsets,
+                CallReceiverOffsets = valueLayout.CallReceiverOffsets,
+            },
         };
     }
 

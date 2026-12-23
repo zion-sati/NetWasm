@@ -48,6 +48,15 @@ public sealed class CheckedSlotNullCheckPlannerTests
         Assert.Equal(proven, plan.Contains(access));
     }
 
+    // `do { ... } while (slot != null);` from the method's start: the caller enters the target too.
+    [Fact]
+    public void ATestThatLeadsBackToTheMethodsEntryProvesNothingThere()
+    {
+        // ldarg.1; ldfld; pop; ldarg.2; brfalse 6; nop; ldarg.1; brtrue 0; ret
+        Assert.Empty(Plan([Arg(1), (CilOperation.LoadField, Field), Pop(), Arg(2), (CilOperation.BranchIfFalse, Target(6)), (CilOperation.Nop, None),
+            Arg(1), (CilOperation.BranchIfTrue, Target(0)), Ret()]));
+    }
+
     [Fact]
     public void BrtrueProvesItsTarget()
     {

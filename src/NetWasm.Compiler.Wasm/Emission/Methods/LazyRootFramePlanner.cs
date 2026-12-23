@@ -79,11 +79,12 @@ internal sealed class LazyRootFramePlanner(
         var entryLoops = _entryLoopSelector.Select(method, sites.PublishingOffsets);
         var entered = _enteredFrames.Analyze(method, sites, eagerGroups, [.. entryLoops.SelectMany(static loop => loop.Blocks)]);
         // A loop every path already reaches entered needs no entry of its own; dropping it changes no block's state, since
-        // each of its blocks still has every predecessor entered at its end.
+        // each of its blocks still has every predecessor entered at its end. A loop that holds the method's first block is
+        // also reached from the caller, which has entered nothing, so it keeps its entry.
         return new(eagerGroups, entered.Offsets)
         {
             EntryLoops = ImmutableHashSet.CreateRange<StructuredRegion>(ReferenceEqualityComparer.Instance, entryLoops
-                .Where(loop => !loop.Blocks.All(block => predecessors[block]
+                .Where(loop => loop.Blocks.Contains(method.EntryBlock) || !loop.Blocks.All(block => predecessors[block]
                     .All(predecessor => loop.Blocks.Contains(predecessor) || entered.AtEnd.Contains(predecessor))))
                 .Select(static loop => loop.Region)),
         };

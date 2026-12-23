@@ -324,6 +324,102 @@ public sealed class StructuredControlFlowEmitterTests
         Assert.Equal(leaveDepth, capturedLeaveDepth);
     }
 
+    [Theory]
+    [InlineData(true, CilOperation.EndFinally, 4, 5u)]
+    [InlineData(true, CilOperation.EndFinally, null, null)]
+    [InlineData(true, CilOperation.Throw, 4, null)]
+    [InlineData(false, CilOperation.EndFinally, 4, null)]
+    public void AnEndFinallyBranchesToItsHandlersEndWhereOtherCodeMayFollow(
+        bool followed, CilOperation terminal, int? handlerEnd, uint? expected)
+    {
+        var ending = Block(1);
+        var sequence = new StructuredSequence([
+            new StructuredIf(
+                Block(0),
+                new StructuredSequence([new StructuredCode(ending)]),
+                StructuredSequence.Empty),
+        ]);
+        var code = new RecordingInstructionWriter();
+
+        CreateEmitter().Emit(
+            code,
+            EndingWith(StructuredControlFlowEmitterTestExtensions.CreateMethod(sequence), ending, terminal),
+            sequence,
+            CreateContext() with { BranchesToHandlerEnd = followed },
+            (_, _, _) => new ConditionValue(0, CliValueKind.I4),
+            (_, _, _, _, _, _) => { },
+            exceptionLeaveDepth: handlerEnd);
+
+        Assert.Equal(
+            expected is { } depth ? [WasmInstructionOperand.Unsigned(depth)] : [],
+            code.ToInstructions()
+                .Where(instruction => instruction.Opcode == WasmOpcodes.Branch)
+                .Select(instruction => instruction.Operand));
+    }
+
+    [Fact]
+    public void ADispatchersEndFinallyBranchesToItsHandlersEnd()
+    {
+        var own = Block(3);
+        var exit = Block(5);
+        var dispatcher = new StructuredDispatcher(
+            own.Block,
+            [new StructuredDispatcherBlock(own, null, null)],
+            [new StructuredDispatcherExit(exit.Block, new StructuredSequence([new StructuredCode(exit)]))]);
+        var sequence = new StructuredSequence([dispatcher]);
+        var method = StructuredControlFlowEmitterTestExtensions.CreateMethod(sequence);
+        var code = new RecordingInstructionWriter();
+
+        CreateEmitter().Emit(
+            code,
+            EndingWith(EndingWith(method, own, CilOperation.EndFinally), exit, CilOperation.EndFinally),
+            sequence,
+            CreateContext(),
+            (_, _, _) => new ConditionValue(0, CliValueKind.I4),
+            (_, _, _, _, _, _) => { },
+            exceptionLeaveDepth: 4);
+
+        // Inside the dispatcher's block, loop and if, whether the block is its own or an exit's.
+        Assert.Equal(2, code.ToInstructions().Count(instruction =>
+            instruction.Opcode == WasmOpcodes.Branch &&
+            instruction.Operand == WasmInstructionOperand.Unsigned(7)));
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 0)]
+    public void AFinallyHandlersRegionsHaveNoLeaveTest(bool inFinally, int expected)
+    {
+        var group = Group();
+        var code = new RecordingInstructionWriter();
+
+        CreateEmitter().Emit(
+            code,
+            new StructuredSequence([new StructuredCode(Block(0))]),
+            CreateContext() with
+            {
+                ActiveExceptionGroup = group,
+                ExceptionContinuationLocals = ImmutableDictionary<StructuredExceptionGroupId, int>.Empty.Add(group.Id, 9),
+                InFinallyHandler = inFinally,
+            },
+            (_, _, _) => new ConditionValue(0, CliValueKind.I4),
+            (_, _, _, _, _, _) => { },
+            exceptionLeaveDepth: 0);
+
+        Assert.Equal(expected, code.ToInstructions().Count(instruction =>
+            instruction.Opcode == WasmOpcodes.BranchIf));
+    }
+
+    private static StructuredMethod EndingWith(
+        StructuredMethod method, StructuredBlockOccurrence block, CilOperation terminal) =>
+        method with
+        {
+            Blocks = method.Blocks.SetItem(block.Block, method.Blocks[block.Block] with
+            {
+                Exit = new StructuredTerminalExit(EmitterTestSupport.I(block.Block.Value, terminal)),
+            }),
+        };
+
     [Fact]
     public void ConditionalAndLoopBreakDepthAreOwnedByStructuredEmitter()
     {

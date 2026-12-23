@@ -90,6 +90,29 @@ public sealed class YoungThisBlockFinderTests
         Assert.Equal(expected, _finder.Find(body, safepointInLoop ? Safepoints(1) : Safepoints())!);
     }
 
+    // The caller enters the first block with this young, but the loop comes back to it after what its body collected.
+    [Theory]
+    [InlineData(false, new[] { true, true })]
+    [InlineData(true, new[] { false, false })]
+    public void ALoopThatStartsTheConstructorIsOldAtItsHeadWhenItCollects(bool safepointInLoop, bool[] expected)
+    {
+        // 0 nop; 1 brtrue 0; 2 ret
+        var body = Body([(CilOperation.Nop, None), (CilOperation.BranchIfTrue, Tgt(0)), (CilOperation.Return, None)], youngThis: true);
+
+        Assert.Equal(expected, _finder.Find(body, safepointInLoop ? Safepoints(0) : Safepoints())!);
+    }
+
+    [Fact]
+    public void WithExceptionRegionsAFirstBlockABranchEntersAgainStartsOld()
+    {
+        // 0 nop; 1 nop; 2 leave 4; 3 endfinally; 4 brtrue 0; 5 ret, with a try of 1 and 2
+        var body = Body([(CilOperation.Nop, None), (CilOperation.Nop, None), (CilOperation.Leave, Tgt(4)), (CilOperation.EndFinally, None),
+            (CilOperation.BranchIfTrue, Tgt(0)), (CilOperation.Return, None)],
+            youngThis: true, regions: [new CilExceptionRegion(CilExceptionRegionKind.Finally, 1, 2, 3, 1, null, null)]);
+
+        Assert.DoesNotContain(true, _finder.Find(body, Safepoints())!);
+    }
+
     [Fact]
     public void RejectsMissingInput()
     {

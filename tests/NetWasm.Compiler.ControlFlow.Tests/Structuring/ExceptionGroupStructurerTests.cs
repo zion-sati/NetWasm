@@ -24,7 +24,7 @@ public sealed class ExceptionGroupStructurerTests
 
     [Fact]
     public void NoRegionsAreNoGroups() =>
-        Assert.Empty(new ExceptionGroupStructurer(new Actors(null!), new Actors(null!), new Actors(null!), new Actors(null!), new Actors(null!))
+        Assert.Empty(new ExceptionGroupStructurer(new Actors(null!), new Actors(null!), new Actors(null!), new Actors(null!), new Actors(null!), new Actors(null!))
             .Structure(_state, []));
 
     [Fact]
@@ -38,7 +38,7 @@ public sealed class ExceptionGroupStructurerTests
                 [_inHandler] = new(_parent, new(ExceptionScopeKind.Handler, 0, 4, 5)),
             }));
 
-        var groups = new ExceptionGroupStructurer(actors, actors, actors, actors, actors).Structure(_state, [Finally(1, 3)]);
+        var groups = new ExceptionGroupStructurer(actors, actors, actors, actors, actors, actors).Structure(_state, [Finally(1, 3)]);
 
         Assert.Equal([1, 7], groups.Select(group => group.TryOffset));
         Assert.Equal(["7 to 10 sees ", "1 to 7 sees 7"], actors.Built);
@@ -50,10 +50,11 @@ public sealed class ExceptionGroupStructurerTests
     }
 
     private sealed class Actors(ExceptionGroupTree tree) : IExceptionGroupSourceReader, IExceptionGroupTreeBuilder, INestedFlowClassifier,
-        IExceptionGroupLeaveTargetFinder, IExceptionGroupBuilder
+        ILoopCrossedPartFinder, IExceptionGroupLeaveTargetFinder, IExceptionGroupBuilder
     {
         private readonly ExceptionGroupSource[] _sources = [];
-        private readonly HashSet<ExceptionGroupSource> _oneRange = [];
+        private readonly HashSet<ExceptionGroupSource> _nested = [new(20, 1, [])];
+        private readonly HashSet<ExceptionGroupSource> _crossed = [new(21, 1, [])];
         private readonly Dictionary<ExceptionGroupSource, int[]> _leaves = [];
 
         public List<string> Built { get; } = [];
@@ -71,7 +72,13 @@ public sealed class ExceptionGroupStructurerTests
         public IReadOnlySet<ExceptionGroupSource> Classify(ControlFlowStructuringState state, IReadOnlyList<NestedFlowGroup> groups)
         {
             NestedFlows = groups;
-            return _oneRange;
+            return _nested;
+        }
+
+        public IReadOnlySet<ExceptionGroupSource> Find(ControlFlowStructuringState state, IReadOnlyList<NestedFlowGroup> groups)
+        {
+            Assert.Same(NestedFlows, groups);
+            return _crossed;
         }
 
         public IReadOnlyDictionary<ExceptionGroupSource, int[]> Find(ControlFlowStructuringState state, ExceptionGroupTree found) => _leaves;
@@ -79,7 +86,8 @@ public sealed class ExceptionGroupStructurerTests
         public IEnumerable<HeapCall<StructuredExceptionGroupDraft>> Build(ExceptionGroupInputs inputs, ExceptionGroupSource group,
             int continuationBoundary, HeapRecursion<StructuredExceptionGroupDraft> recursion)
         {
-            Assert.Equal((inputs.Tree, inputs.OneRangeGroups, inputs.LeaveTargets, inputs.MethodEnd), (tree, _oneRange, _leaves, MethodEnd));
+            Assert.Equal((inputs.Tree, inputs.LeaveTargets, inputs.MethodEnd), (tree, _leaves, MethodEnd));
+            Assert.Equal([.. _nested, .. _crossed], inputs.OneRangeGroups);
             Built.Add($"{group.TryOffset} to {continuationBoundary} sees {string.Join(",", inputs.State.ExceptionGroupsByEntry.Keys)}");
             yield return HeapCall.Return(DraftOf(group));
         }

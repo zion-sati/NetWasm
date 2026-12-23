@@ -89,6 +89,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
         var switchChains = new SwitchChainReader();
         var switchTables = new SwitchTablePolicy(16, 16384);
         var entryTargets = new LoopEntryTargetFinder();
+        var continuations = new CatchContinuationFinder();
         var loops = new SwitchLoopRegionFactory(
             new LoopRegionFactory(
                 _reachableSetOverlaps,
@@ -101,6 +102,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                 loopEligibility,
                 new TerminatingExitJoinFinder(new ExitJoinCandidateRanker(), new ExitJoinPathVerifier()),
                 entryTargets,
+                new LoopExitTargetFinder(continuations),
                 branchPrefixDuplication),
             switchChains,
             switchTables,
@@ -147,7 +149,7 @@ public sealed class ValidatedStructuredMethodBuilderFactory : IValidatedStructur
                         new ElseIfChainStructurer(new ElseIfChainAssembler(elseIfChains, conditionalDrafts, orderedArms, orderedNesting)),
                         conditionalDrafts)]));
         var stateBuilder = new ControlFlowStructuringStateBuilder(
-            new ExceptionContinuationGraphProjector(),
+            new ExceptionContinuationGraphProjector(continuations),
             _components,
             _naturalLoops,
             domains,

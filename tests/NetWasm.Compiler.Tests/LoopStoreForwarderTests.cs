@@ -33,7 +33,7 @@ public sealed class LoopStoreForwarderTests
     public static TheoryData<string> ForwardedShapes() =>
         ["element updated in a loop", "char element updated in a loop", "nested loops over one element",
             "element updated through a marked address", "element at an argument index updated in a loop",
-            "element updated at a marked index"];
+            "element updated at a marked index", "element stored a branch before the loop"];
 
     [Theory]
     [MemberData(nameof(ForwardedShapes))]
@@ -68,7 +68,8 @@ public sealed class LoopStoreForwarderTests
         "element of another width through its address", "address carried into the loop",
         "element at an address-taken argument index", "marked address from either of two branches",
         "marked index from either of two branches", "loop in code no entry reaches", "index left beneath a dup",
-        "marked index left beneath a dup",
+        "marked index left beneath a dup", "loop in a loop that starts the method",
+        "loop that starts the method, which dead code jumps to", "element stored before two paths to the loop",
     ];
 
     [Theory]
@@ -85,6 +86,30 @@ public sealed class LoopStoreForwarderTests
         "element updated in a loop" => Body(code => code
             .SetElement(0, Int32, Zero)
             .Loop(0, inner => inner.BumpElement(0, Int32, Zero))),
+        // The store after the inner loop comes before it only from the second pass on: the caller enters the first block too.
+        "loop in a loop that starts the method" => Body(code => code
+            .Label("start")
+            .Loop(0, inner => inner.BumpElement(0, Int32, Zero))
+            .SetElement(0, Int32, Zero)
+            .Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "start")),
+        // Only the store's block reaches the one before the loop.
+        "element stored a branch before the loop" => Body(code => code
+            .SetElement(0, Int32, Zero)
+            .Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "end")
+            .Loop(0, inner => inner.BumpElement(0, Int32, Zero))
+            .Label("end")),
+        // Two blocks reach the one before the loop, and the walk back goes by sole predecessors only.
+        "element stored before two paths to the loop" => Body(code => code
+            .SetElement(0, Int32, Zero)
+            .Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "join")
+            .Op(CilOperation.Nop)
+            .Label("join").Loop(0, inner => inner.BumpElement(0, Int32, Zero))),
+        // The store never runs.
+        "loop that starts the method, which dead code jumps to" => Body(code => code
+            .Label("start").BumpElement(0, Int32, Zero)
+            .Local(CilOperation.LoadArgument, 3).Branch(CilOperation.BranchIfTrue, "start")
+            .Return()
+            .SetElement(0, Int32, Zero).Branch(CilOperation.Branch, "start")),
         // A copy's NonZeroAddress mark returns the address it marks: the update still reaches a[0].
         "element updated through a marked address" => Body(code => code
             .SetElement(0, Int32, Zero)

@@ -136,7 +136,6 @@ internal sealed class ManagedMethodEmitter(
         var fieldArguments = fieldArgumentPlan.Copied;
         var fieldArgumentsInPlace = fieldArgumentPlan.InPlace;
         var forwardedLoads = fieldArgumentPlan.ForwardedLoads;
-        var confinedArguments = fieldArgumentPlan.Confined;
         var argumentLaneOrder = argumentLanes.Locals.Keys.Order().ToArray();
         ImmutableArray<CliValueKind> argumentLaneKinds = [.. argumentLaneOrder.SelectMany(local => argumentLanes.Locals[local].Results)];
         var valueLayout = valueFrames.Create(
@@ -159,6 +158,9 @@ internal sealed class ManagedMethodEmitter(
             ManagedByRefAggregatePromotions = managedByRefAggregatePromotions ??
                 ManagedByRefAggregatePromotionPlan.Empty,
         };
+        // Before the filter environment, which captures what a filter's safepoints read as roots: an argument read in
+        // place from its parameters has no address to copy it from.
+        rootMap = laneRoots.Exclude(rootMap, emissionStructure, lanes, fieldArgumentPlan);
         var filterEnvironment = filterEnvironments.Create(emissionStructure, valueLayout, rootMap);
         valueLayout = valueLayout with
         {
@@ -171,7 +173,6 @@ internal sealed class ManagedMethodEmitter(
             ? functionTypes.Resolve(method).Parameters.Length
             : functionTypes.Resolve(effectiveMethodInstance).Parameters.Length;
         var groups = exceptionGroups.Enumerate(emissionStructure).ToArray();
-        rootMap = laneRoots.Exclude(rootMap, lanes.Locals, confinedArguments);
         var placement = branchPrefixDuplication != BranchPrefixDuplicationPolicy.Disabled && filterEnvironment.Size == 0 &&
             valueLayout.ScalarCallLifetimes.CallLocals.IsEmpty
             ? branchValueFrames.Plan(emissionStructure, valueLayout, rootMap,

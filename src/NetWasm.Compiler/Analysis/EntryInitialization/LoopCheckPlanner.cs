@@ -43,6 +43,8 @@ internal sealed class LoopCheckPlanner(
         var starts = graph.Blocks.ToDictionary(static block => block.Instructions[0].Offset, static block => block.Index);
         foreach (var header in walk.Retreating.Select(static edge => edge.To).Distinct())
         {
+            // The method's caller enters its first block, which no block before it can stand in for.
+            if (header == graph.Entry.Index) continue;
             var outside = graph.Predecessors[header].Where(block => !walk.Retreating.Contains((block, header))).ToArray();
             if (outside.Length != 1) continue;
             var preheader = graph.GetBlock(outside[0]).Instructions;

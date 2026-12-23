@@ -695,6 +695,8 @@ internal sealed class ManagedInliningResolver(
         var effect = Array.FindIndex(operations, static instruction =>
             instruction.Operation is not (CilOperation.LoadArgument or CilOperation.LoadInt32 or CilOperation.LoadNull));
         var instruction = operations[effect];
+        // The body a call reaches can have a try, whose handlers would see the fault that the caller's check raises.
+        if (body.ExceptionRegions.Any(region => region.Protects(instruction.Offset))) return false;
         return instruction.Operation switch
         {
             CilOperation.LoadField or CilOperation.LoadFieldAddress => IsReceiver(operations, effect - 1),

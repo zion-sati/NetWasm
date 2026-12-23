@@ -330,6 +330,28 @@ public sealed class InteropContractCoverageTests
         Assert.Contains("exactly one matching", missingExport.Message);
     }
 
+    // Of the types a world declares itself, only resources need an imported function (their drop).
+    [Theory]
+    [InlineData("""{"record":{"fields":[]}}""")]
+    [InlineData("\"u32\"")]
+    public void AWorldsOwnTypesThatAreNoResourcesNeedNoImport(string kind)
+    {
+        using var parsed = JsonDocument.Parse(kind);
+        var document = new WitDocument(
+            [new WitPackage(0, "pkg", [], ImmutableDictionary<string, int>.Empty.Add("world", 0))],
+            [],
+            [new WitWorld(0, "world", "pkg", [], []) { Types = ImmutableDictionary<string, int>.Empty.Add("own", 0) }],
+            [new WitTypeDefinition(0, "own", parsed.RootElement.Clone(), null)],
+            "{}");
+        var resolver = new ComponentContractResolver(new FixedDocuments(document), new FixedSignatures(), new FixedCanonicalTypes(),
+            new FixedBindings(), new WitWorldSelector(new WitWorldSpecifierFormatter()));
+
+        var contract = resolver.Resolve(Snapshot([]), new Symbols(), Options() with { WitPath = "types.wit" });
+
+        Assert.Empty(contract.Imports);
+        Assert.Empty(contract.Exports);
+    }
+
     [Fact]
     public void ComponentContractResolverCoversResourceIntrinsicsAndPostReturns()
     {

@@ -81,12 +81,14 @@ public sealed partial class PublicSurfaceCompilationTests(ITestOutputHelper outp
         }
         try
         {
-            // As an application compiles, against the platform world its imports come from.
+            // As an application compiles, against the platform world its imports come from. The calls pass null and
+            // constants and use no result, so the optimized levels drop paths O0 keeps, such as a type test on
+            // ActivityCreationOptions<string>, and the host imports of the two differ.
             var result = NetWasmCompiler.Compile(new CompilerOptions(
                 path, [assets.CoreLib], "EntryPoint", "Run", [],
                 WitPath: Path.Combine(assets.Root, "wit", "netwasm-platform-1.0.0"),
                 WitWorld: "netwasm:platform/platform@1.0.0",
-                Optimization: preset));
+                Optimization: preset), laneVerifiesImportParity: false);
             ValidateWithNode(result.ApplicationModule, assets.Directory);
             return null;
         }

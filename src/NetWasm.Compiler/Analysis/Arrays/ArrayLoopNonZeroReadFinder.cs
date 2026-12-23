@@ -82,8 +82,7 @@ internal sealed class ArrayLoopNonZeroReadFinder(ICalledMethodResolver calledMet
                 continue;
             }
             var target = graph.GetBlockAtOffset(passing);
-            if (!loop.LoopBlocks.Contains(target.Index) || graph.Predecessors[target.Index] is not [var only] ||
-                only != blockIndex)
+            if (!loop.LoopBlocks.Contains(target.Index) || graph.SolePredecessor(target.Index) != blockIndex)
             {
                 continue;
             }

@@ -64,6 +64,8 @@ internal sealed class LoopStoreForwarder(
         var forwards = new List<Forward>();
         foreach (var loop in _loops.Analyze(graph, graph.Entry.Index, graph.ReachableBlocks))
         {
+            // The method's caller enters a loop that holds its first block, so no block runs before every entry to it.
+            if (loop.Contains(graph.Entry.Index)) continue;
             var entries = loop.SelectMany(block => graph.Predecessors[block].Where(predecessor => !loop.Contains(predecessor)))
                 .Distinct()
                 .ToArray();
@@ -93,8 +95,8 @@ internal sealed class LoopStoreForwarder(
     // The last access to the element before the loop: in the block before it, or, past a block start nothing else
     // reaches, in the one block before that, as a loop's versioning test puts blocks between the loop and the code
     // before it that only compute and branch. The walk ends: the preheader is the reachable loop's one entry, so it is
-    // reachable, and so is each block that is the only predecessor of one; going back by only predecessors through
-    // reachable blocks reaches the method's entry, which has none, as no reachable cycle has only predecessors inside it.
+    // reachable, and so is each block that is the sole predecessor of one; going back by sole predecessors through
+    // reachable blocks reaches the method's entry, which has none, as no reachable cycle has sole predecessors inside it.
     private static Access? EntryAccess(
         ControlFlowGraph graph, MethodFacts facts, Dictionary<int, int> indices, ImmutableHashSet<int> loop, int preheader,
         Location location)
@@ -104,7 +106,7 @@ internal sealed class LoopStoreForwarder(
         {
             var code = graph.GetBlock(block).Instructions.Select(instruction => indices[instruction.Offset]).ToArray();
             if (facts.EntryAccess(code, location, out var clean) is { } entry) return entry;
-            if (!clean || graph.Predecessors[block] is not [var single] || loop.Contains(single)) return null;
+            if (!clean || graph.SolePredecessor(block) is not { } single || loop.Contains(single)) return null;
             block = single;
         }
     }

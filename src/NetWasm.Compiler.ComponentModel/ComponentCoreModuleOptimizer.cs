@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Frozen;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Globalization;
 using NetWasm.Compiler.ComponentModel.Inlining;
 using NetWasm.Compiler.ComponentModel.Layout;
@@ -55,6 +56,9 @@ public sealed class ComponentCoreModuleOptimizer(
 
     internal static readonly string OneCallerInlineMaxFunctionSize =
         BinaryenInliningLimits.OneCallerMaxFunctionSize.ToString(CultureInfo.InvariantCulture);
+
+    internal static readonly ImmutableArray<string> UnreadLocalRemoval =
+        ["--simplify-locals-notee-nostructure", "--vacuum", "--reorder-locals"];
 
     private readonly IBinaryenToolRunner _tools = tools ??
         throw new ArgumentNullException(nameof(tools));
@@ -163,6 +167,11 @@ public sealed class ComponentCoreModuleOptimizer(
                 arguments.Add("--merge-similar-functions");
             }
         }
+        // Binaryen's last removal of unused parameters moves a removed argument that may trap, such as a field's load,
+        // into a local nothing reads, and no later pass of a preset drops it. A function with thousands of calls, as a
+        // delegate type's dispatch over thousands of methods is, then declares thousands of locals, and a browser can
+        // run out of memory compiling it. These passes drop those locals and keep the loads.
+        arguments.AddRange(UnreadLocalRemoval);
         arguments.Add("--output");
         arguments.Add(outputPath);
         var result = _tools.Run(BinaryenToolIds.WasmOpt, [.. arguments]);

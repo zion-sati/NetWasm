@@ -15,12 +15,14 @@ internal sealed class ExceptionGroupStructurer(
     IExceptionGroupSourceReader sources,
     IExceptionGroupTreeBuilder trees,
     INestedFlowClassifier nestedFlows,
+    ILoopCrossedPartFinder crossedParts,
     IExceptionGroupLeaveTargetFinder leaveTargets,
     IExceptionGroupBuilder groups) : IExceptionGroupStructurer
 {
     private readonly IExceptionGroupSourceReader _sources = sources ?? throw new ArgumentNullException(nameof(sources));
     private readonly IExceptionGroupTreeBuilder _trees = trees ?? throw new ArgumentNullException(nameof(trees));
     private readonly INestedFlowClassifier _nestedFlows = nestedFlows ?? throw new ArgumentNullException(nameof(nestedFlows));
+    private readonly ILoopCrossedPartFinder _crossedParts = crossedParts ?? throw new ArgumentNullException(nameof(crossedParts));
     private readonly IExceptionGroupLeaveTargetFinder _leaveTargets = leaveTargets ?? throw new ArgumentNullException(nameof(leaveTargets));
     private readonly IExceptionGroupBuilder _groups = groups ?? throw new ArgumentNullException(nameof(groups));
 
@@ -32,13 +34,14 @@ internal sealed class ExceptionGroupStructurer(
             return [];
         }
         var tree = _trees.Build(_sources.Read(state.Graph, regions));
-        // Which groups' protected code needs dynamic nesting, for all groups at once: each edge is read once.
-        var oneRangeGroups = _nestedFlows.Classify(state,
+        NestedFlowGroup[] flows =
         [
             .. tree.Groups.Select(group => new NestedFlowGroup(
                 group,
                 [.. tree.Children[group].Where(child => tree.Placements[child].Scope.Kind == ExceptionScopeKind.Protected)])),
-        ]);
+        ];
+        // Which groups' protected code needs dynamic nesting, for all groups at once: each edge is read once.
+        var oneRangeGroups = _nestedFlows.Classify(state, flows).Concat(_crossedParts.Find(state, flows)).ToHashSet();
         var methodEnd = state.Graph.MethodBody.Instructions[^1].NextOffset;
         var inputs = new ExceptionGroupInputs(state, tree, oneRangeGroups, _leaveTargets.Find(state, tree), methodEnd);
         // Groups nest as deep as the method's trys, and the browser compiler builds them on the engine's stack: each

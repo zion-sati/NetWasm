@@ -8,14 +8,15 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm;
+using NetWasm.Compiler.Wasm.Emission;
 
 namespace NetWasm.Compiler.Pipeline;
 
 /// <summary>
 /// What a host writes beside a compile's module, kept with the compile so one the early
 /// cutoff serves from it has the same: the options it ran with, its static data end,
-/// interop manifest, function imports, runtime features, entry point, and its symbols
-/// sidecars.
+/// interop manifest, function imports, native imports and callback support, runtime
+/// features, entry point, and its symbols sidecars.
 /// </summary>
 internal sealed record KeptCompilationFacts(
     string Options,
@@ -31,6 +32,10 @@ internal sealed record KeptCompilationFacts(
     // The digest of the runtime type names the build ID was taken over, so a compile served from this one can take
     // the ID again over its own method symbols.
     public byte[]? TypeSymbolsDigest { get; init; }
+
+    // What the link needs of the native code the program calls and that calls it.
+    public ImmutableArray<WasmNativeImport> NativeImports { get; init; } = [];
+    public WasmNativeCallbackSupportArtifact? NativeCallbackSupport { get; init; }
 
     public static byte[] Write(KeptCompilationFacts facts) =>
         JsonSerializer.SerializeToUtf8Bytes(facts, KeptCompilationFactsJsonContext.Default.KeptCompilationFacts);
@@ -58,7 +63,11 @@ internal sealed record KeptCompilationFacts(
         result.EntryPointToken,
         result.SynchronousEntry,
         result.TypeSymbols?.Bytes,
-        result.MethodSymbols?.Bytes);
+        result.MethodSymbols?.Bytes)
+    {
+        NativeImports = result.NativeImports,
+        NativeCallbackSupport = result.NativeCallbackSupport,
+    };
 }
 
 [JsonSerializable(typeof(KeptCompilationFacts))]

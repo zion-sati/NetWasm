@@ -34,8 +34,7 @@ internal sealed class GuardTestFinder(ISlotAccessReader slots) : IGuardTestFinde
             }
             var (taken, notTaken) = graph.GetConditionalTargets(block);
             var nonZero = instructions[^1].Operation == CilOperation.BranchIfTrue ? taken : notTaken;
-            if (taken == notTaken || graph.Predecessors[nonZero] is not [var only] || only != block ||
-                tree.ImmediateDominator(nonZero) != block)
+            if (taken == notTaken || graph.SolePredecessor(nonZero) != block || tree.ImmediateDominator(nonZero) != block)
             {
                 continue;
             }

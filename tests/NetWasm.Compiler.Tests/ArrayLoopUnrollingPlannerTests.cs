@@ -156,6 +156,27 @@ public sealed class ArrayLoopUnrollingPlannerTests
             new Ranges(new IntegerRange(0, 3)) { Known = false }, 512).Plan(fixture.Flow));
     }
 
+    // Four copies take three from the bound: only an int local that can be under int.MinValue + 3 needs a test of its own.
+    [Theory]
+    [InlineData(int.MinValue, true, true)]
+    [InlineData(int.MinValue + 2, true, true)]
+    [InlineData(int.MinValue + 3, true, false)]
+    [InlineData(0, true, false)]
+    [InlineData(int.MinValue, false, false)]
+    public void SaysWhetherTheBoundIsTested(int low, bool local, bool tested)
+    {
+        var fixture = WithPayload(Payload(CilOperation.Add));
+        var proof = Assert.Single(fixture.Analyzer.Analyze(fixture.Flow));
+        var planner = new ArrayLoopUnrollingPlanner(
+            new FrozenInduction([local ? proof with { ArrayLocal = -1, LengthLocal = 2 } : proof]),
+            new Intrinsics(default, default), new Ranges(new IntegerRange(low, int.MaxValue)), 512);
+
+        var plan = Assert.Single(planner.Plan(fixture.Flow));
+
+        Assert.Equal(4, plan.Factor);
+        Assert.Equal(tested, plan.TestsBound);
+    }
+
     private static ArrayLoopUnrollingPlanner Planner(IArrayLoopInductionAnalyzer induction, int budget) =>
         new(induction, new Intrinsics(default, default), new Ranges(null), budget);
 

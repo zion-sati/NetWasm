@@ -16,7 +16,8 @@ public sealed class ConstructorDependencyGuardTests
 {
     // Actors live in the compiler and in the assemblies it composes.
     private static readonly string[] ActorAssemblies =
-        ["NetWasm.Compiler", "NetWasm.Compiler.Wasm", "NetWasm.Compiler.Metadata", "NetWasm.Compiler.ControlFlow", "NetWasm.Compiler.ComponentModel"];
+        ["NetWasm.Compiler", "NetWasm.Compiler.Wasm", "NetWasm.Compiler.Metadata", "NetWasm.Compiler.ControlFlow", "NetWasm.Compiler.ComponentModel",
+            "NetWasm.Compiler.Core"];
 
     private static readonly string[] Actors =
     [
@@ -792,6 +793,26 @@ public sealed class ConstructorDependencyGuardTests
         "NetWasm.Compiler.Analysis.FieldLoadReuse.AvailableFieldReadFinder",
         "NetWasm.Compiler.Analysis.Constants.NonNullValueFlow",
         "NetWasm.Compiler.Analysis.Constants.NonNullBlocks.NonNullBlockReader",
+        "NetWasm.Compiler.Analysis.ManagedMethodOptimizationPipeline",
+        "NetWasm.Compiler.Analysis.ConditionalSelectRewriter",
+        "NetWasm.Compiler.Analysis.FeatureSwitchCallRewriter",
+        "NetWasm.Compiler.Analysis.Attributes.RuntimeTypeAttributeDispatchBuilder",
+        "NetWasm.Compiler.Analysis.EffectFreeLoadFinder",
+        "NetWasm.Compiler.Analysis.TypeEqualityOperatorRewriter",
+        "NetWasm.Compiler.Analysis.UnreadLocalStoreRewriter",
+        "NetWasm.Compiler.Analysis.Loops.BlockEndStackEffectResolver",
+        "NetWasm.Compiler.Analysis.IntegerDivRemCalls",
+        "NetWasm.Compiler.Analysis.LeaveRewriter",
+        "NetWasm.Compiler.Analysis.FeatureSwitchGetterValueSelector",
+        "NetWasm.Compiler.Analysis.Constants.UnreachableInstructionRewriter",
+        "NetWasm.Compiler.NetWasmCompilationPipeline",
+        "NetWasm.Compiler.Core.Types.PreciseStaticConstructorClassifier",
+        "NetWasm.Compiler.Analysis.Arrays.SlotArrayElementTypeReader",
+        "NetWasm.Compiler.Analysis.RuntimeIntrinsicExceptionRequirementProvider",
+        "NetWasm.Compiler.Analysis.FeatureSwitchStubValueSelector",
+        "NetWasm.Compiler.Analysis.ArrayCreationRootPlanner",
+        "NetWasm.Compiler.Analysis.FeatureSwitchBodyStubRewriter",
+        "NetWasm.Compiler.Analysis.Constants.ReachabilityRoundReporter",
     ];
 
     public static TheoryData<string, int> MissingDependencies()
@@ -829,6 +850,14 @@ public sealed class ConstructorDependencyGuardTests
     public static TheoryData<string, string> GuardedDependencies() => new()
     {
         { "NetWasm.Compiler.Analysis.WholeProgramAnalyzerFactory", "programFactRecorders" },
+        { "NetWasm.Compiler.Analysis.DeadValues.DeadValueEliminator", "graphs" },
+        { "NetWasm.Compiler.Analysis.DeadValues.DeadValueEliminator", "stacks" },
+        { "NetWasm.Compiler.Analysis.DeadValues.DeadValueEliminator", "origins" },
+        { "NetWasm.Compiler.Analysis.DeadValues.DeadValueEliminator", "marker" },
+        { "NetWasm.Compiler.Analysis.StaticReferenceTypeAnalyzer", "pushes" },
+        { "NetWasm.Compiler.Analysis.DispatchCandidateIndex", "relationships" },
+        { "NetWasm.Compiler.Analysis.DispatchCandidateIndex", "relationshipKeys" },
+        { "NetWasm.Compiler.Wasm.Emission.WasmModuleEmitter", "exportMethods" },
     };
 
     [Theory]

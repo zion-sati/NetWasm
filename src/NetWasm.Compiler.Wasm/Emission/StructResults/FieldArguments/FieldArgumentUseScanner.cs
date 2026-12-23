@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using NetWasm.Compiler.ControlFlow.Structured;
 using NetWasm.Compiler.Core;
 using NetWasm.Compiler.Wasm.Emission.Methods.StructLanes;
@@ -11,8 +12,8 @@ using NetWasm.Compiler.Wasm.Emission.Methods;
 namespace NetWasm.Compiler.Wasm.Emission.StructResults.FieldArguments;
 
 // An argument is read in place when every use of it is one the use reader accepts. It is confined when it is used only in
-// the entry block before anything that could collect, and a filter's funclet reads its captures from the parent's frame,
-// which an argument in place is not in.
+// the entry block before anything that could collect, where no branch enters that block again, and a filter's funclet
+// reads its captures from the parent's frame, which an argument in place is not in.
 internal sealed class FieldArgumentUseScanner(IFieldArgumentUseReader uses, ILanePreservationClassifier preservation)
     : IFieldArgumentUseScanner
 {
@@ -27,7 +28,8 @@ internal sealed class FieldArgumentUseScanner(IFieldArgumentUseReader uses, ILan
         var returns = ImmutableArray.CreateBuilder<ReturnedUse>();
         var stores = ImmutableArray.CreateBuilder<StoredUse>();
         var reads = ImmutableArray.CreateBuilder<FieldReadUse>();
-        var confined = true;
+        // A branch back to the entry block reads the argument again after whatever collected on the way.
+        var confined = !scan.Method.Blocks.Values.Any(block => block.Exit.GetSuccessors().Contains(scan.Method.EntryBlock));
         foreach (var block in scan.Method.Blocks.Values)
         {
             var instructions = block.Instructions;

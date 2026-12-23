@@ -210,6 +210,20 @@ internal sealed class UnitModelWriter
         Types(signature.ParameterSignatureTypes);
     }
 
+    internal void Import(WasmFunctionImport import)
+    {
+        String(import.Module);
+        String(import.Name);
+        FunctionType(import.Type);
+    }
+
+    internal void FunctionType(WasmFunctionType type)
+    {
+        Int(type.Parameters.Length);
+        foreach (var parameter in type.Parameters) Byte((byte)parameter);
+        Byte((byte)type.Result);
+    }
+
     internal void Method(MethodInstanceModel method)
     {
         Entity(method.Definition.Key);
@@ -443,6 +457,16 @@ internal sealed class UnitModelReader(ReadOnlyMemory<byte> bytes, IMethodReposit
             ReturnType = returnKind,
             ParameterTypes = parameterKinds,
         };
+    }
+
+    internal WasmFunctionImport Import() => new(String()!, String()!, FunctionType());
+
+    internal WasmFunctionType FunctionType()
+    {
+        var count = Int();
+        var parameters = ImmutableArray.CreateBuilder<CliValueKind>(count);
+        for (var index = 0; index < count; index++) parameters.Add((CliValueKind)Byte());
+        return new(parameters.MoveToImmutable(), (CliValueKind)Byte());
     }
 
     internal MethodInstanceModel Method()

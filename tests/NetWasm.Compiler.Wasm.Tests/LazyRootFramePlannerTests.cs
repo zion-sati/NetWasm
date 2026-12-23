@@ -355,6 +355,20 @@ public sealed class LazyRootFramePlannerTests
         Assert.Equal([1, 2, 3, 5, 10], plan.Entered.Order());
     }
 
+    // The loop starts the method: its header's only predecessor is in the loop, but the caller reaches it with no frame.
+    [Fact]
+    public void ALoopThatStartsTheMethodEntersTheFrame()
+    {
+        var (method, loop) = Looping();
+        method = method with { EntryBlock = new(1), Blocks = method.Blocks.Remove(new(0)).Remove(new(4)), Body = new StructuredSequence([loop]) };
+
+        var plan = _planner.Plan(method, Context(2));
+
+        Assert.NotNull(plan);
+        Assert.Equal([loop], plan.EntryLoops);
+        Assert.Equal([1, 2, 3, 5, 10], plan.Entered.Order());
+    }
+
     // An inner loop (header 2, body 6 calling at 6) inside an outer one (header 1, latch 7): the outer loop enters the
     // frame, so the inner one runs entered.
     [Fact]

@@ -429,14 +429,7 @@ internal sealed class ReducibleControlFlowStructurer(
             }
             if (successors.Length == 1)
             {
-                // A conditional branch to the next instruction still evaluates
-                // its condition, which an if with empty arms consumes.
-                regions.Add(_conditionalBranches.Classify(basicBlock.Terminator.Operation)
-                    ? new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, StructuredSequenceDraft.Empty)
-                    {
-                        IsOriginal = isOriginal,
-                    }
-                    : new StructuredBlockDraft(basicBlock, isOriginal));
+                regions.Add(OneWayCode(block));
                 yield return HeapCall.Return<object?>(Branch(block, successors[0], regions));
                 yield break;
             }
@@ -492,6 +485,20 @@ internal sealed class ReducibleControlFlowStructurer(
                 ? new StructuredIfDraft(basicBlock, armSequence, StructuredSequenceDraft.Empty) { IsOriginal = isOriginal }
                 : new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, armSequence) { IsOriginal = isOriginal });
             yield return HeapCall.Return<object?>(Branch(block, inside == whenTrue ? whenFalse : whenTrue, regions));
+        }
+
+        // The code of a block with one successor. A conditional branch whose two edges both reach that successor still
+        // evaluates its condition, which an if with empty arms consumes.
+        private StructuredRegionDraft OneWayCode(int block)
+        {
+            var basicBlock = _view.Block(block);
+            var isOriginal = !_view.IsCopy(block);
+            return _conditionalBranches.Classify(basicBlock.Terminator.Operation)
+                ? new StructuredIfDraft(basicBlock, StructuredSequenceDraft.Empty, StructuredSequenceDraft.Empty)
+                {
+                    IsOriginal = isOriginal,
+                }
+                : new StructuredBlockDraft(basicBlock, isOriginal);
         }
 
         // The arm of a two-way branch that starts the next condition of an else-if chain: a two-way branch that
@@ -559,7 +566,7 @@ internal sealed class ReducibleControlFlowStructurer(
             }
             else
             {
-                regions.Add(new StructuredBlockDraft(_view.Block(arm), !_view.IsCopy(arm)));
+                regions.Add(OneWayCode(arm));
                 Branch(arm, join, regions);
             }
             return new StructuredSequenceDraft(regions.ToImmutable());

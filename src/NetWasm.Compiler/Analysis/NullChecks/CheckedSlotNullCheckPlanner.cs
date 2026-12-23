@@ -167,8 +167,7 @@ internal sealed class CheckedSlotNullCheckPlanner(
             if (NullTest(controlFlow, block) is not var (slot, nonNullTaken) || exposed.Contains(slot)) continue;
             var (taken, notTaken) = graph.GetConditionalTargets(block.Index);
             var entered = nonNullTaken ? taken : notTaken;
-            // Control enters a handler only from a throw, never by a branch.
-            if (taken != notTaken && entered != block.Index && graph.Predecessors[entered] is [var only] && only == block.Index)
+            if (taken != notTaken && entered != block.Index && graph.SolePredecessor(entered) == block.Index)
             {
                 tested[entered] = slot;
             }

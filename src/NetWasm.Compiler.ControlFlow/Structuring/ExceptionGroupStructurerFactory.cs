@@ -22,6 +22,7 @@ internal static class ExceptionGroupStructurerFactory
             new ExceptionGroupSourceReader(),
             new ExceptionGroupTreeBuilder(new ExceptionGroupParentFinder(), scopes),
             nestedFlows,
+            new LoopCrossedPartFinder(),
             new ExceptionGroupLeaveTargetFinder(leaveTargets),
             new ExceptionGroupBuilder(
                 new ContinuationBoundaryFinder(),

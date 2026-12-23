@@ -69,6 +69,12 @@ public sealed class LoopCheckPlannerTests
             Op(CilOperation.LoadLocal), Branch(CilOperation.BranchIfTrue, 1), Op(CilOperation.Return)], null, Access(A), null, null, null));
     }
 
+    // 0 load; 1 brtrue 0; 2 ret; 3 br 0: the block that jumps to the loop never runs, and the caller enters the loop itself.
+    [Fact]
+    public void ALoopThatStartsTheMethodKeepsItsChecks() => Assert.Empty(Plan(
+        [Op(CilOperation.LoadLocal), Branch(CilOperation.BranchIfTrue, 0), Op(CilOperation.Return), Branch(CilOperation.Branch, 0)],
+        Access(A), null, null));
+
     [Fact]
     public void AGraphItsWalkAndTheFirstAccessesAreRequired()
     {

@@ -184,18 +184,6 @@ public sealed class EarlyCutoffDeclineTests
         }
         """;
 
-    private const string Native = """
-        using System.Runtime.InteropServices;
-
-        public static class EntryPoint
-        {
-            public static int Run(int input) => Add(input, 1);
-
-            [DllImport("native_math", EntryPoint = "add")]
-            private static extern int Add(int a, int b);
-        }
-        """;
-
     // Virtual calls, dispatched by receiver flow: each field holds one allocated shape, and each call's targets are the
     // shapes that reach it.
     private const string Dispatched = """
@@ -480,8 +468,6 @@ public sealed class EarlyCutoffDeclineTests
             "reads its by-ref effects back through a call cycle" },
         { "generic", Generic, Generic.Replace("count > 1", "count > 2", StringComparison.Ordinal),
             "has no instance of its own to analyze alone" },
-        { "native", Native, Native.Replace("Add(input, 1)", "Add(input, 2)", StringComparison.Ordinal),
-            "the last compile's plans cannot be replayed" },
         // The edited method, analyzed alone, keeps a load of an instance field a full compile reads as its default:
         // through a receiver other than this, and in the one instantiation of the field nothing writes.
         { "folded receiver read", ReceiverRead(false), ReceiverRead(false).Replace("value * 2", "value * 3", StringComparison.Ordinal),
@@ -635,6 +621,7 @@ public sealed class EarlyCutoffDeclineTests
         { "module", Plain, "no compile was kept" },
         { "facts", Plain, "the last compile kept no facts" },
         { "plans", Plain, "the kept compile is damaged" },
+        { "plans format", Plain, "the last compile's plans cannot be replayed" },
         { "functions", Plain, "the last compile kept no function indices" },
         { "units", Guarded, "has no unit to compare its exception groups with" },
         { "patching", Plain, "the last compile's module cannot be patched" },
@@ -668,6 +655,12 @@ public sealed class EarlyCutoffDeclineTests
                     break;
                 case "plans":
                     File.AppendAllText(Path.Combine(units, "plans.bin"), "x");
+                    break;
+                case "plans format":
+                    // Another compiler's plans, by their format number.
+                    var plans = File.ReadAllBytes(Path.Combine(units, "plans.bin"));
+                    plans[4]++;
+                    File.WriteAllBytes(Path.Combine(units, "plans.bin"), plans);
                     break;
                 case "functions":
                     File.WriteAllBytes(Path.Combine(units, "functions.bin"), []);
@@ -966,6 +959,50 @@ public sealed class EarlyCutoffDeclineTests
             $"{name}: {report}");
     }
 
+    // Native imports, unmanaged calls and native callbacks do not stop the cutoff: an edit to a method that uses them,
+    // or to one beside it, is served, and the link gets the native imports and the callback object a plain compile gives.
+    [Theory]
+    [InlineData("the method that calls native code", "Add(input, 2)", "Add(input, 3)")]
+    [InlineData("a method beside it", "value * 5", "value * 6")]
+    [InlineData("the callback", "a - b", "b - a")]
+    public void AnEditBesideNativeCodeIsServed(string name, string before, string after)
+    {
+        using var assets = TestAssets.Create();
+        const string Source = """
+            using System.Runtime.CompilerServices;
+            using System.Runtime.InteropServices;
+
+            public static unsafe class EntryPoint
+            {
+                [DllImport("native_math", EntryPoint = "add")] private static extern int Add(int a, int b);
+
+                [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+                private static int Subtract(int a, int b) => a - b;
+
+                [MethodImpl(MethodImplOptions.NoInlining)]
+                private static int Scale(int value) => value * 5;
+
+                public static int Run(int input)
+                {
+                    delegate* unmanaged[Cdecl]<int, int, int> callback = &Subtract;
+                    return Add(input, 2) + Scale(input) + callback(input, 1);
+                }
+            }
+            """;
+        var results = new List<(ModuleCompilationResult Plain, ModuleCompilationResult Kept)>();
+
+        var report = Compile(assets, Source, Source.Replace(before, after, StringComparison.Ordinal), _ => { },
+            isUnsafe: true, compiled: (plain, kept) => results.Add((plain, kept)));
+
+        Assert.True(report.Contains("early cutoff: patched 1 of the last compile's functions", StringComparison.Ordinal),
+            $"{name}: {report}");
+        var (expected, served) = results[^1];
+        Assert.True(served.PatchedLastCompile);
+        Assert.Equal(Assert.Single(expected.NativeImports).EntryPoint, Assert.Single(served.NativeImports).EntryPoint);
+        Assert.Equal(expected.NativeCallbackSupport!.ObjectBytes, served.NativeCallbackSupport!.ObjectBytes);
+        Assert.Equal(expected.NativeCallbackSupport.TemporaryRuntimeExports, served.NativeCallbackSupport.TemporaryRuntimeExports);
+    }
+
     // An edited method's own dispatch and type-test sites answer the cutoff's replay.
     [Fact]
     public void AnEditedMethodsOwnSitesAnswerItsReplay()
@@ -980,7 +1017,8 @@ public sealed class EarlyCutoffDeclineTests
     // The last compile's report, after the second program compiled into its store; both
     // modules are a plain compile's.
     private static string Compile(TestAssets assets, string first, string second, Action<string> between,
-        Func<CompilerOptions, CompilerOptions>? configure = null, bool pdb = false)
+        Func<CompilerOptions, CompilerOptions>? configure = null, bool pdb = false, bool isUnsafe = false,
+        Action<ModuleCompilationResult, ModuleCompilationResult>? compiled = null)
     {
         var obj = Path.Combine(assets.Directory, "obj");
         var units = Path.Combine(obj, "netwasm-units");
@@ -988,18 +1026,22 @@ public sealed class EarlyCutoffDeclineTests
         {
             var assembly = pdb
                 ? assets.CompileSourceWithPortablePdb("UnitCutoff", source, optimize: true)
-                : assets.CompileOptimizedSource("UnitCutoff", source);
+                : isUnsafe
+                    ? assets.CompileOptimizedUnsafeSource("UnitCutoff", source)
+                    : assets.CompileOptimizedSource("UnitCutoff", source);
             var options = new CompilerOptions(assembly, [assets.CoreLib],
                 "EntryPoint", "Run", [], Optimization: FinalWasmOptimization.O0);
             options = configure?.Invoke(options) ?? options;
-            var plain = NetWasmCompiler.Compile(options).ApplicationModule;
+            var plain = ModuleCompilationResult.Of(NetWasmCompiler.Compile(options));
             using var services = new ServiceCollection().AddNetWasmCompiler().BuildServiceProvider();
             var module = services.GetRequiredService<INetWasmModuleCompiler>().Compile(options with
             {
                 IntermediateOutputPath = obj,
                 CompiledUnits = true,
-            }).ApplicationModule;
-            Assert.True(plain.AsSpan().SequenceEqual(module), $"{step}: the module differs from a plain compile");
+            });
+            Assert.True(plain.ApplicationModule.AsSpan().SequenceEqual(module.ApplicationModule),
+                $"{step}: the module differs from a plain compile");
+            compiled?.Invoke(plain, module);
             if (step == "first") between(units);
         }
         return File.ReadAllText(Path.Combine(units, "last-inputs.txt"));

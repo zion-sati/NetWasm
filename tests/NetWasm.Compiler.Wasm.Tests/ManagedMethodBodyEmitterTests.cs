@@ -403,7 +403,7 @@ public sealed class ManagedMethodBodyEmitterTests
                     new FallbackPublicationClassifier()),
                 new RootValueElisionPlanner(new StructuredBlockPredecessorReader(), new DeferredRootSelector()),
                 new ValueFrameReferenceMapPlanner(layouts, layouts, CreateArgumentSignatureTypes(program)),
-                new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
+                new LaneRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator()), new UnwrittenStackValueFinder()),
                 new FrameRootExcluder(new RootSourceRemover(new NetWasm.Compiler.GarbageCollection.RootSlotAllocator())),
                 TestExceptionFrames.Strategies(layouts, imports), new LandingPadRestorePlanner(),
                 new EmittedCallSiteReader(new WasmIndexOperandScanner()), new NoReturnBufferLocal()),

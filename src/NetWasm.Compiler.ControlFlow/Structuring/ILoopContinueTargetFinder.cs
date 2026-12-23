@@ -7,5 +7,10 @@ namespace NetWasm.Compiler.ControlFlow.Structuring;
 
 internal interface ILoopContinueTargetFinder
 {
-    int Find(ControlFlowStructuringState state, ControlFlowGraph graph, ImmutableHashSet<int> component, int header);
+    // component is the loop's cycle; body adds the code its early exits run before they reach the loop's exit.
+    int Find(ControlFlowStructuringState state,
+        ControlFlowGraph graph,
+        ImmutableHashSet<int> component,
+        ImmutableHashSet<int> body,
+        int header);
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-NetWasm-Community-1.0
 
 using NetWasm.Compiler.Pipeline;
+using NetWasm.Compiler.Wasm;
 
 namespace NetWasm.Compiler.Tests.Units;
 
@@ -27,6 +28,34 @@ public sealed class KeptCompilationFactsTests
         Assert.Equal([1, 2], read.TypeSymbols);
         Assert.Equal([3], read.MethodSymbols);
         Assert.Equal(64, KeptCompilationFacts.Of("options", result).StaticDataEnd);
+    }
+
+    // The link of a compile served from the facts needs the native imports and the callback object again.
+    [Fact]
+    public void TheFactsKeepWhatTheNativeLinkNeeds()
+    {
+        var result = new ModuleCompilationResult([0x00, 0x61, 0x73, 0x6D], null!, 64)
+        {
+            NativeImports = [new("native_math", "add", [WasmValueType.I32, WasmValueType.I64], WasmValueType.F64)],
+            NativeCallbackSupport = new([1, 2, 3], "digest",
+                [new("symbol", "import", "export", null, [WasmValueType.I32], null)], ["application"], ["runtime"])
+            {
+                Trampolines = ["netwasm_calli_ii"],
+            },
+        };
+
+        var read = KeptCompilationFacts.Read(KeptCompilationFacts.Write(KeptCompilationFacts.Of("options", result)))!;
+
+        var import = Assert.Single(read.NativeImports);
+        Assert.Equal(("native_math", "add", WasmValueType.F64), (import.LibraryName, import.EntryPoint, import.ReturnType));
+        Assert.Equal([WasmValueType.I32, WasmValueType.I64], import.Parameters);
+        var support = read.NativeCallbackSupport!;
+        Assert.Equal([1, 2, 3], support.ObjectBytes);
+        Assert.Equal("digest", support.Sha256);
+        Assert.Equal(["application"], support.TemporaryApplicationExports);
+        Assert.Equal(["runtime"], support.TemporaryRuntimeExports);
+        Assert.Equal(["netwasm_calli_ii"], support.Trampolines);
+        Assert.Equal("symbol", Assert.Single(support.Callbacks).NativeSymbol);
     }
 
     [Fact]

@@ -34,6 +34,8 @@ internal sealed class PatchedCompilationKeeper(
         return new ModuleCompilationResult(patched, facts.InteropManifest, facts.StaticDataEnd)
         {
             FunctionImports = facts.FunctionImports,
+            NativeImports = facts.NativeImports,
+            NativeCallbackSupport = facts.NativeCallbackSupport,
             RuntimeFeatures = facts.RuntimeFeatures,
             EntryPointToken = facts.EntryPointToken,
             SynchronousEntry = facts.SynchronousEntry,

@@ -15,6 +15,8 @@ internal sealed class LoopPreheaderReader : ILoopPreheaderReader
     {
         ArgumentNullException.ThrowIfNull(graph);
         ArgumentNullException.ThrowIfNull(loop);
+        // The method's caller enters a loop that holds its first block, so no block runs before every entry to it.
+        if (loop.Contains(graph.Entry.Index)) return null;
         var headers = loop
             .Where(block => graph.Predecessors[block].Any(predecessor => !loop.Contains(predecessor)))
             .ToArray();

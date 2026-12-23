@@ -176,6 +176,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                     KindRanges(calledMethods), expandedBodyBudget: 128),
                 new Arrays.ElementIndexLocalFinder(new StackValueOriginAnalysis(), marks),
                 new IntegerFoldFinder(new AddressTakenVariableFinder()),
+                new Arrays.GroupGuardProver(KindRanges(calledMethods)),
                 settings.LoopUnrolling == LoopUnrollingPolicy.Bounded),
             new ArrayAddressInductionRewriter(
                 new ArrayAddressInductionWriter(new MethodBranchLayoutReader(new NonFallthroughEntryFinder()), new AddressTakenVariableFinder(), countedLoops,

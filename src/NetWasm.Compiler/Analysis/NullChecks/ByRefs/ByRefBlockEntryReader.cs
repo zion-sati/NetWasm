@@ -40,13 +40,10 @@ internal sealed class ByRefBlockEntryReader : IByRefBlockEntryReader
     }
 
     // The addresses a block starts knowing reached, and the values its slots hold: those its one predecessor had by its
-    // end, where no finally runs on the way (a leave that exits one has its target entered from the finally's end too).
-    // Blocks are planned in order and only a planned predecessor counts, so the method's entry, which control enters
-    // from outside, and a handler's first block, which only its own later blocks branch to, start knowing nothing.
+    // end. Blocks are planned in order and only a planned predecessor counts.
     private static (AddressWitnesses Witnesses, StoredValues Values) Reached(
         ControlFlowGraph graph, BasicBlock block, IReadOnlyDictionary<int, ByRefBlockExit> exits) =>
-        graph.Predecessors[block.Index] is [var predecessor] && graph.FinallyPredecessors[block.Index].IsEmpty &&
-        exits.TryGetValue(predecessor, out var exit)
+        graph.SolePredecessor(block.Index) is { } predecessor && exits.TryGetValue(predecessor, out var exit)
             ? (exit.Witnesses, exit.Values)
             : (AddressWitnesses.Empty, StoredValues.Empty);
 }

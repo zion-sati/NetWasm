@@ -108,7 +108,9 @@ internal sealed class ArrayLoopInductionAnalyzer(
                 var increment = increments[0];
                 if (init.Position == 0 ||
                     init.Block.Instructions[init.Position - 1] is not
-                    { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: >= 0 } } ||
+                    { Operation: CilOperation.LoadInt32, Operand: CilOperand.ConstantI4 { Value: >= 0 and var first } } ||
+                    // The first test, first + lookahead, must stay within int for the guard to bound the index.
+                    first > int.MaxValue - lookahead ||
                     !dominators[guardIndex].Contains(init.Block.Index) ||
                     !dominators[increment.Block.Index].Contains(bodyEntry))
                     continue;

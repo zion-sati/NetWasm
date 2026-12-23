@@ -13,7 +13,7 @@ internal sealed class RootSourceRemover(IRootSlotAllocator slots) : IRootSourceR
 {
     private readonly IRootSlotAllocator _slots = slots ?? throw new ArgumentNullException(nameof(slots));
 
-    public MethodRootMap Remove(MethodRootMap roots, Func<RootSource, bool> unrooted)
+    public MethodRootMap Remove(MethodRootMap roots, Func<int, RootSource, bool> unrooted)
     {
         ArgumentNullException.ThrowIfNull(roots);
         ArgumentNullException.ThrowIfNull(unrooted);
@@ -21,8 +21,8 @@ internal sealed class RootSourceRemover(IRootSlotAllocator slots) : IRootSourceR
             pair => pair.Key,
             pair => pair.Value with
             {
-                Roots = [.. pair.Value.Roots.Where(source => !unrooted(source))],
-                ConstructorCallRoots = [.. pair.Value.ConstructorCallRoots.Where(source => !unrooted(source))],
+                Roots = [.. pair.Value.Roots.Where(source => !unrooted(pair.Key, source))],
+                ConstructorCallRoots = [.. pair.Value.ConstructorCallRoots.Where(source => !unrooted(pair.Key, source))],
             });
         return roots with
         {

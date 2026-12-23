@@ -54,6 +54,30 @@ public sealed partial class ReceiverFlowSummarizerTests
         Assert.Contains(summary.Edges, edge => Cause(edge) == "copy from an address of unknown origin");
     }
 
+    // A handler starts with the exception it caught, of a type the body does not say, whatever branches back there with a
+    // reference of its own.
+    [Theory]
+    [InlineData(1)]
+    [InlineData(5)]
+    public void AHandlersExceptionIsBoundedWhateverBranchesToItsStart(int target)
+    {
+        var summary = Summarize(Method("Handler", 1, true, Object, Object), [], _ => null, static _ => false, null,
+            [
+                (I(0, CilOperation.Leave, new CilOperand.BranchTarget(7)), []),
+                (I(1, CilOperation.Pop), [Reference]),
+                (I(2, CilOperation.LoadNull), []),
+                (I(3, CilOperation.LoadArgument, new CilOperand.Index(0)), [Reference]),
+                (I(4, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(target)), [Reference, Reference]),
+                (I(5, CilOperation.Pop), [Reference]),
+                (I(6, CilOperation.Leave, new CilOperand.BranchTarget(7)), []),
+                (I(7, CilOperation.LoadNull), []),
+                (I(8, CilOperation.Return), [Reference]),
+            ],
+            new CilExceptionRegion(CilExceptionRegionKind.Catch, 0, 1, 1, 6, new(Assembly, 0x02000002), null));
+
+        Assert.Single(summary.Edges, edge => Cause(edge) == "exception handler entry");
+    }
+
     // The calls, the methods reached and the function addresses that escape in code a comparison with typeof guards are
     // held with that comparison's group; the rest of the body's are the summary's own.
     [Fact]
@@ -174,6 +198,27 @@ public sealed partial class ReceiverFlowSummarizerTests
 
         Assert.Contains(callee, summary.Reached);
         Assert.Contains(summary.Edges, edge => edge.Source is FlowSource.Node { Key.Kind: FlowNodeKind.AsyncReturn });
+    }
+
+    // Combine's result invokes both delegates' targets; what Remove and RemoveAll take away flows nowhere the analysis follows.
+    [Theory]
+    [InlineData("Combine", 2)]
+    [InlineData("Remove", 1)]
+    [InlineData("RemoveAll", 1)]
+    public void ACombinedDelegateIsBothItsOperandsAndARemainderTheFirst(string name, int operands)
+    {
+        var type = CliTypeIdentity.Named(new(CoreLibrary.Name), "System", "Delegate", false);
+        var combine = Method(name, 2, true, type, [type, type], type);
+        var summary = Summarize(Method("Caller", 1, true, type, [type, type]), [],
+            instruction => instruction.Offset == 2 ? combine : null,
+            (I(0, CilOperation.LoadArgument, new CilOperand.Index(0)), []),
+            (I(1, CilOperation.LoadArgument, new CilOperand.Index(1)), [Reference]),
+            (I(2, CilOperation.Call, new CilOperand.MethodInstance(combine)), [Reference, Reference]),
+            (I(3, CilOperation.Return), [Reference]));
+
+        var flowing = summary.Edges.Where(static edge => edge.Target.Kind == FlowNodeKind.Result)
+            .Select(static edge => edge.Source).OfType<FlowSource.Node>().Select(static node => node.Key.Index).Distinct().Order();
+        Assert.Equal(Enumerable.Range(0, operands), flowing);
     }
 
     // An await of a task the method did not get from a runtime-async call is bounded; the task escapes.
@@ -706,13 +751,15 @@ public sealed partial class ReceiverFlowSummarizerTests
 
     private static ReceiverFlowSummary Summarize(MethodInstanceModel method, CliTypeIdentity[] locals,
         Func<CilInstruction, MethodInstanceModel?> calls, Func<string, bool> isDispatchSite,
-        IReadOnlyDictionary<int, int>? guarded, (CilInstruction Instruction, CliValueKind[] Entry)[] instructions)
+        IReadOnlyDictionary<int, int>? guarded, (CilInstruction Instruction, CliValueKind[] Entry)[] instructions,
+        params CilExceptionRegion[] regions)
     {
         var body = new CilMethodBody(method.Definition, 8, [.. locals.Select(local => local.StackKind)],
             [.. instructions.Select(item => item.Instruction)])
         {
             MethodInstance = method,
             LocalSignatureTypes = [.. locals],
+            ExceptionRegions = [.. regions],
         };
         var entries = instructions.ToImmutableDictionary(item => item.Instruction.Offset, item => item.Entry.ToImmutableArray());
         var graph = new ControlFlowGraphBuilderFactory().Create().Build(body);

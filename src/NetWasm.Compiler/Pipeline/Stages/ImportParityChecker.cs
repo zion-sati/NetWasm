@@ -47,6 +47,7 @@ internal sealed class ImportParityChecker(
                     ConstantArgumentPropagation = ManagedConstantArgumentPropagation.Disabled,
                     ConstantCallFolding = ManagedConstantCallFolding.Disabled,
                     StaticArrayPopulationElimination = ManagedStaticArrayPopulationElimination.Disabled,
+                    KnownArgumentSpecialization = ManagedKnownArgumentSpecialization.Disabled,
                 },
                 // The reference analysis writes no diagnostics of its own over the compile's.
                 DiagnosticTracePath = null,

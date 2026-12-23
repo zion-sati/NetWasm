@@ -1656,10 +1656,11 @@ public sealed class ManagedInliningResolverTests
     }
 
     // A call the accessor makes on the receiver is followed two calls deep, and
-    // one to a method without a body proves nothing.
+    // one to a method without a body proves nothing. Nor does a read inside the accessor's own try.
     [Theory]
     [InlineData("recursive")]
     [InlineData("bodiless")]
+    [InlineData("guarded")]
     public void AReceiverPropertyMustReachItsFieldSoonAndThroughABody(string accessor)
     {
         var callee = new Fixture(byReferenceParameter: false, callOperation: CilOperation.CallVirtual, instance: true,
@@ -2013,6 +2014,7 @@ public sealed class ManagedInliningResolverTests
                         : new(1, 2, CilOperation.LoadField, new CilOperand.Entity(new(Assembly, 0x04000001))),
                     new(2, 3, CilOperation.Return, new CilOperand.None()),
                 ],
+                ExceptionRegions = AccessorShape == "guarded" ? [new(CilExceptionRegionKind.Finally, 0, 2, 2, 1, null, null)] : [],
             }
             : method.Definition.Key == CalleeKey && CalleeShape is { } shape
                 ? Body with
@@ -2041,7 +2043,7 @@ public sealed class ManagedInliningResolverTests
         // An instance field accessor that a call with its key as the operand reaches.
         public static readonly EntityKey AccessorKey = new(Assembly, 0x0600000a);
 
-        // The accessor reads a field, calls itself, or has no body.
+        // The accessor reads a field, calls itself, has no body, or reads the field inside a try.
         public string AccessorShape { get; init; } = "field";
 
         private MethodInstanceModel Accessor => Target with

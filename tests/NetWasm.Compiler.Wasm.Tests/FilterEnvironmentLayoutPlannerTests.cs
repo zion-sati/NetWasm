@@ -65,6 +65,51 @@ public sealed class FilterEnvironmentLayoutPlannerTests
         Assert.Equal(0, RootSlot);
     }
 
+    // A filter's funclet lays nothing out itself: it takes every temporary from the frame the method planned.
+    [Fact]
+    public void TheEnvironmentCarriesTheMethodsStorage()
+    {
+        var program = new FakeProgram();
+        var structured = Structure(
+            program,
+            program.GetMethod(EntryKey),
+            I(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(1)),
+            I(1, CilOperation.Return));
+        structured = WithExceptionGroups(
+            structured,
+            ExceptionGroup(structured, 0, ExceptionClause(structured, CilExceptionRegionKind.Filter, true)));
+        var frame = new ValueFrameLayout(
+            48,
+            ImmutableDictionary<int, int>.Empty.Add(0, 40),
+            ImmutableDictionary<int, int>.Empty.Add(0, 32),
+            ImmutableDictionary<int, int>.Empty.Add(5, 8),
+            [0])
+        {
+            DirectValueLoadOffsets = [6],
+            NativeArgumentOffsets = ImmutableDictionary<(int, int), int>.Empty.Add((7, 1), 16),
+            MemberResultOffsets = ImmutableDictionary<int, int>.Empty.Add(8, 20),
+            CallReceiverOffsets = ImmutableDictionary<int, int>.Empty.Add(9, 24),
+        };
+        var layouts = new RecordingLayoutProvider();
+
+        var storage = new FilterEnvironmentLayoutPlanner(
+            layouts,
+            layouts,
+            CreateArgumentTypes(program),
+            CreateArgumentSignatureTypes(program),
+            ExceptionGroupShapes.Captures()).Create(structured, frame, EmptyRootMap()).Storage;
+
+        Assert.Same(frame.TemporaryOffsets, storage.TemporaryOffsets);
+        Assert.Same(frame.DirectValueLoadOffsets, storage.DirectValueLoadOffsets);
+        Assert.Same(frame.NativeArgumentOffsets, storage.NativeArgumentOffsets);
+        Assert.Same(frame.MemberResultOffsets, storage.MemberResultOffsets);
+        Assert.Same(frame.CallReceiverOffsets, storage.CallReceiverOffsets);
+        // Its locals and arguments are captures.
+        Assert.Empty(storage.LocalOffsets);
+        Assert.Empty(storage.ArgumentOffsets);
+        Assert.Empty(storage.SpilledScalarLocals);
+    }
+
     [Fact]
     public void MethodWithoutFiltersNeedsNoEnvironment()
     {

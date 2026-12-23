@@ -57,6 +57,7 @@ internal static class MethodEmissionServiceCollectionExtensions
         services.AddSingleton<IValueFrameReferenceMapPlanner, ValueFrameReferenceMapPlanner>();
         services.AddSingleton<IRootSourceRemover, RootSourceRemover>();
         services.AddSingleton<IFrameRootExcluder, FrameRootExcluder>();
+        services.AddSingleton<IUnwrittenStackValueFinder, UnwrittenStackValueFinder>();
         services.AddSingleton<ILaneRootExcluder, LaneRootExcluder>();
         services.AddSingleton<FilterEnvironmentLayoutPlanner>();
         services.AddSingleton<IFilterEnvironmentLayoutPlanner>(provider =>

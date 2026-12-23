@@ -178,6 +178,27 @@ public sealed class WitDocumentReaderTests
             unnamedException.Diagnostic.Message, StringComparison.Ordinal);
     }
 
+    // An interface a world declares inline has no name: the world's name for it is its name and key, even one that looks like
+    // the JSON's key for a package's interface.
+    [Theory]
+    [InlineData("api")]
+    [InlineData("interface-0")]
+    public void AnInlineInterfaceTakesTheWorldsNameForIt(string name)
+    {
+        var document = new WitDocumentReader(new StubTools("inline.wit", 0, $$$$"""
+            {
+              "worlds": [{"name":"main","package":0,"imports":{"{{{{name}}}}":{"interface":{"id":0}}},"exports":{}}],
+              "interfaces": [{"name":null,"package":0,"types":{},"functions":{}}],
+              "types": [], "packages":[{"name":"example:test@1.0.0","interfaces":{},"worlds":{"main":0}}]
+            }
+            """, string.Empty)).Read("inline.wit");
+
+        Assert.Equal(name, Assert.Single(Assert.Single(document.Worlds).Imports).Name);
+        var declared = Assert.Single(document.Interfaces);
+        Assert.Equal(name, declared.Name);
+        Assert.Equal(name, declared.Key);
+    }
+
     [Fact]
     public void ReadsStructuredFunctionKindsAndTypeOwners()
     {

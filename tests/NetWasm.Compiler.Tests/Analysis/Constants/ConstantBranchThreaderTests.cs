@@ -65,6 +65,36 @@ public sealed class ConstantBranchThreaderTests
         Assert.Equal(new CilOperand.BranchTarget(target), rewritten.Instructions[1].Operand);
     }
 
+    // `if ((a ? b : null) == null) { try { } ... }`: the null arm would go on into the try, which only falling into it
+    // enters, so it stays. An arm that goes to the brtrue's target does not enter the try.
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(1, true)]
+    public void ABrIsNotSentIntoATry(int value, bool threaded)
+    {
+        var body = Body(
+            Instruction(0, CilOperation.LoadInt32, new CilOperand.ConstantI4(value)),
+            Instruction(1, CilOperation.Branch, new CilOperand.BranchTarget(3)),
+            Instruction(2, CilOperation.Return),
+            Instruction(3, CilOperation.BranchIfTrue, new CilOperand.BranchTarget(6)),
+            Instruction(4, CilOperation.Leave, new CilOperand.BranchTarget(6)),
+            Instruction(5, CilOperation.EndFinally),
+            Instruction(6, CilOperation.Return)) with
+        {
+            ExceptionRegions = [new(CilExceptionRegionKind.Finally, 4, 1, 5, 1, null, null)],
+        };
+
+        var rewritten = new ConstantBranchThreader(new BranchTargetFinder()).Rewrite(body);
+
+        if (!threaded)
+        {
+            Assert.Same(body, rewritten);
+            return;
+        }
+        Assert.Equal(CilOperation.Nop, rewritten.Instructions[0].Operation);
+        Assert.Equal(new CilOperand.BranchTarget(6), rewritten.Instructions[1].Operand);
+    }
+
     // A br another branch also reaches (here with a 5 under the stack's top, not the 0 pushed before the br) stays.
     [Fact]
     public void ABrAnotherBranchReachesStays()

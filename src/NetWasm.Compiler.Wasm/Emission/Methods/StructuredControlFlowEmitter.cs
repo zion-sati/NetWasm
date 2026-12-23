@@ -131,7 +131,7 @@ internal sealed class StructuredControlFlowEmitter(
             dispatcherLoopDepth,
             Level + dispatcherLoopDepth + 2,
             Labels,
-            Context,
+            Context with { BranchesToHandlerEnd = true },
             RotatedTest);
 
         // A body an exception group yields starts as a sequence emission of its own would: no labels and no dispatcher
@@ -287,7 +287,7 @@ internal sealed class StructuredControlFlowEmitter(
         private void EmitLeaveTest(EmissionScope scope)
         {
             var context = scope.Context;
-            if (scope.ExceptionLeave is int leaveDepth &&
+            if (scope.ExceptionLeave is int leaveDepth && !context.InFinallyHandler &&
                 context.ActiveExceptionGroup is { } activeGroup)
             {
                 code.Write(WasmInstruction.WithOperand(
@@ -296,6 +296,21 @@ internal sealed class StructuredControlFlowEmitter(
                 code.Write(WasmInstruction.WithOperand(
                     WasmOpcodes.BranchIf,
                     WasmInstructionOperand.Unsigned((uint)leaveDepth)));
+            }
+        }
+
+        // An endfinally falls out of its handler's end, except where other code of the handler may follow it.
+        private void EmitHandlerEnd(StructuredBlockOccurrence occurrence, EmissionScope scope)
+        {
+            if (scope.Context.BranchesToHandlerEnd && scope.ExceptionLeave is int handlerEnd &&
+                method.Blocks[occurrence.Block].Exit is StructuredTerminalExit
+                {
+                    Instruction.Operation: CilOperation.EndFinally,
+                })
+            {
+                code.Write(WasmInstruction.WithOperand(
+                    WasmOpcodes.Branch,
+                    WasmInstructionOperand.Unsigned((uint)handlerEnd)));
             }
         }
 
@@ -309,6 +324,7 @@ internal sealed class StructuredControlFlowEmitter(
                         block.Occurrence,
                         false,
                         block.Occurrence.Role == StructuredBlockRole.Owner, context);
+                    EmitHandlerEnd(block.Occurrence, scope);
                     break;
                 case StructuredLoopBreak:
                     if (scope.LoopBreak is null)
@@ -390,7 +406,8 @@ internal sealed class StructuredControlFlowEmitter(
                         new ControlFlowDispatcherEmissionRequest(
                             method,
                             dispatcher,
-                            context.DispatcherProgramCounter),
+                            context.DispatcherProgramCounter,
+                            scope.ExceptionLeave),
                         block => emitBlock(
                             block.Occurrence,
                             false,

@@ -8,9 +8,10 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.GarbageCollection.YoungObjects;
 
-// The first block starts with this young, and any other does when every block that leads to it ends with it young, which
-// a block with a safepoint does not. With exception regions only the first does: a handler starts after what it handles
-// may have collected, and a finally runs on a leave that the graph takes straight to its target.
+// The method's caller enters its first block with this young, and a block starts with it young when every block that leads
+// to it ends with it young, which a block with a safepoint does not. With exception regions only the first block does, and
+// only where no branch enters it again: a handler starts after what it handles may have collected, and a finally runs on a
+// leave that the graph takes straight to its target.
 internal sealed class YoungThisBlockFinder : IYoungThisBlockFinder
 {
     public bool[]? Find(ManagedMethodBody method, IReadOnlyDictionary<int, SafepointRootMap> safepoints)
@@ -28,7 +29,7 @@ internal sealed class YoungThisBlockFinder : IYoungThisBlockFinder
         if (!method.Body.ExceptionRegions.IsEmpty)
         {
             var entryOnly = new bool[count];
-            entryOnly[graph.Entry.Index] = true;
+            entryOnly[graph.Entry.Index] = graph.Predecessors[graph.Entry.Index].IsEmpty;
             return entryOnly;
         }
         var predecessors = new List<int>[count];
@@ -49,7 +50,7 @@ internal sealed class YoungThisBlockFinder : IYoungThisBlockFinder
             changed = false;
             for (var block = 0; block < count; block++)
             {
-                var value = block == graph.Entry.Index || predecessors[block].Count != 0 &&
+                var value = (block == graph.Entry.Index || predecessors[block].Count != 0) &&
                     predecessors[block].TrueForAll(predecessor => young[predecessor] && !collects[predecessor]);
                 if (value == young[block]) continue;
                 young[block] = value;

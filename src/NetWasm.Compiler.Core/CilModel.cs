@@ -423,6 +423,9 @@ public sealed record CilExceptionRegion(
     // a rethrow, runs as the exception unwinds through the block: runtime async's catch in a direct call, where it
     // only puts its caller's state back, as desktop's direct call has no handler there.
     public int? PassThroughLocal { get; init; }
+
+    // Whether the instruction at an offset runs inside the try.
+    public bool Protects(int offset) => offset >= TryOffset && offset < TryOffset + TryLength;
 }
 
 public static class SupportedCil

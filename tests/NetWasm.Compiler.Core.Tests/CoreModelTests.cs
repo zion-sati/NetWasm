@@ -1179,4 +1179,12 @@ public sealed class CoreModelTests
 
         Assert.Equal(isStatic ? [parameter] : [byReference ? CliTypeIdentity.ManagedByReference(type) : type, parameter], method.GetArgumentTypes());
     }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, true)]
+    [InlineData(5, true)]
+    [InlineData(6, false)]
+    public void ARegionProtectsTheOffsetsOfItsTry(int offset, bool expected) =>
+        Assert.Equal(expected, new CilExceptionRegion(CilExceptionRegionKind.Fault, 2, 4, 6, 1, null, null).Protects(offset));
 }

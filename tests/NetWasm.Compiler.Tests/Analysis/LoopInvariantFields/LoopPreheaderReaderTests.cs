@@ -28,6 +28,16 @@ public sealed class LoopPreheaderReaderTests
     public void ALoopTheMethodStartsWithHasNone() => Assert.Null(Read(code =>
         code.Label("header").Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "header").Return()));
 
+    // The one block that jumps to the loop never runs.
+    [Fact]
+    public void ALoopTheMethodStartsWithHasNoneWhereDeadCodeJumpsToIt()
+    {
+        var graph = Graph(code => code.Label("header").Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "header").Return()
+            .Branch(CilOperation.Branch, "header"));
+
+        Assert.Null(new LoopPreheaderReader().Read(graph, [graph.Entry.Index]));
+    }
+
     [Fact]
     public void TwoEntriesAreNoPreheader() => Assert.Null(Read(code =>
         code.Local(CilOperation.LoadArgument, 0).Branch(CilOperation.BranchIfTrue, "second").Branch(CilOperation.Branch, "header")

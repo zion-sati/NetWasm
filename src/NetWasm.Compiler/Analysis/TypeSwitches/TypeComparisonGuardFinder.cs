@@ -23,8 +23,7 @@ internal sealed class TypeComparisonGuardFinder : ITypeComparisonGuardFinder
         if (!graph.ReachableBlocks.Contains(test)) return null;
         var (taken, notTaken) = graph.GetConditionalTargets(test);
         var equal = site.TakenWhenEqual ? taken : notTaken;
-        return taken != notTaken && graph.Predecessors[equal] is [var only] && only == test &&
-            tree.ImmediateDominator(equal) == test
+        return taken != notTaken && graph.SolePredecessor(equal) == test && tree.ImmediateDominator(equal) == test
             ? equal
             : null;
     }

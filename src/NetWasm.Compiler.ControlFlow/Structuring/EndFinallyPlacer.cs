@@ -10,13 +10,14 @@ using NetWasm.Compiler.Core;
 
 namespace NetWasm.Compiler.ControlFlow.Structuring;
 
-// Emission writes no branch for endfinally: a finally or fault handler is left by falling out of its end, so its
-// endfinally must end it (StructuredTargetValidator). Structuring a handler can place code after the block that ends
-// with endfinally: a block that never returns and that several branches share becomes their join, which follows the
-// labeled block around them, the endfinally included (a finally whose inlined Span<T>.CopyTo calls share their throw
-// helper's call). Such a handler keeps its structure with its endfinally block moved to its end: the body becomes a
-// labeled block whose next block is the endfinally block, each place that reached that block branches out of it, and
-// the block's code follows. A handler whose endfinally already ends it is returned as it is.
+// Emission writes no branch for endfinally in the handler's own code: a finally or fault handler is left by falling out
+// of its end, so its endfinally must end it (StructuredHandlerEndValidator, which names the places that do branch).
+// Structuring a handler can place code after the block that ends with endfinally: a block that never returns and that
+// several branches share becomes their join, which follows the labeled block around them, the endfinally included (a
+// finally whose inlined Span<T>.CopyTo calls share their throw helper's call). Such a handler keeps its structure with
+// its endfinally block moved to its end: the body becomes a labeled block whose next block is the endfinally block,
+// each place that reached that block branches out of it, and the block's code follows. A handler whose endfinally
+// already ends it is returned as it is.
 internal sealed class EndFinallyPlacer : IEndFinallyPlacer
 {
     public StructuredSequenceDraft Place(StructuredSequenceDraft handler)
