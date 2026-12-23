@@ -19,6 +19,12 @@ namespace System.Runtime.InteropServices.WebAssembly
         // through an import cannot reenter the instance, but nesting stays balanced regardless.
         internal static int Depth { get; private set; }
 
+        // True from a wait that ended with its operation still in progress until the outermost export returns:
+        // CanonicalAbi.Free then keeps the blocks it is given, the operation's among them.
+        internal static bool KeepsFreedBlocks { get; private set; }
+
+        internal static void KeepFreedBlocks() => KeepsFreedBlocks = true;
+
         internal static SynchronousExportScope Enter()
         {
             Depth++;
@@ -30,6 +36,10 @@ namespace System.Runtime.InteropServices.WebAssembly
             if (_entered)
             {
                 Depth--;
+                if (Depth == 0)
+                {
+                    KeepsFreedBlocks = false;
+                }
             }
         }
     }

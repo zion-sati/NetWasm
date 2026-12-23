@@ -254,7 +254,7 @@ internal sealed class ManagedMethodOptimizerFactory(
                             structShapes, fields, nullableTypes, vectorLanes, new StructLocalJoinFinder(), new StructJoinSplitConstraint(), depths,
                             new ByReferenceAddressHolders(dominance), new StackValueOriginAnalysis(),
                             settings.StructScalarReplacement == StructScalarReplacementPolicy.FieldAccessedLocals)))),
-            new Allocations.NonEscapingAllocationReplacer(graphBuilder, stackValidator, calleeBodies, calledMethods, fields,
+            new Allocations.NonEscapingAllocationReplacer(graphBuilder, stackValidator, calleeBodies, calledMethods, types, fields,
                 finalizers, initializationTriggers,
                 new StackValueConsumerFinder(new StackEffectResolver(calledMethods)), new NonFallthroughEntryFinder(),
                 settings.AllocationScalarReplacement == AllocationScalarReplacementPolicy.NonEscapingObjects),

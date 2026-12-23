@@ -304,16 +304,30 @@ jobs:
       artifact-prefix: compiler-test-timings
 
   javascript-contracts:
-    name: Test / JavaScript contracts
+    name: Test / JavaScript contracts${{ matrix.suffix }}
     needs: impact
     if: needs.impact.outputs.scope == 'full'
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            suffix: ''
+          # The host's file system follows the operating system's path rules, so its tests also run on Windows.
+          - runner: windows-2025
+            suffix: ' / Windows files'
+    runs-on: ${{ matrix.runner }}
     # The tests take about a minute; installing the browsers' system packages from the runner's apt mirror has taken
     # more than ten, and each install attempt is held to twelve.
     timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - name: Install Python
+        if: runner.os == 'Windows'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version: '3.13'
       - name: Read pinned Node.js version
         id: toolchain
         shell: bash
@@ -332,6 +346,7 @@ jobs:
       # attempt runs only when the first fails or runs out of time.
       - name: Install Playwright browsers
         id: playwright
+        if: runner.os != 'Windows'
         continue-on-error: true
         timeout-minutes: 12
         shell: bash
@@ -339,15 +354,20 @@ jobs:
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium firefox webkit
       - name: Install Playwright browsers (second attempt)
-        if: steps.playwright.outcome == 'failure'
+        if: runner.os != 'Windows' && steps.playwright.outcome == 'failure'
         timeout-minutes: 12
         shell: bash
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npx --no-install playwright install --with-deps chromium firefox webkit
       - name: Run JavaScript contracts
+        if: runner.os != 'Windows'
         shell: bash
         run: bash eng/test-javascript.sh
+      - name: Run host file system tests
+        if: runner.os == 'Windows'
+        shell: bash
+        run: node --test src/NetWasm.Hosting/JavaScript/wasi-filesystem.test.mjs
 
   package:
     needs: impact

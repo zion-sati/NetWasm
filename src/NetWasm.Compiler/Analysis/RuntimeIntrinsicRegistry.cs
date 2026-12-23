@@ -223,7 +223,7 @@ public sealed class RuntimeIntrinsicRegistry : IRuntimeIntrinsicRegistry
                     RuntimeIntrinsic.NullableGetUnderlyingType,
                 ("System.Runtime.InteropServices.WebAssembly.CanonicalAbi", "Reallocate") =>
                     RuntimeIntrinsic.ComponentReallocate,
-                ("System.Runtime.InteropServices.WebAssembly.CanonicalAbi", "Free") =>
+                ("System.Runtime.InteropServices.WebAssembly.CanonicalAbi", "FreeBlock") =>
                     RuntimeIntrinsic.ComponentFree,
                 ("System.Runtime.InteropServices.WebAssembly.CanonicalAbi",
                     "CreateResourceHandle") =>

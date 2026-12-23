@@ -12,6 +12,9 @@ import { createSyncFuture, createSyncStream, readSyncDrain } from "./sync-values
 // The view answers synchronously over a host file system with Node's synchronous fs API (Node's
 // own, or a browser's in-memory one), so a call completes before the guest would wait: hosts
 // that cannot suspend the guest (raw hosts) run file APIs too (Emscripten's NODEFS model).
+//
+// A descriptor names its file by host path, which every use resolves again: it is what is at that
+// path now, inside the granted directory. No guest code runs between that and the host call.
 
 const requestKeys = ["hostFiles", "preopens"];
 const preopenKeys = ["access", "guestPath", "hostPath"];
@@ -21,6 +24,9 @@ const hostFileKeys = [
   "utimesSync", "writeSync",
 ];
 const chunkSize = 64 * 1024;
+// Links followed for one path, as Linux limits them.
+const maximumLinks = 40;
+const windowsSyntax = /[\\:]|[. ]$|^(?:aux|con|conin\$|conout\$|nul|prn|(?:com|lpt)[0-9\u00b9\u00b2\u00b3])[ ]*(?:\.|$)/iu;
 const constructionKey = Symbol("filesystem descriptor");
 
 export function createWasiFilesystem(request) {
@@ -31,7 +37,7 @@ export function createWasiFilesystem(request) {
     entries.set(preopen.guestPath, Object.freeze({
       kind: "directory",
       host: preopen.hostPath,
-      root: preopen.hostPath,
+      root: grantedRoot(preopen.hostPath),
       readOnly: preopen.access === "readOnly",
     }));
   }
@@ -89,7 +95,7 @@ export function createWasiFilesystem(request) {
       const node = readNode(this);
       if (node === null) return err("bad-descriptor");
       if (node.host === undefined) return ok(memoryStat(node));
-      return hostCall(() => ok(hostStat(hostFiles.statSync(node.host))));
+      return hostCall(() => ok(hostStat(hostFiles.statSync(currentPath(node)))));
     }
 
     statAt(pathFlags, path) {
@@ -99,7 +105,7 @@ export function createWasiFilesystem(request) {
           return typeof target === "string" ? err(target) : ok(memoryStat(target));
         }
         // The directory itself: its own status, as stat gives it, whether or not links are followed.
-        if (segments.length === 0) return ok(hostStat(hostFiles.statSync(directory.host)));
+        if (segments.length === 0) return ok(hostStat(hostFiles.statSync(currentPath(directory))));
         if (flagSet(pathFlags, "symlinkFollow")) {
           const target = openHost(directory, segments, true);
           return typeof target === "string" ? err(target) : ok(hostStat(hostFiles.statSync(target.host)));
@@ -144,7 +150,7 @@ export function createWasiFilesystem(request) {
 
     setSize(size) {
       return withWritableFile(this, node => {
-        withHandle(node.host, "r+", file => hostFiles.ftruncateSync(file, Number(BigInt.asUintN(64, size))));
+        withHandle(currentPath(node), "r+", file => hostFiles.ftruncateSync(file, Number(BigInt.asUintN(64, size))));
       });
     }
 
@@ -164,7 +170,7 @@ export function createWasiFilesystem(request) {
       const node = readNode(this);
       if (node === null) return err("bad-descriptor");
       if (node.host === undefined || node.readOnly) return err("read-only");
-      return hostCall(() => setHostTimes(node.host, dataAccessTimestamp, dataModificationTimestamp));
+      return hostCall(() => setHostTimes(currentPath(node), dataAccessTimestamp, dataModificationTimestamp));
     }
 
     setTimesAt(pathFlags, path, dataAccessTimestamp, dataModificationTimestamp) {
@@ -305,10 +311,11 @@ export function createWasiFilesystem(request) {
     if (refusal !== null) return settled(err(refusal));
     const drain = readSyncDrain(data);
     const position = { value: offset };
-    const flags = offset === null ? "a" : "r+";
     const open = () => {
       try {
-        return openTracked(state.node.host, flags);
+        return offset === null
+          ? openTracked(appendPath(state.node), "a")
+          : openTracked(currentPath(state.node), "r+");
       } catch (error) {
         dropGuestStream(data);
         return err(errorCode(error));
@@ -379,7 +386,7 @@ export function createWasiFilesystem(request) {
     }
     let file = null;
     try {
-      file = hostFiles.openSync(node.host, "r");
+      file = hostFiles.openSync(currentPath(node), "r");
       openFiles.add(file);
       let position = start;
       let bytesRead;
@@ -412,7 +419,7 @@ export function createWasiFilesystem(request) {
     }
     let listed;
     try {
-      listed = hostFiles.readdirSync(node.host, { withFileTypes: true });
+      listed = hostFiles.readdirSync(currentPath(node), { withFileTypes: true });
     } catch (error) {
       outcome.result = err(errorCode(error));
       return;
@@ -422,26 +429,94 @@ export function createWasiFilesystem(request) {
     }
   }
 
+  // The real path of a granted directory, taken once: a grant is for one directory while it lasts. One
+  // that is not there yet is the directory made later where the grant names it, not a link there.
+  function grantedRoot(hostPath) {
+    try {
+      return hostFiles.realpathSync(hostPath);
+    } catch (error) {
+      const [, above, name] = lastSegment(hostPath);
+      if (error.code !== "ENOENT" || above === "" || name === "" || name === "..") return null;
+      const parent = grantedRoot(above);
+      if (parent === null || name === ".") return parent;
+      const separator = separatorOf(parent);
+      return parent.endsWith(separator) ? `${parent}${name}` : `${parent}${separator}${name}`;
+    }
+  }
+
+  // The real path of what a descriptor names now, inside its root.
+  function currentPath(node) {
+    return realPathInside(node.host, node.root);
+  }
+
+  // As currentPath, for an append, which makes the file again when it is gone.
+  function appendPath(node) {
+    try {
+      return currentPath(node);
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+      return missingPath(node.host, node.root);
+    }
+  }
+
+  function realPathInside(path, root) {
+    const real = hostFiles.realpathSync(path);
+    if (!insideRoot(real, root)) throw failure("EPERM");
+    return real;
+  }
+
   // The host path of a path below a host directory, which need not exist: its parent must
   // resolve inside the directory's root, and its last segment is used as named.
   function hostChild(directory, segments) {
-    const parent = hostFiles.realpathSync([directory.host, ...segments.slice(0, -1)].join("/"));
-    if (!insideRoot(parent, directory.root)) throw Object.assign(new Error("escapes"), { code: "EPERM" });
+    refuseHostSyntax(directory, segments);
+    const parent = realPathInside([directory.host, ...segments.slice(0, -1)].join("/"), directory.root);
     return `${parent}/${segments.at(-1)}`;
+  }
+
+  // Where creating a file that is missing at path puts it: there, or where the link at path leads,
+  // each step inside the root.
+  function missingPath(path, root) {
+    const separator = separatorOf(root);
+    for (let links = 0; links < maximumLinks; links++) {
+      const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf(separator));
+      const name = path.slice(cut + 1);
+      if (name === "" || name === "." || name === "..") throw failure("EISDIR");
+      const parent = realPathInside(path.slice(0, cut + 1), root);
+      const child = `${parent}/${name}`;
+      let target;
+      try {
+        target = hostFiles.readlinkSync(child);
+      } catch (error) {
+        if (error.code === "ENOENT") return child;
+        throw error;
+      }
+      path = isAbsoluteHostPath(target, separator) ? target : `${parent}/${target}`;
+    }
+    throw failure("ELOOP");
+  }
+
+  // A guest's segment is one name. On Windows that leaves out a backslash, a colon, a device's name and
+  // a dot or a space at the end.
+  function refuseHostSyntax(directory, segments) {
+    if (directory.root !== null && separatorOf(directory.root) === "\\"
+        && segments.some(segment => windowsSyntax.test(segment))) {
+      throw failure("EPERM");
+    }
   }
 
   // Both are real paths the host gives, in its own separator: a slash on POSIX, where a backslash is a character a name
   // may hold, and a backslash on Windows, where a real path has no slash. A path is inside when it is the root or starts
   // with the root and a separator, so a sibling whose name only starts with the root's stays outside.
   function insideRoot(real, root) {
-    const realRoot = hostFiles.realpathSync(root);
-    const separator = realRoot.includes("/") ? "/" : "\\";
-    return real === realRoot || real.startsWith(realRoot.endsWith(separator) ? realRoot : `${realRoot}${separator}`);
+    if (root === null) return false;
+    const separator = separatorOf(root);
+    return real === root || real.startsWith(root.endsWith(separator) ? root : `${root}${separator}`);
   }
 
   function openHost(directory, segments, followSymlinks) {
     const path = [directory.host, ...segments].join("/");
     try {
+      refuseHostSyntax(directory, segments);
       const link = hostFiles.lstatSync(path);
       if (link.isSymbolicLink() && !followSymlinks) return "loop";
       const real = hostFiles.realpathSync(path);
@@ -465,8 +540,9 @@ export function createWasiFilesystem(request) {
     if (flagSet(openFlags, "create") && segments.length !== 0) {
       const child = hostChild(directory, segments);
       const exclusive = flagSet(openFlags, "exclusive");
-      if (exclusive || openHost(directory, segments, followSymlinks) === "no-entry") {
-        hostFiles.closeSync(hostFiles.openSync(child, exclusive ? "wx" : "a"));
+      if (exclusive) hostFiles.closeSync(hostFiles.openSync(child, "wx"));
+      else if (openHost(directory, segments, followSymlinks) === "no-entry") {
+        hostFiles.closeSync(hostFiles.openSync(missingPath(child, directory.root), "wx"));
       }
     }
     const target = openHost(directory, segments, followSymlinks);
@@ -601,6 +677,24 @@ const errorCodes = new Map([
   ["ENOTEMPTY", "not-empty"], ["EXDEV", "cross-device"], ["ENOSPC", "insufficient-space"],
   ["EROFS", "read-only"], ["EINVAL", "invalid"], ["EFBIG", "file-too-large"],
 ]);
+
+function failure(code) {
+  return Object.assign(new Error(code), { code });
+}
+
+// A host path, the path above it and its last name; one of the two is empty for a root.
+function lastSegment(hostPath) {
+  const pattern = hostPath.startsWith("/") ? /^(.*?\/?)([^/]*)\/*$/su : /^(.*?[\\/]?)([^\\/]*)[\\/]*$/su;
+  return pattern.exec(hostPath);
+}
+
+function separatorOf(realPath) {
+  return realPath.includes("/") ? "/" : "\\";
+}
+
+function isAbsoluteHostPath(path, separator) {
+  return separator === "/" ? path.startsWith("/") : /^(?:[\\/]|[A-Za-z]:)/u.test(path);
+}
 
 function errorCode(error) {
   return errorCodes.get(error?.code) ?? "io";

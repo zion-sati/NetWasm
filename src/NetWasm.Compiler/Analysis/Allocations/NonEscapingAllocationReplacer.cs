@@ -31,12 +31,15 @@ internal interface INonEscapingAllocationReplacer
 // and inlining copies the receiver into a local per call, so every load must
 // see the newest object: an allocation makes its local fresh and every other
 // stale, a copy carries freshness, and a load of a stale local keeps the
-// allocations. Field locals then always hold the newest object's fields.
+// allocations. Field locals then always hold the newest object's fields. A class
+// that places its own fields can lay one over another, so a store to one changes
+// the other: an object of it stays.
 internal sealed class NonEscapingAllocationReplacer(
     IControlFlowGraphBuilder graphs,
     ITypedStackValidator stacks,
     ICalleeMethodBodyReader methodBodies,
     ICalledMethodResolver calledMethods,
+    ITypeRepository types,
     IFieldRepository fields,
     IFinalizerResolver finalizers,
     IMethodInitializationTriggerClassifier initializationTriggers,
@@ -51,6 +54,7 @@ internal sealed class NonEscapingAllocationReplacer(
     private readonly ITypedStackValidator _stacks = stacks ?? throw new ArgumentNullException(nameof(stacks));
     private readonly ICalleeMethodBodyReader _methodBodies = methodBodies ?? throw new ArgumentNullException(nameof(methodBodies));
     private readonly ICalledMethodResolver _calledMethods = calledMethods ?? throw new ArgumentNullException(nameof(calledMethods));
+    private readonly ITypeRepository _types = types ?? throw new ArgumentNullException(nameof(types));
     private readonly IFieldRepository _fields = fields ?? throw new ArgumentNullException(nameof(fields));
     private readonly IFinalizerResolver _finalizers = finalizers ?? throw new ArgumentNullException(nameof(finalizers));
     private readonly IMethodInitializationTriggerClassifier _initializationTriggers = initializationTriggers ??
@@ -165,7 +169,7 @@ internal sealed class NonEscapingAllocationReplacer(
                     break;
                 case { Operation: CilOperation.StoreField } when stack.Count == 2 &&
                     stack.Pop() is { Object: false } value && stack.Pop().Object &&
-                    Field(instruction) is var (field, type) && Supported(type):
+                    Field(instruction) is var (field, owner, type) && Supported(owner, type):
                     stores.Add(new(field, type, value.Argument, value.Constant));
                     break;
                 case { Operation: CilOperation.Call } when
@@ -189,19 +193,25 @@ internal sealed class NonEscapingAllocationReplacer(
         return body.Instructions[^1].Operation == CilOperation.Return ? stores.ToImmutable() : null;
     }
 
-    // A field's definition and the type of its value.
-    private (EntityKey Field, CliTypeIdentity Type) Field(CilInstruction instruction) =>
-        instruction.Operand is CilOperand.FieldInstance { Value: var field }
-            ? (field.Definition.Key, field.FieldType)
-            : (CilOperands.FieldKey(instruction.Operand), _fields.GetField(CilOperands.FieldKey(instruction.Operand)).SignatureType);
+    // A field's definition, the type that declares it and the type of its value.
+    private (EntityKey Field, EntityKey Owner, CliTypeIdentity Type) Field(CilInstruction instruction)
+    {
+        if (instruction.Operand is CilOperand.FieldInstance { Value: var field })
+        {
+            return (field.Definition.Key, field.Definition.DeclaringType, field.FieldType);
+        }
+        var definition = _fields.GetField(CilOperands.FieldKey(instruction.Operand));
+        return (definition.Key, definition.DeclaringType, definition.SignatureType);
+    }
 
     // Values a local holds as they are, without the truncation a narrow
-    // field's store performs or a struct's copy.
-    private static bool Supported(CliTypeIdentity type) =>
+    // field's store performs or a struct's copy, in fields that share no storage.
+    private bool Supported(EntityKey owner, CliTypeIdentity type) =>
         !type.ContainsGenericParameters &&
         type.StackKind is CliValueKind.I4 or CliValueKind.I8 or CliValueKind.F4 or CliValueKind.F8 or CliValueKind.ManagedReference &&
         type.CanonicalName is not ("primitive:u1" or "primitive:i1" or "primitive:u2" or "primitive:i2" or "primitive:bool" or
-            "primitive:char");
+            "primitive:char") &&
+        _types.GetTypeDefinition(owner).LayoutKind != CliTypeLayoutKind.Explicit;
 
     private Group? Plan(
         CilMethodBody body,
@@ -254,7 +264,7 @@ internal sealed class NonEscapingAllocationReplacer(
                     return null;
                 case CilOperation.LoadLocal:
                     if (Consumption(body, entryStacks, producers, entries, members, index) is not { } use ||
-                        use.Field is { } field && !Record(fieldTypes, field, Field(instructions[use.Consumer]).Type))
+                        use.Field is not null && !Record(fieldTypes, Field(instructions[use.Consumer])))
                     {
                         return null;
                     }
@@ -270,13 +280,13 @@ internal sealed class NonEscapingAllocationReplacer(
     }
 
     // A field's type is recorded once and must be one a local holds as is.
-    private static bool Record(Dictionary<EntityKey, CliTypeIdentity> fieldTypes, EntityKey field, CliTypeIdentity type)
+    private bool Record(Dictionary<EntityKey, CliTypeIdentity> fieldTypes, (EntityKey Key, EntityKey Owner, CliTypeIdentity Type) field)
     {
-        if (!Supported(type))
+        if (!Supported(field.Owner, field.Type))
         {
             return false;
         }
-        fieldTypes.TryAdd(field, type);
+        fieldTypes.TryAdd(field.Key, field.Type);
         return true;
     }
 
